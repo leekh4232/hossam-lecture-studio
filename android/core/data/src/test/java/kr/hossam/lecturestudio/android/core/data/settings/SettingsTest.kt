@@ -2,7 +2,6 @@ package kr.hossam.lecturestudio.android.core.data.settings
 
 import android.view.KeyEvent
 import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -17,7 +16,6 @@ import kr.hossam.lecturestudio.android.core.model.NoteSize
 import kr.hossam.lecturestudio.android.core.model.NoteStyle
 import kr.hossam.lecturestudio.android.core.model.PageLayout
 import kr.hossam.lecturestudio.android.core.model.PenKind
-import kr.hossam.lecturestudio.android.core.model.ReadTheme
 import kr.hossam.lecturestudio.android.core.model.ToolPresets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,38 +29,6 @@ class SettingsTest {
         val empty = mutablePreferencesOf()
         assertEquals(Settings(), empty.toSettings())
         assertEquals(InkTools(), empty.toTools())
-    }
-
-    @Test
-    fun pageLayoutOf010IsKeptOnlyWhenChosen() {
-        // 0.1.0은 고른 적이 있을 때만 적었음
-        assertEquals(PageLayout.SINGLE, mutablePreferencesOf().toSettings().layout)
-        for (chosen in listOf(PageLayout.CONTINUOUS, PageLayout.SINGLE, PageLayout.TWO)) {
-            assertEquals(chosen, mutablePreferencesOf(stringPreferencesKey("layout") to chosen.name).toSettings().layout)
-        }
-    }
-
-    @Test
-    fun valuesOfStage9AreKept() {
-        val old =
-            mutablePreferencesOf(
-                stringPreferencesKey("readTheme") to "SEPIA",
-                booleanPreferencesKey("fingerDraws") to true,
-                stringPreferencesKey("tools.current") to "MARKER",
-                intPreferencesKey("tools.pen.color") to 3,
-            )
-        assertEquals(Settings(readTheme = ReadTheme.SEPIA, fingerDraws = true), old.toSettings())
-        assertEquals(InkTool.MARKER, old.toTools().tool)
-        assertEquals(3, old.toTools().pen.color)
-    }
-
-    /** 펜 종류가 없던 때의 펜 값은 볼펜의 것으로 남음 */
-    @Test
-    fun oldPenBecomesBallpoint() {
-        val tools = mutablePreferencesOf(intPreferencesKey("tools.pen.color") to 3).toTools()
-        assertEquals(PenKind.BALL, tools.penKind)
-        assertEquals(3, tools.pen.color)
-        assertEquals(PenKind.PENCIL.first, tools.pens[PenKind.PENCIL])
     }
 
     @Test
@@ -125,20 +91,6 @@ class SettingsTest {
         assertEquals(InkTools(), file.toTools())
         assertTrue(file.toSettings().fingerDraws)
         assertEquals(Look.STAGE, file.toSettings().look)
-    }
-
-    @Test
-    fun toolbarPlaceOfOldVersionsStaysOnlyInLineLook() {
-        val file =
-            mutablePreferencesOf(
-                stringPreferencesKey("toolbar.edge") to "FLOAT",
-                floatPreferencesKey("toolbar.x") to 0.2f,
-                floatPreferencesKey("toolbar.y") to 0.8f,
-            )
-        val bars = file.toSettings().bars
-        assertEquals(BarPlace(BarEdge.FLOAT, 0.2f, 0.8f), bars[Look.LINE])
-        assertEquals(BarEdge.BOTTOM, bars.getValue(Look.STAGE).edge)
-        assertEquals(BarEdge.BOTTOM, bars.getValue(Look.CASE).edge)
     }
 
     @Test

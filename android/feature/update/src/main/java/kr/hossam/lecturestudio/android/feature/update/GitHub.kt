@@ -13,15 +13,14 @@ import java.security.MessageDigest
 internal class GitHub(
     private val agent: String,
 ) {
-    /** 가장 새 릴리스. 릴리스가 하나도 없으면 null */
+    /** Android판의 가장 새 릴리스. 하나도 없으면 null */
     fun latest(): Release? {
-        val connection = open(LATEST, "application/vnd.github+json")
+        val connection = open(RELEASES, "application/vnd.github+json")
         try {
-            if (connection.responseCode == HttpURLConnection.HTTP_NOT_FOUND) return null
             connection.checkOk()
             val json = ByteArrayOutputStream()
             if (!connection.inputStream.copyUpTo(MAX_JSON, json)) throw UpdateException(UpdateProblem.RELEASE)
-            return readRelease(json.toString("UTF-8"))
+            return readLatest(json.toString("UTF-8"))
         } finally {
             connection.disconnect()
         }
@@ -76,11 +75,12 @@ internal class GitHub(
     }
 
     private companion object {
-        val LATEST = URI("https://api.github.com/repos/leekh4232/hossam-viewer-for-android/releases/latest")
+        // PC판과 저장소를 함께 써서 `releases/latest`는 PC판의 것일 수 있음. 100은 한 번에 받을 수 있는 가장 많은 수
+        val RELEASES = URI("https://api.github.com/repos/leekh4232/hossam-lecture-studio/releases?per_page=100")
         val REDIRECTS = setOf(301, 302, 303, 307, 308)
         const val MAX_HOPS = 5
         const val TIMEOUT_MS = 20_000
-        const val MAX_JSON = 1024L * 1024
+        const val MAX_JSON = 8L * 1024 * 1024
     }
 }
 

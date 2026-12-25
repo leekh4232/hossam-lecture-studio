@@ -143,12 +143,12 @@ class FeedbackTest {
         assertNull(device.headers["authorization"])
         assertTrue(first.line.startsWith("POST /login/oauth/access_token "))
         assertTrue("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code" in first.body)
-        assertTrue(issue.line.startsWith("POST /repos/leekh4232/hossam-viewer-for-android/issues "))
+        assertTrue(issue.line.startsWith("POST /repos/leekh4232/hossam-lecture-studio/issues "))
         assertEquals("Bearer secretnew", issue.headers["authorization"])
         val sent = Json.parseToJsonElement(issue.body) as JsonObject
         assertEquals(setOf("title", "body"), sent.keys)
         assertEquals("제목", sent.text("title"))
-        assertEquals("내용\n\n---\n\nHossam Viewer for Android 0.1.3 · Android 16", sent.text("body"))
+        assertEquals("내용\n\n---\n\nHossam Lecture Studio Android판 0.1.0 · Android 16", sent.text("body"))
     }
 
     @Test
@@ -377,19 +377,19 @@ class FeedbackTest {
 
     @Test
     fun aboutIsOneLine() {
-        assertEquals(ABOUT, aboutLine("0.1.3", "16"))
+        assertEquals(ABOUT, aboutLine("0.1.0", "16"))
         assertEquals("---\n\n$ABOUT", issueText(" \n", ABOUT))
     }
 
     private companion object {
-        const val ABOUT = "Hossam Viewer for Android 0.1.3 · Android 16"
+        const val ABOUT = "Hossam Lecture Studio Android판 0.1.0 · Android 16"
         const val PENDING = """{"error":"authorization_pending"}"""
         const val DEVICE =
             """{"device_code":"secret-device","user_code":"ABCD-1234","verification_uri":"https://github.com/login/device",""" +
                 """"expires_in":900,"interval":0}"""
         const val TOKENS =
             """{"access_token":"secretnew","expires_in":28800,"refresh_token":"secretnewrefresh","refresh_token_expires_in":15897600}"""
-        const val ISSUE_PAGE = "https://github.com/leekh4232/hossam-viewer-for-android/issues/7"
+        const val ISSUE_PAGE = "https://github.com/leekh4232/hossam-lecture-studio/issues/7"
         const val CREATED = """{"number":7,"html_url":"$ISSUE_PAGE"}"""
 
         /** 이미 로그인해 [until]까지 쓸 수 있는 토큰. 0이면 끝이 없음 */

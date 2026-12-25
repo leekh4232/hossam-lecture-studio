@@ -32,7 +32,6 @@ private class ChoiceKeys(
     val opacity = floatPreferencesKey("$TOOLS$tool.opacity")
 }
 
-// 볼펜의 이름이 pen이라 종류가 없던 때의 값을 그대로 이어 씀
 private val PENS = PenKind.entries.associateWith { ChoiceKeys(it.key) }
 private val MARKER = ChoiceKeys("marker")
 

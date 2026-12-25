@@ -10,7 +10,7 @@ import java.io.IOException
 import java.net.URI
 import java.net.URISyntaxException
 
-/** 판 번호 「0.2.0」. 릴리스 태그는 앞에 v를 붙여도 됨 */
+/** 판 번호 「0.2.0」 */
 data class Version(
     val major: Int,
     val minor: Int,
@@ -21,7 +21,7 @@ data class Version(
     override fun toString() = "$major.$minor.$patch"
 
     companion object {
-        private val FORM = Regex("""v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})""")
+        private val FORM = Regex("""(\d{1,6})\.(\d{1,6})\.(\d{1,6})""")
 
         /** 숫자 셋이 아니면 null */
         fun of(text: String): Version? {
@@ -67,24 +67,43 @@ internal class UpdateException(
     val problem: UpdateProblem,
 ) : IOException(problem.name)
 
-/** `releases/latest`의 답을 읽음. APK가 하나가 아니거나 `digest`가 없으면 [UpdateProblem.RELEASE] */
-internal fun readRelease(json: String): Release {
-    val release =
+/**
+ * 릴리스 목록에서 Android판의 가장 새 릴리스를 읽음. 없으면 null. PC판, 미리 보기 판, 판 번호가 아닌 태그는 건너뜀.
+ * 고른 릴리스에 APK가 하나가 아니거나 `digest`가 없으면 [UpdateProblem.RELEASE]
+ */
+internal fun readLatest(json: String): Release? {
+    val releases =
         try {
-            Json.parseToJsonElement(json) as? JsonObject
+            Json.parseToJsonElement(json) as? JsonArray
         } catch (_: IllegalArgumentException) {
             null
-        }
+        } ?: throw UpdateException(UpdateProblem.RELEASE)
+    return releases
+        .filterIsInstance<JsonObject>()
+        .filter { it.text("prerelease") != "true" }
+        .mapNotNull { release -> release.text("tag_name")?.let(::versionOfTag)?.let { it to release } }
+        .maxByOrNull { (version) -> version }
+        ?.let { (version, release) -> readRelease(version, release) }
+}
+
+/** Android판의 태그 「android-v0.2.0」의 판 번호. 다른 태그는 null */
+private fun versionOfTag(tag: String): Version? = if (tag.startsWith(TAG)) Version.of(tag.removePrefix(TAG)) else null
+
+private const val TAG = "android-v"
+
+private fun readRelease(
+    version: Version,
+    release: JsonObject,
+): Release {
     val apk =
-        (release?.get("assets") as? JsonArray)
+        (release["assets"] as? JsonArray)
             ?.filterIsInstance<JsonObject>()
             ?.singleOrNull { it.text("name")?.endsWith(".apk") == true }
-    val version = release?.text("tag_name")?.let(Version::of)
     val url = apk?.text("browser_download_url")?.let(::uriOf)?.takeIf(::isAllowed)
     val size = (apk?.get("size") as? JsonPrimitive)?.longOrNull?.takeIf { it in 1..MAX_APK }
     val sha256 = apk?.text("digest")?.let { SHA256.matchEntire(it) }?.run { groupValues[1].lowercase() }
-    if (version == null || url == null || size == null || sha256 == null) throw UpdateException(UpdateProblem.RELEASE)
-    return Release(version, release?.text("body").orEmpty().trim(), url, size, sha256)
+    if (url == null || size == null || sha256 == null) throw UpdateException(UpdateProblem.RELEASE)
+    return Release(version, release.text("body").orEmpty().trim(), url, size, sha256)
 }
 
 private fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull

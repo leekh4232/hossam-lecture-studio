@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
 // << /Kind /pencil /Strokes [ << /D (점마다 누르는 힘 %와 기울기 °) /P [ 결을 그린 그림 ] >> … ] >>
 // `/Strokes`는 `/InkList`와 같은 차례이고, 필압이나 기울기를 쓰는 펜에만 있음
 
-/** 판서의 펜 종류. 옛 판서와 다른 앱의 판서는 볼펜 */
+/** 판서의 펜 종류. 종류가 적혀 있지 않으면(볼펜, 다른 앱의 판서) 볼펜 */
 internal val PDFAnnotation.pen: PenKind get() = PenKind.of(`object`.get(PEN_KEY)?.get("Kind")?.asName())
 
 private val PDFAnnotation.strokes: PDFObject? get() = `object`.get(PEN_KEY)?.get("Strokes")?.takeIf { it.isArray }

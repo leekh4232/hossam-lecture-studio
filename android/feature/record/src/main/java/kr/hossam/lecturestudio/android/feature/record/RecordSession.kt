@@ -235,7 +235,7 @@ private fun videoFormat(size: Pair<Int, Int>) =
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
     }
 
-/** `Movies/Hossam Viewer`의 영상 하나. [publish]할 때까지 다른 앱에 보이지 않음 */
+/** `Movies/Hossam Lecture Studio`의 영상 하나. [publish]할 때까지 다른 앱에 보이지 않음 */
 private class RecordFile(
     private val resolver: ContentResolver,
     /** 확장자를 뺀 이름. [publish]할 때의 것으로 저장함 */
@@ -294,4 +294,4 @@ private class RecordFile(
 internal const val VIDEO_TYPE = "video/mp4"
 
 // MediaStore가 끝에 빗금을 붙여 적어 두므로 찾을 때도 같게 함
-private val FOLDER = "${Environment.DIRECTORY_MOVIES}/Hossam Viewer/"
+private val FOLDER = "${Environment.DIRECTORY_MOVIES}/Hossam Lecture Studio/"

@@ -115,7 +115,6 @@ private val PARTS =
         Part("Okio", "3.17.0", License.APACHE),
         Part("Protocol Buffers (datastore-preferences-external-protobuf)", "1.3.0", License.BSD),
         Part("Hossam MD Viewer", "0.1.9", License.MD_VIEWER),
-        Part("Hossam Viewer PC판 (html-bridge.js)", "0.9.7", License.AGPL),
         Part("marked", "12.0.2", License.MARKED),
         Part("highlight.js", "11.11.1", License.HIGHLIGHT_JS),
         Part("DOMPurify", "3.5.1", License.APACHE),

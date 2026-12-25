@@ -66,12 +66,11 @@ class DocumentCommandTest {
         assertEquals(commands, commands.map { decodeCommand(it.encode()) })
     }
 
-    /** 펜 종류와 필압이 없던 0.1.4까지의 임시 보관 기록 */
+    /** 볼펜과 필압이 없는 점은 종류와 필압을 적지 않음 */
     @Test
-    fun oldInkIsReadAsBallpoint() {
+    fun ballpointIsWrittenWithoutKind() {
         val line = """{"type":"ink","page":0,"lines":[[{"x":1.0,"y":2.5}]],"style":{"color":255,"width":2.0,"opacity":1.0}}"""
         assertEquals(AnnotCommand.Ink(0, listOf(listOf(Pt(1f, 2.5f))), InkStyle(255, 2f, 1f)), decodeCommand(line))
-        // 볼펜은 지금도 같은 꼴로 적음
         assertEquals(line, decodeCommand(line)?.encode())
     }
 

@@ -3,7 +3,9 @@ name: Android
 on:
   push:
     branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
   pull_request:
+    paths: ["android/**", ".github/workflows/android.yml"]
 
 permissions:
   contents: read
@@ -11,6 +13,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
     steps:
       - uses: actions/checkout@v7
 
@@ -35,6 +40,6 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: hossam-viewer-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: hossam-lecture-studio-android-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error

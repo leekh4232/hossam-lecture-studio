@@ -163,7 +163,7 @@ sealed interface AnnotCommand : DocumentCommand {
 
     /**
      * 판서에서 [path] 둘레 [radius] 안을 지움. [part]면 지나간 부분만, 아니면 닿은 획 전체.
-     * [marks]면 글자에 맞춘 형광펜도 지움. 이 값이 없는 옛 임시 보관은 적을 때처럼 판서만 지움
+     * [marks]면 글자에 맞춘 형광펜도 지움
      */
     @Serializable
     @SerialName("erase")

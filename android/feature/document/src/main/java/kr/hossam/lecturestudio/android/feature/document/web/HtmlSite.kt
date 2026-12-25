@@ -113,7 +113,7 @@ internal class HtmlSite(
         const val HTML = "text/html"
 
         /** 문서의 파일과 겹치지 않을 자리 */
-        const val BRIDGE = "/__hossam-viewer/bridge.js"
+        const val BRIDGE = "/__hossam-lecture-studio/bridge.js"
 
         val STARTS = listOf("<head(\\s[^>]*)?>", "<html(\\s[^>]*)?>", "<!doctype[^>]*>").map { Regex(it, RegexOption.IGNORE_CASE) }
 

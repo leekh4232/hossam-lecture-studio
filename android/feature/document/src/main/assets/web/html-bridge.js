@@ -1,5 +1,5 @@
 // html 문서의 <head> 첫머리에 넣는 다리(HtmlSite.kt). 문서와 같은 곳에서 도므로 여기서 보내는 것은 문서가 꾸밀 수 있고, 받는 쪽(html.js)이 검사함.
-// 쪽 번호 읽기와 쪽 넘기기는 Hossam Viewer PC판 0.9.7의 html-bridge.js에서 옮김(AGPL-3.0, Copyright (c) 2026 이광호)
+// 쪽 번호 읽기와 쪽 넘기기는 PC판의 `desktop/src-tauri/src/html-bridge.js`에서 옮김(AGPL-3.0, Copyright (c) 2026 이광호)
 (() => {
   if (parent !== top || parent === window) return; // 문서 안의 틀에서는 돌지 않음
   const tell = (kind, value) => parent.postMessage({ hv: kind, ...value }, '*');

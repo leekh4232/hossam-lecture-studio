@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Hossam Viewer for Android</string>
+    <string name="app_name">Hossam Lecture Studio</string>
     <string name="action_search">찾기</string>
     <string name="action_settings">설정</string>
     <string name="action_open_file">파일 열기</string>
@@ -36,7 +36,7 @@
     <string name="s1_open_tabs_confirm">탭을 켜고 열기</string>
     <string name="s1_share_missing">찾을 수 없는 파일 %1$d개는 공유하지 않습니다</string>
     <string name="s3_empty_title">아직 연 문서가 없습니다</string>
-    <string name="s3_empty_body">기기의 PDF, 마크다운(.md), 노트북(.ipynb), HTML 파일을 고르거나 다른 앱에서 「Hossam Viewer for Android로 열기」를 고르세요.</string>
+    <string name="s3_empty_body">기기의 PDF, 마크다운(.md), 노트북(.ipynb), HTML 파일을 고르거나 다른 앱에서 「Hossam Lecture Studio로 열기」를 고르세요.</string>
     <string name="action_cancel">취소</string>
     <string name="action_side_panel">옆 칸</string>
     <string name="page_failed">이 쪽을 그리지 못했습니다</string>
@@ -72,7 +72,7 @@
     <string name="save_read_only">원래 자리에 저장할 수 없는 파일입니다. 저장하면 사본을 만들어 거기에 이어서 저장합니다.</string>
     <string name="save_read_only_why">왜 그런가요?</string>
     <string name="save_read_only_title">읽기만 되는 파일입니다</string>
-    <string name="save_read_only_body">이 파일을 건네준 앱(카카오톡, 메일, 「최근」 목록 등)이 읽는 것만 허락했습니다. 파일이나 앱이 고장 난 것이 아닙니다.\n\n저장하면 「Documents/Hossam Viewer」 폴더에 같은 이름의 사본이 생기고, 그 뒤로는 사본에 바로 저장합니다. 원래 파일은 그대로 있습니다.\n\n태블릿에 있는 파일은 「모든 파일에 대한 접근」을 켜면 원래 자리에 바로 저장됩니다. 건네준 앱 안에만 있는 파일은 켜도 사본으로 저장합니다.</string>
+    <string name="save_read_only_body">이 파일을 건네준 앱(카카오톡, 메일, 「최근」 목록 등)이 읽는 것만 허락했습니다. 파일이나 앱이 고장 난 것이 아닙니다.\n\n저장하면 「Documents/Hossam Lecture Studio」 폴더에 같은 이름의 사본이 생기고, 그 뒤로는 사본에 바로 저장합니다. 원래 파일은 그대로 있습니다.\n\n태블릿에 있는 파일은 「모든 파일에 대한 접근」을 켜면 원래 자리에 바로 저장됩니다. 건네준 앱 안에만 있는 파일은 켜도 사본으로 저장합니다.</string>
     <string name="save_done">같은 파일에 저장했습니다</string>
     <string name="save_copy_done">새 파일에 저장했습니다</string>
     <string name="save_copied">원래 자리에 쓸 수 없어 사본으로 저장했습니다: %1$s/%2$s</string>
@@ -413,7 +413,7 @@
     <string name="set_delete_signatures">저장해 둔 서명을 모두 지웁니다. 이미 문서에 넣은 서명은 그대로입니다. 되돌릴 수 없습니다.</string>
     <string name="set_delete_drafts">저장하지 않은 변경의 보관본을 지웁니다. 지금 열린 문서의 것은 남깁니다. 되돌릴 수 없습니다.</string>
     <string name="set_version">버전 %1$s</string>
-    <string name="set_source">소스: https://github.com/leekh4232/hossam-viewer-for-android</string>
+    <string name="set_source">소스: https://github.com/leekh4232/hossam-lecture-studio</string>
     <string name="set_copyright">© 2026 이광호 · GNU AGPL-3.0으로 배포하는 오픈소스</string>
     <string name="set_app_license">이 앱의 라이선스 전문</string>
     <string name="set_update">앱을 켤 때 새 판 확인</string>
@@ -480,7 +480,7 @@
     <string name="record_paused">일시 정지했습니다</string>
     <string name="record_away">다른 앱에 있는 동안 멈춥니다</string>
     <string name="record_saved">녹화를 저장했습니다</string>
-    <string name="record_where">동영상(Movies) 폴더의 Hossam Viewer에 있습니다.</string>
+    <string name="record_where">동영상(Movies) 폴더의 Hossam Lecture Studio에 있습니다.</string>
     <string name="record_open">열기</string>
     <string name="record_end_revoked">시스템이 화면 녹화를 멈춰 그때까지 저장했습니다.</string>
     <string name="record_end_space">저장 공간이 모자라 그때까지 저장했습니다.</string>

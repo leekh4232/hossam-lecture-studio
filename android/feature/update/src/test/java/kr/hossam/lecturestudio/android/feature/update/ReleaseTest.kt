@@ -13,17 +13,17 @@ class ReleaseTest {
     @Test
     fun versionsCompareAsNumbers() {
         val now = Version(0, 9, 0)
-        assertTrue(Version.of("v0.10.0")!! > now)
+        assertTrue(Version.of("0.10.0")!! > now)
         assertTrue(Version.of("1.0.0")!! > now)
         assertFalse(Version.of("0.9.0")!! > now)
         assertFalse(Version.of("0.8.12")!! > now)
         assertNull(Version.of("0.9"))
-        assertNull(Version.of("v1.0.0-beta"))
+        assertNull(Version.of("1.0.0-beta"))
     }
 
     @Test
     fun readsTheOnlyApk() {
-        val release = readRelease(json())
+        val release = readLatest("[${json()}]")!!
         assertEquals(Version(0, 2, 0), release.version)
         assertEquals("바뀐 것", release.notes)
         assertEquals(URI(APK), release.url)
@@ -32,23 +32,36 @@ class ReleaseTest {
     }
 
     @Test
+    fun picksTheNewestAndroidRelease() {
+        val others =
+            listOf(
+                json(tag = "desktop-v9.0.0"),
+                json(tag = "v9.0.0"),
+                json(tag = "android-latest"),
+                json(tag = "android-v9.0.0", prerelease = true),
+            )
+        assertNull(readLatest("[]"))
+        assertNull(readLatest(others.toString()))
+        val mixed = others + json(tag = "android-v0.9.0") + json(tag = "android-v0.10.0") + json(tag = "android-v0.2.0")
+        assertEquals(Version(0, 10, 0), readLatest(mixed.toString())?.version)
+    }
+
+    @Test
     fun refusesReleasesItCannotCheck() {
         val bad =
             listOf(
                 "not json",
-                "[]",
                 "{}",
-                json(tag = "latest"),
-                json(assets = apk(name = "app.zip")),
-                json(assets = apk(digest = "null")),
-                json(assets = apk(digest = "\"sha256:abcd\"")),
-                json(assets = apk(size = "0")),
-                json(assets = apk(url = "http://github.com/a.apk")),
-                json(assets = apk(url = "https://example.com/a.apk")),
-                json(assets = "${apk()},${apk()}"),
+                "[${json(assets = apk(name = "app.zip"))}]",
+                "[${json(assets = apk(digest = "null"))}]",
+                "[${json(assets = apk(digest = "\"sha256:abcd\""))}]",
+                "[${json(assets = apk(size = "0"))}]",
+                "[${json(assets = apk(url = "http://github.com/a.apk"))}]",
+                "[${json(assets = apk(url = "https://example.com/a.apk"))}]",
+                "[${json(assets = "${apk()},${apk()}")}]",
             )
         for (text in bad) {
-            val error = assertThrows(text, UpdateException::class.java) { readRelease(text) }
+            val error = assertThrows(text, UpdateException::class.java) { readLatest(text) }
             assertEquals(UpdateProblem.RELEASE, error.problem)
         }
     }
@@ -90,18 +103,20 @@ class ReleaseTest {
     }
 
     private fun apk(
-        name: String = "hossam-viewer-0.2.0.apk",
+        name: String = "hossam-lecture-studio-android-0.2.0.apk",
         size: String = "1234",
         digest: String = "\"sha256:${"AB".repeat(32)}\"",
         url: String = APK,
     ) = """{"name":"$name","size":$size,"digest":$digest,"browser_download_url":"$url"}"""
 
     private fun json(
-        tag: String = "v0.2.0",
+        tag: String = "android-v0.2.0",
         assets: String = apk(),
-    ) = """{"tag_name":"$tag","body":"바뀐 것\r\n","draft":false,"assets":[{"name":"notes.txt"},$assets]}"""
+        prerelease: Boolean = false,
+    ) = """{"tag_name":"$tag","body":"바뀐 것\r\n","draft":false,"prerelease":$prerelease,"assets":[{"name":"notes.txt"},$assets]}"""
 
     private companion object {
-        const val APK = "https://github.com/leekh4232/hossam-viewer-for-android/releases/download/v0.2.0/hossam-viewer-0.2.0.apk"
+        const val APK =
+            "https://github.com/leekh4232/hossam-lecture-studio/releases/download/android-v0.2.0/hossam-lecture-studio-android-0.2.0.apk"
     }
 }

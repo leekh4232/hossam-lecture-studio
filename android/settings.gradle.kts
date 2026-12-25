@@ -17,7 +17,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "hossam-viewer"
+rootProject.name = "hossam-lecture-studio-android"
 
 include(
     ":app",

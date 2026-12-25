@@ -99,13 +99,7 @@ private class BarKeys(
     val y = floatPreferencesKey("$name.y")
 }
 
-// 한 줄 정리는 모양이 하나이던 0.1.9까지 쓰던 키를 이어 씀
-private val BARS =
-    mapOf(
-        Look.LINE to BarKeys("toolbar"),
-        Look.STAGE to BarKeys("toolbar.stage"),
-        Look.CASE to BarKeys("toolbar.case"),
-    )
+private val BARS = Look.entries.associateWith { BarKeys("toolbar.${it.name.lowercase()}") }
 private val RECORD_MIC = booleanPreferencesKey("record.mic")
 private val RECORD_DEVICE = booleanPreferencesKey("record.device")
 private val RECORD_ASKED = booleanPreferencesKey("record.asked")

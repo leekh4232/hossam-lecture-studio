@@ -9,7 +9,7 @@ import kr.hossam.lecturestudio.android.core.data.save.PendingSaves
 import kr.hossam.lecturestudio.android.core.data.signature.Signatures
 import java.io.File
 
-/** 앱 DB(`hossam-viewer.db`) 하나를 나눠 쓰는 저장소들. Room은 `:core:data` 밖으로 내보내지 않음 */
+/** 앱 DB(`lecture-studio.db`) 하나를 나눠 쓰는 저장소들. Room은 `:core:data` 밖으로 내보내지 않음 */
 class AppStores(
     context: Context,
     files: DocumentFiles,

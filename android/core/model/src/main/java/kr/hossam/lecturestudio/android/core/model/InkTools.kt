@@ -15,7 +15,7 @@ enum class InkTool {
     SHAPE,
 }
 
-/** 선의 모양. [color]는 0xRRGGBB, [width]는 pt, [opacity]는 0~1. [pen]이 없는 옛 기록은 볼펜 */
+/** 선의 모양. [color]는 0xRRGGBB, [width]는 pt, [opacity]는 0~1. 볼펜이면 기록에 [pen]을 적지 않음 */
 @Serializable
 data class InkStyle(
     val color: Int,

@@ -125,7 +125,7 @@ internal class GitHub(
 
     companion object {
         /** 이슈를 등록할 저장소 */
-        const val REPOSITORY = "leekh4232/hossam-viewer-for-android"
+        const val REPOSITORY = "leekh4232/hossam-lecture-studio"
 
         // 연결 한도를 답의 한도와 나누어, 연결하지 못한 요청은 나가지 않았음을 앎
         private const val CONNECT_MS = 15_000

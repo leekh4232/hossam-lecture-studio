@@ -12,7 +12,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.HossamViewer"
+        android:theme="@style/Theme.HossamLectureStudio"
         android:usesCleartextTraffic="false">
         <!-- 웹뷰가 연 주소와 쓰임을 구글에 묻거나 보내지 않게 함. 여는 것은 앱 안의 화면과 사용자의 문서뿐임 -->
         <meta-data

@@ -285,8 +285,8 @@ class Feedback internal constructor(
     }
 }
 
-/** 글과 함께 보내는 정보의 전부. 기기 이름과 문서 이름은 넣지 않음 */
+/** 글과 함께 보내는 정보의 전부. PC판과 이슈를 함께 쓰므로 어느 판인지 밝힘. 기기 이름과 문서 이름은 넣지 않음 */
 internal fun aboutLine(
     version: String,
     android: String,
-) = "Hossam Viewer for Android $version · Android $android"
+) = "Hossam Lecture Studio Android판 $version · Android $android"
