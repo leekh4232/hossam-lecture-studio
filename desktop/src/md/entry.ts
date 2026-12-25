@@ -232,7 +232,7 @@ window.hvRead = {
 
 const named = () => (document.body.classList.contains('v-no-doc') ? null : $('v-filename').textContent);
 const report = () => {
-  bar.title(named() ?? 'Hossam Viewer for Desktop', named() === null ? '열린 문서 없음' : `${KIND} · 판서는 저장되지 않음`);
+  bar.title(named() ?? 'Hossam Lecture Studio', named() === null ? '열린 문서 없음' : `${KIND} · 판서는 저장되지 않음`);
   shell.report(window, { name: named(), failed: !!file && named() === null, dirty: false });
 };
 new MutationObserver(report).observe(document.body, { attributes: true, attributeFilter: ['class'] });

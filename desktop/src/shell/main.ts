@@ -21,7 +21,7 @@ import { followRecording, readRecordKeys, recordKey, recState, togglePause, togg
 import { mac, windowsKey } from '../platform/os.ts';
 import type { Shell, TabKey } from './api.ts';
 
-const APP = 'Hossam Viewer for Desktop';
+const APP = 'Hossam Lecture Studio';
 const win = getCurrentWebviewWindow();
 
 /**

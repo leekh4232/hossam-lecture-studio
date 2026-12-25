@@ -1,4 +1,4 @@
-//! Hossam Viewer for Desktop: the PDF viewer of the Hossam PDF Viewer extension in the
+//! Hossam Lecture Studio: the PDF viewer of the Hossam PDF Viewer extension in the
 //! tabs of one window of one app (DESIGN 「열기」, 「창과 탭」). The Rust side
 //! only does files, windows and the system; drawing and PDF work happen in
 //! the web view (ARCHITECTURE 「모듈 경계」).

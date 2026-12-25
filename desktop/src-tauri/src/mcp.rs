@@ -38,9 +38,9 @@ const LIMIT: usize = 20_000;
 /// What 지금 화면 says of the text it read in the pictures.
 const READ_IN_PICTURES: &str = "picture_text는 문서에 그림으로 들어간 글자(코드 화면 그림 등)를 운영체제 글자 인식으로 읽은 글입니다. 기호·들여쓰기가 틀릴 수 있으니, 정확히 봐야 하면 viewer_picture로 그림을 직접 보세요.";
 /// What the bridge says when it reaches no server.
-const OFF: &str = "Hossam Viewer for Desktop이 켜져 있지 않거나 환경 설정의 「AI 연결(MCP)」이 꺼져 있습니다. 앱을 켜고 설정에서 켠 뒤 다시 부르세요.";
+const OFF: &str = "Hossam Lecture Studio가 켜져 있지 않거나 환경 설정의 「AI 연결(MCP)」이 꺼져 있습니다. 앱을 켜고 설정에서 켠 뒤 다시 부르세요.";
 /// What the drawing tools say while 환경 설정 has them off.
-const DRAW_OFF: &str = "AI 판서가 꺼져 있어 그리지 않았습니다. Hossam Viewer for Desktop의 환경 설정 「창과 탭」에서 「AI 판서」를 켜야 합니다. 사용자에게 켜 달라고 하세요.";
+const DRAW_OFF: &str = "AI 판서가 꺼져 있어 그리지 않았습니다. Hossam Lecture Studio의 환경 설정 「창과 탭」에서 「AI 판서」를 켜야 합니다. 사용자에게 켜 달라고 하세요.";
 const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// The server while it runs, and the questions to the window's page waiting for their answers.
@@ -278,8 +278,8 @@ fn answer(message: &Value, call: impl Fn(&str, &Value) -> Value) -> Option<Value
             json!({
                 "protocolVersion": VERSIONS.iter().find(|v| **v == asked).unwrap_or(&VERSIONS[0]),
                 "capabilities": { "tools": { "listChanged": false } },
-                "serverInfo": { "name": "hossam-viewer", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Hossam Viewer for Desktop에 열린 문서를 읽고, 보이는 탭의 쪽을 넘깁니다. 문서를 고치거나 저장하지는 않습니다. 사용자가 지금 보는 쪽이나 화면을 물으면 viewer_now를 먼저 부르세요. viewer_go는 사용자가 쪽을 넘기라고 할 때만 부르세요. viewer_draw는 사용자가 화면에 판서하거나 표시하며 설명하라고 할 때 부르고, 판서는 화면에만 보입니다.",
+                "serverInfo": { "name": "hossam-lecture-studio", "version": env!("CARGO_PKG_VERSION") },
+                "instructions": "Hossam Lecture Studio에 열린 문서를 읽고, 보이는 탭의 쪽을 넘깁니다. 문서를 고치거나 저장하지는 않습니다. 사용자가 지금 보는 쪽이나 화면을 물으면 viewer_now를 먼저 부르세요. viewer_go는 사용자가 쪽을 넘기라고 할 때만 부르세요. viewer_draw는 사용자가 화면에 판서하거나 표시하며 설명하라고 할 때 부르고, 판서는 화면에만 보입니다.",
             })
         }
         "ping" => json!({}),
@@ -552,12 +552,12 @@ pub fn mcp_answer(app: AppHandle, id: u64, answer: Value) {
 
 // ---------- stdio ----------
 
-/// `hossam-viewer --mcp-stdio [port]`, with the key in HV_MCP_KEY: carries an
+/// `hossam-lecture-studio --mcp-stdio [port]`, with the key in LECTURE_STUDIO_MCP_KEY: carries an
 /// AI's stdio to the app's server. It answers what it can itself, so the AI
 /// connects even while the app is not running, and a tool then says so.
 pub fn bridge(port: Option<u16>) {
     let port = port.unwrap_or(PORT);
-    let key = std::env::var("HV_MCP_KEY").unwrap_or_default();
+    let key = std::env::var("LECTURE_STUDIO_MCP_KEY").unwrap_or_default();
     let stdout = std::io::stdout();
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let Ok(message) = serde_json::from_str::<Value>(&line) else {

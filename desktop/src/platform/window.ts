@@ -52,7 +52,7 @@ const sub = document.getElementById('doc-sub')!;
 const nameEl = document.getElementById('doc-name')!;
 const dirty = document.getElementById('doc-dirty')!;
 // once a document closes the viewer says its own name, the extension's; here it is the app's
-const APP = 'Hossam Viewer for Desktop';
+const APP = 'Hossam Lecture Studio';
 let reported = '';
 const watch = () => {
   const none = !emptyScreen.hidden && sub.textContent === '열린 문서 없음';

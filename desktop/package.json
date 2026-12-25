@@ -1,8 +1,8 @@
 {
-  "name": "hossam-viewer-desktop",
-  "version": "0.9.12",
+  "name": "hossam-lecture-studio-desktop",
+  "version": "0.1.0",
   "private": true,
-  "description": "Hossam Viewer for Desktop: desktop viewer for PDF reading, notes and pen markup",
+  "description": "Hossam Lecture Studio: desktop viewer for PDF reading, notes and pen markup",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {

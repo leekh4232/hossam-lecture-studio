@@ -65,7 +65,7 @@ let slide: number | null | undefined;
 
 const bar = new Bar(ink, zoom, { frame: true });
 const kind = () => (deck ? 'Slidev 슬라이드 (md)' : slide !== undefined ? 'Slidev 슬라이드 (빌드한 HTML)' : 'HTML');
-const sub = () => bar.title(name ?? 'Hossam Viewer for Desktop', path ? `${kind()} · 판서는 저장되지 않음` : '열린 문서 없음');
+const sub = () => bar.title(name ?? 'Hossam Lecture Studio', path ? `${kind()} · 판서는 저장되지 않음` : '열린 문서 없음');
 if (deck) {
   const button = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'md로 보기', title: '이 문서를 md로 봅니다' });
   button.addEventListener('click', () => shell.switchView(window, 'md'));

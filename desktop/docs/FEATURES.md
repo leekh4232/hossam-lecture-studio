@@ -82,7 +82,7 @@
 
 - 이 컴퓨터의 AI(Claude Code, Orca 봇, Codex 등)가 앱에 열린 문서를 읽고 보이는 탭의 쪽을 넘기게 하는 로컬 MCP 서버
 - 켜는 법: 환경 설정 「창과 탭」의 「AI 연결(MCP)」 스위치, 또는 툴바의 「AI와 대화」 단추(아래). 기본은 꺼져 있음. 끄는 길은 설정 스위치뿐임
-- 직접 붙이는 법: 설정 스위치 아래 「연결 방법」의 명령을 복사해 실행함. 예: Claude Code는 `claude mcp add hossam-viewer -e HV_MCP_KEY=<접속 키> -- <앱 실행 파일> --mcp-stdio <포트>`. 주소(`http://127.0.0.1:47615/mcp`)와 `Authorization: Bearer <접속 키>` 머리글로 붙일 수도 있음
+- 직접 붙이는 법: 설정 스위치 아래 「연결 방법」의 명령을 복사해 실행함. 예: Claude Code는 `claude mcp add hossam-lecture-studio -e LECTURE_STUDIO_MCP_KEY=<접속 키> -- <앱 실행 파일> --mcp-stdio <포트>`. 주소(`http://127.0.0.1:47615/mcp`)와 `Authorization: Bearer <접속 키>` 머리글로 붙일 수도 있음
 - 접속 키와 주소는 앱을 다시 켜도 그대로라 한 번 붙이면 계속 씀
 - 읽는 것: 보이는 탭의 파일 정보(이름·경로·형식), 지금 쪽(슬라이드) 번호와 전체 쪽 수, 화면에 보이는 부분의 글, 선택한 글, 판서까지 담긴 화면 그림(PNG), 열린 탭 목록과 탭마다의 글(PDF는 쪽마다의 글, md·ipynb는 원문, html은 본문 글)
 - 도구: `viewer_now`(지금 화면, 지금 보는 쪽에 대한 질문에 먼저 씀), `viewer_read`, `viewer_selection`, `viewer_picture`, `viewer_tabs`, `viewer_go`(쪽 넘기기)
@@ -98,7 +98,7 @@
 - 판서 도구: `viewer_draw`, `viewer_erase`, `viewer_draw_stop`. 따로 켜야 함(「AI 판서」)
 - 하지 않는 것: 쪽 넘기기와 「AI 판서」 말고는 화면을 바꾸지 않음. 문서·사람이 그린 판서·설정을 고치거나 저장하거나 파일을 열지 않음. 앱에 열린 문서 말고 다른 파일은 읽지 않음
 - 이 컴퓨터 안(127.0.0.1)에서만, 접속 키가 있을 때만 받음. 웹 페이지가 보낸 요청(`Origin` 머리글)은 거부함
-- 앱이 켜져 있고 설정이 켜져 있을 때만 돎. 앱을 끄거나 설정을 끄면 바로 멈춤. 앱이 꺼져 있을 때 AI가 부르면 「Hossam Viewer for Desktop이 켜져 있지 않거나…」 오류를 돌려주고 앱을 대신 켜지 않음
+- 앱이 켜져 있고 설정이 켜져 있을 때만 돎. 앱을 끄거나 설정을 끄면 바로 멈춤. 앱이 꺼져 있을 때 AI가 부르면 「Hossam Lecture Studio가 켜져 있지 않거나…」 오류를 돌려주고 앱을 대신 켜지 않음
 - 화면 그림은 앱 웹뷰가 그린 것만 씀. 화면 전체 캡처나 화면 기록 권한을 쓰지 않음. Windows는 탭 줄과 툴바가 함께 담김
 - 평가 질문 10개: [`test/mcp-eval.xml`](../test/mcp-eval.xml)
 
@@ -181,13 +181,13 @@
   - GitHub Copilot: Copilot CLI만. 데스크톱 앱은 로컬 MCP 설정 방법이 공식 문서에 없어 뺌
 - AI는 서비스 단위로 셈. 없으면 지원하는 AI와 직접 연결 방법을 알리고, 하나면 묻지 않고 바로 엶, 둘 이상이면 「어떤 AI와 대화할까요?」 창에서 고름(화살표로 고르고 Enter로 시작, Esc로 닫음)
 - 데스크톱 앱이 있으면 앱을, 없으면 CLI를 엶. CLI는 새 터미널 창(macOS 터미널, Windows는 Windows Terminal이 있으면 그것, 없으면 PowerShell)에서 지금 보는 문서의 폴더(문서가 없으면 홈 폴더)에서 시작함
-- 열기 전에 그 AI의 사용자 설정(어느 폴더에서 켜도 쓰는 설정)에 `hossam-viewer` 서버를 넣음. stdio 방식(`<앱 실행 파일> --mcp-stdio <포트>`, 환경 변수 `HV_MCP_KEY`)
+- 열기 전에 그 AI의 사용자 설정(어느 폴더에서 켜도 쓰는 설정)에 `hossam-lecture-studio` 서버를 넣음. stdio 방식(`<앱 실행 파일> --mcp-stdio <포트>`, 환경 변수 `LECTURE_STUDIO_MCP_KEY`)
   - Claude 데스크톱 앱: `claude_desktop_config.json`(macOS `~/Library/Application Support/Claude/`, Windows `%APPDATA%\Claude\`, Microsoft Store판은 그 패키지 폴더)
   - Claude Code: `~/.claude.json`의 `mcpServers`
-  - Codex(앱·CLI 함께): `~/.codex/config.toml`의 `[mcp_servers.hossam-viewer]`
+  - Codex(앱·CLI 함께): `~/.codex/config.toml`의 `[mcp_servers.hossam-lecture-studio]`
   - Gemini CLI: `~/.gemini/settings.json`의 `mcpServers`
   - GitHub Copilot CLI: `~/.copilot/mcp-config.json`의 `mcpServers`
-- 설정 파일의 다른 내용은 그대로 두고 `hossam-viewer` 항목만 넣거나 고침. 같은 값이 이미 있으면 파일을 다시 쓰지 않음. 누를 때마다 앱 위치와 포트를 다시 맞춤
+- 설정 파일의 다른 내용은 그대로 두고 `hossam-lecture-studio` 항목만 넣거나 고침. 같은 값이 이미 있으면 파일을 다시 쓰지 않음. 누를 때마다 앱 위치와 포트를 다시 맞춤
 - 설정 파일을 읽을 수 없거나 형식이 맞지 않으면(주석이 든 JSON 등) 고치지 않고 AI도 열지 않음. 까닭과 직접 연결 방법을 알림
 - 데스크톱 앱이 이미 켜져 있었으면 강제로 끄지 않음. 설정을 새로 넣었을 때는 다시 시작해야 연결된다고 알리고 앱을 앞으로 가져옴
 - 접속 키는 AI 설정 파일에만 들어가고 알림·오류 글에는 나오지 않음
@@ -217,7 +217,7 @@
 - Windows 녹화는 화면 받기·변환과 파일 쓰기를 따로 돌려 프레임 속도를 높임(0.8.4)
 - Windows 녹화의 프레임 번호를 앞 번호 다음으로 이어 매김. 박자가 반 프레임 근처에서 흔들려 한 프레임씩 빠지던 것을 고침(0.9.0). 0.8.4에도 있던 문제임
 - Windows 녹화도 화면을 줄일 때 평균으로 줄여 가는 글씨 획이 빠지지 않게 함(0.9.11). 화면과 녹화 크기가 같으면 밝기는 전과 같고 색만 네 픽셀의 평균. 확인 전
-- 저장 폴더 기본은 운영체제의 「동영상」 폴더(macOS `~/Movies`). 파일 이름은 `<날짜> <시;분;초>ㅣ<현재 파일명>.mp4`(예: `2026-12-23 16;30;05ㅣlecture.mp4`). 현재 파일명은 「녹화 시작」을 누른 때 보이는 문서의 이름에서 확장자를 뺀 것, 열린 문서가 없으면 `Hossam Viewer for Desktop`. 파일 이름에 쓸 수 없는 글자는 `_`로 바꾸고, 긴 이름은 문서 이름 쪽을 줄임. 끝나면 위치를 알리고 「폴더에서 보기」를 둠
+- 저장 폴더 기본은 운영체제의 「동영상」 폴더(macOS `~/Movies`). 파일 이름은 `<날짜> <시;분;초>ㅣ<현재 파일명>.mp4`(예: `2026-12-23 16;30;05ㅣlecture.mp4`). 현재 파일명은 「녹화 시작」을 누른 때 보이는 문서의 이름에서 확장자를 뺀 것, 열린 문서가 없으면 `Hossam Lecture Studio`. 파일 이름에 쓸 수 없는 글자는 `_`로 바꾸고, 긴 이름은 문서 이름 쪽을 줄임. 끝나면 위치를 알리고 「폴더에서 보기」를 둠
 - 디스크 여유가 1GB보다 적으면 시작하지 않고, 녹화 중 500MB보다 적어지면 그때까지 녹화한 것을 저장하고 끝냄
 - macOS는 처음 녹화할 때 화면 기록 권한과(마이크를 켰으면) 마이크 권한을 물음. 화면 기록은 허용한 뒤 앱을 다시 켜야 할 수 있음
 - 알려진 한계: Windows는 녹화 중 앱이 갑자기 꺼지면 그 녹화를 잃음. macOS는 10초 단위로 그때까지의 녹화가 남음
@@ -287,7 +287,7 @@
 
 ### 불편한 점 보내기
 
-- 앱에서 쓴 글을 이 앱의 GitHub 저장소([`leekh4232/hossam-viewer-for-desktop`](https://github.com/leekh4232/hossam-viewer-for-desktop/issues))에 공개 이슈로 등록함. 0.9.12에 들어감
+- 앱에서 쓴 글을 이 앱의 GitHub 저장소([`leekh4232/hossam-lecture-studio`](https://github.com/leekh4232/hossam-lecture-studio/issues))에 공개 이슈로 등록함. 0.9.12에 들어감
 - 여는 곳: 메뉴 「도움말 > 불편한 점 보내기」, 설정 「정보와 라이선스」의 「불편한 점 보내기」
 - 공개 범위: 제목, 내용, 보낸 GitHub 계정을 누구나 볼 수 있음. 비밀번호나 개인 정보는 적지 않아야 함
 - 함께 보내는 정보: 앱 이름과 버전, 운영체제 이름과 버전 한 줄뿐. 열린 문서의 이름과 경로는 보내지 않음

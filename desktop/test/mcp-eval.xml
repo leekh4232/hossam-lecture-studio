@@ -1,5 +1,5 @@
 <!--
-  Hossam Viewer for Desktop 로컬 MCP 평가(mcp-builder 4단계 형식). 질문 10개, 답은 문자열 비교로 확인함.
+  Hossam Lecture Studio 로컬 MCP 평가(mcp-builder 4단계 형식). 질문 10개, 답은 문자열 비교로 확인함.
   전제: 앱에서 AI 연결(MCP)을 켜고 시험 문서 다섯 개를 이 차례로 탭에 열어 둠
   1 test.pdf(2쪽, 쪽마다 "Test page N"), 2 test.md, 3 test.ipynb, 4 test.html, 5 Slidev로 빌드한 index.html(3쪽)
   답은 2026-12-20 이 Mac의 앱 실행에서 MCP 도구(viewer_now, viewer_read, viewer_tabs)로 읽은 값과 맞춤
@@ -7,7 +7,7 @@
 -->
 <evaluation>
   <qa_pair>
-    <question>Hossam Viewer for Desktop에 열린 PDF 탭의 전체 쪽 수는 몇 쪽입니까? 숫자만 답하세요.</question>
+    <question>Hossam Lecture Studio에 열린 PDF 탭의 전체 쪽 수는 몇 쪽입니까? 숫자만 답하세요.</question>
     <answer>2</answer>
   </qa_pair>
   <qa_pair>

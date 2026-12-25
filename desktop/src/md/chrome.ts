@@ -65,7 +65,7 @@ const never = { addListener() {}, removeListener() {} };
   },
   runtime: {
     openOptionsPage: async () => shell.openSettings('md/options.html'),
-    getManifest: () => ({ version: HV_VERSION, description: 'Hossam Viewer for Desktop의 md · ipynb 보기' }),
+    getManifest: () => ({ version: HV_VERSION, description: 'Hossam Lecture Studio의 md · ipynb 보기' }),
   },
   // the app reads any file it opened; there are no web addresses to ask for
   extension: { isAllowedFileSchemeAccess: async () => true },

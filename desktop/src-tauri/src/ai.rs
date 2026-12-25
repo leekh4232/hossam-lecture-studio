@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager};
 use crate::slidev::search_path;
 
 /// The server's name in every AI's settings.
-const NAME: &str = "hossam-viewer";
+const NAME: &str = "hossam-lecture-studio";
 
 /// An AI: its CLI, and its desktop apps that take a local MCP server.
 struct Ai {
@@ -228,7 +228,8 @@ pub async fn ai_open(
                 Some("local"),
             ),
         };
-        let mut server = json!({ "command": program, "args": args, "env": { "HV_MCP_KEY": key } });
+        let mut server =
+            json!({ "command": program, "args": args, "env": { "LECTURE_STUDIO_MCP_KEY": key } });
         if let Some(kind) = kind {
             server["type"] = kind.into();
         }
@@ -240,7 +241,7 @@ pub async fn ai_open(
     match form {
         Form::App { name, target } => {
             open_app(&target)?;
-            Ok(changed.then(|| format!("{name} 설정에 Hossam Viewer for Desktop 연결을 넣었습니다. {name} 앱이 이미 켜져 있었다면 다시 시작해야 Hossam Viewer for Desktop과 연결됩니다.")))
+            Ok(changed.then(|| format!("{name} 설정에 Hossam Lecture Studio 연결을 넣었습니다. {name} 앱이 이미 켜져 있었다면 다시 시작해야 Hossam Lecture Studio와 연결됩니다.")))
         }
         Form::Cli(cli) => {
             let dir = doc
@@ -356,7 +357,7 @@ fn put_toml(path: &Path, program: &str, args: &[String; 2], key: &str) -> Result
                 && server
                     .get("env")
                     .and_then(Item::as_table_like)
-                    .and_then(|env| env.get("HV_MCP_KEY"))
+                    .and_then(|env| env.get("LECTURE_STUDIO_MCP_KEY"))
                     .and_then(Item::as_str)
                     == Some(key)
         });
@@ -370,7 +371,7 @@ fn put_toml(path: &Path, program: &str, args: &[String; 2], key: &str) -> Result
         value(args.iter().map(String::as_str).collect::<Array>()),
     );
     let mut env = InlineTable::new();
-    env.insert("HV_MCP_KEY", key.into());
+    env.insert("LECTURE_STUDIO_MCP_KEY", key.into());
     server.insert("env", value(env));
     match servers {
         Item::Table(servers) => {
@@ -415,7 +416,7 @@ fn open_cli(cli: &Path, dir: &Path) -> Result<(), String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |time| time.as_nanos());
-    let script = std::env::temp_dir().join(format!("hossam-viewer-ai-{stamp}.command"));
+    let script = std::env::temp_dir().join(format!("hossam-lecture-studio-ai-{stamp}.command"));
     let text = format!(
         "#!/bin/sh\nrm -f \"$0\"\ncd {} || cd\nexec {}\n",
         quote(dir),

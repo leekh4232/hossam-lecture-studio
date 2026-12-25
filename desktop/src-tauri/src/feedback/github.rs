@@ -18,7 +18,7 @@ use super::credential::{self, Unusable};
 /// The GitHub App all Hossam apps use; this id is public.
 const CLIENT_ID: &str = "Iv23li9tblDqvQfLGF2q";
 const HOST: &str = "https://github.com/";
-const ISSUES_API: &str = "https://api.github.com/repos/leekh4232/hossam-viewer-for-desktop/issues";
+const ISSUES_API: &str = "https://api.github.com/repos/leekh4232/hossam-lecture-studio/issues";
 const DEVICE: &str = "https://github.com/login/device/code";
 const TOKEN: &str = "https://github.com/login/oauth/access_token";
 const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
@@ -95,7 +95,7 @@ fn post(url: &str, token: Option<&str>, body: String) -> Result<Answer, NoAnswer
     };
     tauri::async_runtime::block_on(async {
         let request = reqwest::Client::builder()
-            .user_agent("hossam-viewer-for-desktop")
+            .user_agent("hossam-lecture-studio")
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
             .connect_timeout(CONNECT_WITHIN)
@@ -464,7 +464,7 @@ fn renew(tokens: &Tokens) -> Result<Option<Tokens>, Fail> {
 /// file is dropped. In the user's temporary folder, which the installed app
 /// and the portable one share as they do the store of credentials.
 fn alone() -> Option<File> {
-    let path = std::env::temp_dir().join("kr.hossam.viewer.desktop.feedback.lock");
+    let path = std::env::temp_dir().join("kr.hossam.lecturestudio.desktop.feedback.lock");
     let file = File::options()
         .create(true)
         .truncate(false)

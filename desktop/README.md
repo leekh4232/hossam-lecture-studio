@@ -1,6 +1,6 @@
-# Hossam Viewer for Desktop
+# Hossam Lecture Studio
 
-![Hossam Viewer for Desktop: 판서·녹화·방송까지 하는 수업용 문서 뷰어](docs/readme/hero.svg)
+![Hossam Lecture Studio: 판서·녹화·방송까지 하는 수업용 문서 뷰어](docs/readme/hero.svg)
 
 - PDF, md, ipynb, html, Slidev md를 열어 펜으로 판서하고, 화면을 녹화하고, 같은 네트워크의 브라우저로 방송하는 Windows·macOS 프로그램
 - 크롬 확장 [Hossam PDF Viewer](https://github.com/leekh4232/hossam-pdf-viewer)를 PC 프로그램으로 옮기고 [Hossam MD Viewer](https://github.com/leekh4232/hossam-md-viewer)의 md 화면과 테마를 더함
@@ -36,7 +36,7 @@
 
 ## 화면 방송
 
-![화면 방송 흐름: Hossam Viewer for Desktop에서 같은 네트워크를 거쳐 시청자 브라우저로](docs/readme/broadcast.svg)
+![화면 방송 흐름: Hossam Lecture Studio에서 같은 네트워크를 거쳐 시청자 브라우저로](docs/readme/broadcast.svg)
 
 - 화질은 1080p 30fps(권장, 기본값), 1080p 15fps, 720p 30fps, 720p 15fps 가운데 고름. 고른 화질은 다음 방송에서 처음 골라짐
 - 같은 네트워크(서브넷)의 기기만 들어옴. 입장 코드와 주소는 방송할 때마다 새로 만듦
@@ -46,7 +46,7 @@
 
 ## AI 연결(MCP)
 
-![AI 연결(MCP): 이 컴퓨터의 AI가 로컬 MCP 서버로 Hossam Viewer for Desktop의 문서를 읽음](docs/readme/mcp.svg)
+![AI 연결(MCP): 이 컴퓨터의 AI가 로컬 MCP 서버로 Hossam Lecture Studio의 문서를 읽음](docs/readme/mcp.svg)
 
 - 환경 설정 「AI 연결(MCP)」 스위치나 툴바의 「AI와 대화」 단추로 켬. 기본은 꺼져 있음
 - 「AI와 대화」는 이 컴퓨터의 Claude, Codex, Gemini CLI, GitHub Copilot CLI를 찾아 연결한 채로 엶. Windows에서는 아직 확인하지 않음
@@ -65,7 +65,7 @@
 
 ![지원 환경과 받을 파일: Windows setup.exe와 포터블 zip, macOS dmg](docs/readme/platforms.svg)
 
-- [릴리스](https://github.com/leekh4232/hossam-viewer-for-desktop/releases)에서 받을 파일 셋: macOS `.dmg`, Windows 설치 `setup.exe`, Windows 포터블 `.zip`
+- [릴리스](https://github.com/leekh4232/hossam-lecture-studio/releases)에서 받을 파일 셋: macOS `.dmg`, Windows 설치 `setup.exe`, Windows 포터블 `.zip`
 - 누구나 로그인 없이 무료로 받음
 - Apple 공증과 Windows 코드 서명을 하지 않아 처음 열 때 운영체제 경고가 나옴. 푸는 법은 [`docs/DISTRIBUTION.md`의 「처음 열 때 운영체제 경고」](docs/DISTRIBUTION.md#처음-열-때-운영체제-경고)
 - 0.9.11부터 앱 안 자동 업데이트로 새 판을 받음. 자동 업데이트로 받아 설치하는 과정은 앱으로 확인하지 않음. 0.2.0은 새 판 확인이 되지 않으므로 릴리스에서 받아 새로 설치함

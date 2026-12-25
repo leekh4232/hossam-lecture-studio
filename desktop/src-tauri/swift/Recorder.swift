@@ -293,7 +293,7 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     let context: UnsafeMutableRawPointer?
     let audio: HvAudio
     let event: HvEvent
-    let queue = DispatchQueue(label: "kr.hossam.viewer.record")
+    let queue = DispatchQueue(label: "kr.hossam.lecturestudio.record")
     let clock = CMClockGetHostTimeClock()
 
     let writer: AVAssetWriter
@@ -717,7 +717,7 @@ final class Meter: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     let source: Int32
     let context: UnsafeMutableRawPointer?
     let audio: HvAudio
-    let queue = DispatchQueue(label: "kr.hossam.viewer.meter")
+    let queue = DispatchQueue(label: "kr.hossam.lecturestudio.meter")
     var session: AVCaptureSession?
     var stream: AnyObject?
     var closed = false

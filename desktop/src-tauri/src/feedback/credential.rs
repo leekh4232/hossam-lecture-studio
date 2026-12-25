@@ -5,7 +5,7 @@
 
 /// The app's own name in the store, not shared with the other Hossam apps:
 /// a token renewed by one would end the other's.
-const SERVICE: &str = "kr.hossam.viewer.desktop.feedback";
+const SERVICE: &str = "kr.hossam.lecturestudio.desktop.feedback";
 const ACCOUNT: &str = "github";
 
 /// The store cannot be used, or refused.

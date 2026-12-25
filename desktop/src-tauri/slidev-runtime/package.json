@@ -1,7 +1,7 @@
 {
-  "name": "hossam-viewer-slidev",
+  "name": "hossam-lecture-studio-slidev",
   "private": true,
-  "description": "The Slidev that Hossam Viewer for Desktop installs in its data folder when no Slidev is found (DESIGN 「Slidev 실행 환경」)",
+  "description": "The Slidev that Hossam Lecture Studio installs in its data folder when no Slidev is found (DESIGN 「Slidev 실행 환경」)",
   "dependencies": {
     "@slidev/cli": "53.5.1",
     "@slidev/theme-default": "0.25.0"

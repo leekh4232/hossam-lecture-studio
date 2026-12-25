@@ -1,12 +1,12 @@
 [package]
-name = "hossam-viewer"
-version = "0.9.12"
-description = "Hossam Viewer for Desktop"
+name = "hossam-lecture-studio"
+version = "0.1.0"
+description = "Hossam Lecture Studio"
 license = "AGPL-3.0-or-later"
 edition = "2021"
 
 [lib]
-name = "hossam_viewer_lib"
+name = "hossam_lecture_studio_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
