@@ -4,6 +4,7 @@
 //! the web view (ARCHITECTURE 「모듈 경계」).
 
 mod ai;
+mod awake;
 mod broadcast;
 mod capture;
 mod class;

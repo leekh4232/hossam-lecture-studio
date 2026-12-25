@@ -32,6 +32,7 @@ use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use super::{file_beside, is_packed, unpack, LESSON};
+use crate::awake::Awake;
 use crate::files::Picked;
 use crate::store::Store;
 use crate::{docs, html, mcp, slidev};
@@ -131,33 +132,6 @@ fn may_run(path: &Path, allowed: bool) -> bool {
         all.push(folder.clone());
     }
     all.contains(&folder)
-}
-
-/// Keeps the page that waits for the pictures awake: WebKit puts one out of
-/// sight to sleep after some seconds of nothing, and it would hear of them
-/// only once something else woke it.
-struct Awake(Arc<AtomicBool>);
-
-impl Awake {
-    fn keep(app: &AppHandle) -> Awake {
-        let over = Arc::new(AtomicBool::new(false));
-        let (app, ended) = (app.clone(), over.clone());
-        std::thread::spawn(move || {
-            while !ended.load(Ordering::SeqCst) {
-                if let Some(window) = app.get_webview_window(docs::MAIN) {
-                    let _ = window.eval("0");
-                }
-                std::thread::sleep(Duration::from_secs(1));
-            }
-        });
-        Awake(over)
-    }
-}
-
-impl Drop for Awake {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::SeqCst);
-    }
 }
 
 /// The folder of the lecture at `path` and `document` in it, a .lecture unpacked into `unpacked`.

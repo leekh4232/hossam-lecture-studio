@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Request;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::awake::Awake;
 use crate::docs::MAIN;
 use crate::files::{body, header, replace, Picked};
 use crate::lesson::{LESSON, MOST};
@@ -223,6 +224,8 @@ struct Class {
     ear: Option<Ear>,
     /// Set as the class ends, so its watch ends too.
     over: Arc<AtomicBool>,
+    /// The page hears of a full disk and of its own buttons also behind other windows.
+    _awake: Awake,
 }
 
 /// The class going on, if any.
@@ -357,7 +360,7 @@ pub fn class_begin(
         Ok(())
     };
     if let Err(e) = made() {
-        let _ = std::fs::remove_dir_all(&folder);
+        let _ = remove(&folder);
         return Err(why(e));
     }
     let document = match deck {
@@ -524,6 +527,7 @@ pub fn class_go(
         microphone,
         ear: Some(ear),
         over,
+        _awake: Awake::keep(&app),
     });
     crate::menu::refresh(&app);
     Ok(())
@@ -725,10 +729,11 @@ pub fn class_finish(
     let folder = left_in(store.root())
         .filter(|_| !on(&app))
         .ok_or("no class left")?;
+    let _awake = Awake::keep(&app);
     let made = finish(&folder, &lesson, &cuts)
         .map_err(|e| format!("강의로 마무리하지 못했습니다: {e}\n\n{}", folder.display()))?;
     let _ = std::fs::remove_file(store.root().join(LEFT));
-    let _ = std::fs::remove_dir_all(folder.join(PARTS));
+    let _ = remove(&folder.join(PARTS));
     let made = crate::files::real(&made);
     picked.allow(&made);
     Ok(made)
@@ -764,7 +769,21 @@ pub fn class_drop(folder: PathBuf, app: AppHandle, store: State<Store>) -> Resul
         return Err("not a class that did not start".into());
     }
     let _ = std::fs::remove_file(store.root().join(LEFT));
-    std::fs::remove_dir_all(folder).map_err(|e| e.to_string())
+    remove(&folder).map_err(|e| e.to_string())
+}
+
+/// Removes a folder made here, one file after another: `remove_dir_all` fails
+/// on a 문서 folder that Windows has from another computer.
+fn remove(folder: &Path) -> io::Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            remove(&entry.path())?;
+        } else {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    std::fs::remove_dir(folder)
 }
 
 /// The header of a WAV of `length` bytes: 16-bit mono at 48 kHz.
@@ -914,7 +933,8 @@ mod tests {
             (700 * 48, 300, 999)
         );
         assert!(folder.join(PARTS).join(SOUND).exists());
-        std::fs::remove_dir_all(folder).unwrap();
+        remove(&folder).unwrap();
+        assert!(!folder.exists());
     }
 
     #[test]
