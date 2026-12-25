@@ -43,3 +43,5 @@ html{overflow:hidden}
 .hv-class .level{width:48px;height:6px;border-radius:3px;background:var(--fill);overflow:hidden}
 .hv-class .level u{display:block;width:0;height:100%;background:var(--green);transition:width .2s linear}
 .hv-rec-pick select{max-width:100%}
+/* the start of a class says more than a line or two */
+.sheet.hv-rec-pick:has(select) p{text-align:left}
