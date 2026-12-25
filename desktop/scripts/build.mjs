@@ -57,9 +57,7 @@ for (const [page, script, from] of [['viewer', 'md', 'viewer'], ['options', 'md-
   const html = await readFile(`${md}/${from}.html`, 'utf8');
   const moved = html.replace(`src="${from}.js"`, `src="../${script}.js"`);
   if (moved === html) throw new Error(`${md}/${from}.html has no script ${from}.js to replace`);
-  // a lecture goes nowhere, and the app's own rule lets a frame go to this computer's servers
-  const alone = page === 'lesson' ? moved.replace('<head>', `<head>\n<meta http-equiv="Content-Security-Policy" content="frame-src 'none'" />`) : moved;
-  await writeFile(`${out}/md/${page}.html`, named(alone));
+  await writeFile(`${out}/md/${page}.html`, named(moved));
 }
 await cp(`${md}/../LICENSE`, `${out}/md/LICENSE.txt`);
 await cp(`${md}/THIRD_PARTY_NOTICES.md`, `${out}/md/THIRD_PARTY_NOTICES.md`);
