@@ -333,37 +333,7 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
         writer.shouldOptimizeForNetworkUse = true
         writer.movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 1_000)
 
-        // a key frame every two seconds: a lecture's screen changes little,
-        // and a key frame of it costs as much as many frames that follow it
-        let keyEvery = Int(config.fps) * 2
-        var compression: [String: Any] = [
-            AVVideoAverageBitRateKey: config.videoBitrate,
-            AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-            AVVideoH264EntropyModeKey: AVVideoH264EntropyModeCABAC,
-            AVVideoMaxKeyFrameIntervalKey: keyEvery,
-            AVVideoMaxKeyFrameIntervalDurationKey: Double(keyEvery) / Double(config.fps),
-            AVVideoAllowFrameReorderingKey: true,
-            AVVideoExpectedSourceFrameRateKey: config.fps,
-            kVTCompressionPropertyKey_AllowOpenGOP as String: false,
-        ]
-        func video(_ compression: [String: Any]) -> [String: Any] {
-            [
-                AVVideoCodecKey: AVVideoCodecType.h264,
-                AVVideoWidthKey: config.width,
-                AVVideoHeightKey: config.height,
-                AVVideoColorPropertiesKey: [
-                    AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-                    AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
-                    AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
-                ],
-                AVVideoCompressionPropertiesKey: compression,
-            ]
-        }
-        // a system that does not take closed GOPs as asked keeps VideoToolbox's own
-        if !writer.canApply(outputSettings: video(compression), forMediaType: .video) {
-            compression.removeValue(forKey: kVTCompressionPropertyKey_AllowOpenGOP as String)
-        }
-        videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: video(compression))
+        videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings(writer, config.width, config.height, config.fps, config.videoBitrate))
         videoIn.expectsMediaDataInRealTime = true
         adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoIn, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
@@ -371,14 +341,7 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
             kCVPixelBufferHeightKey as String: config.height,
         ])
 
-        // AAC-LC, 48 kHz stereo (quality.rs AUDIO_BITRATE)
-        let sound: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: RATE,
-            AVNumberOfChannelsKey: 2,
-            AVEncoderBitRateKey: config.audioBitrate,
-        ]
-        audioIn = AVAssetWriterInput(mediaType: .audio, outputSettings: sound)
+        audioIn = AVAssetWriterInput(mediaType: .audio, outputSettings: soundSettings(config.audioBitrate))
         audioIn.expectsMediaDataInRealTime = true
         guard writer.canAdd(videoIn), writer.canAdd(audioIn) else {
             throw NSError(domain: "hv", code: 4, userInfo: [NSLocalizedDescriptionKey: "녹화 파일을 만들 수 없습니다"])
@@ -386,12 +349,7 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
         writer.add(videoIn)
         writer.add(audioIn)
 
-        var asbd = AudioStreamBasicDescription(
-            mSampleRate: Float64(RATE), mFormatID: kAudioFormatLinearPCM,
-            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
-            mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8,
-            mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
-        CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &audioFormat)
+        audioFormat = mixFormat()
         super.init()
     }
 
@@ -496,12 +454,7 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     /// Mixed sound back from the app, stereo interleaved, from frame `pos`.
     func write(_ samples: UnsafePointer<Float>, _ frames: Int, _ pos: Int64) {
         guard started, failed == nil, frames > 0, let audioFormat, audioIn.isReadyForMoreMediaData else { return }
-        let bytes = frames * 8
-        var block: CMBlockBuffer?
-        guard CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: bytes, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block) == noErr, let block,
-              CMBlockBufferReplaceDataBytes(with: samples, blockBuffer: block, offsetIntoDestination: 0, dataLength: bytes) == noErr else { return }
-        var sample: CMSampleBuffer?
-        guard CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: audioFormat, sampleCount: frames, presentationTimeStamp: CMTime(value: pos, timescale: RATE), packetDescriptions: nil, sampleBufferOut: &sample) == noErr, let sample else { return }
+        guard let sample = mixSample(samples, frames, pos, audioFormat) else { return }
         if !audioIn.append(sample) { fail(writer.error?.localizedDescription ?? "소리를 쓰지 못했습니다", input: "audio") }
     }
 

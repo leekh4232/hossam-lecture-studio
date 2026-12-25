@@ -24,7 +24,7 @@ pub const MAIN: &str = "main";
 
 /// A tab as the shell reports it: its number, the name of the document it
 /// shows, none for a tab that shows none, and which viewer shows it (`pdf`,
-/// also for the first screen, `md`, `html` or `slidev`).
+/// also for the first screen, `md`, `html`, `slidev` or `lesson`).
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Tab {
     pub id: u32,
@@ -76,7 +76,7 @@ fn title(name: Option<&str>) -> String {
 }
 
 /// The kinds of document the app opens, by their extensions (DESIGN 「범위」).
-pub const KINDS: [&str; 6] = ["pdf", "md", "markdown", "ipynb", "html", "htm"];
+pub const KINDS: [&str; 7] = ["pdf", "md", "markdown", "ipynb", "html", "htm", "lecture"];
 
 /// The documents on a command line, as given to this run or to a second
 /// one, whose paths may be relative to `cwd`; on Windows a file opened from
@@ -89,13 +89,14 @@ pub fn documents_in(args: impl IntoIterator<Item = String>, cwd: &Path) -> Vec<P
         .collect()
 }
 
-/// Whether the app opens the file at `path`, by its kind.
+/// Whether the app opens the file at `path`, by its kind; a lecture's folder and its lesson.json too.
 fn is_document(path: &Path) -> bool {
-    path.is_file()
-        && path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| KINDS.contains(&ext.to_ascii_lowercase().as_str()))
+    crate::lesson::of(path).is_some()
+        || path.is_file()
+            && path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| KINDS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 
 /// The window's size and place as 창 크기·자리 기억 keeps them: its place in
@@ -210,6 +211,10 @@ pub fn new_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let mut builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .title(APP)
         .inner_size(SIZE.0, SIZE.1);
+    #[cfg(feature = "test-driver")]
+    if crate::test_driver::hidden() {
+        builder = builder.visible(false).focused(false);
+    }
     let place = place_to_make(app);
     if let Some((place, scale)) = place {
         builder = builder
@@ -255,6 +260,10 @@ pub fn new_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 }
 
 pub fn to_front(window: &WebviewWindow) {
+    #[cfg(feature = "test-driver")]
+    if crate::test_driver::hidden() {
+        return;
+    }
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
@@ -286,7 +295,7 @@ fn show(app: &AppHandle) {
 /// Puts the document at `path`, which the user picked, in the line of documents
 /// for the shell to open (DESIGN 「열기」, 「창과 탭」).
 fn queue(app: &AppHandle, path: PathBuf) -> Result<(), String> {
-    let path = crate::files::real(&path);
+    let path = crate::files::real(&crate::lesson::of(&path).unwrap_or(path));
     app.state::<Picked>().allow(&path);
     app.state::<Tabs>()
         .openings

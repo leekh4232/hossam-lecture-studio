@@ -81,10 +81,11 @@ export function handleOf(path: string): FileSystemFileHandle {
 
 /** The kinds of document the app opens (DESIGN 「범위」), as the open dialog lists them. */
 export const DOC_FILTERS = [
-  { name: '문서', extensions: ['pdf', 'md', 'markdown', 'ipynb', 'html', 'htm'] },
+  { name: '문서', extensions: ['pdf', 'md', 'markdown', 'ipynb', 'html', 'htm', 'lecture'] },
   { name: 'PDF', extensions: ['pdf'] },
   { name: 'Markdown · Notebook', extensions: ['md', 'markdown', 'ipynb'] },
   { name: 'HTML', extensions: ['html', 'htm'] },
+  { name: '강의 파일(.lecture, lesson.json)', extensions: ['lecture', 'json'] },
 ];
 /** The 「파일 열기」 of the PDF viewer opens every kind (upstream main.ts pickFile). */
 window.hvDocTypes = DOC_FILTERS.map(({ name, extensions }) => ({ description: name, accept: { 'application/octet-stream': extensions.map((ext) => `.${ext}`) } }));

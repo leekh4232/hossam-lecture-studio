@@ -14,6 +14,7 @@ mod feedback;
 mod files;
 mod fonts;
 mod html;
+mod lesson;
 mod mcp;
 mod menu;
 mod ocr;
@@ -140,6 +141,14 @@ macro_rules! commands {
             record::rec_meter,
             record::rec_meter_stop,
             record::rec_levels,
+            lesson::lesson_read,
+            lesson::lesson_folder,
+            lesson::lesson_make_begin,
+            lesson::lesson_make_sound,
+            lesson::lesson_make_picture,
+            lesson::lesson_make_again,
+            lesson::lesson_make_end,
+            lesson::lesson_make_cancel,
             broadcast::broadcast_status,
             broadcast::broadcast_choices,
             broadcast::broadcast_preview,
@@ -185,9 +194,14 @@ pub fn run() {
         .manage(slidev::Servers::default())
         .manage(mcp::Mcp::default())
         .manage(record::Recorder::default())
+        .manage(lesson::Maker::default())
         .manage(broadcast::Broadcaster::default())
         .register_uri_scheme_protocol(html::SCHEME, html::serve)
         .setup(|app| {
+            #[cfg(all(feature = "test-driver", target_os = "macos"))]
+            if test_driver::hidden() {
+                app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
+            }
             let store = store::init(app)?;
             app.manage(feedback::Feedback::new(
                 store.root().into(),
@@ -259,6 +273,7 @@ pub fn run() {
                 // the viewers told the broadcast ended; a recording going on ends with its file whole
                 broadcast::end_on_exit(app);
                 record::end_on_exit(app);
+                lesson::cancel_on_exit(app);
                 slidev::stop_all(app);
                 update::put_in(app);
             }

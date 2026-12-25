@@ -16,7 +16,7 @@ pub(crate) mod mac;
 #[cfg(target_os = "macos")]
 use mac as engine;
 #[cfg(windows)]
-mod win;
+pub(crate) mod win;
 #[cfg(windows)]
 use win as engine;
 
@@ -33,7 +33,7 @@ use mixer::{Mixer, Sound};
 use quality::{Computer, Quality, Recommended};
 
 /// Space a recording leaves on its disk: below it the recording ends, kept.
-const DISK_LEFT: u64 = 500 * 1024 * 1024;
+pub const DISK_LEFT: u64 = 500 * 1024 * 1024;
 /// How often the disk is looked at.
 const DISK_EVERY: Duration = Duration::from_secs(2);
 /// How long after `go` a picture may still show the count down, which the page
@@ -109,6 +109,7 @@ pub struct Options {
 }
 
 /// What a capture is given to start.
+#[cfg_attr(windows, derive(Default))]
 pub struct Config {
     pub path: PathBuf,
     pub scope: String,
@@ -293,7 +294,7 @@ pub async fn rec_info(app: AppHandle, window: WebviewWindow) -> Info {
     }
 }
 
-fn default_folder(app: &AppHandle) -> PathBuf {
+pub fn default_folder(app: &AppHandle) -> PathBuf {
     app.path()
         .video_dir()
         .or_else(|_| app.path().home_dir())
@@ -345,7 +346,7 @@ pub async fn rec_start(
     if free_space(&folder).is_some_and(|free| free < DISK_LEFT * 2) {
         return Err("저장 폴더의 디스크 공간이 1GB보다 적어 녹화할 수 없습니다".into());
     }
-    let path = unused(&folder, &options.name);
+    let path = unused(&folder, &options.name, &[]);
     let synthetic = cfg!(feature = "test-driver") && options.synthetic;
     // the synthetic recording takes the window's size, without asking the system what is on screen
     let (source_w, source_h) = if synthetic {
@@ -597,11 +598,12 @@ pub fn rec_levels(app: AppHandle) -> Levels {
     }
 }
 
-/// `name`.mp4 in `folder`, with (2), (3) … when it is taken (counted in record.ts `AFTER_NAME`).
-fn unused(folder: &Path, name: &str) -> PathBuf {
+/// `name`.mp4 in `folder`, with (2), (3) … when it is taken, or the same name
+/// with one of `beside`'s extensions is (counted in record.ts `AFTER_NAME`).
+pub fn unused(folder: &Path, name: &str, beside: &[&str]) -> PathBuf {
     let mut path = folder.join(format!("{name}.mp4"));
     let mut n = 2;
-    while path.exists() {
+    while path.exists() || beside.iter().any(|ext| path.with_extension(ext).exists()) {
         path = folder.join(format!("{name} ({n}).mp4"));
         n += 1;
     }
@@ -626,7 +628,7 @@ fn watch_disk(app: AppHandle, folder: PathBuf, over: Arc<AtomicBool>) {
 
 /// Bytes free on the disk of `folder`.
 #[cfg(unix)]
-fn free_space(folder: &Path) -> Option<u64> {
+pub fn free_space(folder: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
     let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -635,7 +637,7 @@ fn free_space(folder: &Path) -> Option<u64> {
 }
 
 #[cfg(windows)]
-fn free_space(folder: &Path) -> Option<u64> {
+pub fn free_space(folder: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;

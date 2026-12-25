@@ -1,0 +1,254 @@
+// Lecture files (docs/LESSON.md) as the window's page has them: the video of
+// one made, one at a time, whichever tab is shown or closed meanwhile, and
+// what the app's MCP asks of them (mcp.ts). The frames are drawn here as the
+// player draws them (src/lesson/picture.ts) and handed to the system's encoder
+// with the sound (src-tauri/src/lesson/); nothing of the screen is captured.
+//
+// Nothing here waits by a timer: the web view slows those of a window out of
+// sight to one in half a second and more, and not the answers of the app.
+import { invoke } from '@tauri-apps/api/core';
+import { message } from '@tauri-apps/plugin-dialog';
+import { captionsOf, faultLine, sceneAt, srtOf } from '../lesson/lesson.ts';
+import { Opened, RATE } from '../lesson/load.ts';
+import { Picture } from '../lesson/picture.ts';
+import { fitting } from './record.ts';
+
+const APP = 'Hossam Lecture Studio';
+
+/** The video being made or made last, as lesson_status tells it. */
+type Status = {
+  state: 'idle' | 'making' | 'done' | 'failed' | 'cancelled';
+  title?: string;
+  total_ms?: number;
+  /** From 0 to 1. */
+  progress?: number;
+  scene?: string;
+  scenes_left?: number;
+  video?: string;
+  subtitles?: string | null;
+  error?: string;
+  took_ms?: number;
+};
+let status: Status = { state: 'idle' };
+/** Whether one is being made, from its check on. */
+let busy = false;
+let cancelled = false;
+
+export const makingLesson = () => busy;
+
+/** What is wrong with a lecture, as an error, or for none nothing. */
+function refuse({ errors }: Opened): void {
+  if (errors.length) throw new Error(`강의 파일에 오류가 ${errors.length}건 있습니다. 모두 고친 뒤 다시 하세요.\n${errors.map(faultLine).join('\n')}`);
+}
+
+/** The sound from sample `from` to `to` of the whole, stereo interleaved. */
+async function soundOf(opened: Opened, from: number, to: number): Promise<Float32Array<ArrayBuffer>> {
+  const mixed = new Float32Array((to - from) * 2);
+  for (const [i, { voice, voice_ms }] of opened.times.entries()) {
+    const start = Math.round((voice * RATE) / 1000);
+    if (start >= to || start + (voice_ms * RATE) / 1000 <= from) continue;
+    const sound = await opened.voice(i);
+    if (!sound) continue;
+    const [first, last] = [Math.max(from, start), Math.min(to, start + sound.length)];
+    for (const side of [0, 1]) {
+      const samples = sound.getChannelData(Math.min(side, sound.numberOfChannels - 1));
+      for (let at = first; at < last; at++) mixed[(at - from) * 2 + side] = samples[at - start];
+    }
+  }
+  return mixed;
+}
+
+/** Draws every frame of `opened` and hands them over with the sound, half a second at a time. */
+async function write(opened: Opened, captions: boolean): Promise<{ video: string; subtitles: string | null }> {
+  const { video, title } = opened.lesson!;
+  const { width, height, fps } = video;
+  const { frames, times } = opened;
+  const name = fitting('', title, await invoke<string>('lesson_folder')) || APP;
+  const picture = new Picture(opened, captions);
+  const canvas = Object.assign(document.createElement('canvas'), { width, height });
+  // its pixels are read at every change
+  const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!;
+  const sampleAt = (frame: number) => Math.round((frame * RATE) / fps);
+
+  await invoke('lesson_make_begin', { name, width, height, fps });
+  let last = '';
+  let same = 0;
+  const repeat = async () => {
+    if (same) await invoke('lesson_make_again', { times: same });
+    same = 0;
+  };
+  const piece = Math.ceil(fps / 2);
+  for (let first = 0; first < frames; first += piece) {
+    const next = Math.min(frames, first + piece);
+    await invoke('lesson_make_sound', (await soundOf(opened, sampleAt(first), sampleAt(next))).buffer);
+    for (let frame = first; frame < next; frame++) {
+      if (cancelled) throw new Error('취소했습니다');
+      const t = (frame * 1000) / fps;
+      const key = picture.keyAt(t);
+      if (key === last) {
+        same++;
+        continue;
+      }
+      await repeat();
+      await picture.ready(t);
+      picture.draw(context, t);
+      await invoke('lesson_make_picture', context.getImageData(0, 0, width, height).data.buffer);
+      last = key;
+    }
+    await repeat();
+    const at = sceneAt(times, (next * 1000) / fps);
+    tell({ progress: next / frames, scene: times[at].scene.id, scenes_left: times.length - 1 - at });
+  }
+  const srt = srtOf(captionsOf(times));
+  return invoke('lesson_make_end', { srt: srt || null });
+}
+
+/** Makes the video of `opened`, which it lets go of at the end. */
+async function make(opened: Opened, captions: boolean): Promise<void> {
+  const began = performance.now();
+  status = { state: 'making', title: opened.lesson!.title, total_ms: Math.round(opened.total), progress: 0, scene: opened.times[0].scene.id, scenes_left: opened.times.length - 1 };
+  tell({});
+  try {
+    const made = await write(opened, captions);
+    tell({ state: 'done', progress: 1, ...made });
+  } catch (error) {
+    await invoke('lesson_make_cancel');
+    tell(cancelled ? { state: 'cancelled' } : { state: 'failed', error: error instanceof Error ? error.message : String(error) });
+  } finally {
+    opened.close();
+    busy = false;
+    tell({ took_ms: Math.round(performance.now() - began) });
+  }
+}
+
+/** Checks the lecture at `path` and starts its video, which goes on by itself; throws with what is wrong with it. */
+async function begin(path: string, captions: boolean): Promise<Opened> {
+  if (busy) throw new Error('이미 영상을 만들고 있습니다. 끝나거나 취소한 뒤 다시 하세요');
+  busy = true;
+  cancelled = false;
+  let opened: Opened | undefined;
+  try {
+    opened = await Opened.at(path);
+    refuse(opened);
+  } catch (error) {
+    opened?.close();
+    busy = false;
+    throw error;
+  }
+  void make(opened, captions);
+  return opened;
+}
+
+export function cancelLesson(): void {
+  cancelled = true;
+}
+
+/** 「영상 만들기」 of the player: asks whether the subtitles go in the picture, and starts. */
+export async function makeLesson(path: string): Promise<void> {
+  const captions = await askHow();
+  if (captions === null) return;
+  await begin(path, captions).catch((error) => message(String(error instanceof Error ? error.message : error), { title: '영상 만들기', kind: 'error' }));
+}
+
+async function askHow(): Promise<boolean | null> {
+  const folder = await invoke<string>('lesson_folder');
+  const dialog = Object.assign(document.createElement('dialog'), { className: 'sheet center hv-pick' });
+  dialog.innerHTML = `
+    <h3>영상 만들기</h3>
+    <p></p>
+    <label class="hv-choice"><input type="checkbox"> 자막을 영상 안에 넣기<small>끄면 같은 이름의 SRT 파일로만 저장</small></label>
+    <div class="acts"><button type="button" class="btn main" value="start">만들기</button><button type="button" class="btn" value="cancel">취소</button></div>`;
+  dialog.querySelector('p')!.textContent = `저장 폴더: ${folder}`;
+  document.body.append(dialog);
+  return new Promise((resolve) => {
+    const done = (captions: boolean | null) => {
+      dialog.close();
+      dialog.remove();
+      resolve(captions);
+    };
+    dialog.addEventListener('cancel', () => done(null));
+    dialog.querySelector('[value=cancel]')!.addEventListener('click', () => done(null));
+    dialog.querySelector('[value=start]')!.addEventListener('click', () => done(dialog.querySelector('input')!.checked));
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>('[value=start]')!.focus();
+  });
+}
+
+// ---------- how far it is ----------
+
+const panel = Object.assign(document.createElement('div'), { className: 'hv-making', hidden: true });
+panel.setAttribute('role', 'status');
+panel.innerHTML = '<b></b><span></span><progress max="1"></progress><div class="acts"><button type="button" class="btn" value="show">폴더에서 보기</button><button type="button" class="btn" value="end"></button></div>';
+document.body.append(panel);
+const [head, text, bar, reveal, end] = ['b', 'span', 'progress', '[value=show]', '[value=end]'].map((each) => panel.querySelector(each)!) as [HTMLElement, HTMLElement, HTMLProgressElement, HTMLButtonElement, HTMLButtonElement];
+reveal.addEventListener('click', () => void invoke('rec_reveal', { path: status.video }));
+end.addEventListener('click', () => (status.state === 'making' ? cancelLesson() : (panel.hidden = true)));
+
+const HEADS = { idle: '', making: '영상 만드는 중', done: '영상을 저장했습니다', failed: '영상을 만들지 못했습니다', cancelled: '영상 만들기를 취소했습니다' };
+
+/** Keeps how far the video is, and shows it over the tabs. */
+function tell(more: Partial<Status>): void {
+  status = { ...status, ...more };
+  const { state, title, progress = 0, scenes_left, video, error } = status;
+  const making = state === 'making';
+  panel.hidden = false;
+  head.textContent = HEADS[state];
+  text.textContent = making ? `${title} · ${Math.floor(progress * 100)}% · 남은 장면 ${scenes_left}개` : (video ?? error ?? title ?? '');
+  bar.hidden = !making;
+  bar.value = progress;
+  reveal.hidden = state !== 'done';
+  end.textContent = making ? '취소' : '닫기';
+}
+
+// ---------- what the app's MCP asks ----------
+
+/** A lecture as the player in a tab has it (src/lesson/entry.ts). */
+type Playing = NonNullable<Window['hvLesson']>;
+export type LessonAsk = { ask: 'lesson'; what: 'check' | 'play' | 'stop' | 'make' | 'status'; path?: string; scene?: string | number | null; captions?: boolean | null; making?: boolean | null };
+
+function summaryOf(opened: Opened): Record<string, unknown> {
+  const { lesson, times, total, errors, warnings, path } = opened;
+  const whole = (ms: number) => Math.round(ms);
+  return {
+    ok: !errors.length,
+    path,
+    title: lesson?.title,
+    total_ms: whole(total),
+    errors,
+    warnings,
+    scenes: times.map(({ scene, start, length, voice, voice_ms }) => ({ id: scene.id, page: scene.page, start_ms: whole(start), voice_ms: whole(voice), voice_length_ms: whole(voice_ms), length_ms: whole(length) })),
+  };
+}
+
+/** Which scene `asked` is, by its id or its number from 1; the first for none. */
+function sceneOf({ times }: Opened, asked: string | number | null | undefined): number {
+  if (asked === undefined || asked === null) return 0;
+  const at = times.findIndex(({ scene }, i) => scene.id === asked || i + 1 === asked);
+  if (at < 0) throw new Error(`장면 「${asked}」이(가) 없습니다. 장면: ${times.map(({ scene }) => scene.id).join(', ')}`);
+  return at;
+}
+
+/** Answers the app's MCP: `show` opens the lecture at a path in a tab, anew, and `all` are the players there are. */
+export async function answerLesson({ what, path, scene, captions, making }: LessonAsk, show: (path: string) => Promise<Playing>, all: () => Playing[]): Promise<unknown> {
+  if (what === 'status') return { ...status, busy };
+  if (what === 'stop') {
+    const stopped = all().flatMap((each) => each.pause() ?? []);
+    if (making && busy) cancelLesson();
+    return { stopped, ...(making ? { cancelled: busy } : {}) };
+  }
+  if (what === 'make') {
+    const opened = await begin(path!, captions === true);
+    return { making: true, ...summaryOf(opened), note: 'lesson_status로 진행률과 끝난 파일의 경로를 봅니다' };
+  }
+  if (what === 'check') {
+    const opened = await Opened.at(path!);
+    opened.close();
+    return summaryOf(opened);
+  }
+  const playing = await show(path!);
+  const opened = await playing.opened;
+  refuse(opened);
+  const at = sceneOf(opened, scene);
+  playing.play(at, captions ?? undefined);
+  return { playing: true, scene: opened.times[at].scene.id, at_ms: Math.round(opened.times[at].start), total_ms: Math.round(opened.total), warnings: opened.warnings };
+}

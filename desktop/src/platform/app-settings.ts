@@ -1,7 +1,7 @@
 // The app's own settings (설정 「화면 모양」, 「창과 탭」, 「녹화」), kept by the app as
 // `app` with their defaults: the window's page reads look, toolsFolded, tabs,
 // maxTabs, the Markdown seen as Slidev slides and the recording's, the app
-// rememberWindow, recentCount and mcpDraw (src-tauri).
+// rememberWindow, recentCount, mcpDraw and mcpLesson (src-tauri).
 import { invoke } from '@tauri-apps/api/core';
 
 /**
@@ -45,7 +45,7 @@ export const RECORD_DEFAULTS: RecordSettings = {
 export const LOOKS = ['line', 'stage', 'case'] as const;
 export type Look = (typeof LOOKS)[number];
 
-export const APP_DEFAULTS = { look: 'line' as Look, toolsFolded: false, tabs: true, maxTabs: 5, rememberWindow: true, recentCount: 20, slidevDocs: [] as unknown[], mcpDraw: false, record: RECORD_DEFAULTS };
+export const APP_DEFAULTS = { look: 'line' as Look, toolsFolded: false, tabs: true, maxTabs: 5, rememberWindow: true, recentCount: 20, slidevDocs: [] as unknown[], mcpDraw: false, mcpLesson: false, record: RECORD_DEFAULTS };
 export type AppSettings = typeof APP_DEFAULTS;
 
 export async function readApp(): Promise<AppSettings> {

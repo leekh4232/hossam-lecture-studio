@@ -118,7 +118,7 @@ pub fn replace(
 /// Renames `from` to `to`. Windows refuses while another program (a virus
 /// scanner, the search indexer, a cloud folder's sync) still has a file just
 /// closed open: there, a few more tries a moment apart.
-fn rename(from: &Path, to: &Path) -> io::Result<()> {
+pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     // ERROR_SHARING_VIOLATION
     const IN_USE: i32 = 32;
     let mut tries = 0;

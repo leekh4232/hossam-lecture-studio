@@ -7,7 +7,10 @@
 //! in them, a picture of the window's web view and the text in the pictures
 //! of the page shown (ocr.rs); one turns the page of the tab shown, as the
 //! user does. Three have the AI draw over it, on the screen only, once
-//! 환경 설정 has that on too (src/ink/drawing.ts). None writes or opens anything.
+//! 환경 설정 has that on too (src/ink/drawing.ts). None of these writes or
+//! opens anything. Those of a lecture file (src/shell/lesson.ts), on by a
+//! switch of their own, open the one at a path the AI gives, read no file out
+//! of its folder and write a video in the folder of the recordings only.
 //!
 //! Streamable HTTP without sessions or streams: each POST to `/mcp` is one
 //! JSON-RPC message and its answer. The same program run with `--mcp-stdio`
@@ -33,6 +36,8 @@ const PORT: u16 = 47615;
 const MOST: usize = 1 << 20;
 /// How long the window's page may take to answer.
 const WAIT: Duration = Duration::from_secs(15);
+/// How long it may take over a lecture file, all of which it checks first.
+const WAIT_LESSON: Duration = Duration::from_secs(120);
 /// What a tool gives of a long text at once, in characters.
 const LIMIT: usize = 20_000;
 /// What 지금 화면 says of the text it read in the pictures.
@@ -40,6 +45,7 @@ const READ_IN_PICTURES: &str = "picture_text는 문서에 그림으로 들어간
 /// What the bridge says when it reaches no server.
 const OFF: &str = "Hossam Lecture Studio가 켜져 있지 않거나 환경 설정의 「AI 연결(MCP)」이 꺼져 있습니다. 앱을 켜고 설정에서 켠 뒤 다시 부르세요.";
 /// What the drawing tools say while 환경 설정 has them off.
+const LESSON_OFF: &str = "강의 파일 도구가 꺼져 있습니다. Hossam Lecture Studio의 환경 설정 「창과 탭」에서 「강의 파일」을 켜야 합니다. 사용자에게 켜 달라고 하세요.";
 const DRAW_OFF: &str = "AI 판서가 꺼져 있어 그리지 않았습니다. Hossam Lecture Studio의 환경 설정 「창과 탭」에서 「AI 판서」를 켜야 합니다. 사용자에게 켜 달라고 하세요.";
 const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -351,6 +357,33 @@ fn tools() -> Value {
     let stop = changing("viewer_draw_stop", "판서 재생 멈추기",
         "재생 중인 판서를 그 자리에서 멈춥니다. 그때까지 그린 것은 남고 아직 그리지 않은 동작은 취소됩니다. 이어서 재생하지는 못하며, 다시 보려면 같은 자료로 viewer_draw를 부릅니다.",
         json!({}));
+    let lecture = json!({ "type": "string", "description": "강의 파일의 전체 경로. 강의 폴더, 그 안의 lesson.json, .lecture 파일 가운데 하나" });
+    let with_path = |mut tool: Value| {
+        tool["inputSchema"]["required"] = json!(["path"]);
+        tool
+    };
+    let lesson_check = with_path(tool("lesson_check", "강의 파일 검사",
+        "강의 파일(문서, 장면별 음성, 판서를 lesson.json으로 묶은 것)을 검사합니다. 찾은 문제를 하나에서 멈추지 않고 모두 장면 id와 함께 errors(고쳐야 함)와 warnings(그대로도 됨)로 돌려주고, 전체 길이와 장면마다의 시작 시각을 알려 줍니다. 화면은 바뀌지 않습니다. 재생이나 영상 만들기 전에 부르고, 파일을 고친 뒤 다시 부릅니다. 지금은 PDF 강의만 됩니다.",
+        json!({ "path": lecture })));
+    let lesson_play = with_path(changing("lesson_play", "강의 재생",
+        "강의 파일을 앱의 탭에 열어 음성, 쪽, 판서를 맞춰 재생하고 바로 답합니다. 소리가 납니다. 이미 열린 강의면 파일을 다시 읽습니다. 오류가 있으면 재생하지 않고 모두 알려 줍니다. 창을 앞으로 가져오지는 않습니다.",
+        json!({
+            "path": lecture,
+            "scene": { "type": ["string", "integer"], "description": "시작할 장면의 id, 또는 1부터 센 번호. 없으면 처음부터" },
+            "captions": { "type": "boolean", "description": "자막을 보일지. 기본은 끔" }
+        })));
+    let lesson_stop = changing("lesson_stop", "강의 멈추기",
+        "재생 중인 강의를 그 자리에서 멈추고, 멈춘 장면과 시각을 돌려줍니다. making이 true면 만들고 있는 영상도 취소하고 만들다 만 파일을 지웁니다.",
+        json!({ "making": { "type": "boolean", "description": "만들고 있는 영상도 취소할지. 기본 false" } }));
+    let lesson_make = with_path(changing("lesson_make", "강의 영상 만들기",
+        "강의 파일을 검사하고 MP4 영상과 SRT 자막 만들기를 시작한 뒤 바로 답합니다. 화면을 녹화하지 않으므로 만드는 동안 창을 가리거나 다른 일을 해도 됩니다. 오류가 있으면 만들지 않고 모두 알려 줍니다. 한 번에 하나만 만들며, 영상은 앱의 녹화 저장 폴더에만 저장하고 같은 이름이 있으면 번호를 붙입니다. 진행률과 끝난 파일의 경로는 lesson_status로 봅니다.",
+        json!({
+            "path": lecture,
+            "captions": { "type": "boolean", "description": "자막을 영상 안에도 넣을지. 기본 false(SRT 파일로만)" }
+        })));
+    let lesson_status = tool("lesson_status", "강의 영상 진행",
+        "만들고 있거나 마지막으로 만든 강의 영상을 돌려줍니다. state는 idle, making, done, failed, cancelled 가운데 하나이고, 진행률(progress, 0~1), 지금 장면, 남은 장면 수, 끝난 영상(video)과 자막(subtitles)의 경로, 실패한 까닭(error)이 있습니다.",
+        json!({}));
     json!([
         tool("viewer_now", "지금 화면",
             "사용자가 지금 보는 쪽이나 이 화면에 대해 물으면 이 도구를 먼저 부릅니다. 보이는 탭의 파일 정보(이름, 경로, 형식), 지금 쪽(슬라이드) 번호와 전체 쪽 수, 화면에 보이는 부분의 글, 선택한 글을 한 번에 돌려줍니다. 화면에 보이는 그림 속 글자(코드 화면 그림 등)는 운영체제 글자 인식으로 읽어 picture_text로 함께 줍니다. picture가 true면 판서까지 보이는 화면 그림(PNG)도 줍니다.",
@@ -372,6 +405,11 @@ fn tools() -> Value {
         draw,
         erase,
         stop,
+        lesson_check,
+        lesson_play,
+        lesson_stop,
+        lesson_make,
+        lesson_status,
     ])
 }
 
@@ -424,10 +462,39 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Value {
                 json!({ "ask": "erase", "ids": args.get("ids") }),
             )?)),
             "viewer_draw_stop" => Ok(done(ask(app, json!({ "ask": "stop" }))?)),
+            "lesson_check" | "lesson_play" | "lesson_stop" | "lesson_make" | "lesson_status" => {
+                lesson(app, &name["lesson_".len()..], args)
+            }
             _ => Err(format!("모르는 도구: {name}")),
         }
     };
     run().unwrap_or_else(|message| failed(&message))
+}
+
+/// Has the window's page do `what` of a lecture file (src/shell/lesson.ts), once
+/// 환경 설정 lets it: the AI names the file, which the page may then read.
+fn lesson(app: &AppHandle, what: &str, args: &Value) -> Result<Value, String> {
+    if app.state::<Store>().app("mcpLesson") != Some(true.into()) {
+        return Err(LESSON_OFF.into());
+    }
+    let mut question = Value::Object(args.as_object().cloned().unwrap_or_default());
+    question["ask"] = "lesson".into();
+    question["what"] = what.into();
+    if matches!(what, "check" | "play" | "make") {
+        let path = args["path"]
+            .as_str()
+            .ok_or("path에 강의 파일의 전체 경로를 적으세요")?;
+        let lecture = std::path::Path::new(path);
+        let lecture = lecture
+            .is_absolute()
+            .then(|| crate::lesson::of(lecture))
+            .flatten()
+            .ok_or_else(|| format!("강의 파일이 없습니다: {path}\nlesson.json이 든 폴더, lesson.json, .lecture 파일 가운데 하나의 전체 경로를 적으세요"))?;
+        let lecture = crate::files::real(&lecture);
+        app.state::<crate::files::Picked>().allow(&lecture);
+        question["path"] = lecture.display().to_string().into();
+    }
+    ask_within(app, question, WAIT_LESSON).map(done)
 }
 
 fn picture(app: &AppHandle, now: &Value) -> Result<Value, String> {
@@ -526,6 +593,10 @@ fn read(app: &AppHandle, args: &Value) -> Result<Value, String> {
 
 /// Asks the window's page about its tabs (src/shell/mcp.ts), which answers by mcp_answer.
 fn ask(app: &AppHandle, question: Value) -> Result<Value, String> {
+    ask_within(app, question, WAIT)
+}
+
+fn ask_within(app: &AppHandle, question: Value, wait: Duration) -> Result<Value, String> {
     let mcp = app.state::<Mcp>();
     let id = mcp.next.fetch_add(1, Ordering::SeqCst);
     let (sent, got) = mpsc::channel();
@@ -533,7 +604,7 @@ fn ask(app: &AppHandle, question: Value) -> Result<Value, String> {
     let mut question = question;
     question["id"] = id.into();
     let asked = app.emit_to(MAIN, "mcp-ask", question);
-    let answer = asked.ok().and_then(|_| got.recv_timeout(WAIT).ok());
+    let answer = asked.ok().and_then(|_| got.recv_timeout(wait).ok());
     mcp.asks.lock().unwrap().remove(&id);
     let answer = answer.ok_or("앱 창이 답하지 않았습니다")?;
     match answer.get("error").and_then(Value::as_str) {
@@ -580,7 +651,7 @@ pub fn bridge(port: Option<u16>) {
 fn post(port: u16, key: &str, body: &str) -> Option<Value> {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(2)).ok()?;
-    let _ = stream.set_read_timeout(Some(WAIT + Duration::from_secs(5)));
+    let _ = stream.set_read_timeout(Some(WAIT_LESSON + Duration::from_secs(5)));
     write!(
         stream,
         "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {key}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -627,12 +698,15 @@ mod tests {
         )
         .unwrap();
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 9);
+        assert_eq!(tools.len(), 14);
         let changing = [
             "viewer_go",
             "viewer_draw",
             "viewer_erase",
             "viewer_draw_stop",
+            "lesson_play",
+            "lesson_stop",
+            "lesson_make",
         ];
         assert!(tools
             .iter()

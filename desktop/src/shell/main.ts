@@ -15,6 +15,7 @@ import { APP_DEFAULTS, keepApp, readApp, type Look } from '../platform/app-setti
 import { fileUrl } from '../md/paths.ts';
 import { handDrop } from '../platform/drop.ts';
 import { talkToAi } from './ai.ts';
+import { cancelLesson, makeLesson, makingLesson } from './lesson.ts';
 import { serveMcp } from './mcp.ts';
 import { castKey, castState, castStop, castToggle, followBroadcast } from './broadcast.ts';
 import { followRecording, readRecordKeys, recordKey, recState, togglePause, toggleRecording } from './record.ts';
@@ -35,7 +36,7 @@ const win = getCurrentWebviewWindow();
  */
 type Tab = {
   id: number;
-  /** What its frame shows: the PDF viewer (also the first screen), the md viewer, an HTML apart or a Slidev deck's slides (src/html/). */
+  /** What its frame shows: the PDF viewer (also the first screen), the md viewer, an HTML apart or a Slidev deck's slides (src/html/), or the player of a lecture file (src/lesson/). */
   view: View;
   frame: HTMLIFrameElement;
   name: string | null;
@@ -50,7 +51,7 @@ type Tab = {
 };
 /** A document the app hands over, by its file. */
 type Opening = { path: string };
-type View = 'pdf' | 'md' | 'html' | 'slidev';
+type View = 'pdf' | 'md' | 'html' | 'slidev' | 'lesson';
 
 const frames = document.getElementById('frames')!;
 const tabs: Tab[] = [];
@@ -85,11 +86,12 @@ async function readSettings(): Promise<void> {
 }
 
 /** The kinds of document the app opens, by their names (DESIGN 「범위」, docs.rs KINDS). */
-const DOCUMENT = /\.(pdf|md|markdown|ipynb|html?)$/i;
+const DOCUMENT = /\.(pdf|md|markdown|ipynb|html?|lecture)$|^lesson\.json$/i;
 
 /** How the document at `path` is shown, by its kind (DESIGN 「범위」), a Markdown as its slides once the user chose so. */
 function viewOfPath(path: string): View {
   if (/\.(md|markdown)$/i.test(path)) return slidevDocs.includes(path) ? 'slidev' : 'md';
+  if (/\.(lecture|json)$/i.test(path)) return 'lesson';
   return /\.ipynb$/i.test(path) ? 'md' : /\.html?$/i.test(path) ? 'html' : 'pdf';
 }
 
@@ -97,6 +99,7 @@ function viewOfPath(path: string): View {
 function pageOf(view: View, path: string, recent: string): string {
   if (view === 'md') return `md/viewer.html?file=${encodeURIComponent(fileUrl(path))}&path=${encodeURIComponent(path)}`;
   if (view === 'html') return `html.html?path=${encodeURIComponent(path)}`;
+  if (view === 'lesson') return `lesson.html?path=${encodeURIComponent(path)}`;
   if (view === 'slidev') return `html.html?slidev=${encodeURIComponent(path)}`;
   return `viewer.html?recent=${encodeURIComponent(recent)}`;
 }
@@ -192,6 +195,8 @@ function add(opening?: Opening): Tab {
 }
 
 function show(tab: Tab): void {
+  // a lecture is not heard from a tab out of sight
+  if (shown && shown !== tab) viewOf(shown)?.hvLesson?.pause();
   shown = tab;
   for (const each of tabs) each.frame.classList.toggle('shown', each === tab);
   focusShown();
@@ -266,7 +271,7 @@ async function openIn(handle: FileSystemFileHandle, batch: Batch): Promise<void>
 
 /** Tells of the files dropped that the app does not open. */
 async function tellUnopened(names: string[]): Promise<void> {
-  await message(`열 수 없는 파일입니다. PDF · md · ipynb · html을 엽니다.\n\n열지 않은 파일: ${names.join(', ')}`, { title: APP, kind: 'info' });
+  await message(`열 수 없는 파일입니다. PDF · md · ipynb · html · 강의 파일(.lecture, lesson.json)을 엽니다.\n\n열지 않은 파일: ${names.join(', ')}`, { title: APP, kind: 'info' });
 }
 
 /** Tells which documents did not open as no more tabs could. */
@@ -320,6 +325,21 @@ const takeAll = (openings: Opening[]) =>
       else await place(baseName(opening.path), (tab) => load(tab, opening), batch);
     }
   });
+/** Shows the lecture file at `path` for the app's MCP, read anew when a tab has it already; its tab, once its player started. */
+async function openLesson(path: string): Promise<Tab> {
+  const showing = tabs.find((tab) => tab.path === path);
+  if (showing) {
+    load(showing, { path });
+    show(showing);
+  } else {
+    if (tabsOn && tabs.length >= maxTabs && !(shown && showsNone(shown))) throw new Error(`탭이 ${maxTabs}개까지 열려 더 열 수 없습니다. 사용자에게 탭을 닫아 달라고 하세요`);
+    await takeAll([{ path }]);
+  }
+  const tab = tabs.find((each) => each.path === path);
+  if (!tab) throw new Error('강의 파일을 열지 않았습니다. 사용자가 열린 문서를 닫지 않았을 수 있습니다');
+  await tab.started;
+  return tab;
+}
 const takeHanded = async () => takeAll(await invoke<Opening[]>('take_openings'));
 
 /** The SHA-256 of `data` in hex, as the app's hash_file gives it. */
@@ -492,6 +512,7 @@ const shell: Shell = {
   castToggle: () => void castToggle(),
   castState,
   castKey,
+  makeLesson: (path) => void makeLesson(path),
   talkToAi: () => void talkToAi(shown?.path ?? null, () => shell.openSettings()),
   async inOtherTab(frame, path) {
     const other = tabs.find((tab) => tab.path === path && viewOf(tab) !== frame);
@@ -564,6 +585,11 @@ void win.onCloseRequested(async (event) => {
     if (!close) return event.preventDefault();
     await castStop();
   }
+  if (makingLesson()) {
+    const close = await ask('강의 영상을 만들고 있습니다. 취소하고 닫을까요?', { title: APP, kind: 'warning', okLabel: '취소하고 닫기', cancelLabel: '계속 만들기' });
+    if (!close) return event.preventDefault();
+    cancelLesson();
+  }
   await Promise.all(letGo.map((each) => each()));
 });
 
@@ -624,6 +650,6 @@ await Promise.all([
 ]);
 // any handed over before this page heard of them
 await takeHanded();
-serveMcp(() => tabs, () => shown);
+serveMcp(() => tabs, () => shown, openLesson);
 await Promise.all([followRecording(() => shown?.name?.replace(DOCUMENT, '') ?? null), followBroadcast()]);
 

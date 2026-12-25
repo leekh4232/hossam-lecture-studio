@@ -6,6 +6,7 @@ import type { RecState } from '../platform/record-state.ts';
 import type { PageView } from '../../upstream/pdf-viewer/src/viewer/pages.ts';
 import type { PdfWorker } from '../../upstream/pdf-viewer/src/viewer/worker-client.ts';
 import type { Script } from '../ink/drawing.ts';
+import type { Opened } from '../lesson/load.ts';
 
 /** What of a key Alt+숫자 is told by. */
 export type TabKey = Pick<KeyboardEvent, 'code' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>;
@@ -57,6 +58,8 @@ export interface Shell {
   castKey(id: string): boolean;
   /** 「AI와 대화」: opens an AI of this computer connected to the app's MCP (src/shell/ai.ts). */
   talkToAi(): void;
+  /** 「영상 만들기」 of the lecture file at `path` (src/shell/lesson.ts). */
+  makeLesson(path: string): void;
   /** The viewer `frame` has started. */
   ready(frame: Window): void;
   /** Shows 환경 설정 over the tabs: the app's, or `page`, as the md viewer's own (md/options.html). */
@@ -122,6 +125,15 @@ declare global {
     hvRead?: Read;
     /** What the AI draws over it (src/shell/mcp.ts). */
     hvDraw?: Draw;
+    /** A lecture file in its tab (src/lesson/entry.ts), as the app's MCP and the window's page play it. */
+    hvLesson?: {
+      /** The lecture once it is checked and shows, or its errors do. */
+      opened: Promise<Opened>;
+      /** Plays from scene `scene` (0 first), with the subtitles on or off when that is said. */
+      play(scene: number, captions?: boolean): void;
+      /** Pauses it; where it was, or null when it was not playing. */
+      pause(): { scene: string; at_ms: number } | null;
+    };
     /** PC판: the PDF viewer's pages and worker, which the AI's drawing takes its places from (upstream main.ts, src/pdf/board.ts). */
     hvPages?: { view: PageView; worker: PdfWorker };
   }

@@ -48,8 +48,7 @@ pub fn to_48k(samples: &[f32], channels: usize, rate: u32) -> Vec<f32> {
 /// The BGRA picture `src` (`width`×`height`, `stride` bytes to a row) as
 /// NV12 of `out_w`×`out_h` (both even), each output pixel the average of what
 /// it covers of the picture, in BT.709's video range as the recording's
-/// colors are (Windows; macOS has VideoToolbox convert).
-#[cfg(any(windows, test))]
+/// colors are (Windows' recording, and a lecture's video on both systems).
 pub fn bgra_to_nv12(
     src: &[u8],
     width: usize,
@@ -143,25 +142,20 @@ pub fn black_nv12(out_w: usize, out_h: usize) -> Vec<u8> {
 /// The weights of a pixel's columns and of its rows, each adding up to these
 /// (6 and 7 bits), so that a color's sum of 8 bits more fits in the 21 bits
 /// it has in `spread`.
-#[cfg(any(windows, test))]
 const COLUMN: u64 = 1 << 6;
-#[cfg(any(windows, test))]
 const ROW: u64 = 1 << 7;
 
 /// The threads a picture is drawn on at most: a 4K one at 30 fps is too much for one.
-#[cfg(any(windows, test))]
 const THREADS: usize = 4;
 
 /// Which source pixels each of a line's output pixels covers, and how much
 /// of it each is, worked out once and not at each pixel.
-#[cfg(any(windows, test))]
 struct Shares {
     /// For each output pixel its first source pixel, and where in `weights` its own are.
     of: Vec<(usize, std::ops::Range<usize>)>,
     weights: Vec<u64>,
 }
 
-#[cfg(any(windows, test))]
 impl Shares {
     /// `from` source pixels over `to` output ones, each one's weights adding up to `one`.
     fn new(from: usize, to: usize, one: u64) -> Self {
@@ -196,7 +190,6 @@ impl Shares {
 
 /// The BGR pixel `p` with 21 bits for each color, so that one product and
 /// one sum do for the three.
-#[cfg(any(windows, test))]
 fn spread(p: &[u8; 4]) -> u64 {
     let p = u32::from_le_bytes(*p) as u64;
     p & 0xff | (p & 0xff00) << 13 | (p & 0xff_0000) << 26
@@ -204,14 +197,12 @@ fn spread(p: &[u8; 4]) -> u64 {
 
 /// The average, `spread` too, of `sum`, a `spread` sum of weights adding up
 /// to 1 << `bits`: the three colors rounded at once.
-#[cfg(any(windows, test))]
 fn average(sum: u64, bits: u32) -> u64 {
     let each = |value: u64| value | value << 21 | value << 42;
     ((sum + each(1 << (bits - 1))) >> bits) & each(0xff)
 }
 
 /// The BGR of a `spread` pixel.
-#[cfg(any(windows, test))]
 fn bgr(pixel: u64) -> [u8; 3] {
     [0, 21, 42].map(|color| (pixel >> color) as u8)
 }
@@ -220,7 +211,6 @@ fn bgr(pixel: u64) -> [u8; 3] {
 /// into the box `[x, y, w, h]` (all even) of NV12 `out`, `out_w` wide: each
 /// pixel the average of what it covers, so that no thin line of a letter is
 /// left out of a smaller picture, and the picture's own pixel at its own size.
-#[cfg(any(windows, test))]
 fn draw(
     picture: (&[u8], usize, usize, usize),
     out: &mut [u8],
@@ -247,7 +237,6 @@ fn draw(
 
 /// The rows of the box from `first` on (even), into the whole rows `luma` and
 /// `chroma` of the output, the box `x0` from their left.
-#[cfg(any(windows, test))]
 #[allow(clippy::too_many_arguments)]
 fn draw_band(
     (src, width, height, stride): (&[u8], usize, usize, usize),
@@ -306,7 +295,6 @@ fn draw_band(
 }
 
 /// The source row `from` averaged into the output's columns, `spread`.
-#[cfg(any(windows, test))]
 fn average_row(from: &[u8], columns: &Shares, line: &mut [u64]) {
     let (from, _) = from.as_chunks::<4>();
     for (x, value) in line.iter_mut().enumerate() {
@@ -321,18 +309,15 @@ fn average_row(from: &[u8], columns: &Shares, line: &mut [u64]) {
 
 /// A half in the 16-bit fixed point of `luma_of` and `chroma_of`, added
 /// before the shift to round.
-#[cfg(any(windows, test))]
 const HALF: i32 = 1 << 15;
 
 /// The Y of the BGR pixel `p`, by BT.709's video range ×65536.
-#[cfg(any(windows, test))]
 fn luma_of(p: &[u8]) -> u8 {
     let [b, g, r] = [p[0], p[1], p[2]].map(i32::from);
     (((16 << 16) + HALF + 11_967 * r + 40_252 * g + 4_063 * b) >> 16) as u8
 }
 
 /// The U and V of the BGR pixel `p`, as `luma_of`.
-#[cfg(any(windows, test))]
 fn chroma_of(p: &[u8]) -> [u8; 2] {
     let [b, g, r] = [p[0], p[1], p[2]].map(i32::from);
     [
