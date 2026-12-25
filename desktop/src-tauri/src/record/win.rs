@@ -218,6 +218,11 @@ impl Writer {
                 kind.SetUINT64(&MF_MT_FRAME_SIZE, size)?;
                 kind.SetUINT64(&MF_MT_FRAME_RATE, rate)?;
                 kind.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, (1 << 32) | 1)?;
+                // what convert.rs makes; a player told nothing may take it for BT.601
+                kind.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32)?;
+                kind.SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32)?;
+                kind.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
+                kind.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
                 kind.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)
             };
             let out = media_type(&MFMediaType_Video, &MFVideoFormat_H264)?;
