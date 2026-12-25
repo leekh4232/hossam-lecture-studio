@@ -143,6 +143,8 @@ macro_rules! commands {
             record::rec_meter_stop,
             record::rec_levels,
             lesson::lesson_read,
+            lesson::save::lesson_stamp,
+            lesson::save::lesson_save,
             lesson::stage::lesson_stage,
             lesson::lesson_folder,
             lesson::lesson_make_begin,

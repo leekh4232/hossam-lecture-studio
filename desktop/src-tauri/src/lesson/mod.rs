@@ -25,6 +25,7 @@ use crate::files::{body, Picked};
 use crate::record::{self, convert, mp4, quality};
 use crate::store::Store;
 
+pub mod save;
 pub mod stage;
 
 #[cfg(target_os = "macos")]
@@ -519,11 +520,11 @@ pub fn cancel_on_exit(app: &AppHandle) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// An empty folder of its own for a test.
-    fn empty(name: &str) -> PathBuf {
+    pub fn empty(name: &str) -> PathBuf {
         let folder = std::env::temp_dir().join(format!("hv-lesson-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
@@ -583,7 +584,7 @@ mod tests {
     }
 
     /// A .lecture of `files`, by what `add` does more.
-    fn pack(path: &Path, files: &[(&str, &str)], link: Option<&str>) {
+    pub fn pack(path: &Path, files: &[(&str, &str)], link: Option<&str>) {
         use zip::write::SimpleFileOptions;
         let mut zip = zip::ZipWriter::new(File::create(path).unwrap());
         for (name, text) in files {
@@ -618,7 +619,7 @@ mod tests {
     }
 
     /// The names in `folder`, in order.
-    fn names(folder: &Path) -> Vec<String> {
+    pub fn names(folder: &Path) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(folder)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
