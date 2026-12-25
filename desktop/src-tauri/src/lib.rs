@@ -153,6 +153,13 @@ macro_rules! commands {
             lesson::approve::draft_approve,
             lesson::approve::draft_glance,
             lesson::approve::open_source,
+            lesson::voice::voice_parts,
+            lesson::voice::voice_open,
+            lesson::voice::voice_go,
+            lesson::voice::voice_stop,
+            lesson::voice::voice_level,
+            lesson::voice::voice_close,
+            lesson::voice::voice_make,
             lesson::lesson_folder,
             lesson::lesson_make_begin,
             lesson::lesson_make_sound,
@@ -219,6 +226,7 @@ pub fn run() {
         .manage(record::Recorder::default())
         .manage(lesson::Maker::default())
         .manage(class::Classes::default())
+        .manage(lesson::voice::Readings::default())
         .manage(broadcast::Broadcaster::default())
         .register_uri_scheme_protocol(html::SCHEME, html::serve)
         .setup(|app| {

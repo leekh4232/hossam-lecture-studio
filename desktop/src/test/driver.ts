@@ -63,7 +63,7 @@ type Step =
   | { do: 'md-select' }
   | { do: 'theme'; dark: boolean }
   | { do: 'look'; look: Look; folded?: boolean }
-  | { do: 'press'; on: string; settings?: boolean }
+  | { do: 'press'; on: string; settings?: boolean; window?: boolean }
   | { do: 'lesson'; press?: string; at?: number; key?: string; menu?: string; type?: [string, string]; drag?: { from: [number, number]; to: [number, number]; corner?: number; alt?: boolean }; after?: number }
   | { do: 'class'; press?: 'start' | 'pause' | 'end' | 'close'; menu?: string; tool?: 'pen' | 'marker' | 'eraser' | 'fade'; stroke?: [from: number, to: number, y: number]; after?: number }
   | { do: 'begin'; type?: Record<string, string>; press?: string; after?: number }
@@ -655,8 +655,8 @@ async function run(step: Step): Promise<Entry> {
       return { look: view().document.documentElement.dataset.look, main: main && rounded(main.getBoundingClientRect()), ...toolsNow() };
     }
     case 'press': {
-      // a button of the viewer shown, or of 환경 설정, by its selector
-      const doc = step.settings ? (document.getElementById('settings-frame') as HTMLIFrameElement).contentDocument! : view().document;
+      // a button of the viewer shown, of 환경 설정, or of the window's own page, by its selector
+      const doc = step.window ? document : step.settings ? (document.getElementById('settings-frame') as HTMLIFrameElement).contentDocument! : view().document;
       const button = await until(() => doc.querySelector<HTMLElement>(step.on), 5_000);
       button.click();
       await sleep(600);
@@ -696,7 +696,7 @@ async function run(step: Step): Promise<Entry> {
       }
       await sleep(step.after ?? 300);
       const editing = byId('panel').checkVisibility() && {
-        said: doc.querySelector('#panel [role=status]')!.textContent,
+        said: doc.querySelector('#panel [role=status]')?.textContent,
         errors: [...doc.querySelectorAll('#panel .errors li')].map((each) => each.textContent),
         marks: [...doc.querySelectorAll('#panel ol button')].map((each) => (each.ariaPressed === 'true' ? '* ' : '') + each.textContent),
         frame: doc.querySelectorAll('#marks .frame').length,
@@ -705,7 +705,7 @@ async function run(step: Step): Promise<Entry> {
       if (view().hvDraft) {
         // the review of a draft, by the same steps
         const rows = [...doc.querySelectorAll('#scenes button')].map((each) => `${each.ariaCurrent === 'true' ? '* ' : ''}${each.querySelector('b')!.textContent} | ${each.querySelector('small')!.textContent}`);
-        return { ...now, rows, summary: text('summary'), standing: text('standing'), faults: text('faults'), outside: text('outside'), failed: text('failed'), none: text('none'), start: text('start'), stage: doc.querySelector('#stages [aria-current]')?.textContent, copy: text('copy'), approve: `${text('approve')}${(byId('approve') as HTMLButtonElement).disabled ? ' -' : ''}`, warned: [...doc.querySelectorAll('#panel .warned li')].map((each) => each.textContent), fields: [...doc.querySelectorAll<HTMLTextAreaElement>('#panel textarea')].map(({ value }) => value) };
+        return { ...now, rows, summary: text('summary'), standing: text('standing'), faults: text('faults'), outside: text('outside'), failed: text('failed'), none: text('none'), start: text('start'), stage: doc.querySelector('#stages [aria-current]')?.textContent, copy: text('copy'), voice: text('voice'), make: text('make') && `${text('make')}${(byId('make') as HTMLButtonElement).disabled ? ' -' : ''}`, read: text('read'), approve: `${text('approve')}${(byId('approve') as HTMLButtonElement).disabled ? ' -' : ''}`, warned: [...doc.querySelectorAll('#panel .warned li')].map((each) => each.textContent), fields: [...doc.querySelectorAll<HTMLTextAreaElement>('#panel textarea')].map(({ value }) => value) };
       }
       return { ...now, scene: (byId('scenes') as HTMLSelectElement).selectedIndex, time: text('time'), at: Number((byId('at') as HTMLInputElement).value), play: text('play'), quiz: text('quiz'), choices: byId('choices').children.length, asking: view().hvLesson!.asking() };
     }

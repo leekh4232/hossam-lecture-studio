@@ -181,7 +181,7 @@ test('the chapters start with the first scene, and are told of when YouTube take
     return [chapterLines(chapters, totalOf(times)), warnings.map(faultLine)];
   };
   assert.deepEqual(of([{}, {}], 10_000), ['', []]);
-  assert.deepEqual(of([{}, { chapter: ' 둘 \r\n 째 ' }, {}, { chapter: '셋' }], 10_999), ['00:00 강의 제목\n00:10 둘 째\n00:32 셋\n', []]);
+  assert.deepEqual(of([{}, { chapter: ' 둘 \r\n 째 ' }, {}, { chapter: '셋  넷' }], 10_999), ['00:00 강의 제목\n00:10 둘 째\n00:32 셋 넷\n', []]);
   assert.deepEqual(of([{ chapter: '하나' }, { chapter: '둘' }], 9999), [
     '00:00 하나\n00:09 둘\n',
     ['챕터가 2개입니다. 유튜브는 3개 이상이어야 챕터로 씁니다', '[s0] 챕터 「하나」이 10초보다 짧습니다. 유튜브가 챕터로 쓰지 않습니다', '[s1] 챕터 「둘」이 10초보다 짧습니다. 유튜브가 챕터로 쓰지 않습니다'],

@@ -53,7 +53,7 @@ pub struct Standing {
     voiced: bool,
 }
 
-fn hex(hash: &[u8]) -> String {
+pub fn hex(hash: &[u8]) -> String {
     hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -183,6 +183,18 @@ fn approve(root: &Path, path: &Path, stamp: &str, files: &str) -> Result<bool, S
         .and_then(|()| files::replace(&to, |out| out.write_all(&bytes)))
         .map_err(|e| format!("승인을 적어 두지 못했습니다: {e}"))?;
     Ok(true)
+}
+
+/// Whether the draft at `path` is of `stamp` and its document of `files`, those
+/// an approval is of; whether it says what was approved is worked out by the page.
+pub fn is_still(root: &Path, path: &Path, stamp: &str, files: &str) -> Result<bool, String> {
+    let path = &files::real(path);
+    let (draft, _) = draft_at(path)?;
+    let now = standing(root, path)?;
+    let approved = now.approval.is_some_and(|approval| approval.files == files);
+    Ok(approved
+        && now.files.as_deref() == Some(files)
+        && save::stamp_of_text(draft.as_bytes()) == stamp)
 }
 
 /// Whether the draft at `path` was approved, as what, and the seal of its document now.

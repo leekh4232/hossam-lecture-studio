@@ -11,7 +11,7 @@ import { ask, message } from '@tauri-apps/plugin-dialog';
 import { captionsOf, chapterLines, faultLine, sceneAt, srtOf } from '../lesson/lesson.ts';
 import { Opened, RATE, runsText } from '../lesson/load.ts';
 import { Picture } from '../lesson/picture.ts';
-import { fitting } from './record.ts';
+import { fitting } from '../platform/fitting.ts';
 
 const APP = 'Hossam Lecture Studio';
 

@@ -18,6 +18,9 @@ export type Draft = {
   about_ms: number;
 };
 
+/** When each sentence of a scene is said, in milliseconds of its voice, and the file of that voice. */
+export type Voice = { spans: { from: number; length: number }[]; audio: string };
+
 const ABOUT = ['topic', 'audience', 'minutes', 'goals', 'request'];
 export const SOURCE = ['id', 'title', 'url', 'read'];
 export const SENTENCE = ['say', 'text', 'sources', 'unsure'];
@@ -60,8 +63,8 @@ function saidAt(sentences: Sentence[], words: string): number {
   return Math.round(sentences[at].from + (sentences[at].length * lettersOf(before)) / lettersOf(all));
 }
 
-/** What `value`, the draft.json of a document of `kind`, says, as the lecture it would be too, and everything wrong with it. */
-export function readDraft(value: unknown, kind: Kind = 'pages'): { draft: Draft; lesson: Lesson | null; errors: Fault[]; warnings: Fault[] } {
+/** What `value`, the draft.json of a document of `kind`, says, as the lecture it would be too, and everything wrong with it. With the `voices` of its scenes that lecture is the one made of it. */
+export function readDraft(value: unknown, kind: Kind = 'pages', voices?: Voice[]): { draft: Draft; lecture: Fields; lesson: Lesson | null; errors: Fault[]; warnings: Fault[] } {
   const errors: Fault[] = [];
   const warnings: Fault[] = [];
   const draft: Draft = { sources: [], scenes: [], about_ms: 0 };
@@ -74,7 +77,7 @@ export function readDraft(value: unknown, kind: Kind = 'pages'): { draft: Draft;
   const isTexts = (list: unknown): list is string[] => Array.isArray(list) && list.every(isText);
   if (!isFields(value)) {
     wrong('draft.json이 { }로 된 자료가 아닙니다');
-    return { draft, lesson: null, errors, warnings };
+    return { draft, lecture: {}, lesson: null, errors, warnings };
   }
   const { about, sources, format, scenes, ...rest } = value;
   if (format !== 'hossam-lecture-draft') wrong('format이 "hossam-lecture-draft"가 아닙니다');
@@ -105,7 +108,7 @@ export function readDraft(value: unknown, kind: Kind = 'pages'): { draft: Draft;
     if (isText(id)) draft.sources.push({ id, title: isText(title) ? title : '', url: isLink(url) ? url : null, read: isText(when) ? when : null });
   }
 
-  const sentencesOf = (say: unknown): Sentence[] => {
+  const sentencesOf = (say: unknown, spans?: Voice['spans']): Sentence[] => {
     if (!Array.isArray(say) || !say.length) {
       wrong('say(대본의 문장 목록)가 없거나 비었습니다');
       return [];
@@ -127,8 +130,8 @@ export function readDraft(value: unknown, kind: Kind = 'pages'): { draft: Draft;
       if (lettersOf(said) > MOST_LETTERS) warn(`${where}이 ${lettersOf(said)}자입니다. ${MOST_LETTERS}자 안쪽으로 나누세요`);
       const unread = said.match(/[0-9]+|[A-Za-z]+/g);
       if (unread) warn(`${where}의 읽을 말에 숫자나 영어가 있습니다: ${unread.join(', ')}. 소리 나는 대로 한글로 적으세요`);
-      const length = spokenIn(said);
-      const sentence = { say: said, text: isText(fields.text) ? fields.text.trim() : said, sources: cited, unsure, from, length };
+      const { length } = spans?.[n] ?? { length: spokenIn(said) };
+      const sentence = { say: said, text: isText(fields.text) ? fields.text.trim() : said, sources: cited, unsure, from: spans?.[n].from ?? from, length };
       from += length;
       return sentence;
     });
@@ -177,12 +180,20 @@ export function readDraft(value: unknown, kind: Kind = 'pages'): { draft: Draft;
     if (note !== undefined && typeof note !== 'string') wrong('note는 글자여야 합니다');
     const left = isText(note) ? note.trim() : null;
     if (left) warn(`답하지 않은 부탁이 있습니다: ${left}`);
-    const sentences = sentencesOf(say);
+    const voice = voices?.[i];
+    const sentences = sentencesOf(say, voice?.spans);
     draft.scenes.push({ id: scene, sentences, note: left });
     // a question has no marks, which is told of as in a lecture
     if (Array.isArray(fields.steps) && fields.quiz === undefined) fields.steps = fields.steps.map((step, n) => stepOf(step, n, sentences));
+    const text = sentences.map((sentence) => sentence.text).join(' ');
+    if (voice) {
+      // each until the next, so that none goes out between them
+      const end = (n: number) => sentences[n + 1]?.from ?? sentences[n].from + sentences[n].length;
+      const captions = sentences.map((sentence, n) => ({ start_ms: sentence.from, end_ms: end(n), text: sentence.text }));
+      return { ...fields, audio: voice.audio, text, audio_text: text, captions };
+    }
     const spoken = sentences.reduce((sum, { length }) => sum + length, 0);
-    return { ...fields, text: sentences.map(({ text }) => text).join(' '), duration_ms: Math.round(spoken) };
+    return { ...fields, text, duration_ms: Math.round(spoken) };
   });
   scene = null;
 
@@ -199,7 +210,7 @@ export function readDraft(value: unknown, kind: Kind = 'pages'): { draft: Draft;
     if (wanted && Math.abs(draft.about_ms - wanted) > wanted * OFF) warn(`어림한 길이(약 ${minutesOf(draft.about_ms)})가 바라는 길이(${minutesOf(wanted)})와 ${OFF * 100}% 넘게 다릅니다`);
   }
   const inOrder = (a: Fault, b: Fault) => order.indexOf(a.scene) - order.indexOf(b.scene);
-  return { draft, lesson, errors: errors.sort(inOrder), warnings: warnings.sort(inOrder) };
+  return { draft, lecture, lesson, errors: errors.sort(inOrder), warnings: warnings.sort(inOrder) };
 }
 
 /** The stages of a draft, in order. */

@@ -898,6 +898,11 @@ object-src 'none';
   - 무엇이 바뀌었는지는 `src/draft/approval.ts`의 `changesSince`가 아는 필드만 견주어 계산함. 필드의 차례, 부탁, 모르는 필드로는 승인이 풀리지 않음
   - 초안의 글은 `textContent`와 입력 칸의 값으로만 넣고 html로 해석하지 않음
   - 「강의 만들기」의 창은 `src/shell/begin.ts`, 폴더와 빈 초안은 `src-tauri/src/lesson/begin.rs`. 폴더 만들기와 문서 복사는 수업 저장의 `class.rs` `make_folder`를 함께 씀
+  - 대본 녹음은 `src/draft/reader.ts`(화면)와 `src-tauri/src/lesson/voice.rs`(문장의 파일, 다듬기, 묶기). 소리는 수업 저장과 같은 `record/tape.rs`의 `Tape`로 받음
+    - 묶는 쪽은 문장의 파일과 쓸 구간만 받고, 어디서 온 음성인지 모름. 시각은 `src/draft/voice.ts`의 `lectureOf`가 `readDraft`에 실제 길이를 넘겨 계산함
+    - 장면의 음성은 `audio/.parts/making/`에 모두 만든 뒤 옮기고 `lesson.json`을 씀. 만든 때의 초안과 강의는 `audio/.parts/made.json`에 남김
+    - 소리 크기는 `record/loudness.rs`(BS.1770-4). 튀는 소리를 누르면 조금 작아지므로 0.2 LU 안에 들 때까지 최대 네 번 맞춤
+    - 탭이 닫히면 창 화면이 `voice_close`로 마이크를 놓음. 사라지는 틀에서 부른 명령은 닿지 않을 수 있음
   - 도구의 답은 `src/shell/draft.ts`, 작성 방법은 `src-tauri/src/draft-guide.md`(빌드할 때 앱에 넣음). 앱의 초안 도구는 파일을 쓰지 않음
 - PDF가 아닌 문서: `lesson_stage`(`src-tauri/src/lesson/stage.rs`)가 숨은 창 `lesson-stage`에 문서를 열고, 장면마다의 화면을 PNG와 판서 대상의 상자로 돌려줌. 그 뒤는 PDF와 같은 길
   - html과 빌드한 덱은 `http://localhost:<빈 포트>/`의 일회용 서버로 엶. 앱의 스킴으로 열면 Tauri가 앱의 페이지로 보아 명령이 열림. 서버는 강의 폴더 안의 파일만 줌
@@ -925,7 +930,7 @@ object-src 'none';
   - 바뀐 뒤의 획 목록을 앞의 것과 견주어(`src/class/lines.ts`) 새 획과 사라진 획을 찾음. 지우개, 되돌리기, 옮기기를 따로 다루지 않음
   - Rust `src-tauri/src/class.rs`가 강의 폴더의 `recording/`에 소리(`sound.pcm`)와 알림(`notes.jsonl`)을 오는 대로 씀. 끝낼 때와 꺼진 뒤 다시 켤 때 같은 계산(`src/class/score.ts`의 `lessonOf`)으로 장면과 자를 자리를 정함. `lesson.json`은 음성을 다 자른 뒤에 쓰고 `recording/`은 그 뒤에 지움
   - 끝내지 못한 수업의 폴더는 모두 앱 자료 폴더의 `class.json`에 적어 두고, 켤 때 하나씩 마무리함. 하나가 실패해도 나머지는 마무리하고, 실패한 것은 다음에 켤 때 다시 함
-  - 소리는 벽시계에 맞춤(`Tape`). 10초를 보아 40ms 넘게 밀리거나 앞서면 빈 소리를 넣거나 덜어 냄. 섞기와 소음 억제는 녹화의 `mixer.rs`를 씀
+  - 소리는 벽시계에 맞춤(`record/tape.rs`의 `Tape`). 10초를 보아 40ms 넘게 밀리거나 앞서면 빈 소리를 넣거나 덜어 냄. 섞기와 소음 억제는 녹화의 `mixer.rs`를 씀
   - PDF의 바이트는 워커 요청 `lecture`가 줌. 저장하지 않은 획은 번호가 아니라 내용으로 가림. 저장하면 번호가 바뀔 수 있음
   - 덱의 쪽과 클릭은 `html-bridge.js`가 50ms마다, 그리고 Slidev가 주소를 바꾼 바로 뒤에 알림. 가려진 창에서는 타이머가 느려 앞의 것만으로는 스친 쪽이 장면이 됨
   - 덱이 한 파일인지는 html에 옆 파일을 가리키는 주소가 있는지로 봄(`calls_files`). `--base /repo/`로 빌드한 덱은 `asked`처럼 앞쪽 폴더 이름을 하나씩 떼고 찾음
