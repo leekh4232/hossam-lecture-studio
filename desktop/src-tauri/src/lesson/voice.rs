@@ -507,6 +507,46 @@ fn make_voices(
     Ok(LOUD - loud > MOST_GAIN)
 }
 
+/// Puts the voices of `scenes` made in `making` in their places for `then`.
+/// When any of it fails those there before are put back, as the lecture there
+/// still is of them.
+fn in_place(
+    folder: &Path,
+    scenes: &[Scene],
+    making: &Path,
+    then: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let why = |e: io::Error| format!("장면의 음성을 바꾸지 못했습니다: {e}");
+    let place = |scene: &Scene| folder.join(&scene.file);
+    let before = |i: usize| making.join(format!("{i}.before.wav"));
+    let mut had = Vec::new();
+    for (i, scene) in scenes.iter().enumerate() {
+        let there = place(scene).exists();
+        if there {
+            std::fs::copy(place(scene), before(i)).map_err(why)?;
+        }
+        had.push(there);
+    }
+    let mut put = 0;
+    let mut all = || {
+        for (i, scene) in scenes.iter().enumerate() {
+            files::rename(&making.join(format!("{i}.wav")), &place(scene))?;
+            put += 1;
+        }
+        Ok(())
+    };
+    let done = all().map_err(why).and_then(|()| then());
+    for (i, scene) in scenes.iter().enumerate() {
+        let _ = match (&done, had[i]) {
+            (Err(_), true) if i < put => files::rename(&before(i), &place(scene)),
+            (Err(_), false) if i < put => std::fs::remove_file(place(scene)),
+            (_, true) => std::fs::remove_file(before(i)),
+            _ => Ok(()),
+        };
+    }
+    done
+}
+
 /// Makes the voices of `scenes` and then `lesson` as the lesson.json beside
 /// the draft at `path`, with `record`, what it is made of, kept for the next
 /// time. All of it takes its place only once every voice is made, that of a
@@ -543,18 +583,17 @@ fn make(
     if !same() {
         return Err(changed.into());
     }
-    for (i, Scene { file, .. }) in scenes.iter().enumerate() {
-        files::rename(&making.join(format!("{i}.wav")), &folder.join(file)).map_err(why)?;
-    }
-    match was {
+    in_place(folder, scenes, &making, || match was {
         // as one edited is, what it was at first kept
         Some(was) => match save(&path, None, was, lesson, false)? {
-            Outcome::Saved(_) => {}
-            Outcome::Changed => return Err(changed.into()),
-            Outcome::Denied => return Err(why(io::ErrorKind::PermissionDenied.into())),
+            Outcome::Saved(_) => Ok(()),
+            Outcome::Changed => Err(changed.into()),
+            Outcome::Denied => {
+                Err("강의 파일이 읽기 전용이라 바꾸지 못했습니다. 전의 강의는 그대로입니다".into())
+            }
         },
-        None => files::replace(&path, |out| out.write_all(lesson.as_bytes())).map_err(why)?,
-    }
+        None => files::replace(&path, |out| out.write_all(lesson.as_bytes())).map_err(why),
+    })?;
     files::replace(&parts.join(MADE), |out| out.write_all(record.as_bytes())).map_err(why)?;
     let _ = std::fs::remove_dir(&making);
     Ok(Made { path, quiet })
@@ -736,6 +775,24 @@ mod tests {
             assert!(make(&path, was, "again", &scenes[1..], 350, "").is_err());
         }
         assert_eq!(names(&folder), ["audio", LESSON]);
+        // one that may not be written keeps its voices, and has no more of them
+        let read_only = |on: bool| {
+            let path = folder.join(LESSON);
+            let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+            permissions.set_readonly(on);
+            std::fs::set_permissions(&path, permissions).unwrap();
+        };
+        read_only(true);
+        let others = [
+            scene("audio/둘.wav", &["a.wav"]),
+            scene("audio/new.wav", &["a.wav"]),
+        ];
+        assert!(make(&path, Some(&first_stamp), "again", &others, 350, "2").is_err());
+        read_only(false);
+        assert_eq!(samples_of(&folder.join("audio/둘.wav")).unwrap(), second);
+        assert_eq!(names(&folder.join("audio")), [PARTS, "s 1.wav", "둘.wav"]);
+        assert_eq!(std::fs::read_to_string(parts.join(MADE)).unwrap(), "made");
+
         // made again, what it was at first is kept, and a voice not made again is as it was
         make(
             &path,
@@ -751,6 +808,7 @@ mod tests {
         assert_eq!(read("audio/.parts/made.json"), "2");
         assert_eq!(samples_of(&folder.join("audio/s 1.wav")).unwrap(), first);
         assert_ne!(samples_of(&folder.join("audio/둘.wav")).unwrap(), second);
+        assert_eq!(names(&parts), ["a.wav", "b.wav", MADE]);
         // with no voice to make
         make(&path, Some(&stamp_of_text(b"again")), "{}", &[], 350, "").unwrap();
 

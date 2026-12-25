@@ -201,7 +201,7 @@ export function read(value: unknown, kind: Kind = 'pages'): { lesson: Lesson | n
         }
       }
       if (step.page !== undefined && !paged) warnings.push({ scene, message: `${where}의 page는 ${KINDS[kind]} 강의에서 쓰지 않습니다` });
-      else if (step.page !== undefined && step.page !== fields.page) wrong(`${where}: 장면의 쪽(${fields.page})과 다른 쪽(${step.page})에는 그리지 않습니다`);
+      else if (step.page !== undefined && step.page !== fields.page) wrong(`${where}: 장면의 쪽(${fields.page ?? '없음'})과 다른 쪽(${step.page})에는 그리지 않습니다`);
       try {
         if (written && !paged) throw new Error('ink는 쪽이 있는 문서(PDF, Slidev)에서만 씁니다');
         if (written) checkStroke(step);
@@ -279,8 +279,8 @@ export function timesOf(scenes: Scene[], voices: number[], guessed = false): { t
     const before = scene.keep_marks ? times[i - 1] : undefined;
     if (before?.scene.quiz) late('앞 장면이 멈춤 문제라 keep_marks를 쓰지 않습니다');
     else if (before && before.scene.page !== scene.page) late('앞 장면과 쪽이 달라 keep_marks를 쓰지 않습니다');
-    // of their own, as the scene may show them elsewhere
-    const marks = before?.scene.page === scene.page ? before.marks.filter(({ end }) => end >= start).map((mark) => ({ ...mark, end: Infinity })) : [];
+    // of their own, as the scene may show them elsewhere; one erased just as its scene ended is gone, by sums that may differ in their last digit
+    const marks = before?.scene.page === scene.page ? before.marks.filter(({ end }) => end > start + 1e-6).map((mark) => ({ ...mark, end: Infinity })) : [];
     for (const { step, at, begin, duration } of moves.sort((a, b) => a.begin - b.begin)) {
       if (step.do === 'erase') {
         const erased = marks.filter((mark) => mark.end > begin && (!step.ids || step.ids.includes(mark.step.id ?? '')));

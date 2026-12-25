@@ -2,6 +2,7 @@
 // apart from any screen: which of its scenes are the draft's and which stay
 // as the user changed them in the scene editor. What each was made of is kept
 // beside the voices (`Making`), as neither file tells that by itself.
+import { isNumber } from '../ink/steps.ts';
 import { isFields, isText, SCENE, type Fields } from '../lesson/lesson.ts';
 import { readDraft, type Voice } from './draft.ts';
 import { filesOf, lectureOf, only, spansOf, type Part } from './voice.ts';
@@ -70,9 +71,16 @@ function moved(scene: Fields, was: Voice['spans'], now: Voice['spans']): Fields 
     const to = past <= was[i].length ? from + (past * length) / was[i].length : from + length + past - was[i].length;
     return Math.round(Math.min(to, now[i + 1]?.from ?? Infinity));
   };
-  const shift = (list: unknown, names: string[]) =>
-    Array.isArray(list) ? list.map((each: Fields) => ({ ...each, ...Object.fromEntries(names.flatMap((name) => (each[name] === undefined ? [] : [[name, at(each[name])]]))) })) : list;
-  return { ...scene, ...(scene.captions === undefined ? {} : { captions: shift(scene.captions, ['start_ms', 'end_ms']) }), ...(scene.steps === undefined ? {} : { steps: shift(scene.steps, ['start_ms']) }) };
+  const shift = (list: unknown) =>
+    Array.isArray(list)
+      ? list.map((each: Fields) => {
+          const times = Object.fromEntries(['start_ms', 'end_ms'].flatMap((name) => (each[name] === undefined ? [] : [[name, at(each[name])]])));
+          // a stroke is written as fast as it was, and goes no sooner than it is written
+          if (isNumber(times.end_ms) && isNumber(each.duration_ms)) times.end_ms = Math.max(times.end_ms, Number(times.start_ms) + Math.max(1, each.duration_ms));
+          return { ...each, ...times };
+        })
+      : list;
+  return { ...scene, ...only(['captions', 'steps'], { captions: shift(scene.captions), steps: shift(scene.steps) }) };
 }
 
 /** `list` with those of `other` it lacks, each after the one it follows there. */
