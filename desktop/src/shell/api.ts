@@ -3,6 +3,9 @@
 import type { Look } from '../platform/app-settings.ts';
 import type { CastState } from '../platform/broadcast-state.ts';
 import type { RecState } from '../platform/record-state.ts';
+import type { PageView } from '../../upstream/pdf-viewer/src/viewer/pages.ts';
+import type { PdfWorker } from '../../upstream/pdf-viewer/src/viewer/worker-client.ts';
+import type { Script } from '../ink/drawing.ts';
 
 /** What of a key Alt+숫자 is told by. */
 export type TabKey = Pick<KeyboardEvent, 'code' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>;
@@ -81,6 +84,15 @@ export type Read = {
 /** A picture on screen: left, top, width and height, and the page it is on where a document has pages. */
 export type Picture = { rect: [number, number, number, number]; page?: number };
 
+/** What the AI draws over a viewer's document, asked through the app's MCP (src/ink/drawing.ts). */
+export type Draw = {
+  play(script: Script): Promise<unknown>;
+  erase(ids?: string[]): unknown;
+  stop(): { drawn: string[]; cancelled: string[] };
+  /** Everything the AI drew gone; whether there was anything. */
+  clear(): boolean;
+};
+
 declare global {
   interface Window {
     hvShell?: Shell;
@@ -108,5 +120,9 @@ declare global {
     hvLook?(): void;
     /** What the app's MCP reads of the document this viewer shows (src/shell/mcp.ts). */
     hvRead?: Read;
+    /** What the AI draws over it (src/shell/mcp.ts). */
+    hvDraw?: Draw;
+    /** PC판: the PDF viewer's pages and worker, which the AI's drawing takes its places from (upstream main.ts, src/pdf/board.ts). */
+    hvPages?: { view: PageView; worker: PdfWorker };
   }
 }

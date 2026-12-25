@@ -9,6 +9,7 @@ import { shell } from '../platform/shell.ts';
 import '../platform/menu.ts';
 import './panel.ts';
 import '../../upstream/pdf-viewer/src/viewer/main.ts';
+import './board.ts';
 import { aiButton } from '../platform/ai-button.ts';
 import { recordButtons } from '../platform/record-buttons.ts';
 import { castButton } from '../platform/broadcast-button.ts';

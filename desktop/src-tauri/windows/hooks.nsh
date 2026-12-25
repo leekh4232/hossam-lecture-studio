@@ -1,13 +1,13 @@
-﻿; PDF, md, ipynb and html files get Hossam Viewer for Desktop in their "Open with" list only, which leaves
+﻿; PDF, md, ipynb and html files get Hossam Lecture Studio in their "Open with" list only, which leaves
 ; the default program as it is (DESIGN.md, the owner's decision of
 ; 2026-12-19). Tauri's own file associations set the default value of
 ; Software\Classes\.pdf to the app (FileAssociation.nsh, APP_ASSOCIATE), so
 ; Windows registers its file type here instead (tauri.windows.conf.json).
 
-!define HV_PDF_CLASS "HossamViewer.pdf"
-!define HV_MD_CLASS "HossamViewer.md"
-!define HV_IPYNB_CLASS "HossamViewer.ipynb"
-!define HV_HTML_CLASS "HossamViewer.html"
+!define HV_PDF_CLASS "HossamLectureStudio.pdf"
+!define HV_MD_CLASS "HossamLectureStudio.md"
+!define HV_IPYNB_CLASS "HossamLectureStudio.ipynb"
+!define HV_HTML_CLASS "HossamLectureStudio.html"
 
 ; A file type of the app, `class` named `name`, in the "Open with" list of `ext`.
 !macro HV_OPEN_WITH ext class name
@@ -27,7 +27,7 @@
 ; Windows 11 (build 22000) or later only (the owner's decision of 2026-12-20).
 ; A silent install (/S, as the updater may run it) writes to the console
 ; instead of a box, as Tauri's installer does when it refuses a downgrade.
-!define HV_WIN11_ONLY "Hossam Viewer for Desktop은 Windows 11 이상에서만 설치할 수 있습니다."
+!define HV_WIN11_ONLY "Hossam Lecture Studio는 Windows 11 이상에서만 설치할 수 있습니다."
 
 !macro NSIS_HOOK_PREINSTALL
   ${IfNot} ${AtLeastBuild} 22000

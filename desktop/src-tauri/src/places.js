@@ -1,0 +1,169 @@
+// Finds what the AI draws on in a page's DOM (src/ink/drawing.ts): a text as
+// the page shows it, by which one of its places, or a picture; and where that
+// is now, line by line. One file for the md viewer, which imports it
+// (src/md/entry.ts), and for the pages of the HTML viewer, which get it in
+// front of html-bridge.js (html.rs, slidev.rs). A rectangle is left, top,
+// right and bottom, in the pixels of the window it is asked in.
+(() => {
+  /** What holds no text a reader sees. */
+  const SKIPPED = 'script, style, noscript, template, textarea, select, title, [hidden]';
+  /** What a word runs on through; the text of any other element stands apart from what is beside it. */
+  const INLINE = /^(inline|contents|ruby.*)$/;
+  /** The smallest drawing (svg) taken as a picture, not an icon, in the page's own pixels. */
+  const PICTURE = [60, 20];
+  /** Letters given before and after a text, to tell its places apart. */
+  const AROUND = 20;
+  /** How soon what is not there is looked for again, in milliseconds. */
+  const AGAIN = 500;
+
+  /** Whether `el` shows: also not a part of a slide that a click has yet to bring. */
+  const seen = (el) => {
+    while (el && getComputedStyle(el).display === 'contents') el = el.parentElement;
+    if (!el) return false;
+    return el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : el.getClientRects().length > 0;
+  };
+
+  /** The text `root` shows with each run of spaces as one, a space between blocks, and where each letter is. */
+  const flatten = (root) => {
+    const letters = [];
+    const at = [];
+    const space = () => {
+      if (letters.length && letters.at(-1) !== ' ') {
+        letters.push(' ');
+        at.push(null);
+      }
+    };
+    const blocks = new Map();
+    const blockOf = (el) => {
+      if (!blocks.has(el)) blocks.set(el, el !== root && el.parentElement && INLINE.test(getComputedStyle(el).display) ? blockOf(el.parentElement) : el);
+      return blocks.get(el);
+    };
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
+      if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+      if (node.matches(SKIPPED)) return NodeFilter.FILTER_REJECT;
+      return node.localName === 'br' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+    });
+    let block = null;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.nodeType !== Node.TEXT_NODE || !node.data.trim()) {
+        space();
+        continue;
+      }
+      if (!seen(node.parentElement)) continue;
+      const own = blockOf(node.parentElement);
+      if (own !== block) space();
+      block = own;
+      for (let i = 0; i < node.data.length; i++) {
+        const c = node.data[i];
+        if (/\s/.test(c)) space();
+        else if (!/[\u200b\u00ad]/.test(c)) {
+          letters.push(c);
+          at.push([node, i]);
+        }
+      }
+    }
+    return { text: letters.join(''), at };
+  };
+
+  /** The text of `root` as flatten() has it, one for all that is looked for in the same turn. */
+  let flat = null;
+  const textOf = (root) => {
+    if (flat?.root !== root) {
+      flat = { root, ...flatten(root) };
+      setTimeout(() => (flat = null));
+    }
+    return flat;
+  };
+
+  /** Every place of `text` in `root`, in order, each as a range for each text node it runs over. */
+  const texts = (root, text) => {
+    const wanted = text.replace(/[\u200b\u00ad]/g, '').replace(/\s+/g, ' ').trim();
+    if (!wanted) return [];
+    const all = textOf(root);
+    const found = [];
+    for (let i = all.text.indexOf(wanted); i >= 0; i = all.text.indexOf(wanted, i + wanted.length)) {
+      const end = i + wanted.length;
+      const ranges = [];
+      for (const place of all.at.slice(i, end)) {
+        if (!place) continue;
+        const [node, offset] = place;
+        let range = ranges.at(-1);
+        if (range?.startContainer !== node) {
+          range = document.createRange();
+          range.setStart(node, offset);
+          ranges.push(range);
+        }
+        range.setEnd(node, offset + 1);
+      }
+      found.push({ around: `${all.text.slice(Math.max(0, i - AROUND), i)}[${wanted}]${all.text.slice(end, end + AROUND)}`, ranges });
+    }
+    return found;
+  };
+
+  /** Every picture of `root`, in order; its own pixels are `scale` of the window's. */
+  const pictures = (root, scale) =>
+    [...root.querySelectorAll('img, canvas, video, svg')].flatMap((el) => {
+      if (!seen(el)) return [];
+      const { width, height } = el.getBoundingClientRect();
+      const size = [width / scale, height / scale];
+      if (el.localName === 'svg' && (el.parentElement?.closest('svg, .katex, mjx-container') || size[0] < PICTURE[0] || size[1] < PICTURE[1])) return [];
+      return [{ around: `${el.getAttribute('alt') || el.localName} ${size.map(Math.round).join('×')}`, el }];
+    });
+
+  /** The boxes of `ranges`, those side by side on a line as one. */
+  const lines = (ranges) => {
+    const found = [];
+    for (const { left, top, right, bottom, width, height } of ranges.flatMap((range) => [...range.getClientRects()])) {
+      if (!width || !height) continue;
+      const last = found.at(-1);
+      const level = last && Math.min(last[3], bottom) - Math.max(last[1], top) > Math.min(last[3] - last[1], height) / 2;
+      const near = last && left - last[2] < height * 1.5 && last[0] - right < height * 1.5;
+      if (level && near) found[found.length - 1] = [Math.min(last[0], left), Math.min(last[1], top), Math.max(last[2], right), Math.max(last[3], bottom)];
+      else found.push([left, top, right, bottom]);
+    }
+    return found;
+  };
+
+  const rectsOf = ({ ranges, el }) => {
+    if (ranges) return seen(ranges[0].startContainer.parentElement) ? lines(ranges) : [];
+    const { left, top, right, bottom, width } = el.getBoundingClientRect();
+    return width ? [[left, top, right, bottom]] : [];
+  };
+
+  /** The places of the text `sought.text` in `root`; with none, `root` itself when it is sought whole, else its pictures. */
+  const find = (root, sought, scale) => {
+    if (sought.text !== undefined) return texts(root, sought.text);
+    return sought.whole ? [{ around: '', el: root }] : pictures(root, scale);
+  };
+
+  globalThis.__hvPlaces = {
+    /** The places sought in `root`: what is around each, and whether it is within `view` now. */
+    list: (root, sought, scale, view) =>
+      find(root, sought, scale).map((place) => ({
+        around: place.around,
+        shown: rectsOf(place).some(([left, top, right, bottom]) => right > view[0] && bottom > view[1] && left < view[2] && top < view[3]),
+      })),
+
+    /** Follows the `sought.nth` of those places, found again when the page made its text anew. */
+    hold: (root, sought, scale) => {
+      let place = null;
+      let looked = -Infinity;
+      const there = () => (place?.ranges ? place.ranges.every((range) => !range.collapsed && range.startContainer.isConnected) : place?.el.isConnected);
+      return {
+        /** Its boxes now, one a line, or null while it does not show. */
+        rects() {
+          if (!there()) {
+            if (performance.now() - looked < AGAIN) return null;
+            looked = performance.now();
+            place = find(root(), sought, scale())[sought.nth - 1] ?? null;
+            if (!place) return null;
+          }
+          const rects = rectsOf(place);
+          return rects.length ? rects : null;
+        },
+        /** The element it is in. */
+        element: () => place?.el ?? place?.ranges[0].startContainer.parentElement ?? null,
+      };
+    },
+  };
+})();

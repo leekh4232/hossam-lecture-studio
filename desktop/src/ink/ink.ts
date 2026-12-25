@@ -51,6 +51,9 @@ export class Ink {
   part = false;
   settings: Settings = DEFAULTS;
   onChange = () => {};
+  /** What the AI draws goes in here, under the lines, drawn again and cleared with them (drawing.ts). */
+  readonly under = document.createElementNS(NS, 'g');
+  drawing: { draw(): void; clear(): void } | null = null;
   private undone: Stroke[][] = [];
   private done: Stroke[][] = [];
 
@@ -125,11 +128,13 @@ export class Ink {
 
   /** 판서 모두 지우기(C): every line of the document, hidden ones too, one step to undo. */
   clear(): void {
+    this.drawing?.clear();
     if (this.strokes.length) this.change([]);
   }
 
   /** Every line gone with nothing to undo, as a deck goes to another slide (DESIGN 「Slidev 쪽 넘김」). */
   reset(): void {
+    this.drawing?.clear();
     this.done = [];
     this.undone = [];
     this.set([]);
@@ -140,7 +145,8 @@ export class Ink {
     const box = this.host.getBoundingClientRect();
     this.layer.setAttribute('width', String(this.host.scrollWidth || box.width));
     this.layer.setAttribute('height', String(this.host.scrollHeight || box.height));
-    this.layer.replaceChildren(...this.strokes.flatMap((stroke) => this.pathOf(stroke) ?? []));
+    this.layer.replaceChildren(this.under, ...this.strokes.flatMap((stroke) => this.pathOf(stroke) ?? []));
+    this.drawing?.draw();
   }
 
   // ---------- lines ----------

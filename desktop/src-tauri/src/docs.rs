@@ -18,7 +18,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindo
 use crate::files::Picked;
 use crate::store::Store;
 
-pub const APP: &str = "Hossam Viewer for Desktop";
+pub const APP: &str = "Hossam Lecture Studio";
 /// The label of the one window.
 pub const MAIN: &str = "main";
 

@@ -24,10 +24,10 @@ use crate::feedback;
 use crate::record::{self, Phase};
 use crate::store::Store;
 
-const SITE: &str = "https://hvd.hossam.kr";
-pub const GITHUB: &str = "https://github.com/leekh4232/hossam-viewer-for-desktop";
+const SITE: &str = "https://lecture-studio.hossam.kr";
+pub const GITHUB: &str = "https://github.com/leekh4232/hossam-lecture-studio";
 /// What the window of 정보 says of the app as a whole (DESIGN 「메뉴」).
-const HOMAGE: &str = "Hossam Viewer for Desktop은 iCanNote를 오마주했습니다.";
+const HOMAGE: &str = "Hossam Lecture Studio는 iCanNote를 오마주했습니다.";
 const RECENT: &str = "recent:";
 const TAB: &str = "tab:";
 const FEEDBACK: &str = "feedback";

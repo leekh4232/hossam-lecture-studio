@@ -105,7 +105,7 @@ const DEVICE_OK: &str = r#"{"device_code":"secret-device","user_code":"ABCD-1234
 const TOKENS_OK: &str = r#"{"access_token":"secretnew","expires_in":28800,"refresh_token":"secretnewrefresh","refresh_token_expires_in":15897600}"#;
 const PENDING: &str = r#"{"error":"authorization_pending"}"#;
 const CREATED: &str =
-    r#"{"number":7,"html_url":"https://github.com/leekh4232/hossam-viewer-for-desktop/issues/7"}"#;
+    r#"{"number":7,"html_url":"https://github.com/leekh4232/hossam-lecture-studio/issues/7"}"#;
 
 fn sign_in_replies() -> Vec<Reply> {
     vec![reply(200, DEVICE_OK), reply(200, TOKENS_OK)]
@@ -238,13 +238,10 @@ fn signs_in_and_registers() {
     assert!(seen[0].contains("accept: application/json"));
     assert!(!seen[0].contains("authorization"));
     assert!(seen[1].starts_with("post /login/oauth/access_token "));
-    assert!(seen[3].starts_with("post /repos/leekh4232/hossam-viewer-for-desktop/issues "));
+    assert!(seen[3].starts_with("post /repos/leekh4232/hossam-lecture-studio/issues "));
     assert!(seen[3].contains("authorization: bearer secretnew\r\n"));
     let sent = parsed(seen[3].split_once("\r\n\r\n").unwrap().1.as_bytes());
-    let about = format!(
-        "Hossam Viewer for Desktop 1.2.3 · {}",
-        super::super::system()
-    );
+    let about = format!("Hossam Lecture Studio 1.2.3 · {}", super::super::system());
     assert_eq!(feedback.about, about);
     assert_eq!(
         sent,
@@ -466,7 +463,7 @@ fn without_the_store() {
 #[test]
 fn one_process_renews_at_a_time() {
     let held = alone().unwrap();
-    let path = std::env::temp_dir().join("kr.hossam.viewer.desktop.feedback.lock");
+    let path = std::env::temp_dir().join("kr.hossam.lecturestudio.desktop.feedback.lock");
     let other = File::options().write(true).open(path).unwrap();
     assert!(other.try_lock().is_err());
     drop(held);

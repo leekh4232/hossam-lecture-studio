@@ -152,7 +152,7 @@ final class Cast: NSObject, SCStreamOutput, SCStreamDelegate {
     let video: HvVideo
     let want: HvWant
     let event: HvEvent
-    let queue = DispatchQueue(label: "kr.hossam.viewer.cast")
+    let queue = DispatchQueue(label: "kr.hossam.lecturestudio.cast")
     let clock = CMClockGetHostTimeClock()
     let started: CMTime
     var stream: SCStream?

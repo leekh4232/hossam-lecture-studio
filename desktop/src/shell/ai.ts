@@ -6,7 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { ask, message } from '@tauri-apps/plugin-dialog';
 import { setMcp, type McpState } from '../platform/mcp-switch.ts';
 
-const APP = 'Hossam Viewer for Desktop';
+const APP = 'Hossam Lecture Studio';
 const BY_HAND = '직접 연결하는 방법은 환경 설정 「창과 탭」의 「AI 연결(MCP)」에 있습니다.';
 
 /** An AI found: which, and how it opens (데스크톱 앱, CLI). */
@@ -17,7 +17,7 @@ function pick(found: Found[]): Promise<Found | null> {
   const dialog = Object.assign(document.createElement('dialog'), { className: 'sheet center hv-pick' });
   dialog.innerHTML = `
     <h3>어떤 AI와 대화할까요?</h3>
-    <p>고른 AI에 Hossam Viewer for Desktop을 연결해 엽니다.</p>
+    <p>고른 AI에 Hossam Lecture Studio를 연결해 엽니다.</p>
     <div class="list"></div>
     <div class="acts"><button type="button" class="btn main" value="start">대화 시작</button><button type="button" class="btn" value="cancel">취소</button></div>`;
   dialog.querySelector('.list')!.append(
@@ -57,7 +57,7 @@ export async function talkToAi(doc: string | null, openSettings: () => void): Pr
   const found = await invoke<Found[]>('ai_find');
   if (!found.length) {
     const said =
-      '이 컴퓨터에서 Hossam Viewer for Desktop과 연결할 AI를 찾지 못했습니다.\n\n' +
+      '이 컴퓨터에서 Hossam Lecture Studio와 연결할 AI를 찾지 못했습니다.\n\n' +
       '지원하는 AI: Claude(데스크톱 앱, Claude Code), Codex(데스크톱 앱, CLI), Gemini CLI, GitHub Copilot CLI. 각 회사의 안내대로 설치한 뒤 다시 누르세요.\n\n' +
       BY_HAND;
     if (await ask(said, { title: APP, kind: 'info', okLabel: '설정 열기', cancelLabel: '닫기' })) openSettings();

@@ -1,7 +1,7 @@
 # 화면 방송 설계 초안
 
 - 결론: Windows에서 「앱 화면이나 모니터 전체 화면과 마이크 소리를 같은 LAN의 브라우저에 보내기」는 OS 기본 기능(Windows.Graphics.Capture, Media Foundation H.264, WASAPI)과 Rust WebRTC 라이브러리로 만들 수 있다고 판단함(조사 근거). 30명 동시 시청은 계산으로는 유선 LAN에서 가능하나 Wi-Fi에서는 위험하고, 실제 Windows PC에서 재 본 값이 하나도 없어 미확인임
-- 상태: 초안(2026-12-20). 문서와 크레이트 소개 글만 읽고 씀. 빌드·실행·캡처·서버 띄우기는 하지 않음
+- 상태: 2026-12-20의 초안에 구현하며 바뀐 것을 더한 문서. 옛 앱 Hossam Viewer(PC판)에서 만든 기능이며, 본문의 판 번호(0.9.9, 0.9.11 등)는 옛 앱의 것임
 - 시험 계획은 [`TEST-PLAN.md`](TEST-PLAN.md). 모든 시험은 주인 승인 뒤에만 함
 
 ## 표기
@@ -23,7 +23,7 @@
 
 ## 권장 설계
 
-- 화면: Windows.Graphics.Capture로 Hossam Viewer for Desktop 문서 창 하나(기본) 또는 모니터 하나를 GPU 텍스처로 받음. 캡처 모듈은 방송과 따로 두어 나중의 유튜브 라이브도 함께 씀
+- 화면: Windows.Graphics.Capture로 Hossam Lecture Studio 문서 창 하나(기본) 또는 모니터 하나를 GPU 텍스처로 받음. 캡처 모듈은 방송과 따로 두어 나중의 유튜브 라이브도 함께 씀
 - 영상 부호화: Media Foundation H.264 부호기(하드웨어 우선, 없으면 Windows 내장 소프트웨어 부호기)로 1920×1080 이하, Constrained Baseline으로 한 번만 부호화함
 - 소리: cpal(WASAPI)로 마이크를 받아 Opus로 부호화함
 - 전송: 앱(Rust)이 WebRTC 송신자가 되어 같은 부호화 결과를 시청자마다 나눠 보냄(str0m, ICE-lite, UDP 포트 하나). 시청자 페이지와 신호 교환(WHEP 모양의 HTTP POST)은 같은 앱의 HTTP 포트 하나에서 줌
@@ -51,7 +51,7 @@
 - DPI: 창 캡처는 물리 픽셀로 온다고 봄(미확인). 배율 200%에서 논리 1600×1000 창이면 3200×2000을 받아 1920×1080 안에서 1728×1080으로 줄임(계산)
 - 노란 테두리는 고른 창 둘레에 뜸(조사 근거 S1, 「창 또는 디스플레이 둘레」)
 - 창 밖 것: 메뉴 펼침, 열기·저장·인쇄 대화상자, 방송 제어 창은 따로 된 창이라 찍히지 않는다고 봄(미확인)
-- 버린 길: 앱 화면을 웹뷰 캔버스의 `captureStream()`으로 만드는 방법. 저장소 가지 `leekh/hossam-viewer-desktop-preferences`의 `IDEAS.md`(커밋 `f99a862`)가 유튜브 라이브용으로 적어 둠. 캔버스만 잡혀 md·Slidev 화면이 빠지고, 요구가 OS 네이티브 캡처이므로 이 설계는 창 캡처를 씀
+- 버린 길: 앱 화면을 웹뷰 캔버스의 `captureStream()`으로 만드는 방법(`../../IDEAS.md` 「유튜브 라이브」). 캔버스만 잡혀 md·Slidev 화면이 빠지고, 요구가 OS 네이티브 캡처이므로 이 설계는 창 캡처를 씀
 
 ### 모니터 전체
 
@@ -134,7 +134,7 @@
 
 - Windows Defender 방화벽은 들어오는 연결을 기본으로 막고, 앱이 처음 들어오는 연결을 받으려 할 때 허용할지 묻는 창을 띄움(조사 근거 S17)
 - 규칙은 도메인·개인·공용 프로필별로 걸림. 개인 프로필에만 허용된 앱은 공용으로 잡힌 네트워크에서 연결을 받지 못함(조사 근거 S17)
-- 허용 창에서 허용하려면 관리자 권한이 필요한지는 미확인. 이 앱은 사용자 단위로 설치(`%LOCALAPPDATA%`)되어 설치 프로그램이 규칙을 넣지 못함(Parallels 관찰, 상위 `ARCHITECTURE.md` 「Windows 설치와 파일 연결」). 관리자 아닌 계정의 동작도 미확인
+- 허용 창에서 허용하려면 관리자 권한이 필요한지는 미확인. 이 앱은 사용자 단위로 설치(`%LOCALAPPDATA%`)되어 설치 프로그램이 규칙을 넣지 못함(옛 앱의 Parallels 관찰). 관리자 아닌 계정의 동작도 미확인
 - 권장 흐름
   1. 방송 시작 전에 앱이 현재 네트워크 프로필을 읽음(`INetworkListManager`). 공용이면 「이 네트워크는 공용으로 잡혀 있어 시청자가 들어오지 못할 수 있습니다」와 Windows 설정 여는 단추를 보여 주고 방송은 그대로 시작함. 앱이 프로필을 바꾸지 않음(「결정」 6번)
   2. 처음 방송할 때 Windows가 허용 창을 띄우면 「개인 네트워크」만 고르라고 안내 문구를 미리 보여 줌
@@ -331,7 +331,7 @@
 
 ## 코드 위치
 
-- `src-tauri/src/capture/`: `mod.rs`(대상 = 창 또는 모니터, 프레임을 받는 쪽 여럿), `win.rs`. macOS는 `mac.rs`를 더함. 방송과 나중의 유튜브 라이브가 함께 씀. 유튜브 라이브는 아이디어로만 있음(`leekh/hossam-viewer-desktop-preferences`의 `IDEAS.md` 「유튜브 라이브 > 송출 화면 고르기(주인 결정)」, 커밋 `f99a862`)
+- `src-tauri/src/capture/`: `mod.rs`(대상 = 창 또는 모니터, 프레임을 받는 쪽 여럿), `win.rs`. macOS는 `mac.rs`를 더함. 방송과 나중의 유튜브 라이브가 함께 씀. 유튜브 라이브는 아이디어로만 있음(`../../IDEAS.md` 「유튜브 라이브」)
 - `src-tauri/src/broadcast/`: `mod.rs`(시작·멈춤·상태), `encode_win.rs`, `audio.rs`, `rtc.rs`, `http.rs`, `access.rs`. macOS는 `encode_mac.rs`를 더함
 - 시청자 페이지는 앱 문서 창과 따로 `src-tauri/broadcast-viewer/`에 두고 Rust가 묶어서 줌. Tauri 프런트엔드 빌드와 CSP에 영향이 없음
 - Tauri 명령 `broadcast_start`, `broadcast_stop`, `broadcast_pause`, `broadcast_status`, `broadcast_kick`과 이벤트 `broadcast-state`를 더하고, 상위 문서의 원칙대로 `build.rs`의 `AppManifest::commands`와 capability로 홈·문서 창만 부르게 함
@@ -361,10 +361,10 @@
 ### 정해진 것
 
 - 주인 결정(2026-12-20). 10~14번은 「켜기·끄기와 상태」 절에서 나온 것
-- 지원 Windows: 11 이상(주인 결정 2026-12-20). 앱 전체에 적용하며, 설치 파일 조건과 상위 `ARCHITECTURE.md`는 지후 담당(진행 중)
+- 지원 Windows: 11 이상(주인 결정 2026-12-20). 앱 전체에 적용하며
 - 1번 방화벽: Windows 허용 창에 맡기고 앱은 안내만 함. 앱이 UAC로 규칙을 넣는 대안은 쓰지 않음
 - 3번 평문 `http` 신호의 위험(같은 Wi-Fi에서 토큰이 보임): 교실 LAN에서 받아들임. 자체 서명 HTTPS는 쓰지 않음
-- 8번 문서 위치: 저장소를 주인이 따로 말할 때까지 비공개로 둠(2026-12-20 비공개로 바꿈). 문서는 `docs/broadcast/`에 그대로 둠
+- 8번 문서 위치: `docs/broadcast/`에 그대로 둠
 - 2번 접속 방식: 토큰 주소와 QR, 6자리 코드 입력을 모두 지원함
 - 4번 마이크: 방송 시작 때 켜짐
 - 5번 화질: 방송자가 설정에서 고름. 기본 1080p 30fps, 선택지 1080p 15fps, 720p 30fps, 720p 15fps, 고른 값을 기억함(주인 결정 2026-12-23, 0.9.11)
@@ -378,7 +378,7 @@
 - 12번 마이크가 없거나 권한이 꺼져 있으면: 소리 없이 방송하고 알림
 - 13번 단축키: 화면 방송 켜기·끄기 `CmdOrCtrl+Shift+B`(Windows `Ctrl+Shift+B`), 일시 정지 `CmdOrCtrl+Shift+H`(Windows `Ctrl+Shift+H`)로 확정함(주인 결정 2026-12-20)
 - 14번 유튜브 라이브가 생긴 뒤: 툴바 단추를 화면 방송과 유튜브 라이브로 나눔. 두 방송은 동시에 켜지 않고 한 번에 하나만 켬
-- 빌드 점검: 구현 2단계 때 비공개 저장소의 GitHub Actions로 Windows x64 빌드 1회(누적 최대 3회). 실행은 구현이 시작될 때 다시 승인받음(`TEST-PLAN.md` B1)
+- 빌드 점검: Windows x64 빌드는 GitHub Actions로 함
 
 ### 남은 것
 

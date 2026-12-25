@@ -16,7 +16,7 @@ import { REC_INFO, RECORD_CHANNEL, type Levels, type RecControl, type RecInfo, t
 import { drawLevels, METERS, OFF, type Off } from './meters.ts';
 import type { RecKey } from './api.ts';
 
-const APP = 'Hossam Viewer for Desktop';
+const APP = 'Hossam Lecture Studio';
 
 /** What a file's name may get around it: ` (99)` and `.mp4` (record/mod.rs), and `.` and `.hv-<pid>` while its index is moved (files.rs). */
 const AFTER_NAME = 24;
@@ -163,9 +163,9 @@ async function tellPermission(what: 'screen' | 'mic'): Promise<void> {
   const mac = navigator.userAgent.includes('Macintosh');
   const said =
     what === 'screen'
-      ? '화면을 녹화하려면 화면 기록 권한이 필요합니다. 시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹음에서 Hossam Viewer for Desktop을 켠 뒤 앱을 다시 켜 주세요.'
+      ? '화면을 녹화하려면 화면 기록 권한이 필요합니다. 시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹음에서 Hossam Lecture Studio를 켠 뒤 앱을 다시 켜 주세요.'
       : mac
-        ? '마이크 권한이 없습니다. 시스템 설정 › 개인정보 보호 및 보안 › 마이크에서 Hossam Viewer for Desktop을 켜 주세요. 마이크 없이 녹화하려면 설정 「녹화」에서 마이크를 끄세요.'
+        ? '마이크 권한이 없습니다. 시스템 설정 › 개인정보 보호 및 보안 › 마이크에서 Hossam Lecture Studio를 켜 주세요. 마이크 없이 녹화하려면 설정 「녹화」에서 마이크를 끄세요.'
         : '마이크가 꺼져 있습니다. Windows 설정 › 개인 정보 및 보안 › 마이크에서 앱의 마이크 사용을 켜 주세요.';
   if (await ask(said, { title: APP, kind: 'warning', okLabel: '설정 열기', cancelLabel: '닫기' })) {
     await invoke('rec_open_settings', { what });

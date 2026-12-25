@@ -176,7 +176,7 @@ function showMcp(mcp: McpState): void {
   });
   mcpInfo.replaceChildren(
     said,
-    copyRow('Claude Code에 붙이기(권장, 앱이 꺼져 있으면 알려 줌)', `claude mcp add hossam-viewer -e HV_MCP_KEY=${mcp.key} -- "${mcp.program}" --mcp-stdio ${port}`),
+    copyRow('Claude Code에 붙이기(권장, 앱이 꺼져 있으면 알려 줌)', `claude mcp add hossam-lecture-studio -e LECTURE_STUDIO_MCP_KEY=${mcp.key} -- "${mcp.program}" --mcp-stdio ${port}`),
     copyRow('주소(Streamable HTTP)', mcp.url),
     copyRow('요청 머리글', `Authorization: Bearer ${mcp.key}`),
   );
@@ -185,7 +185,14 @@ mcpOn.addEventListener('click', () => void setMcp(!isOn(mcpOn)).then(showMcp));
 followMcp(showMcp);
 const mcpHead = Object.assign(document.createElement('div'), { className: 'group-h', textContent: 'AI 연결(MCP)' });
 const mcpGroup = Object.assign(document.createElement('div'), { className: 'group' });
-mcpGroup.append(mcpRow);
+// what the AI may draw, asked at each call (mcp.rs)
+const [drawRow, drawOn] = switchRow('AI 판서', '켜면 연결한 AI가 보이는 문서 위에 판서를 그리고 지웁니다. 화면에만 보이고 파일에 저장하지 않습니다');
+setOn(drawOn, app.mcpDraw === true);
+drawOn.addEventListener('click', () => {
+  setOn(drawOn, !isOn(drawOn));
+  void keepApp('mcpDraw', isOn(drawOn));
+});
+mcpGroup.append(mcpRow, drawRow);
 section.append(mcpHead, mcpGroup, mcpInfo);
 
 // ---------- 녹화 ----------
@@ -369,8 +376,8 @@ windowTab.after(recTab);
 const about = [...document.querySelectorAll('#sec-about .group-h')].find((head) => head.textContent === '이 확장 프로그램')!;
 about.textContent = '이 앱';
 about.nextElementSibling!.innerHTML = `
-  <div class="lrow"><span class="l">Hossam Viewer for Desktop<small>© 2026 이광호 · GNU AGPL 3.0 이상 · Hossam PDF Viewer의 뷰어로 만듦</small></span><a class="btn plain" href="LICENSE.txt">라이선스</a></div>
-  <div class="lrow"><span class="l">소스 코드<small>github.com/leekh4232/hossam-viewer-for-desktop</small></span><button type="button" class="btn plain" data-page="github">열기</button></div>
+  <div class="lrow"><span class="l">Hossam Lecture Studio<small>© 2026 이광호 · GNU AGPL 3.0 이상 · Hossam PDF Viewer의 뷰어로 만듦</small></span><a class="btn plain" href="LICENSE.txt">라이선스</a></div>
+  <div class="lrow"><span class="l">소스 코드<small>github.com/leekh4232/hossam-lecture-studio</small></span><button type="button" class="btn plain" data-page="github">열기</button></div>
   <div class="lrow"><span class="l">소개 페이지</span><button type="button" class="btn plain" data-page="site">열기</button></div>
   <div class="lrow"><span class="l">의견과 문제<small>이 앱의 GitHub 저장소에 공개 이슈로 등록합니다</small></span><button type="button" class="btn plain" data-feedback>불편한 점 보내기</button></div>`;
 // a licence shows in place of the section, with a way back

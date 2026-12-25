@@ -36,7 +36,8 @@ font-src 'self' data: https:; \
 media-src 'self' data: blob: https:; \
 connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'self'";
 
-const BRIDGE: &str = include_str!("html-bridge.js");
+/// The bridge, after what finds the places it draws on for the AI (places.js).
+pub const BRIDGE: &str = concat!(include_str!("places.js"), include_str!("html-bridge.js"));
 
 /// The URL of the HTML document at `path`, one the user picked, as the tab's
 /// page shows it. Its id is not one a page could guess, as every document
