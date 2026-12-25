@@ -39,6 +39,8 @@ mod engine;
 
 /// What a lecture's folder and its .lecture have at the top.
 pub const LESSON: &str = "lesson.json";
+/// What the folder of a lecture without voices yet has (docs/DRAFT.md).
+pub const DRAFT: &str = "draft.json";
 /// The most a .lecture may unpack to, and one file of a lecture have, in bytes.
 pub const MOST: u64 = 2 << 30;
 /// The most files a .lecture may have.
@@ -58,6 +60,16 @@ pub fn of(path: &Path) -> Option<PathBuf> {
     };
     let named = is_packed(&file) || file.file_name().is_some_and(|name| name == LESSON);
     (named && file.is_file()).then_some(file)
+}
+
+/// The draft `path` is: its draft.json, or for its folder the draft.json in it.
+pub fn draft_of(path: &Path) -> Option<PathBuf> {
+    let file = if path.is_dir() {
+        path.join(DRAFT)
+    } else {
+        path.to_path_buf()
+    };
+    (file.file_name().is_some_and(|name| name == DRAFT) && file.is_file()).then_some(file)
 }
 
 /// `name` as a lecture says it, a path within its folder; what is wrong with any other.

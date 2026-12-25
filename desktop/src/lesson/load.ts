@@ -147,10 +147,14 @@ class Pdf implements Shown {
 const noDocument = (error: unknown): Fault => ({ scene: null, message: `document: ${said(error)}` });
 
 /** What lesson.json comes to with its document and its voices. */
-type Checked = { lesson: Lesson | null; times: Timed[]; total: number; chapters: Chapter[]; errors: Fault[]; warnings: Fault[] };
+export type Checked = { lesson: Lesson | null; times: Timed[]; total: number; chapters: Chapter[]; errors: Fault[]; warnings: Fault[] };
 
 export class Opened implements Checked {
   readonly path: string;
+  /** The file at `path` that says all else, beside its document. */
+  protected readonly file: string = 'lesson.json';
+  /** Whether how long its voices are is only guessed. */
+  protected readonly guessed: boolean = false;
   /** What lesson.json says, as it is in the file. */
   value: unknown = null;
   /** Which file that is, which the app tells one changed since by. */
@@ -170,19 +174,22 @@ export class Opened implements Checked {
   /** How long each voice is, or what is wrong with it, by its file. */
   private readonly lengths = new Map<string, { ms: number; wrong?: string }>();
 
-  private constructor(path: string) {
+  protected constructor(path: string) {
     this.path = path;
   }
 
   /** Opens the lecture at `path` and checks all of it, `allowed` when the user just let its code run. */
-  static async at(path: string, allowed = false): Promise<Opened> {
-    const opened = new Opened(path);
+  static at(path: string, allowed = false): Promise<Opened> {
+    return new Opened(path).open(allowed);
+  }
+
+  protected async open(allowed: boolean): Promise<this> {
     try {
-      await opened.check(allowed);
+      await this.check(allowed);
     } catch (error) {
-      opened.errors.push({ scene: null, message: said(error) });
+      this.errors.push({ scene: null, message: said(error) });
     }
-    return opened;
+    return this;
   }
 
   get frames(): number {
@@ -205,11 +212,11 @@ export class Opened implements Checked {
 
   private async check(allowed: boolean): Promise<void> {
     this.stamp = await invoke<string>('lesson_stamp', { path: this.path });
-    const text = new TextDecoder().decode(await readOf(this.path, 'lesson.json'));
+    const text = new TextDecoder().decode(await readOf(this.path, this.file));
     try {
       this.value = JSON.parse(text);
     } catch (error) {
-      throw new Error(`lesson.json을 읽지 못했습니다: ${said(error)}`);
+      throw new Error(`${this.file}을 읽지 못했습니다: ${said(error)}`);
     }
     const file = (this.value as { document?: unknown } | null)?.document;
     if (typeof file === 'string' && file.trim()) this.document = await this.documentOf(file).catch((error) => void (this.missed = noDocument(error)));
@@ -238,9 +245,14 @@ export class Opened implements Checked {
     return length;
   }
 
-  private async checked(value: unknown, allowed: boolean): Promise<Checked> {
+  /** What `value` says as a lesson.json, of a document of `kind`. */
+  protected reads(value: unknown, kind?: Kind): ReturnType<typeof read> {
+    return read(value, kind);
+  }
+
+  protected async checked(value: unknown, allowed: boolean): Promise<Checked> {
     const { document } = this;
-    const { lesson, errors, warnings } = read(value, document?.kind);
+    const { lesson, errors, warnings } = this.reads(value, document?.kind);
     const checked: Checked = { lesson, times: [], total: 0, chapters: [], errors, warnings };
     if (this.missed) errors.push(this.missed);
     if (!lesson) return checked;
@@ -254,7 +266,7 @@ export class Opened implements Checked {
       if (wrong) errors.push({ scene: id, message: wrong });
       voices.push(ms);
     }
-    const timed = timesOf(lesson.scenes, voices);
+    const timed = timesOf(lesson.scenes, voices, this.guessed);
     const { times } = timed;
     const total = totalOf(times);
     const { chapters, warnings: short } = chaptersOf(times, lesson.title);

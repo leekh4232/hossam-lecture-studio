@@ -919,5 +919,9 @@ object-src 'none';
   - PDF의 바이트는 워커 요청 `lecture`가 줌. 저장하지 않은 획은 번호가 아니라 내용으로 가림. 저장하면 번호가 바뀔 수 있음
   - 덱의 쪽과 클릭은 `html-bridge.js`가 50ms마다, 그리고 Slidev가 주소를 바꾼 바로 뒤에 알림. 가려진 창에서는 타이머가 느려 앞의 것만으로는 스친 쪽이 장면이 됨
   - 덱이 한 파일인지는 html에 옆 파일을 가리키는 주소가 있는지로 봄(`calls_files`)
+- 초안(`draft.json`)
+  - `src/draft/draft.ts`의 `readDraft`가 초안을 「음성 길이를 글자로 어림한 `lesson.json`」으로 바꿔 `lesson.ts`의 `read`에 넘김. 검사, 시각 계산, 판서 찾기는 강의 파일의 것을 그대로 씀
+  - `src/draft/load.ts`의 `OpenedDraft`는 `load.ts`의 `Opened`를 이어받아 읽는 파일과 읽는 방법만 바꿈
+  - 도구의 답은 `src/shell/draft.ts`, 작성 방법은 `src-tauri/src/draft-guide.md`(빌드할 때 앱에 넣음). 앱의 초안 도구는 파일을 쓰지 않음
 - 재생 시계는 `AudioContext.currentTime`. 다음 장면의 음성은 앞 장면이 끝날 때 미리 예약해, 탭이 가려져도 끊기지 않음
 - 강의 폴더 안인지는 Rust가 링크를 다 따라간 실제 경로로 판정함. 묶음은 풀지 않고 `zip` 크레이트(9.10.0, deflate만)로 바로 읽음

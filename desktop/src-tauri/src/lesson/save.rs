@@ -34,11 +34,12 @@ pub enum Outcome {
 }
 
 /// Tells one state of the lecture at `path` from another: by what its
-/// lesson.json has, and a .lecture also by its size and time.
+/// lesson.json or draft.json has, and a .lecture also by its size and time.
 fn stamp_of(path: &Path) -> Result<String, String> {
     let hash = |bytes: Vec<u8>| format!("{:?}", Sha256::digest(bytes));
     if !is_packed(path) {
-        return read_beside(path, LESSON).map(hash);
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        return read_beside(path, &name).map(hash);
     }
     let info = std::fs::metadata(path).map_err(|e| format!("파일이 없습니다: {e}"))?;
     let time = info

@@ -10,7 +10,9 @@
 //! 환경 설정 has that on too (src/ink/drawing.ts). None of these writes or
 //! opens anything. Those of a lecture file (src/shell/lesson.ts), on by a
 //! switch of their own, open the one at a path the AI gives, read no file out
-//! of its folder and write a video in the folder of the recordings only.
+//! of its folder and write a video in the folder of the recordings only. So do
+//! those of a draft (docs/DRAFT.md, src/shell/draft.ts), which write nothing:
+//! the AI writes the files, and only the user approves them.
 //!
 //! Streamable HTTP without sessions or streams: each POST to `/mcp` is one
 //! JSON-RPC message and its answer. The same program run with `--mcp-stdio`
@@ -19,6 +21,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
@@ -48,6 +51,8 @@ const OFF: &str = "Hossam Lecture Studio가 켜져 있지 않거나 환경 설�
 /// What the drawing tools say while 환경 설정 has them off.
 const LESSON_OFF: &str = "강의 파일 도구가 꺼져 있습니다. Hossam Lecture Studio의 환경 설정 「창과 탭」에서 「강의 파일」을 켜야 합니다. 사용자에게 켜 달라고 하세요.";
 const DRAW_OFF: &str = "AI 판서가 꺼져 있어 그리지 않았습니다. Hossam Lecture Studio의 환경 설정 「창과 탭」에서 「AI 판서」를 켜야 합니다. 사용자에게 켜 달라고 하세요.";
+/// How a lecture is written, as draft_guide gives it (docs/DRAFT.md).
+const GUIDE: &str = include_str!("draft-guide.md");
 const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// The server while it runs, and the questions to the window's page waiting for their answers.
@@ -286,7 +291,7 @@ fn answer(message: &Value, call: impl Fn(&str, &Value) -> Value) -> Option<Value
                 "protocolVersion": VERSIONS.iter().find(|v| **v == asked).unwrap_or(&VERSIONS[0]),
                 "capabilities": { "tools": { "listChanged": false } },
                 "serverInfo": { "name": "hossam-lecture-studio", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Hossam Lecture Studio에 열린 문서를 읽고, 보이는 탭의 쪽을 넘깁니다. 문서를 고치거나 저장하지는 않습니다. 사용자가 지금 보는 쪽이나 화면을 물으면 viewer_now를 먼저 부르세요. viewer_go는 사용자가 쪽을 넘기라고 할 때만 부르세요. viewer_draw는 사용자가 화면에 판서하거나 표시하며 설명하라고 할 때 부르고, 판서는 화면에만 보입니다.",
+                "instructions": "Hossam Lecture Studio에 열린 문서를 읽고, 보이는 탭의 쪽을 넘깁니다. 문서를 고치거나 저장하지는 않습니다. 사용자가 지금 보는 쪽이나 화면을 물으면 viewer_now를 먼저 부르세요. viewer_go는 사용자가 쪽을 넘기라고 할 때만 부르세요. viewer_draw는 사용자가 화면에 판서하거나 표시하며 설명하라고 할 때 부르고, 판서는 화면에만 보입니다. 사용자가 강의를 만들어 달라고 하면 draft_guide를 먼저 부르세요.",
             })
         }
         "ping" => json!({}),
@@ -385,6 +390,16 @@ fn tools() -> Value {
     let lesson_status = tool("lesson_status", "강의 영상 진행",
         "만들고 있거나 마지막으로 만든 강의 영상을 돌려줍니다. state는 idle, making, done, failed, cancelled 가운데 하나이고, 진행률(progress, 0~1), 지금 장면, 남은 장면 수, 끝난 영상(video), 자막(subtitles), 챕터 목록(chapters)의 경로, 실패한 까닭(error)이 있습니다. waiting_for_answer는 재생하다 멈춤 문제에서 사용자의 답을 기다리는 장면의 id 목록입니다.",
         json!({}));
+    let draft = json!({ "type": "string", "description": "초안의 전체 경로. 강의 폴더나 그 안의 draft.json" });
+    let draft_guide = tool("draft_guide", "강의 쓰는 방법",
+        "주제나 교안으로 강의를 만들어 달라는 부탁을 받으면 먼저 부릅니다. 음성을 만들기 전의 강의인 초안(draft.json)의 형식과, 근거를 찾아 슬라이드와 대본을 쓰는 방법을 돌려줍니다. path를 주면 그 초안에 사용자가 적은 주제, 대상, 길이, 부탁(about)과 장면에 남긴 부탁(notes)도 함께 줍니다.",
+        json!({ "path": draft }));
+    let draft_check = with_path(tool("draft_check", "초안 검사",
+        "초안을 검사합니다. 찾은 문제를 하나에서 멈추지 않고 모두 장면 id와 함께 errors(고쳐야 함)와 warnings(살펴볼 것)로 돌려주고, 어림한 길이(about_ms), 근거가 달린 문장과 확인이 필요한 문장의 수, 장면마다의 문장 수와 길이를 알려 줍니다. 근거의 주소를 열어 보거나 내용이 맞는지 판단하지는 않습니다. 화면은 바뀌지 않습니다. 초안을 쓰거나 고친 뒤마다 부릅니다. Slidev md는 사용자가 앱에서 허락해야 하므로 빌드한 html을 쓰는 편이 낫습니다.",
+        json!({ "path": draft })));
+    let draft_status = with_path(tool("draft_status", "초안의 단계",
+        "초안이 어느 단계인지(stage), 승인되었는지(approved), 사용자가 남기고 아직 답하지 않은 부탁과 그 장면(notes), 오류와 확인이 필요한 문장의 수를 돌려줍니다. 승인은 사용자가 앱에서만 하며 도구로는 할 수 없습니다.",
+        json!({ "path": draft })));
     json!([
         tool("viewer_now", "지금 화면",
             "사용자가 지금 보는 쪽이나 이 화면에 대해 물으면 이 도구를 먼저 부릅니다. 보이는 탭의 파일 정보(이름, 경로, 형식), 지금 쪽(슬라이드) 번호와 전체 쪽 수, 화면에 보이는 부분의 글, 선택한 글을 한 번에 돌려줍니다. 화면에 보이는 그림 속 글자(코드 화면 그림 등)는 운영체제 글자 인식으로 읽어 picture_text로 함께 줍니다. picture가 true면 판서까지 보이는 화면 그림(PNG)도 줍니다.",
@@ -411,6 +426,9 @@ fn tools() -> Value {
         lesson_stop,
         lesson_make,
         lesson_status,
+        draft_guide,
+        draft_check,
+        draft_status,
     ])
 }
 
@@ -466,33 +484,89 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Value {
             "lesson_check" | "lesson_play" | "lesson_stop" | "lesson_make" | "lesson_status" => {
                 lesson(app, &name["lesson_".len()..], args)
             }
+            "draft_guide" | "draft_check" | "draft_status" => {
+                draft(app, &name["draft_".len()..], args)
+            }
             _ => Err(format!("모르는 도구: {name}")),
         }
     };
     run().unwrap_or_else(|message| failed(&message))
 }
 
-/// Has the window's page do `what` of a lecture file (src/shell/lesson.ts), once
-/// 환경 설정 lets it: the AI names the file, which the page may then read.
-fn lesson(app: &AppHandle, what: &str, args: &Value) -> Result<Value, String> {
+fn check_lesson_on(app: &AppHandle) -> Result<(), String> {
     if app.state::<Store>().app("mcpLesson") != Some(true.into()) {
         return Err(LESSON_OFF.into());
     }
+    Ok(())
+}
+
+/// The file the AI names as `path`, which `of` finds and the page may then read; `none` says there is none.
+fn named(
+    app: &AppHandle,
+    args: &Value,
+    of: impl Fn(&Path) -> Option<PathBuf>,
+    none: impl Fn(&str) -> String,
+) -> Result<PathBuf, String> {
+    let path = args["path"]
+        .as_str()
+        .ok_or("path에 강의 파일의 전체 경로를 적으세요")?;
+    let file = Path::new(path);
+    let found = file.is_absolute().then(|| of(file)).flatten();
+    let file = crate::files::real(&found.ok_or_else(|| none(path))?);
+    app.state::<crate::files::Picked>().allow(&file);
+    Ok(file)
+}
+
+/// Does `what` of a draft (docs/DRAFT.md): the page checks it (src/shell/draft.ts), the way of writing one is given here.
+fn draft(app: &AppHandle, what: &str, args: &Value) -> Result<Value, String> {
+    check_lesson_on(app)?;
+    let file = || {
+        named(app, args, crate::lesson::draft_of, |path| {
+            format!(
+                "초안이 없습니다: {path}\ndraft.json이 든 폴더나 draft.json의 전체 경로를 적으세요"
+            )
+        })
+    };
+    if what != "guide" {
+        let question = json!({ "ask": "draft", "what": what, "path": file()? });
+        return ask_within(app, question, WAIT_LESSON).map(done);
+    }
+    let mut content = vec![json!({ "type": "text", "text": GUIDE })];
+    if args.get("path").is_some_and(|path| !path.is_null()) {
+        let text = std::fs::read(file()?).map_err(|e| format!("초안을 읽지 못했습니다: {e}"))?;
+        let draft: Value = serde_json::from_slice(&text)
+            .map_err(|e| format!("draft.json을 읽지 못했습니다: {e}"))?;
+        content.push(json!({ "type": "text", "text": asked_in(&draft) }));
+    }
+    Ok(json!({ "content": content }))
+}
+
+/// What the user asked for in a draft: what it is about, and the notes left on its scenes.
+fn asked_in(draft: &Value) -> String {
+    let scenes = draft["scenes"].as_array().into_iter().flatten();
+    let notes: Vec<Value> = scenes
+        .filter(|scene| {
+            scene["note"]
+                .as_str()
+                .is_some_and(|note| !note.trim().is_empty())
+        })
+        .map(|scene| json!({ "scene": scene["id"], "note": scene["note"] }))
+        .collect();
+    let asked = json!({ "title": draft["title"], "document": draft["document"], "about": draft["about"], "notes": notes });
+    serde_json::to_string_pretty(&asked).unwrap_or_default()
+}
+
+/// Has the window's page do `what` of a lecture file (src/shell/lesson.ts), once
+/// 환경 설정 lets it: the AI names the file, which the page may then read.
+fn lesson(app: &AppHandle, what: &str, args: &Value) -> Result<Value, String> {
+    check_lesson_on(app)?;
     let mut question = Value::Object(args.as_object().cloned().unwrap_or_default());
     question["ask"] = "lesson".into();
     question["what"] = what.into();
     if matches!(what, "check" | "play" | "make") {
-        let path = args["path"]
-            .as_str()
-            .ok_or("path에 강의 파일의 전체 경로를 적으세요")?;
-        let lecture = std::path::Path::new(path);
-        let lecture = lecture
-            .is_absolute()
-            .then(|| crate::lesson::of(lecture))
-            .flatten()
-            .ok_or_else(|| format!("강의 파일이 없습니다: {path}\nlesson.json이 든 폴더, lesson.json, .lecture 파일 가운데 하나의 전체 경로를 적으세요"))?;
-        let lecture = crate::files::real(&lecture);
-        app.state::<crate::files::Picked>().allow(&lecture);
+        let lecture = named(app, args, crate::lesson::of, |path| {
+            format!("강의 파일이 없습니다: {path}\nlesson.json이 든 폴더, lesson.json, .lecture 파일 가운데 하나의 전체 경로를 적으세요")
+        })?;
         question["path"] = lecture.display().to_string().into();
     }
     ask_within(app, question, WAIT_LESSON).map(done)
@@ -700,7 +774,7 @@ mod tests {
         )
         .unwrap();
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 14);
+        assert_eq!(tools.len(), 17);
         let changing = [
             "viewer_go",
             "viewer_draw",
@@ -714,6 +788,23 @@ mod tests {
             .iter()
             .all(|tool| (tool["annotations"]["readOnlyHint"] == true)
                 != changing.contains(&tool["name"].as_str().unwrap())));
+    }
+
+    #[test]
+    fn gives_what_the_user_asked_for_in_a_draft() {
+        let draft = json!({ "title": "강의", "about": { "topic": "주제" }, "scenes": [
+            { "id": "s1", "note": " " }, { "id": "s2", "note": "더 짧게" }, 3
+        ] });
+        let asked: Value = serde_json::from_str(&asked_in(&draft)).unwrap();
+        assert_eq!(asked["about"]["topic"], "주제");
+        assert_eq!(
+            asked["notes"],
+            json!([{ "scene": "s2", "note": "더 짧게" }])
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&asked_in(&json!([]))).unwrap()["notes"],
+            json!([])
+        );
     }
 
     #[test]

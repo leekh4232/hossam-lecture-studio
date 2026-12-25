@@ -5,11 +5,12 @@
 // file, which the app reads itself. One question turns the page of the tab
 // shown, as its menu items do, and others have the AI draw over it
 // (src/ink/drawing.ts); nothing here changes a document. Those about a
-// lecture file are answered in lesson.ts.
+// lecture file are answered in lesson.ts, and of a draft of one in draft.ts.
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import type { Script } from '../ink/drawing.ts';
 import type { Draw, Picture, Read } from './api.ts';
+import { answerDraft, type DraftAsk } from './draft.ts';
 import { answerLesson, type LessonAsk } from './lesson.ts';
 
 /** A tab as this needs it: its viewer, its frame, and the file it shows. */
@@ -46,7 +47,8 @@ function pagesOf(text: string | null | undefined): [number, number] | [] {
   return found ? [Number(found[1]), Number(found[2] ?? found[1])] : [];
 }
 
-async function answerTo(ask: Ask | LessonAsk, tabs: McpTab[], shown: McpTab | null, open: (path: string) => Promise<McpTab>): Promise<unknown> {
+async function answerTo(ask: Ask | LessonAsk | DraftAsk, tabs: McpTab[], shown: McpTab | null, open: (path: string) => Promise<McpTab>): Promise<unknown> {
+  if (ask.ask === 'draft') return answerDraft(ask);
   if (ask.ask === 'lesson') {
     const lessonOf = (tab: McpTab) => (tab.frame.contentWindow as Window | null)?.hvLesson;
     return answerLesson(ask, async (path) => lessonOf(await open(path))!, () => tabs.flatMap((tab) => lessonOf(tab) ?? []));
@@ -127,7 +129,7 @@ async function turn(tab: McpTab, read: Read, ask: Ask, index: number): Promise<u
 
 /** Answers the app's MCP server about the tabs `tabs()`, of which `shown()` is shown; `open` shows a lecture file in one, started. */
 export function serveMcp(tabs: () => McpTab[], shown: () => McpTab | null, open: (path: string) => Promise<McpTab>): void {
-  void getCurrentWebviewWindow().listen<(Ask | LessonAsk) & { id: number }>('mcp-ask', ({ payload }) => {
+  void getCurrentWebviewWindow().listen<(Ask | LessonAsk | DraftAsk) & { id: number }>('mcp-ask', ({ payload }) => {
     void answerTo(payload, tabs(), shown(), open)
       .catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }))
       .then((answer) => invoke('mcp_answer', { id: payload.id, answer }));

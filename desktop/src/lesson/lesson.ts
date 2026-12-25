@@ -47,9 +47,9 @@ export type Mark = { step: Act; at: number; shape: Shape | 'ink'; color: string;
 export type Timed = { scene: Scene; start: number; length: number; voice: number; voice_ms: number; asked: number; told: number; marks: Mark[] };
 export type Chapter = { scene: string; start_ms: number; title: string };
 
-type Fields = Record<string, unknown>;
-const isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
-const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
+export type Fields = Record<string, unknown>;
+export const isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
+export const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
 const isTime = (value: unknown): value is number => isNumber(value) && value >= 0;
 
 const TOP = ['format', 'version', 'title', 'document', 'video', 'scenes'];
@@ -71,6 +71,7 @@ const SIDES = [128, 4096];
 /** The shortest and longest a video waits for an answer, and shows it. */
 const WAITS = [1000, 120_000];
 const MOST_CHOICES = 5;
+export const NO_SCENES = 'scenes(장면 목록)가 없거나 비었습니다';
 /** What YouTube takes for chapters: how many at least, and how long each. */
 const [CHAPTERS, CHAPTER_MS] = [3, 10_000];
 
@@ -149,7 +150,7 @@ export function read(value: unknown, kind: Kind = 'pages'): { lesson: Lesson | n
   };
 
   if (!Array.isArray(value.scenes) || !value.scenes.length) {
-    wrong('scenes(장면 목록)가 없거나 비었습니다');
+    wrong(NO_SCENES);
     return done(null);
   }
   const ids = new Set<string>();
@@ -247,9 +248,10 @@ export function read(value: unknown, kind: Kind = 'pages'): { lesson: Lesson | n
 
 /**
  * The scenes in their time, `voices` how long each one's voice is in
- * milliseconds. A mark is where nothing is until its `rects` are found.
+ * milliseconds, or only a guess at it, by which nothing is told to be late
+ * (`guessed`). A mark is where nothing is until its `rects` are found.
  */
-export function timesOf(scenes: Scene[], voices: number[]): { times: Timed[]; warnings: Fault[] } {
+export function timesOf(scenes: Scene[], voices: number[], guessed = false): { times: Timed[]; warnings: Fault[] } {
   const warnings: Fault[] = [];
   const times: Timed[] = [];
   let start = 0;
@@ -265,7 +267,7 @@ export function timesOf(scenes: Scene[], voices: number[]): { times: Timed[]; wa
       const duration = step.do === 'ink' ? step.duration_ms : durationOf(step);
       next = begin + duration + PAUSE;
       last = Math.max(last, begin + duration);
-      if (voice_ms && begin >= voice_ms) late(`${at + 1}번째 판서가 음성(${Math.round(voice_ms)}ms)보다 늦게 시작합니다`);
+      if (!guessed && voice_ms && begin >= voice_ms) late(`${at + 1}번째 판서가 음성(${Math.round(voice_ms)}ms)보다 늦게 시작합니다`);
       // one with no time at all was there before the scene
       const there = step.do === 'ink' && !begin && !duration;
       return { step, at, begin: there ? start : voice + begin, duration };
