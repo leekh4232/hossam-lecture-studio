@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.hossam.lecturestudio.android.core.data.AppStores
 import kr.hossam.lecturestudio.android.core.data.files.DocumentFiles
+import kr.hossam.lecturestudio.android.core.data.files.LessonSaving
 import kr.hossam.lecturestudio.android.core.data.files.SharedStorage
 import kr.hossam.lecturestudio.android.core.data.recent.Thumbnails
 import kr.hossam.lecturestudio.android.core.data.settings.AppSettings
@@ -51,6 +52,7 @@ class AppContainer(
     val workFiles = WorkFiles(File(context.cacheDir, "work"))
     val recorder = ScreenRecorder(context)
     val lessons = LessonOpener(files, engine, WebStage(context, settings), File(context.cacheDir, "lesson"))
+    val lessonSaving = LessonSaving(files, storage)
     val videoMaker = VideoMaker(context, lessons, CoroutineScope(SupervisorJob() + Dispatchers.Default))
     val updater = Updater(context, settings) { recorder.state.value.busy || videoMaker.busy }
 

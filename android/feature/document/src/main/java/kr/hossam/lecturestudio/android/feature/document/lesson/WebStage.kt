@@ -234,7 +234,7 @@ private class LessonFolder(
 
 /** 앱 안에만 있어 기기의 화면에 나오지 않는 디스플레이와 그 위의 웹뷰. 만들기와 닫기는 메인 스레드에서 함 */
 private class WebStageScreen(
-    app: Context,
+    private val app: Context,
     video: LessonVideo,
     private val page: StagePage,
 ) : StageScreen {
@@ -308,6 +308,12 @@ private class WebStageScreen(
                 }
                 said
             } ?: throw late()
+        }
+
+    override suspend fun words(slides: Boolean): String =
+        withContext(Dispatchers.Main) {
+            val script = withContext(Dispatchers.IO) { app.assets.open("web/words.js").use { it.readBytes().decodeToString() } }
+            evaluate("($script)($slides)") as? String ?: "{}"
         }
 
     override suspend fun picture(box: Box): Bitmap =

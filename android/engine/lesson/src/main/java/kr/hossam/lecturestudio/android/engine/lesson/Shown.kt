@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kr.hossam.lecturestudio.android.core.model.IntRect
 import kr.hossam.lecturestudio.android.core.model.lesson.Box
+import kr.hossam.lecturestudio.android.core.model.lesson.FoundPlace
+import kr.hossam.lecturestudio.android.core.model.lesson.Glyph
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonException
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonFiles
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonKind
@@ -16,16 +18,19 @@ import kr.hossam.lecturestudio.android.core.model.lesson.LessonVideo
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonView
 import kr.hossam.lecturestudio.android.core.model.lesson.PEN_UNIT
 import kr.hossam.lecturestudio.android.core.model.lesson.PlaceFinder
+import kr.hossam.lecturestudio.android.core.model.lesson.StageJob
 import kr.hossam.lecturestudio.android.core.model.lesson.StagedView
 import kr.hossam.lecturestudio.android.core.model.lesson.TimedScene
 import kr.hossam.lecturestudio.android.core.model.lesson.blockedIn
 import kr.hossam.lecturestudio.android.core.model.lesson.jobsOf
+import kr.hossam.lecturestudio.android.core.model.lesson.wordsIn
 import kr.hossam.lecturestudio.android.engine.api.DocumentEngine
 import kr.hossam.lecturestudio.android.engine.api.OpenDocument
 import kr.hossam.lecturestudio.android.engine.api.OpenResult
 import kr.hossam.lecturestudio.android.engine.api.OpenSource
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -51,6 +56,15 @@ internal interface Shown : AutoCloseable {
     suspend fun finder(view: LessonView): PlaceFinder
 
     suspend fun sheet(view: LessonView): Sheet
+
+    /** [scenes]를 보일 준비를 함. 이미 그려 둔 화면은 다시 그리지 않음 */
+    suspend fun prepare(scenes: List<TimedScene>) = Unit
+
+    /** [view]에서 아무 글이나 찾을 수 있는 동안 [work]를 함 */
+    suspend fun <T> look(
+        view: LessonView,
+        work: suspend (PlaceFinder) -> T,
+    ): T = work(finder(view))
 }
 
 private const val OUT_OF_PAGE = "대상이 쪽 밖에 있습니다"
@@ -85,6 +99,7 @@ private class Pages(
     private val video: LessonVideo,
 ) : Shown {
     private val renderer by lazy { document.renderer() }
+    private val finders = ConcurrentHashMap<Int, PlaceFinder>()
     override val hasPages = true
     override val outside = OUT_OF_PAGE
 
@@ -92,7 +107,7 @@ private class Pages(
         if (view.page > document.pageCount) {
             throw LessonException("${view.page}쪽이 없습니다. 문서는 ${document.pageCount}쪽까지 있습니다")
         }
-        return document.finder(view.page - 1)
+        return finders.getOrPut(view.page) { Remembered(document.finder(view.page - 1)) }
     }
 
     override suspend fun sheet(view: LessonView): Sheet {
@@ -109,6 +124,18 @@ private class Pages(
     }
 
     override fun close() = document.close()
+}
+
+/** 찾은 것을 기억함. 장면을 고칠 때마다 쪽의 글을 모두 다시 읽지 않게 함 */
+private class Remembered(
+    private val finder: PlaceFinder,
+) : PlaceFinder by finder {
+    private val texts = ConcurrentHashMap<String, List<FoundPlace>>()
+    private var pictures: List<FoundPlace>? = null
+
+    override suspend fun texts(needle: String) = texts[needle] ?: finder.texts(needle).also { texts[needle] = it }
+
+    override suspend fun pictures() = pictures ?: finder.pictures().also { pictures = it }
 }
 
 // ---------- Slidev html, html, md, ipynb ----------
@@ -134,37 +161,11 @@ interface StageScreen {
     /** 화면 스크립트(stage.js)에 [job]을 시키고 다 그린 뒤의 답을 돌려줌 */
     suspend fun look(job: String): String
 
+    /** 지금 화면에 보이는 낱말([wordsIn]) */
+    suspend fun words(slides: Boolean): String
+
     /** 지금 화면에서 [box](CSS px)를 영상의 크기로 */
     suspend fun picture(box: Box): Bitmap
-}
-
-/** 장면이 보는 곳마다 화면을 그려 [work] 폴더에 둠. 재생과 영상이 같은 그림을 씀 */
-internal suspend fun stage(
-    stage: LessonStage,
-    document: StageDocument,
-    scenes: List<TimedScene>,
-    work: File,
-): Shown {
-    val slides = document.kind == LessonKind.SLIDES
-    val views = mutableMapOf<LessonView, Result<Drawn>>()
-    val blocked = mutableMapOf<LessonView, List<String>>()
-    stage.open(document) { screen ->
-        for ((n, job) in jobsOf(scenes).withIndex()) {
-            if (slides && job.view.page == 0) continue
-            val said = screen.look(job.toJson(slides))
-            blocked[job.view] = blockedIn(said)
-            views[job.view] =
-                try {
-                    val view = job.read(said)
-                    val file = File(work, "view-$n.png")
-                    save(screen.picture(view.box), file)
-                    Result.success(Drawn(view, file))
-                } catch (e: LessonException) {
-                    Result.failure(e)
-                }
-        }
-    }
-    return Staged(views, blocked, document.video, slides)
 }
 
 private class Drawn(
@@ -182,14 +183,95 @@ private suspend fun save(
     if (!saved) throw IOException("화면 그림을 저장하지 못했습니다")
 }
 
-private class Staged(
-    private val views: Map<LessonView, Result<Drawn>>,
-    private val blocked: Map<LessonView, List<String>>,
-    private val video: LessonVideo,
-    override val hasPages: Boolean,
+/** 장면이 보는 곳마다 화면을 그려 [work] 폴더에 둠. 재생과 영상이 같은 그림을 씀 */
+internal class Staged(
+    private val stage: LessonStage,
+    private val document: StageDocument,
+    private val work: File,
 ) : Shown {
+    override val hasPages = document.kind == LessonKind.SLIDES
+    private val views = ConcurrentHashMap<LessonView, Result<Drawn>>()
+    private val blocked = ConcurrentHashMap<LessonView, List<String>>()
+    private val words = ConcurrentHashMap<LessonView, List<Glyph>>()
+    private var pictures = 0
     override val outside =
         if (hasPages) OUT_OF_PAGE else "대상이 이 장면의 화면 밖에 있습니다. 장면의 show로 보이게 하세요"
+
+    override suspend fun prepare(scenes: List<TimedScene>) {
+        val jobs =
+            jobsOf(scenes).filter { job ->
+                val known = views[job.view]?.run { getOrNull() ?: return@filter false }
+                !(hasPages && job.view.page == 0) && known?.view?.answers(job) != true
+            }
+        // 처음 열 때는 모든 화면이 쪽을 잘못 적었어도 문서를 열어 봄
+        if (jobs.isEmpty() && views.isNotEmpty()) return
+        stage.open(document) { screen -> for (job in jobs) draw(screen, job) }
+    }
+
+    private suspend fun draw(
+        screen: StageScreen,
+        job: StageJob,
+    ) {
+        val said = screen.look(job.toJson(hasPages))
+        blocked.putIfAbsent(job.view, blockedIn(said))
+        val known = views[job.view]?.getOrNull()
+        views[job.view] =
+            try {
+                val view = job.read(said)
+                if (known == null) {
+                    Result.success(Drawn(view, File(work, "view-${pictures++}.png").also { save(screen.picture(view.box), it) }))
+                } else {
+                    Result.success(Drawn(known.view + view, known.file))
+                }
+            } catch (e: LessonException) {
+                Result.failure(e)
+            }
+    }
+
+    /** 화면을 열지 않고도 답할 수 있으면 열지 않음. 화면을 여는 데 몇 초가 걸림 */
+    override suspend fun <T> look(
+        view: LessonView,
+        work: suspend (PlaceFinder) -> T,
+    ): T {
+        finder(view)
+        try {
+            return work(Asking(view, screen = null))
+        } catch (_: Unasked) {
+            var came: Result<T>? = null
+            stage.open(document) { came = Result.success(work(Asking(view, it))) }
+            return came!!.getOrThrow()
+        }
+    }
+
+    private class Unasked : Exception()
+
+    /** 아직 모르는 글과 낱말을 [screen]에 묻고 기억함. 화면이 없으면 [Unasked]를 던짐 */
+    private inner class Asking(
+        private val view: LessonView,
+        private val screen: StageScreen?,
+    ) : PlaceFinder {
+        private val known get() = views.getValue(view).getOrThrow().view
+        override val whole get() = known.whole
+        override val flows get() = known.flows
+
+        private suspend fun ask(needle: String?): StagedView {
+            val job = StageJob(view, needle)
+            if (!known.answers(job)) draw(screen ?: throw Unasked(), job)
+            return known
+        }
+
+        override suspend fun texts(needle: String) = ask(needle).texts(needle)
+
+        override suspend fun pictures() = ask(null).pictures()
+
+        override suspend fun words(): List<Glyph> =
+            words[view] ?: run {
+                val screen = screen ?: throw Unasked()
+                // 화면을 그 장면으로 옮긴 뒤에 물음
+                draw(screen, StageJob(view, null))
+                wordsIn(screen.words(hasPages)).also { words[view] = it }
+            }
+    }
 
     override fun blocked(view: LessonView) = blocked.getValue(view)
 
@@ -200,7 +282,7 @@ private class Staged(
             val drawn = views.getValue(view).getOrThrow()
             val picture = BitmapFactory.decodeFile(drawn.file.path) ?: throw IOException("화면 그림을 읽지 못했습니다")
             val box = drawn.view.box
-            val scale = fit(box.width, box.height, video)
+            val scale = fit(box.width, box.height, document.video)
             val fitted = Bitmap.createScaledBitmap(picture, (box.width * scale).roundToInt(), (box.height * scale).roundToInt(), true)
             Sheet(fitted, scale, drawn.view.unit)
         }

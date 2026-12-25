@@ -16,8 +16,11 @@ import kotlinx.serialization.json.putJsonArray
 /** 웹 화면에 시킬 일: [view]를 보이고 [seek]의 글과 그림이 어디 있는지 답함 */
 class StageJob internal constructor(
     val view: LessonView,
-    private val seek: Set<JsonObject>,
+    internal val seek: Set<JsonObject>,
 ) {
+    /** [view]의 글 [needle]이나, null이면 그림을 찾는 일 */
+    constructor(view: LessonView, needle: String?) : this(view, setOf(needle?.let(::textOf) ?: PICTURES))
+
     fun toJson(slides: Boolean): String =
         buildJsonObject {
             put("slides", slides)
@@ -103,6 +106,12 @@ class StagedView internal constructor(
 
     override suspend fun pictures() = places[PICTURES].orEmpty()
 
+    /** [job]이 묻는 것을 이미 모두 아는지 */
+    fun answers(job: StageJob) = places.keys.containsAll(job.seek)
+
+    /** 같은 화면에 따로 물은 [more]의 답까지 아는 것 */
+    operator fun plus(more: StagedView) = StagedView(view, box, unit, shown, places + more.places, lost)
+
     /** 스크롤해 보일 대상을 찾지 못했으면 까닭을 던짐 */
     suspend fun requireShown() {
         val found = shown ?: return
@@ -119,6 +128,9 @@ class StagedView internal constructor(
         }
     }
 }
+
+/** 화면이 따로 답한 자리들 */
+internal fun placesIn(said: String): List<FoundPlace> = answerOf(said)?.get("places")?.let(::placesOf).orEmpty()
 
 private fun placesOf(told: JsonElement): List<FoundPlace> =
     (told as? JsonArray).orEmpty().mapNotNull {

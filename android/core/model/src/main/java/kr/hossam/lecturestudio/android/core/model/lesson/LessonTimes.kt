@@ -18,6 +18,9 @@ class LessonMark internal constructor(
     /** 지우지 않으면 끝이 없음 */
     var end = Double.POSITIVE_INFINITY
         internal set
+
+    /** `erase`로 지웠는지. `end_ms`로 사라지는 획은 거짓 */
+    internal var erased = false
     var boxes: List<Box> = emptyList()
         private set
     var from: Box? = null
@@ -31,11 +34,41 @@ class LessonMark internal constructor(
             else -> 1.0
         }
 
+    /** [t]에 그려진 선. 그때 없으면 비었음 */
+    fun linesAt(
+        t: Double,
+        unit: Double,
+    ): List<PenLine> {
+        val drawn = drawnAt(t) ?: return emptyList()
+        // 자리를 찾지 못한 판서
+        if (boxes.isEmpty()) return emptyList()
+        val ink = step.ink ?: return linesAt(shape, boxes, from, unit, seed, drawn)
+        return listOfNotNull(ink.lineAt(boxes[0], unit, duration * drawn))
+    }
+
+    /** 다 그린 판서를 [boxes]와 [from]에 옮긴 선. 장면 편집에서 끄는 동안의 모습 */
+    fun linesIn(
+        boxes: List<Box>,
+        from: Box?,
+        unit: Double,
+    ): List<PenLine> = step.ink?.let { listOfNotNull(it.lineAt(boxes[0], unit, duration)) } ?: linesOf(shape, boxes, from, unit, seed)
+
+    /** 판서가 놓인 네모. 자리를 찾지 못했으면 null */
+    val frame: Box? get() = if (boxes.isEmpty()) null else frameIn(boxes)
+
+    /** 판서를 [boxes]에 옮겼을 때의 네모. 획이면 점을 모두 두른 것 */
+    fun frameIn(boxes: List<Box>): Box =
+        if (step.ink == null) around(boxes) else around(linesIn(boxes, null, 1.0).flatMap { it.points }.map { Box(it.x, it.y, it.x, it.y) })
+
     /** 가리키는 자리를 찾아 둠. 찾지 못하면 던짐. [outside]는 화면 밖에 있을 때의 까닭이고, null이면 밖이어도 됨 */
     suspend fun place(
         finder: PlaceFinder,
         outside: String?,
     ) {
+        if (step.ink != null) {
+            boxes = listOf(finder.whole)
+            return
+        }
         val found = finder.find(step.target!!)
         if (outside != null && found.none { it.overlaps(finder.whole) }) throw LessonException(outside)
         from = if (shape == Shape.ARROW) step.from?.let { around(finder.find(it)) } else null
@@ -68,6 +101,9 @@ class TimedScene(
 
     /** 멈춤 문제의 정답을 보이기 시작하는 때 */
     val answered get() = asked + (scene.quiz?.thinkMs ?: 0.0)
+
+    /** 동작마다 시작하는 때. 음성이 시작한 뒤로 */
+    val begins get() = movesOf(scene.steps).map { it.begin }
 
     /** 앞 장면에서 이어받지 않은 판서 */
     val ownMarks get() = marks.filter { it.step in scene.steps }
@@ -133,6 +169,12 @@ private class Move(
     val end get() = begin + step.duration
 }
 
+/** 때를 적지 않은 동작은 앞 동작이 끝나고 잠깐 뒤에 옴 */
+private fun movesOf(steps: List<Step>): List<Move> {
+    var next = 0.0
+    return steps.mapIndexed { at, step -> Move(step, at, step.startMs ?: next).also { next = it.end + Step.PAUSE } }
+}
+
 private fun timeOf(
     scene: LessonScene,
     start: Double,
@@ -143,15 +185,8 @@ private fun timeOf(
     val voice = start + scene.leadMs
     val isLate = { ms: Double -> voiceMs > 0 && ms >= voiceMs }
     val length = floor(voiceMs + 0.5).toLong()
-    // 때를 적지 않은 동작은 앞 동작이 끝나고 잠깐 뒤에 옴
-    var next = 0.0
-    val moves =
-        scene.steps.mapIndexed { at, step ->
-            val move = Move(step, at, step.startMs ?: next)
-            next = move.end + Step.PAUSE
-            if (isLate(move.begin)) warn("${at + 1}번째 판서가 음성(${length}ms)보다 늦게 시작합니다")
-            move
-        }
+    val moves = movesOf(scene.steps)
+    for (move in moves) if (isLate(move.begin)) warn("${move.at + 1}번째 판서가 음성(${length}ms)보다 늦게 시작합니다")
     scene.captions?.forEachIndexed { n, it ->
         if (isLate(it.startMs)) warn("${n + 1}번째 자막이 음성(${length}ms)보다 늦게 시작합니다")
     }
@@ -161,23 +196,25 @@ private fun timeOf(
     } else if (kept != null && kept.scene.page != scene.page) {
         warn("앞 장면과 쪽이 달라 keep_marks를 쓰지 않습니다")
     }
-    val stays = kept?.marks?.filter { it.isLeft && kept.scene.page == scene.page }.orEmpty()
+    val stays = kept?.marks?.filter { !it.erased && it.end >= kept.end && kept.scene.page == scene.page }.orEmpty()
     val marks = stays.mapTo(mutableListOf()) { it.copy() }
     for (move in moves.sortedBy { it.begin }) {
-        val begin = voice + move.begin
+        val begin = if (move.step.isThere) start else voice + move.begin
         val shape = move.step.shape
         if (shape == null) {
             erase(marks, move, begin, warn)
         } else {
-            marks += LessonMark(move.step, move.at, shape, move.step.seed(scene.page), begin, move.step.duration)
+            marks +=
+                LessonMark(move.step, move.at, shape, move.step.seed(scene.page), begin, move.step.duration).also { mark ->
+                    move.step.ink
+                        ?.endMs
+                        ?.let { mark.end = voice + it }
+                }
         }
     }
     val last = moves.fold(voiceMs) { most, it -> maxOf(most, it.end) } + (scene.quiz?.run { thinkMs + answerMs } ?: 0.0)
     return TimedScene(scene, start, scene.leadMs + last + scene.tailMs, voice, voiceMs, marks)
 }
-
-/** 아직 지우지 않았는지 */
-private val LessonMark.isLeft get() = end == Double.POSITIVE_INFINITY
 
 private fun erase(
     marks: List<LessonMark>,
@@ -186,13 +223,16 @@ private fun erase(
     warn: (String) -> Unit,
 ) {
     val ids = move.step.ids
-    val erased = marks.filter { it.isLeft && (ids == null || ids.any { id -> id.text() == it.step.id.orEmpty() }) }
+    val erased = marks.filter { !it.erased && it.end > begin && (ids == null || ids.any { id -> id.text() == it.step.id.orEmpty() }) }
     for (id in ids.orEmpty()) {
         if (erased.none { it.step.id != null && it.step.id == id.text() }) {
             warn("${move.at + 1}번째 판서: 지울 판서 「${id.text() ?: id.toJs()}」이(가) 그때 없습니다")
         }
     }
-    erased.forEach { it.end = begin }
+    for (mark in erased) {
+        mark.end = begin
+        mark.erased = true
+    }
 }
 
 private val EMPTY_LINES = Regex("\n\\s*\n")

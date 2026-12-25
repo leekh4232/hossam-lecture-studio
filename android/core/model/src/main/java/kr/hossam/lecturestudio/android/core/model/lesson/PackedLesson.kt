@@ -2,6 +2,7 @@ package kr.hossam.lecturestudio.android.core.model.lesson
 
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
@@ -17,15 +18,9 @@ import java.util.zip.InflaterInputStream
 class PackedLesson(
     private val channel: FileChannel,
 ) : LessonFiles {
-    private class Entry(
-        val method: Int,
-        val crc: Long,
-        val packed: Long,
-        val size: Long,
-        val header: Long,
-    )
-
-    private val entries: Map<List<String>, Entry> =
+    /** 폴더까지 적힌 차례대로 모두 */
+    private val listed = mutableListOf<PackedEntry>()
+    private val entries: Map<List<String>, PackedEntry> =
         try {
             readEntries()
         } catch (e: IOException) {
@@ -38,10 +33,7 @@ class PackedLesson(
     ): InputStream {
         val entry = entries[path] ?: throw LessonException("파일이 없습니다: $name")
         try {
-            val head = read(entry.header, LOCAL_SIZE)
-            if (head.getInt(0) != LOCAL) throw IOException("파일의 머리가 없습니다")
-            val from = entry.header + LOCAL_SIZE + head.short(26) + head.short(28)
-            val raw = Part(from, entry.packed)
+            val raw = Part(startOf(entry), entry.packed)
             val inner =
                 when (entry.method) {
                     STORED -> raw
@@ -56,7 +48,32 @@ class PackedLesson(
 
     override fun close() = channel.close()
 
-    private fun readEntries(): Map<List<String>, Entry> {
+    /** [entry]의 묶인 내용이 시작하는 자리 */
+    private fun startOf(entry: PackedEntry): Long {
+        val head = read(entry.header, LOCAL_SIZE)
+        if (head.getInt(0) != LOCAL) throw IOException("파일의 머리가 없습니다")
+        return entry.header + LOCAL_SIZE + head.short(26) + head.short(28)
+    }
+
+    /** lesson.json을 [lesson]으로 바꾼 묶음을 [out]에 씀. 원래 것은 [LessonFiles.BEFORE]로 남기고, 이미 있으면 그대로 둠 */
+    fun repack(
+        lesson: ByteArray,
+        out: OutputStream,
+    ) {
+        val packer = LessonPacker(out)
+        val old = entries.getValue(listOf(LessonFiles.LESSON))
+        for (entry in listed) {
+            if (entry === old) packer.add(entry.name, lesson, entry) else packer.copy(entry, channel, startOf(entry))
+        }
+        if (listOf(LessonFiles.BEFORE) !in entries) {
+            // 맨 위 폴더를 「./」로 적은 묶음에서도 lesson.json 옆에 둠
+            val beside = old.name.decodeToString().removeSuffix(LessonFiles.LESSON)
+            packer.copy(old.renamed((beside + LessonFiles.BEFORE).encodeToByteArray()), channel, startOf(old))
+        }
+        packer.finish()
+    }
+
+    private fun readEntries(): Map<List<String>, PackedEntry> {
         val (count, from, size) = readEnd()
         if (count > LessonFiles.MOST_FILES) {
             throw LessonException("강의 파일에 든 파일이 너무 많습니다(${LessonFiles.MOST_FILES}개까지)")
@@ -64,7 +81,7 @@ class PackedLesson(
         if (size > count * MOST_ENTRY) throw IOException("목록이 깨졌습니다")
         val list = read(from, size.toInt())
         var total = 0L
-        val found = LinkedHashMap<List<String>, Entry>()
+        val found = LinkedHashMap<List<String>, PackedEntry>()
         repeat(count.toInt()) {
             if (list.remaining() < ENTRY_SIZE || list.getInt(list.position()) != ENTRY) throw IOException("목록이 깨졌습니다")
             val at = list.position()
@@ -73,14 +90,29 @@ class PackedLesson(
             val extraEnd = nameEnd + list.short(at + 30)
             val end = extraEnd + list.short(at + 32)
             if (end > list.limit()) throw IOException("목록이 깨졌습니다")
-            val name = nameOf(list.array().copyOfRange(at + ENTRY_SIZE, nameEnd), flags)
+            val bytes = { from: Int, to: Int -> list.array().copyOfRange(from, to) }
+            val name = nameOf(bytes(at + ENTRY_SIZE, nameEnd), flags)
             val path = lessonPath(name)
             if (list.getInt(at + 38) ushr 16 and TYPE_BITS == LINK_BITS) throw LessonException("강의 파일에 링크가 들어 있습니다: $name")
             val large = list.largeSizes(nameEnd, extraEnd, listOf(list.int(at + 24), list.int(at + 20), list.int(at + 42)))
-            val entry = Entry(list.short(at + 10), list.int(at + 16), packed = large[1], size = large[0], header = large[2])
+            val entry =
+                PackedEntry(
+                    name = bytes(at + ENTRY_SIZE, nameEnd),
+                    madeBy = list.short(at + 4),
+                    flags = flags,
+                    method = list.short(at + 10),
+                    time = list.getInt(at + 12),
+                    crc = list.int(at + 16),
+                    packed = large[1],
+                    size = large[0],
+                    inner = list.short(at + 36),
+                    outer = list.getInt(at + 38),
+                    header = large[2],
+                )
             total += entry.size
             if (entry.size < 0 || total > LessonFiles.MOST_BYTES) throw LessonException(LessonFiles.TOO_BIG)
             if (flags and ENCRYPTED != 0) throw LessonException("암호가 걸린 강의 파일은 열지 못합니다: $name")
+            listed += entry
             if (!name.endsWith('/')) found[path] = entry
             list.position(end)
         }
@@ -147,7 +179,7 @@ class PackedLesson(
     /** 적힌 크기와 검사 값이 맞는지 보며 읽음. 적힌 것보다 많이 풀리는 묶음을 막음 */
     private class Checked(
         private val from: InputStream,
-        private val entry: Entry,
+        private val entry: PackedEntry,
     ) : InputStream() {
         private val crc = CRC32()
         private var count = 0L

@@ -15,6 +15,7 @@ import kr.hossam.lecturestudio.android.core.model.lesson.FoundPlace
 import kr.hossam.lecturestudio.android.core.model.lesson.Glyph
 import kr.hossam.lecturestudio.android.core.model.lesson.PlaceFinder
 import kr.hossam.lecturestudio.android.core.model.lesson.textPlaces
+import kr.hossam.lecturestudio.android.core.model.lesson.wordsOf
 import kotlin.math.floor
 
 /** 강의 판서가 가리키는 글과 그림을 [page]에서 찾음. PC판의 `textPlaces`, `pageImages`와 같은 자리가 나와야 함 */
@@ -26,7 +27,11 @@ internal class PdfPlaceFinder(
 ) : PlaceFinder {
     override val whole = Box(0.0, 0.0, size.width.toDouble(), size.height.toDouble())
 
-    override suspend fun texts(needle: String): List<FoundPlace> {
+    override suspend fun texts(needle: String): List<FoundPlace> = textPlaces(lines(), needle)
+
+    override suspend fun words(): List<Glyph> = wordsOf(lines())
+
+    private suspend fun lines(): List<List<Glyph>> {
         val lines = mutableListOf<MutableList<Glyph>>()
         walk("") { sheet ->
             object : Walker() {
@@ -54,7 +59,7 @@ internal class PdfPlaceFinder(
                 }
             }
         }
-        return textPlaces(lines, needle)
+        return lines
     }
 
     override suspend fun pictures(): List<FoundPlace> {

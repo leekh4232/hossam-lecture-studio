@@ -17,16 +17,22 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.hossam.lecturestudio.android.core.data.files.DocumentFiles
+import kr.hossam.lecturestudio.android.core.data.files.LessonSaved
+import kr.hossam.lecturestudio.android.core.data.files.LessonSaving
+import kr.hossam.lecturestudio.android.core.data.files.LessonStamp
 import kr.hossam.lecturestudio.android.core.data.files.OpenedFile
 import kr.hossam.lecturestudio.android.core.data.recent.RecentDocuments
 import kr.hossam.lecturestudio.android.core.data.settings.AppSettings
 import kr.hossam.lecturestudio.android.core.model.AppError
 import kr.hossam.lecturestudio.android.core.model.Outcome
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonDraft
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonMark
 import kr.hossam.lecturestudio.android.core.ui.R
 import kr.hossam.lecturestudio.android.engine.lesson.LessonOpener
 import kr.hossam.lecturestudio.android.engine.lesson.LessonPicture
@@ -35,6 +41,9 @@ import kr.hossam.lecturestudio.android.engine.lesson.OpenedLesson
 import kr.hossam.lecturestudio.android.engine.lesson.VideoMaker
 import kr.hossam.lecturestudio.android.feature.document.TabDocument
 import kr.hossam.lecturestudio.android.feature.document.save.DocumentEvent
+import kr.hossam.lecturestudio.android.feature.document.save.refusal
+import java.io.File
+import java.util.UUID
 
 /** 강의 화면에 보일 것 */
 internal sealed interface LessonLoad {
@@ -60,15 +69,37 @@ internal sealed interface LessonLoad {
     ) : LessonLoad
 }
 
-/** 강의 파일 하나(docs/LESSON.md). 읽기만 하고 고치지 않으며, 읽던 자리로 장면의 차례를 씀 */
+/** 고친 강의를 두고 사용자에게 물을 것. 저장한 뒤 [then]을 함 */
+internal sealed interface EditAsk {
+    val then: () -> Unit
+
+    /** 저장하지 않은 채 끝내거나 떠나려 함 */
+    data class Unsaved(
+        override val then: () -> Unit,
+    ) : EditAsk
+
+    /** 연 뒤에 다른 프로그램이 파일을 고쳤음 */
+    data class Changed(
+        override val then: () -> Unit,
+    ) : EditAsk
+
+    /** 원래 자리에 쓸 수 없음 */
+    data class NoPlace(
+        override val then: () -> Unit,
+    ) : EditAsk
+}
+
+/** 강의 파일 하나(docs/LESSON.md). 장면 편집([editor])에서 저장할 때만 파일을 고치며, 읽던 자리로 장면의 차례를 씀 */
 class LessonViewModel(
     context: Context,
     internal val uri: Uri,
     private val files: DocumentFiles,
     private val recent: RecentDocuments,
     private val opener: LessonOpener,
+    private val saving: LessonSaving,
     internal val maker: VideoMaker,
     settings: AppSettings,
+    private val openUris: () -> List<String>,
     private val closeScope: CoroutineScope,
 ) : ViewModel(),
     TabDocument {
@@ -105,6 +136,15 @@ class LessonViewModel(
     internal val events: Flow<DocumentEvent> = mutableEvents.receiveAsFlow()
     private val ready get() = load as? LessonLoad.Ready
 
+    /** 장면 편집 중이면 있음 */
+    internal var editor by mutableStateOf<LessonEditor?>(null)
+        private set
+    internal var asking by mutableStateOf<EditAsk?>(null)
+        private set
+
+    /** 연 때의 파일 */
+    private var stamp = LessonStamp("")
+
     init {
         scope.launch { settings.all.collect(ink::follow) }
         check()
@@ -122,6 +162,7 @@ class LessonViewModel(
                         return@launch
                     }
                 }
+            val stamp = withContext(Dispatchers.IO) { saving.stamp(uri) }
             val opened = opener.open(uri, folder)
             opened?.lesson?.let { if (it.title.isNotEmpty()) name = it.title }
             load =
@@ -132,6 +173,7 @@ class LessonViewModel(
                         LessonLoad.Faulty(opened.errors.map { it.toString() })
                     }
                     else -> {
+                        this@LessonViewModel.stamp = stamp.copy(lesson = opened.text)
                         val picture = LessonPicture(opened, captions).apply { asks = true }
                         ink.picture = picture
                         LessonLoad.Ready(opened, picture, LessonPlayer(app, opened, scope))
@@ -165,8 +207,15 @@ class LessonViewModel(
     internal val scene get() = ready?.opened?.times?.sceneAt(now) ?: 0
 
     internal fun toggle() {
-        val player = ready?.player ?: return
-        if (player.playing.value) player.pause() else player.play()
+        val (opened, _, player) = ready?.run { Triple(opened, picture, player) } ?: return
+        when {
+            player.playing.value -> player.pause()
+            opened.errors.isNotEmpty() -> return
+            else -> {
+                editor?.pick(null)
+                player.play()
+            }
+        }
         show()
     }
 
@@ -230,7 +279,7 @@ class LessonViewModel(
                     throw e
                 } catch (_: Exception) {
                     player.pause()
-                    mutableEvents.trySend(DocumentEvent.Say(R.string.lesson_show_failed))
+                    say(R.string.lesson_show_failed)
                     return@launch
                 }
                 // 그리는 사이에 다른 쪽으로 갔으면 그 쪽을 다시 그림
@@ -242,21 +291,165 @@ class LessonViewModel(
 
     /** 이 강의를 영상으로 만듦. [captions]면 자막을 영상 안에도 넣음 */
     internal fun make(captions: Boolean) {
-        if (!maker.make(uri, folder, name, captions)) mutableEvents.trySend(DocumentEvent.Say(R.string.make_busy))
+        if (editor?.isDirty == true) return say(R.string.edit_save_first)
+        if (!maker.make(uri, folder, name, captions)) say(R.string.make_busy)
+    }
+
+    internal fun say(text: Int) {
+        mutableEvents.trySend(DocumentEvent.Say(text))
+    }
+
+    // ---------- 장면 편집 ----------
+
+    private val screen =
+        object : EditedScreen {
+            override val ready get() = this@LessonViewModel.ready
+            override val scene get() = this@LessonViewModel.scene
+            override val now get() = this@LessonViewModel.now
+
+            override fun say(text: Int) = this@LessonViewModel.say(text)
+
+            override suspend fun revise(
+                draft: LessonDraft,
+                scene: Int,
+            ) = this@LessonViewModel.revise(draft, scene)
+        }
+
+    internal fun edit() {
+        val ready = ready ?: return
+        ready.player.pause()
+        show()
+        editor = LessonEditor(ready.opened.text, screen, scope)
+    }
+
+    /** 그림에서 누른 [mark]를 고름. 빈 곳(null)이면 고른 것을 놓음. 이 장면에서 고칠 수 있으면 참 */
+    internal fun pickMark(mark: LessonMark?): Boolean {
+        val own =
+            ready
+                ?.opened
+                ?.times
+                ?.scenes
+                ?.get(scene)
+                ?.ownMarks
+                .orEmpty()
+        val carried = mark != null && mark !in own
+        if (carried) say(R.string.edit_carried)
+        editor?.pick(mark?.at.takeUnless { carried })
+        return mark != null && !carried
+    }
+
+    /** 고친 강의로 바꿈. 새 그림이 다 준비된 뒤에 바꿔 화면이 비지 않게 함 */
+    private suspend fun revise(
+        draft: LessonDraft,
+        scene: Int,
+    ) {
+        val old = ready ?: return
+        old.player.pause()
+        val opened = old.opened.revised(withContext(Dispatchers.Default) { draft.text })
+        val timed = opened.times.scenes[scene]
+        val passed =
+            if (scene == this.scene) {
+                now -
+                    old.opened.times.scenes[scene]
+                        .start
+            } else {
+                0.0
+            }
+        val t = timed.start + passed.coerceIn(0.0, maxOf(0.0, timed.length - 1))
+        val picture = LessonPicture(opened, captions, before = old.picture).apply { asks = true }
+        drawing?.cancelAndJoin()
+        drawing = null
+        if (opened.errors.isEmpty()) picture.ready(t)
+        ink.picture = picture
+        picked = null
+        load = LessonLoad.Ready(opened, picture, LessonPlayer(app, opened, scope))
+        seek(t)
+    }
+
+    /** 고친 것을 파일에 씀. [force]면 다른 프로그램이 고친 것도 덮어씀. 다 쓴 뒤 [then]을 함 */
+    internal fun save(
+        force: Boolean = false,
+        then: () -> Unit = {},
+    ) {
+        val editor = editor ?: return
+        asking = null
+        if (ready?.opened?.errors?.isNotEmpty() == true) return say(R.string.edit_faulty)
+        editor.work {
+            val draft = editor.draft
+            when (val saved = withContext(Dispatchers.IO) { saving.save(uri, draft.text, stamp, force) }) {
+                is LessonSaved.Done -> {
+                    stamp = saved.stamp
+                    editor.saved(draft)
+                    say(R.string.save_done)
+                    then()
+                }
+                LessonSaved.Changed -> asking = EditAsk.Changed(then)
+                LessonSaved.NoPlace -> asking = EditAsk.NoPlace(then)
+                LessonSaved.Failed -> say(R.string.save_failed)
+            }
+        }
+    }
+
+    /** 고친 강의 전체를 막 만든 파일 [target]에 묶고 그것을 이어서 엶 */
+    internal fun saveAs(target: Uri) {
+        val editor = editor ?: return
+        asking = null
+        editor.work {
+            val refusal = files.refusal(target, uri, openUris())
+            if (refusal != null) return@work say(refusal)
+            val spare = File(app.cacheDir, "lesson-${UUID.randomUUID()}")
+            val draft = editor.draft
+            val done =
+                withContext(Dispatchers.IO) {
+                    files.keepAccess(target, FOLDER_FLAGS or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    saving.saveAs(uri, folder, draft.text, target, spare)
+                }
+            if (!done) return@work say(R.string.save_failed)
+            this@LessonViewModel.editor = null
+            mutableEvents.trySend(DocumentEvent.Leave(target.toString()))
+        }
+    }
+
+    /** 장면 편집을 끝냄. 저장하지 않은 것이 있으면 물음 */
+    internal fun endEdit() = unlessDirty { editor = null }
+
+    private fun unlessDirty(then: () -> Unit) {
+        if (editor?.busy != true) {
+            if (editor?.isDirty == true) asking = EditAsk.Unsaved(then) else then()
+            return
+        }
+        scope.launch {
+            awaitIdle()
+            unlessDirty(then)
+        }
+    }
+
+    /** 저장하지 않은 것을 버리고 [then]을 함 */
+    internal fun discard(then: () -> Unit) {
+        val editor = editor ?: return
+        asking = null
+        editor.work {
+            editor.discard()
+            then()
+        }
+    }
+
+    internal fun closeAsk() {
+        asking = null
     }
 
     // ---------- 탭 ----------
 
     override val names: Flow<String> = snapshotFlow { name }
     override val failed get() = load is LessonLoad.Lost
-    override val asksOnLeave get() = false
-    override val losesMarks get() = ink.canUndo
+    override val asksOnLeave get() = editor?.run { isDirty || busy } == true
+    override val losesMarks get() = ink.canUndo || editor?.isDirty == true
 
-    override suspend fun awaitIdle() = Unit
-
-    override fun leave(to: String?) {
-        mutableEvents.trySend(DocumentEvent.Leave(to))
+    override suspend fun awaitIdle() {
+        snapshotFlow { editor?.busy != true }.first { it }
     }
+
+    override fun leave(to: String?) = unlessDirty { mutableEvents.trySend(DocumentEvent.Leave(to)) }
 
     internal fun removeFromRecent() {
         closeScope.launch { recent.remove(uri) }

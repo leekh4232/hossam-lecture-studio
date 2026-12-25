@@ -72,6 +72,7 @@ internal fun PlayBar(
                 TextButton({ warned = true }) { Text(stringResource(R.string.lesson_warnings, warnings.size), maxLines = 1) }
             }
             Pill(R.string.lesson_captions, viewModel.captions, viewModel::toggleCaptions)
+            if (viewModel.editor == null) TextButton(viewModel::edit) { Text(stringResource(R.string.edit_start_editing), maxLines = 1) }
             TextButton(onMake) { Text(stringResource(R.string.lesson_make), maxLines = 1) }
         }
     }

@@ -1,6 +1,7 @@
 package kr.hossam.lecturestudio.android.feature.document.lesson
 
 import android.view.View
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -9,10 +10,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -48,6 +53,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -100,7 +108,8 @@ fun LessonScreen(
     val ready = load as? LessonLoad.Ready
     var fullPage by rememberSaveable { mutableStateOf(false) }
     var making by rememberSaveable { mutableStateOf(false) }
-    val full = fullPage && ready != null
+    val editor = viewModel.editor
+    val full = fullPage && ready != null && editor == null
     val floats = remember { Floats() }
     val bars =
         DocumentBars(
@@ -117,7 +126,13 @@ fun LessonScreen(
             pages = null,
             onEndFull = { fullPage = false },
         )
-    DocumentFrame(bars, floats, full, bare = false, hasBanner = false, banners = {}) {
+    DocumentFrame(bars, floats, full, bare = editor != null, topBar = {
+        if (editor !=
+            null
+        ) {
+            EditBar(viewModel, editor)
+        }
+    }, hasBanner = false, banners = {}) {
         when (load) {
             LessonLoad.Checking -> Checking(floats)
             is LessonLoad.Lost ->
@@ -136,6 +151,8 @@ fun LessonScreen(
         }
         MessageHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = floats.lift()))
     }
+    EditAsks(viewModel)
+    BackHandler(editor != null, viewModel::endEdit)
     if (making) MakeDialog(onClose = { making = false }, onMake = viewModel::make)
 }
 
@@ -178,6 +195,7 @@ private fun LessonContent(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     BehindStatusBar(floats, setOf(MaterialTheme.colorScheme.surfaceDim.isLight), sideOpen = false)
+    val editor = viewModel.editor
     Column(
         Modifier
             .fillMaxSize()
@@ -186,11 +204,43 @@ private fun LessonContent(
             .focusRequester(focus)
             .focusable(),
     ) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            Stage(viewModel, ready, playing, Modifier.clearOf(floats).lowers(floats))
-            LookFloats(bars, floats, full, finding = false)
+        if (editor != null) {
+            Editing(viewModel, editor, ready, playing, Modifier.weight(1f).fillMaxWidth())
+        } else {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Stage(viewModel, ready, playing, Modifier.clearOf(floats).lowers(floats))
+                LookFloats(bars, floats, full, finding = false)
+            }
         }
         PlayBar(viewModel, ready, playing, onMake)
+    }
+}
+
+/** 장면 편집: 그림과 고치는 판. 가로 화면이면 오른쪽에, 세로 화면이면 아래에 둠 */
+@Composable
+private fun Editing(
+    viewModel: LessonViewModel,
+    editor: LessonEditor,
+    ready: LessonLoad.Ready,
+    playing: Boolean,
+    modifier: Modifier,
+) = BoxWithConstraints(modifier) {
+    val stage = @Composable { room: Modifier ->
+        Box(room) {
+            Stage(viewModel, ready, playing, Modifier)
+            if (editor.busy) DelayedProgressLine(progress = null)
+        }
+    }
+    if (maxWidth >= maxHeight) {
+        Row {
+            stage(Modifier.weight(1f).fillMaxHeight())
+            EditPane(viewModel, editor, ready, Modifier.width(PANE_WIDTH).fillMaxHeight())
+        }
+    } else {
+        Column {
+            stage(Modifier.weight(1f).fillMaxWidth())
+            EditPane(viewModel, editor, ready, Modifier.weight(1f).fillMaxWidth())
+        }
     }
 }
 
@@ -203,6 +253,7 @@ private fun Stage(
     modifier: Modifier,
 ) = Box(modifier.fillMaxSize()) {
     val ink = viewModel.ink
+    val editor = viewModel.editor
     val video = ready.opened.lesson!!.video
     Canvas(Modifier.fillMaxSize()) {
         val placed = ink.place(size, video.width, video.height)
@@ -216,10 +267,14 @@ private fun Stage(
             scale(placed.scale, placed.scale, Offset.Zero)
         }) {
             clipRect(right = video.width.toFloat(), bottom = video.height.toFloat()) {
-                ready.picture.draw(drawContext.canvas.nativeCanvas, t)
+                ready.picture.draw(drawContext.canvas.nativeCanvas, t, editor?.held)
                 for (line in ink.linesOn(ready.picture.screen)) draw(line)
             }
         }
+    }
+    if (editor != null) {
+        if (!playing) EditLayer(viewModel, editor, ready)
+        return@Box
     }
     AndroidView(
         factory = { InkLayer(it, ink) },
@@ -244,7 +299,24 @@ private fun LessonViewModel.onKey(event: KeyEvent): Boolean {
         if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) toggle()
         return true
     }
-    step(next = ink.turnOf(event) ?: return ink.onKey(event))
+    step(next = ink.turnOf(event) ?: return editor?.let { onKey(event, it) } ?: ink.onKey(event))
+    return true
+}
+
+/** 장면 편집의 단축키. 펜의 단축키는 쓰지 않음 */
+private fun LessonViewModel.onKey(
+    event: KeyEvent,
+    editor: LessonEditor,
+): Boolean {
+    if (event.type != KeyEventType.KeyDown || event.nativeKeyEvent.repeatCount > 0) return false
+    val control = event.isCtrlPressed || event.isMetaPressed
+    when {
+        control && event.key == Key.S -> if (editor.isDirty) save()
+        control && (event.key == Key.Y || event.key == Key.Z && event.isShiftPressed) -> editor.redo()
+        control && event.key == Key.Z -> editor.undo()
+        !control && (event.key == Key.Delete || event.key == Key.Backspace) && editor.step != null -> editor.removeStep()
+        else -> return false
+    }
     return true
 }
 
@@ -262,6 +334,7 @@ private fun MoreMenu(
         val close = { open = false }
         MenuTitle(viewModel.name)
         if (ready) {
+            MenuItem(R.drawable.ic_pen, stringResource(R.string.edit_start_editing), close, onClick = viewModel::edit)
             MenuItem(R.drawable.ic_record, stringResource(R.string.lesson_make), close, onClick = onMake)
             MenuItem(R.drawable.ic_fullscreen, stringResource(R.string.full_start), close, onClick = onFull)
         }
@@ -326,4 +399,5 @@ private fun PlainPane(
     )
 }
 
+private val PANE_WIDTH = 360.dp
 private const val OPAQUE = 0xFF shl 24

@@ -32,6 +32,7 @@ dependencies {
     implementation(libs.ink.geometry)
     implementation(libs.ink.strokes)
     implementation(libs.webkit)
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
 }

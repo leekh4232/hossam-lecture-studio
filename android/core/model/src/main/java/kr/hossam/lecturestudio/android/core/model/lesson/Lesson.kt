@@ -72,6 +72,8 @@ class LessonScene internal constructor(
     val chapter: String?,
     /** 있으면 문서 대신 문제를 보임 */
     val quiz: Quiz?,
+    /** 음성을 만든 뒤에 대본을 고쳤는지 */
+    val needsVoice: Boolean,
 ) {
     val page get() = view.page
 }
@@ -251,7 +253,7 @@ private class LessonReader(
         val captions = list(fields, "captions")?.mapIndexedNotNull { n, it -> captionOf("${n + 1}번째 자막", it) }
         val text = take(fields, "text", "", "글자", { it.text() != null }) { it.text()!! }
         val chapter = chapterOf(fields)
-        checkVoice(fields["audio_text"], text, audio)
+        val needsVoice = saysOther(fields["audio_text"], text, audio)
         return LessonScene(
             id = scene!!,
             view = view,
@@ -268,22 +270,22 @@ private class LessonReader(
             tailMs = time(fields, "tail_ms", 600.0),
             chapter = chapter,
             quiz = quiz,
+            needsVoice = needsVoice,
         )
     }
 
     /** 음성을 만든 뒤에 대본을 고쳤는지 봄. [said]는 음성을 만들 때의 대본 */
-    private fun checkVoice(
+    private fun saysOther(
         said: JsonElement?,
         text: String,
         audio: String?,
-    ) {
-        if (said == null) return
+    ): Boolean {
+        if (said == null) return false
         val before = said.text()
-        if (before == null) {
-            wrong("audio_text는 글자여야 합니다")
-        } else if (audio != null && before.jsTrim() != text.jsTrim()) {
-            warn("대본이 음성과 다릅니다. 음성을 다시 만들고 audio_text를 새 대본으로 고치세요")
-        }
+        if (before == null) wrong("audio_text는 글자여야 합니다")
+        val differs = before != null && audio != null && before.jsTrim() != text.jsTrim()
+        if (differs) warn("대본이 음성과 다릅니다. 음성을 다시 만들고 audio_text를 새 대본으로 고치세요")
+        return differs
     }
 
     private fun chapterOf(fields: JsonObject): String? {
@@ -345,7 +347,14 @@ private class LessonReader(
             return null
         }
         known(step, STEP, "${where}의 ")
-        for (name in listOf("target", "from")) {
+        val isInk = step["do"]?.text() == Shape.INK.said
+        val unused = if (isInk) AIMS.map { it to "ink에서는 ${it}을 쓰지 않습니다" } else INK.map { (name, told) -> name to "$told ink에서만 씁니다" }
+        for ((name, why) in unused) if (name in step) warn("$where: $why")
+        if (isInk && kind == LessonKind.FLOW) {
+            wrong("$where: ink는 쪽이 있는 문서(PDF, Slidev)에서만 씁니다")
+            return null
+        }
+        for (name in if (isInk) emptyList() else AIMS) {
             val aim = step[name] ?: continue
             if (aim !is JsonObject) {
                 wrong("$where: ${name}은 { }로 적어야 합니다")
@@ -395,7 +404,11 @@ private class LessonReader(
         const val THINK = 10_000.0
         const val ANSWER = 5000.0
         val PLACES = listOf("page", "click", "show")
-        val STEP = setOf("do", "id", "page", "target", "from", "start_ms", "duration_ms", "color", "ids")
+
+        /** 손으로 쓴 판서만 쓰는 필드와, 알릴 때 부르는 말 */
+        val INK = mapOf("pen" to "pen은", "width" to "width는", "points" to "points는", "end_ms" to "end_ms는")
+        val STEP = setOf("do", "id", "page", "target", "from", "start_ms", "duration_ms", "color", "ids") + INK.keys
+        val AIMS = listOf("target", "from")
         val TARGET = setOf("text", "nth", "picture", "area")
         val CAPTION = setOf("start_ms", "end_ms", "text")
     }
