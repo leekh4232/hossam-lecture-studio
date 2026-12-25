@@ -952,7 +952,7 @@
     - 업데이트 파일(`latest.json`, macOS `.app.tar.gz`, 포터블 `.exe`)은 「PC판 자동 업데이트용」 사전 릴리스(태그 `desktop-updater`) 하나에 모으고, 새 판을 낼 때마다 바꿔 올림. Windows 설치판의 업데이트는 버전 릴리스의 `setup.exe`를 받음
     - 서명은 `latest.json` 안에 있으므로 `.sig`는 올리지 않음. `.sha256`도 올리지 않음
     - 사전 릴리스는 「최신 릴리스」가 되지 않으므로 릴리스 목록의 최신은 늘 버전 릴리스임. 그 최신이 Android판일 수 있어 PC판은 최신 릴리스를 보지 않음
-  - 서명 키: 공개 키는 `tauri.conf.json`, 비밀 키와 암호는 저장소 비밀값 `TAURI_SIGNING_PRIVATE_KEY`·`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. 새 저장소에는 아직 등록하지 않음. 공개 키는 옛 앱의 것이 그대로 들어 있어, 다른 키를 쓰려면 첫 릴리스 전에 함께 바꿔야 함. 비밀 키를 잃으면 이미 깔린 앱은 더 업데이트할 수 없음
+  - 서명 키: 공개 키는 `tauri.conf.json`, 비밀 키와 암호는 저장소 비밀값 `TAURI_SIGNING_PRIVATE_KEY`·`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. 2026-12-25에 이 앱의 키를 새로 만들어 등록함(옛 앱의 키와 다름). 비밀 키를 잃으면 이미 깔린 앱은 더 업데이트할 수 없음
 - macOS 빌드는 Apple 실리콘만 만듦. Intel 맥은 지원하지 않음(주인 결정 2026-12-19)
 - 묶음 식별자: `kr.hossam.lecturestudio.desktop`(주인 결정 2026-12-25). 앱 데이터 폴더 이름도 이 값이 됨
 
