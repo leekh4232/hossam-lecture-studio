@@ -19,6 +19,7 @@ import kr.hossam.lecturestudio.android.core.media.safeName
 import kr.hossam.lecturestudio.android.core.media.space
 import kr.hossam.lecturestudio.android.core.media.videoDisk
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonException
+import kr.hossam.lecturestudio.android.core.model.lesson.chapterText
 import kr.hossam.lecturestudio.android.core.model.lesson.srtOf
 
 /** [VideoMaker]가 앱에서 하나뿐이라 서비스가 Application에서 찾음 */
@@ -39,6 +40,8 @@ sealed interface MakeState {
     data class Done(
         val video: Uri,
         val name: String,
+        /** 챕터 목록을 저장한 자리. 챕터가 없으면 null */
+        val chapters: String?,
     ) : MakeState
 
     data class Failed(
@@ -141,8 +144,13 @@ class VideoMaker(
             try {
                 VideoEncoders(file.descriptor.fileDescriptor, lesson.video).use { draw(opened, it, captions) }
                 val said = opened.times.captions
-                val video = file.publish(if (said.isEmpty()) null else srtOf(said))
-                return MakeState.Done(video, file.name)
+                val chapters = opened.chapters
+                val video =
+                    file.publish(
+                        if (said.isEmpty()) null else srtOf(said),
+                        if (chapters.isEmpty()) null else chapterText(chapters, opened.times.total),
+                    )
+                return MakeState.Done(video, file.name, file.chaptersPath)
             } finally {
                 file.close()
             }

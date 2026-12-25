@@ -107,6 +107,7 @@ fun MakePanel(maker: VideoMaker) {
             ) {
                 Text(now.name)
                 Note(stringResource(R.string.record_where))
+                now.chapters?.let { Note(stringResource(R.string.make_chapters, it)) }
             }
         }
         is MakeState.Failed -> Panel(R.string.make_failed, actions = { CloseButton(maker) }) { Text(now.reason) }

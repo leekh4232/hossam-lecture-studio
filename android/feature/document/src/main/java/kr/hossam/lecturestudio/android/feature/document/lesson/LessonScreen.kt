@@ -187,7 +187,7 @@ private fun LessonContent(
             .focusable(),
     ) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            Stage(viewModel, ready, Modifier.clearOf(floats).lowers(floats))
+            Stage(viewModel, ready, playing, Modifier.clearOf(floats).lowers(floats))
             LookFloats(bars, floats, full, finding = false)
         }
         PlayBar(viewModel, ready, playing, onMake)
@@ -199,6 +199,7 @@ private fun LessonContent(
 private fun Stage(
     viewModel: LessonViewModel,
     ready: LessonLoad.Ready,
+    playing: Boolean,
     modifier: Modifier,
 ) = Box(modifier.fillMaxSize()) {
     val ink = viewModel.ink
@@ -208,6 +209,7 @@ private fun Stage(
         val t = viewModel.shown
         // 자막을 켜고 끄면 같은 시각을 다시 그림
         viewModel.captions
+        viewModel.picked
         if (t < 0) return@Canvas
         withTransform({
             translate(placed.left, placed.top)
@@ -224,6 +226,7 @@ private fun Stage(
         modifier = Modifier.fillMaxSize(),
         update = { it.visibility = if (ink.markup) View.VISIBLE else View.GONE },
     )
+    if (!playing) QuizKeys(viewModel, ready)
 }
 
 private fun DrawScope.draw(line: LessonLine) {

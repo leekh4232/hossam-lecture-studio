@@ -190,9 +190,9 @@
 
 - 형식과 규칙은 저장소의 `docs/LESSON.md`가 먼저임. 같은 입력에 PC판과 같은 결과가 나오게 `desktop/src/lesson/`, `desktop/src/ink/steps.ts`·`drawing.ts`를 옮김
 - 나눈 자리
-  - `:core:model`의 `lesson`: `Lesson`(읽기와 검사), `LessonKind`(확장자와 내용으로 가린 문서의 형식), `LessonTimes`(장면·판서·자막의 시각, SRT), `Marks`·`Steps`(판서의 줄), `TextPlaces`(글자 자리), `PackedLesson`(zip의 상한과 경로). 안드로이드가 없어 단위 시험으로 봄. 판서의 줄은 PC판 코드가 낸 값(`pc-marks.json`)과 견줌
-  - `:engine:lesson`: `OpenedLesson`(연 강의), `LessonPicture`(한 시각의 그림), `LessonSound`(전체의 소리), `LessonPlayer`(재생), `VideoMaker`(영상). 재생과 영상이 같은 그림과 소리를 씀
-  - `:feature:document`의 `lesson`: 화면, 재생 막대, 사람 판서, 영상 만들기의 창과 판, 웹뷰로 그리는 문서(`WebStage`)
+  - `:core:model`의 `lesson`: `Lesson`(읽기와 검사), `LessonKind`(확장자와 내용으로 가린 문서의 형식), `LessonTimes`(장면·판서·자막의 시각, 멈춤 문제에서 멈출 때, SRT), `Chapters`(챕터 목록 파일), `Marks`·`Steps`(판서의 줄), `TextPlaces`(글자 자리), `PackedLesson`(zip의 상한과 경로). 안드로이드가 없어 단위 시험으로 봄. 판서의 줄은 PC판 코드가 낸 값(`pc-marks.json`)과 견줌
+  - `:engine:lesson`: `OpenedLesson`(연 강의), `LessonPicture`(한 시각의 그림), `QuizSheet`(멈춤 문제의 화면), `LessonSound`(전체의 소리), `LessonPlayer`(재생), `VideoMaker`(영상). 재생과 영상이 같은 그림과 소리를 씀
+  - `:feature:document`의 `lesson`: 화면, 재생 막대, 멈춤 문제의 누르는 자리(`QuizKeys`), 사람 판서, 영상 만들기의 창과 판, 웹뷰로 그리는 문서(`WebStage`)
 - 파일: 풀지 않고 필요한 것만 읽음. 음성은 해독해 `cache/lesson`에 두고 닫을 때 지움. 쪽 그림과 음성은 셋까지만 들고 있음
 - 문서의 화면
   - PDF와 나머지를 `Shown` 하나로 나눔. 검사는 여기에 쪽과 글의 자리를 묻고, 재생과 영상은 그 화면의 그림(`Sheet`)을 받음
@@ -210,12 +210,18 @@
   - 옆 파일은 강의 폴더나 `.lecture` 묶음 안의 것만 돌려줌. 묶음의 경로 검사(`PackedLesson`)를 거친 이름으로만 찾음
   - 웹뷰 152보다 낡으면 열지 않고 업데이트를 안내함. md와 ipynb 강의는 문서의 스크립트가 돌지 않아 그대로 됨
 - 재생의 시계: `AudioTrack`이 실제로 낸 샘플의 수(`getTimestamp`). 쪽, 판서, 자막이 이것을 따름
+- 멈춤 문제
+  - 문제 화면은 영상의 px로 그리는 그림 하나임. 재생에서는 그 그림의 보기 위에 누르는 자리만 겹쳐, 앱과 영상의 모양이 갈라지지 않음
+  - 정답과 설명의 자리까지 재어 처음부터 비워 둠. 정답을 보일 때 문제와 보기가 움직이지 않음
+  - `LessonPlayer`는 다음에 멈출 때(`LessonTimes.nextStop`)까지만 소리를 냄. 답을 기다리는 동안에는 재생을 받지 않음
+  - 고른 답은 `LessonViewModel`에만 두고 그 장면을 떠나면 잊음
 - 음성: `MediaCodec`으로 풀어 48kHz로 바꿈(`Resampler`). 앞뒤로 밀리지 않는 거르개라 소리가 나는 때가 그대로임
 - 영상
   - 장마다 시각을 정해 그리고 YUV로 바꿔(`VideoFrames`, BT.709 제한 범위) `MediaCodec`에 넣음. 바뀐 것이 없는 장은 앞 장을 다시 넣음. 소리는 같은 시각만큼 이어 넣음
   - AAC 압축기가 앞에 덧붙이는 빈 소리(`KEY_ENCODER_DELAY`, 없으면 2048개)만큼 소리의 시각을 당김. 당기지 않으면 음성이 43ms 늦음
   - 앱에 하나인 `VideoMaker`가 화면과 상관없이 만들고, `MakeService`(안드로이드 15부터 `mediaProcessing`, 그 전은 `dataSync`)와 깨우기 잠금이 뒤에서도 이어지게 함
   - 다 쓸 때까지 `IS_PENDING`으로 두고, 실패하거나 취소하면 지움. 앱이 죽어 남은 것은 다음에 켤 때 지움(`MovieFile.tidy`)
+  - 자막과 챕터 목록은 영상 옆에 둠. 시스템이 받지 않으면 문서(Documents) 폴더의 `Hossam Lecture Studio`에 두고 그 자리를 알림
 
 ### 자동 업데이트
 

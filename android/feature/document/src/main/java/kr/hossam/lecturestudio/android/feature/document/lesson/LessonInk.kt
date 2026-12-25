@@ -31,6 +31,16 @@ internal data class Placed(
     val top: Float,
 )
 
+/** [room] 안에 [width]×[height]의 영상을 가장 크게 가운데에 놓은 자리 */
+internal fun placeOf(
+    room: Size,
+    width: Int,
+    height: Int,
+): Placed {
+    val scale = minOf(room.width / width, room.height / height)
+    return Placed(scale, (room.width - width * scale) / 2, (room.height - height * scale) / 2)
+}
+
 /** 강의 화면에 사람이 긋는 판서. 그은 화면에 남고, 강의 파일과 영상에는 들어가지 않으며 닫으면 사라짐 */
 @Stable
 internal class LessonInk(
@@ -61,14 +71,13 @@ internal class LessonInk(
     /** 강의의 [screen]번째 화면([LessonPicture.screen])에 그은 선 */
     fun linesOn(screen: Int): List<LessonLine> = lines[screen].orEmpty()
 
-    /** [room] 안에 [width]×[height]의 영상을 가장 크게 가운데에 놓음 */
+    /** 영상을 [room]에 놓고 그 자리를 기억함 */
     fun place(
         room: Size,
         width: Int,
         height: Int,
     ): Placed {
-        val scale = minOf(room.width / width, room.height / height)
-        placed = Placed(scale, (room.width - width * scale) / 2, (room.height - height * scale) / 2)
+        placed = placeOf(room, width, height)
         return placed
     }
 
