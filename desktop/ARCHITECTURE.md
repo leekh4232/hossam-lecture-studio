@@ -280,6 +280,7 @@ object-src 'none';
 
 - 실제 방식(주인 지시 2026-12-20). 아래 초안(`hvslide://` 스킴, `initialization_script`)은 쓰지 않음
 - 빌드한 HTML: 덱마다 자기 출처 `hvdoc://<id>/`(Windows `http://hvdoc.<id>.localhost/`)의 맨 위에서 엶(「html 격리」). Slidev의 라우터가 주소의 경로를 쪽 번호로 읽어, 일반 html처럼 `/<id>/<파일>`로 열면 해시 라우트가 아닌 덱이 404를 보임. `html.rs`가 응답 앞에 넣는 다리 스크립트(`html-bridge.js`)가 `meta[property="slidev:version"]`을 보고 덱이면 쪽 번호를 알림
+- 덱의 코드 실행 허락: `slidev_start`가 덱의 실제 폴더를 앱 설정 `slidevFolders`와 견주어, 없으면 Node를 켜지 않고 `asks:run`을 돌려줌. 허락은 탭의 「허락하고 보기」만 `allowed`로 넘김. 폴더 문자열이 똑같을 때만 맞으므로 하위 폴더와 옮긴 폴더는 다시 물음
 - md 원본: Slidev 개발 서버 주소 `http://localhost:<포트>`를 탭 화면(`html.html?slidev=<경로>`)의 틀에 엶. 출처가 달라 앱 IPC에 닿지 않음. 앱 CSP `frame-src`에 `http://localhost:*`를 더함
 - 다리 스크립트 넣기: Slidev를 `node --require <앱 자료>/slidev-hook.cjs`로 띄움. 훅이 Node `http.ServerResponse.prototype.end`를 감싸 `text/html` 응답의 `<head>` 뒤에 `window.__hvSlides=true`와 다리 스크립트를 넣고 `content-length`·`etag`를 뺌. Slidev 소스는 고치지 않음
 - 훅은 Open with Slidev(MIT)의 두 고침도 함께 함: 대괄호 든 경로를 피하는 `unplugin-vue-components` 정규식 고침, 포트마다 다른 Vite 캐시 폴더(`HV_SLIDEV_PORT`)
@@ -893,7 +894,8 @@ object-src 'none';
     - macOS: `stage.rs`의 `fence`가 WebKit의 공개되지 않은 설정을 끔. 끌 설정이 없으면 문서를 열지 않음. 빈 화면으로 창을 만들어 설정을 끈 뒤에 문서로 옮김
     - Windows: 없는 프록시로 보내는 실행 옵션(`ARGS`)과 `Connection-Allowlist` 머리말. 옵션이 앱 창과 달라 자료 폴더를 따로 둠. WebView2에서는 돌려 보지 않음
     - 화면 옮기기는 자기 출처만 받고, 새 창과 내려받기는 거부함. 저장 자료는 매번 새것(`incognito`)
-  - Slidev md의 코드 실행 허락: `stage.rs`의 `may_run`이 Node를 켜기 직전에 판정하고, 허락이 없으면 `asks:run`을 돌려줌. 허락은 재생 탭의 단추와 「영상 만들기」의 확인 창만 넘기고 MCP 도구는 넘기지 않음. 강의 폴더에서 찾은 Slidev의 경로는 기억하지 않음
+  - Slidev md의 코드 실행 허락: `stage.rs`의 `may_run`이 Node를 켜기 직전에 판정하고, 허락이 없으면 `asks:run`을 돌려줌. 허락은 재생 탭의 단추와 「영상 만들기」의 확인 창만 넘기고 MCP 도구는 넘기지 않음. 일반 탭의 허락(`slidevFolders`)은 보지 않음
+  - md·ipynb의 읽지 못한 그림: `src/md/lesson.ts`가 읽기에 실패한 주소를 `hvLost`에 모으고, `stage.js`가 그 그림은 기다리지 않고 장면마다 보이는지와 함께 돌려줌. `load.ts`가 처음 보이는 장면의 오류로 적음
   - 숨은 창은 `requestAnimationFrame`이 멈추고 타이머가 느림. `stage.js`가 가로채, Rust가 16ms마다 부를 때 실행함
   - 다 그려졌는지는 글꼴, 그림, Mermaid, 보이는 슬라이드 하나, 300ms 동안 변화 없음으로 봄. 끊이지 않고 바뀌는 문서는 5초 뒤에 찍음
   - Slidev의 쪽과 클릭은 `#app`의 `$$slidev-context`의 `nav`로 옮김. 개발 서버와 빌드한 덱에 모두 있음

@@ -56,8 +56,6 @@ const SCRIPT: &str = concat!(include_str!("../places.js"), include_str!("stage.j
 #[cfg(windows)]
 const ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>;localhost;*.localhost --webrtc-ip-handling-policy=disable_non_proxied_udp";
 
-/// The error of a lecture whose code the user has not let run (src/lesson/load.ts).
-const ASKS: &str = "asks:run";
 /// The folders whose lectures the user let run their code, until the app ends.
 static ALLOWED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
@@ -190,7 +188,7 @@ fn draw(
         app.state::<Picked>().allow(file);
         if slidev {
             if !runs {
-                return Err(ASKS.into());
+                return Err(slidev::ASKS.into());
             }
             slidev::start(app, file, LABEL.into(), true).map_err(|error| {
                 match error.strip_prefix("missing:") {

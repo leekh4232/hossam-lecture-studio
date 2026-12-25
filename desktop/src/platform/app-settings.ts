@@ -45,7 +45,7 @@ export const RECORD_DEFAULTS: RecordSettings = {
 export const LOOKS = ['line', 'stage', 'case'] as const;
 export type Look = (typeof LOOKS)[number];
 
-export const APP_DEFAULTS = { look: 'line' as Look, toolsFolded: false, tabs: true, maxTabs: 5, rememberWindow: true, recentCount: 20, slidevDocs: [] as unknown[], mcpDraw: false, mcpLesson: false, record: RECORD_DEFAULTS };
+export const APP_DEFAULTS = { look: 'line' as Look, toolsFolded: false, tabs: true, maxTabs: 5, rememberWindow: true, recentCount: 20, slidevDocs: [] as unknown[], slidevFolders: [] as string[], mcpDraw: false, mcpLesson: false, record: RECORD_DEFAULTS };
 export type AppSettings = typeof APP_DEFAULTS;
 
 export async function readApp(): Promise<AppSettings> {

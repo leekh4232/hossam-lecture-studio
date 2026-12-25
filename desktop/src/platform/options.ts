@@ -11,6 +11,7 @@ import { followMcp, setMcp, type McpState } from './mcp-switch.ts';
 import { keepApp, LOOKS, readApp, type Look } from './app-settings.ts';
 import { dbfs, meterWidth, type Levels, type RecInfo, type Unheard } from './record-state.ts';
 import { shell } from './shell.ts';
+import { plainPath } from '../md/paths.ts';
 
 declare const HV_VERSION: string;
 
@@ -96,6 +97,34 @@ const [tabGroup, windowGroup, recentGroup] = section.querySelectorAll('.group');
 tabGroup.append(tabsRow, maxRow);
 windowGroup.append(placeRow);
 recentGroup.append(recentRow);
+
+// The folders whose decks the user let run in a tab (src-tauri/src/slidev.rs).
+const leaveGroup = Object.assign(document.createElement('div'), { className: 'group' });
+function showLeaves(folders: string[]): void {
+  leaveGroup.replaceChildren(
+    ...folders.map((folder) => {
+      const row = Object.assign(document.createElement('div'), { className: 'lrow' });
+      row.innerHTML = '<span class="l" style="user-select:text;word-break:break-all"></span><button type="button" class="btn plain">지우기</button>';
+      row.querySelector('.l')!.textContent = plainPath(folder);
+      const button = row.querySelector('button')!;
+      button.setAttribute('aria-label', `${plainPath(folder)} 허락 지우기`);
+      button.addEventListener('click', async () => {
+        // read again, as a tab may have added one since
+        const left = (await readApp()).slidevFolders.filter((each) => each !== folder);
+        await keepApp('slidevFolders', left);
+        showLeaves(left);
+      });
+      return row;
+    }),
+  );
+  if (!folders.length) leaveGroup.append(Object.assign(document.createElement('div'), { className: 'lrow', textContent: '허락한 폴더가 없습니다' }));
+}
+showLeaves(app.slidevFolders);
+section.append(
+  Object.assign(document.createElement('div'), { className: 'group-h', textContent: 'Slidev 실행을 허락한 폴더' }),
+  leaveGroup,
+  Object.assign(document.createElement('p'), { textContent: '「Slidev로 보기」에서 허락한 폴더입니다. 지우면 다음에 열 때 다시 묻습니다. 이미 열린 슬라이드는 그대로 둡니다. 강의 파일의 허락은 따로 묻고 여기에 남기지 않습니다.' }),
+);
 byId('sec-open').before(section);
 
 // ---------- 화면 모양 ----------

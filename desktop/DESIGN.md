@@ -513,6 +513,11 @@
 - 테마: 덱 앞머리 `theme:`를 Slidev가 처리함. 내장 테마 카탈로그 캐시와 폴더 테마(`theme: ./themes/<테마>`)는 Open with Slidev 규칙을 따름. 테마 캐시를 Open with Slidev와 같은 폴더로 같이 쓸지는 확인 필요
 - 판별: md 앞머리에 Slidev 전용 키(`theme`, `layout`, `drawings` 등)가 있거나 `---` 구분 슬라이드 구조면 Slidev로 볼 수 있으나 일반 md와 헷갈림. 1차는 홈 화면과 문서 창에서 「Slidev로 보기」·「md로 보기」를 바꾸는 단추를 두고, 문서마다 고른 쪽을 기억함(추정, 시안 필요)
 
+### 덱의 코드 실행 허락
+
+- 주인 지시(2026-12-25): 일반 탭에서 처음 여는 폴더면 코드가 실행된다는 사실과 폴더를 보여 주고 허락을 받음. 폴더마다 한 번만 묻고 앱을 다시 켜도 기억하며, 하위 폴더로 넓히지 않고, 환경 설정에서 보고 지움. 강의 파일의 허락과 서로 대신하지 않고 AI 연결로는 허락할 수 없음
+- 묻는 곳은 확인 창이 아니라 탭 안. 여러 덱을 함께 열어도 창이 겹치지 않고, 묻는 동안 「md로 보기」와 「닫기」가 됨
+
 ## Slidev 실행 환경
 
 - 0.2.0 판에 넣음(주인 지시 2026-12-20). 설치한 Node는 v26.15.1, Slidev는 앱에 넣은 lock의 `@slidev/cli` 53.5.1임
@@ -521,10 +526,10 @@
 
 - Slidev 패키지는 Open with Slidev와 같은 차례로 찾음(확인, `open-with-slidev/extension.js`)
   1. md 폴더에서 위로 올라가며 `node_modules/@slidev/cli`가 있는 프로젝트(버전을 고정한 저장소를 존중함)
-  2. 앱 설정에 기록해 둔 `@slidev/cli` 폴더
-  3. `npm root -g`의 `@slidev/cli`
-  4. PATH의 `slidev`(macOS·Linux `which`, Windows `where`)에서 패키지 폴더를 거슬러 찾음
-  5. 앱이 설치한 앱 전용 Slidev(아래 「설치」)
+  2. `npm root -g`의 `@slidev/cli`
+  3. PATH의 `slidev`(macOS·Linux `which`, Windows `where`)에서 패키지 폴더를 거슬러 찾음
+  4. 앱이 설치한 앱 전용 Slidev(아래 「설치」)
+- 다른 점: 찾은 폴더를 설정에 기록하지 않음. 남에게 받은 덱에 든 Slidev가 다른 덱에도 쓰이던 것을 막기 위함(2026-12-25). 전에 기록한 `slidevCli` 값은 읽지 않음
 - 쓸 수 있는 패키지의 조건도 같음: `bin/slidev.mjs`와 `dist/index.mjs`가 있어야 함
 - Node 요구: Slidev 53.5.1의 `engines`는 `node >=22.22.0`이고 공식 시작 문서도 같은 값을 적음(확인, npm 레지스트리와 sli.dev 원문 `docs/guide/index.md`, 2026-12-19). Open with Slidev README의 「Node 18 이상(최신은 22.12 이상)」보다 높음
 - 다른 점 1: Open with Slidev는 VS Code 안에서 돌아 셸의 PATH를 물려받음. macOS에서 Finder로 띄운 앱은 셸 PATH(Homebrew, nvm 등)를 받지 못함(추정, macOS GUI 앱의 일반 동작). 그래서 앱은 로그인 셸(`$SHELL -l -c`)로 `node`·`npm`을 한 번 더 찾고, 흔한 설치 위치(`/opt/homebrew/bin`, `/usr/local/bin`)도 봄

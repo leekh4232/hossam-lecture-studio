@@ -8,6 +8,7 @@ import { PdfWorker } from '../../upstream/pdf-viewer/src/viewer/worker-client.ts
 import { PX_PER_PT } from '../../upstream/pdf-viewer/src/viewer/geometry.ts';
 import { find, partOf, type Places, type Step, type Target } from '../ink/steps.ts';
 import { looksSlidev } from '../slidev/kind.ts';
+import { ASKS, runsWith } from '../slidev/leave.ts';
 import { framesOf, placed, read, timesOf, totalOf, viewOf, type Fault, type Kind, type Lesson, type Scene, type Timed, type Video } from './lesson.ts';
 import { asLame } from './mp3.ts';
 import { Staged } from './stage.ts';
@@ -19,17 +20,17 @@ const KEPT = 3;
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The app's error of a lecture whose code the user has not let run (src-tauri/src/lesson/stage.rs). */
-const ASKS = 'asks:run';
 /** What the user is told before letting the code of the lecture at `path` run. */
 export const runsText = (path: string) =>
-  `이 강의의 문서는 Slidev md입니다. 열면 강의에 든 코드(vite 설정, setup, 컴포넌트, node_modules)가 이 컴퓨터에서 실행됩니다. 실행된 코드는 내 파일을 읽고 쓰고 인터넷에 연결할 수 있으며, 앱이 막지 못합니다. 만든 사람을 믿을 때만 허락하세요.\n\n${isPacked(path) ? `묶음: ${path}\n허락은 이번 한 번만 적용합니다.` : `폴더: ${path.replace(/[\\/][^\\/]*$/, '')}\n허락은 앱을 끌 때까지 이 폴더에만 적용합니다. 그동안 바뀐 파일도 묻지 않고 실행합니다.`}`;
+  `이 강의의 문서는 Slidev md입니다. 열면 ${runsWith('강의에')}\n\n${isPacked(path) ? `묶음: ${path}\n허락은 이번 한 번만 적용합니다.` : `폴더: ${path.replace(/[\\/][^\\/]*$/, '')}\n허락은 앱을 끌 때까지 이 폴더에만 적용합니다. 그동안 바뀐 파일도 묻지 않고 실행합니다.`}`;
 const isPacked = (path: string) => /\.lecture$/i.test(path);
 const asksText = (path: string) =>
   `Slidev md 강의는 강의에 든 코드를 실행하므로 사용자가 허락해야 합니다. AI 연결로는 허락할 수 없습니다. ${isPacked(path) ? '묶음(.lecture)은 열 때마다 허락을 받으므로, 폴더로 푼 강의나 빌드한 html을 쓰세요' : '앱에서 이 강의를 열어 「허락하고 열기」를 누른 뒤 다시 하거나, 빌드한 html을 쓰세요'}`;
 
 /** What a scene shows of the document, as large as the video holds it: the pixels to one of the document's units, and how many of those a CSS pixel is, which the marks' lines go by. */
 export type Sheet = { picture: ImageBitmap; scale: number; unit: number };
+/** A picture that could not be read, and whether it shows. */
+export type Lost = { name: string; seen: boolean };
 /** The document of a lecture, by what each scene shows of it. */
 export interface Shown {
   /** Throws with why `scene` cannot be shown. */
@@ -42,6 +43,8 @@ export interface Shown {
   size(scene: Scene): [number, number];
   /** The web addresses the document was kept from as it came to `scene`. */
   blocked?(scene: Scene): string[];
+  /** The document's pictures that could not be read, by the names it gives them, and whether each shows in `scene`. */
+  lost?(scene: Scene): Lost[];
   sheet(scene: Scene): Promise<Sheet>;
   close(): void;
 }
@@ -232,6 +235,8 @@ export class Opened {
     // where each mark was in the scene before
     const last = new Map<Step, { rects: Rect[]; from: Rect[] | null }>();
     const blocked = new Set<string>();
+    // each picture not read, by the first scene it shows in, or null for none
+    const lost = new Map<string, string | null>();
     for (const [i, { scene, marks }] of this.times.entries()) {
       // told of already
       if (paged && !scene.page) continue;
@@ -249,6 +254,7 @@ export class Opened {
         wrong(said(error));
         continue;
       }
+      for (const { name, seen } of shown.lost?.(scene) ?? []) lost.set(name, lost.get(name) ?? (seen ? scene.id : null));
       let scrolled = true;
       await shown.found?.(scene).catch((error) => {
         scrolled = false;
@@ -276,6 +282,9 @@ export class Opened {
         const there = last.get(mark.step);
         if (there) placed(mark, there.rects, there.from);
       }
+    }
+    for (const [name, scene] of lost) {
+      this.errors.push({ scene, message: `그림이 없거나, 문서가 있는 폴더 밖에 있거나, 읽을 수 없는 형식입니다: ${name}${scene ? '' : ' (이 그림이 보이는 장면은 없습니다)'}` });
     }
   }
 }

@@ -17,6 +17,8 @@ declare global {
     hvMdListeners?: Set<Listener>;
     hvReadFileUrl?(url: string, type: 'text' | 'blob'): Promise<string | Blob>;
     hvHandleOf?(url: string): FileSystemFileHandle;
+    /** The pictures of a lecture's document that could not be read (lesson.ts), for src-tauri/src/lesson/stage.js. */
+    hvLost?: Set<string>;
   }
 }
 
