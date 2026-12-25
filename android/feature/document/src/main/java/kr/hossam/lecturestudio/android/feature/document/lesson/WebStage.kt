@@ -242,6 +242,7 @@ private class WebStageScreen(
     private val view = WebView(window.context)
     private var asked = 0
     private var waiting: CancellableContinuation<*>? = null
+    private var loaded: CancellableContinuation<Unit>? = null
     private var gone = false
 
     init {
@@ -272,8 +273,6 @@ private class WebStageScreen(
             if (evaluate(start) != true) throw LessonException("문서를 읽지 못했습니다")
         }
 
-    private var loaded: CancellableContinuation<Unit>? = null
-
     override suspend fun look(job: String): String =
         withContext(Dispatchers.Main) {
             val ask = "window.__hvStage?.look(${++asked}, $job) ?? null"
@@ -289,16 +288,8 @@ private class WebStageScreen(
 
     override suspend fun picture(box: Box): Bitmap =
         withContext(Dispatchers.Main) {
-            val area =
-                Rect(
-                    (box.left * scale).roundToInt(),
-                    (box.top * scale).roundToInt(),
-                    (box.right * scale).roundToInt(),
-                    (
-                        box.bottom *
-                            scale
-                    ).roundToInt(),
-                )
+            val px = { css: Double -> (css * scale).roundToInt() }
+            val area = Rect(px(box.left), px(box.top), px(box.right), px(box.bottom))
             if (!area.intersect(0, 0, width, height)) throw LessonException("문서가 화면 밖에 있습니다")
             // 지금 화면을 그릴 준비가 되고, 그것을 그린 장이 창에 나온 뒤에 받음
             answer<Unit>(DRAW) { done ->
@@ -314,9 +305,9 @@ private class WebStageScreen(
             }
             val picture = Bitmap.createBitmap(area.width(), area.height(), Bitmap.Config.ARGB_8888)
             val result =
-                answer<Int>(
-                    DRAW,
-                ) { done -> PixelCopy.request(window.window!!, area, picture, { if (done.isActive) done.resume(it) }, main) }
+                answer<Int>(DRAW) { done ->
+                    PixelCopy.request(window.window!!, area, picture, { if (done.isActive) done.resume(it) }, main)
+                }
             if (result != PixelCopy.SUCCESS) throw LessonException("화면 그림을 만들지 못했습니다($result)")
             picture
         }

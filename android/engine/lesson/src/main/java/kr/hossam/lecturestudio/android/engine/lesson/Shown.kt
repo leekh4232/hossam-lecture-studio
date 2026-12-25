@@ -49,6 +49,8 @@ internal interface Shown : AutoCloseable {
     suspend fun sheet(view: LessonView): Sheet
 }
 
+private const val OUT_OF_PAGE = "대상이 쪽 밖에 있습니다"
+
 // ---------- PDF ----------
 
 /** [copy]에 베낀 PDF를 엶. [name]은 알릴 때 쓰는 적힌 이름 */
@@ -80,7 +82,7 @@ private class Pages(
 ) : Shown {
     private val renderer by lazy { document.renderer() }
     override val hasPages = true
-    override val outside = "대상이 쪽 밖에 있습니다"
+    override val outside = OUT_OF_PAGE
 
     override suspend fun finder(view: LessonView): PlaceFinder {
         if (view.page > document.pageCount) {
@@ -180,7 +182,7 @@ private class Staged(
     override val hasPages: Boolean,
 ) : Shown {
     override val outside =
-        if (hasPages) "대상이 슬라이드 밖에 있습니다" else "대상이 이 장면의 화면 밖에 있습니다. 장면의 show로 보이게 하세요"
+        if (hasPages) OUT_OF_PAGE else "대상이 이 장면의 화면 밖에 있습니다. 장면의 show로 보이게 하세요"
 
     override suspend fun finder(view: LessonView): PlaceFinder = views.getValue(view).getOrThrow().view
 
