@@ -35,7 +35,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
-import kr.hossam.lecturestudio.android.core.model.DocumentKind
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonScene
 import kr.hossam.lecturestudio.android.core.model.lesson.Quiz
 import kr.hossam.lecturestudio.android.core.model.lesson.msOf
@@ -353,7 +352,8 @@ internal fun RemoveSceneDialog(
 @Composable
 internal fun EditAsks(viewModel: LessonViewModel) {
     val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(DocumentKind.LESSON.mime)) { target: Uri? ->
+        // 시스템이 확장자를 모르는 형식을 주면 이름이 겹칠 때 번호가 확장자 뒤에 붙어(「x.lecture (1)」) 다시 열 수 없음
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { target: Uri? ->
             if (target != null) viewModel.saveAs(target)
         }
     val ask = viewModel.asking ?: return

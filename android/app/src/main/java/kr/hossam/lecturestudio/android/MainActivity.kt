@@ -13,8 +13,10 @@ import kotlinx.coroutines.channels.Channel
 import kr.hossam.lecturestudio.android.core.ui.HossamTheme
 import kr.hossam.lecturestudio.android.core.ui.LocalRecordStage
 import kr.hossam.lecturestudio.android.feature.document.lesson.MakePanel
+import kr.hossam.lecturestudio.android.feature.record.ClassHost
 import kr.hossam.lecturestudio.android.feature.record.RecordHost
 import kr.hossam.lecturestudio.android.feature.update.UpdateDialogs
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     // 다른 앱에서 받은 문서 URI. 화면이 받아 문서로 감
@@ -32,8 +34,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             val look by container.look.collectAsStateWithLifecycle()
             HossamTheme(look ?: return@setContent) {
-                RecordHost(container.recorder, container.settings) { record, item ->
-                    AppNavigation(container, incoming, record, item)
+                val classState by container.classKeeper.state.collectAsStateWithLifecycle()
+                val recordState by container.recorder.state.collectAsStateWithLifecycle()
+                RecordHost(container.recorder, container.settings, blocked = classState.busy) { record, recordItem ->
+                    val open: (File) -> Unit = { incoming.trySend(Uri.fromFile(it).toString()) }
+                    ClassHost(container.classKeeper, recording = recordState.busy, open) { keeping, classItem ->
+                        AppNavigation(container, incoming, keeping ?: record) { close ->
+                            recordItem(close)
+                            classItem(close)
+                        }
+                    }
                     // 녹화하는 문서를 덮지 않음
                     if (LocalRecordStage.current.ratio == null) MakePanel(container.videoMaker)
                 }

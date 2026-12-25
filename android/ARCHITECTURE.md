@@ -17,7 +17,7 @@
 | 모듈 | 종류 | 맡는 일 | 의존 |
 | --- | --- | --- | --- |
 | `:app` | 안드로이드 앱 | `HossamApp`(Application), `MainActivity`, 인텐트 받기, 의존성 묶기(`AppContainer`), 내비게이션 | 모든 `:feature:*`, `:engine:pdf`, `:core:*` |
-| `:core:model` | 순수 Kotlin(JVM) | 좌표·사각형·색, 주석 변경(`Change`), 문서 키, 저장 방식 판단 같은 안드로이드 없는 모델과 계산. `lesson` 패키지는 강의 파일의 형식, 검사, 시각, 판서 모양, 웹뷰에 물을 일 | 없음 |
+| `:core:model` | 순수 Kotlin(JVM) | 좌표·사각형·색, 주석 변경(`Change`), 문서 키, 저장 방식 판단 같은 안드로이드 없는 모델과 계산. `lesson` 패키지는 강의 파일의 형식, 검사, 시각, 판서 모양, 웹뷰에 물을 일. `classroom` 패키지는 수업에서 있던 일을 강의로 바꾸는 셈 | 없음 |
 | `:core:ui` | 안드로이드 라이브러리 | Material 3 테마(시안 색), 공통 부품(입력 창, 켜고 끄는 줄, 고르는 단추), 문자열과 아이콘 자원 | `:core:model` |
 | `:core:data` | 안드로이드 라이브러리 | Room(최근·북마크·서명·임시 보관), DataStore(설정), SAF와 공유 저장소의 파일 접근(`MANAGE_EXTERNAL_STORAGE` 선언), 파일 지문 | `:core:model` |
 | `:core:media` | 안드로이드 라이브러리 | 코덱에서 MP4로 쓰기(`Mp4Writer`), 영상과 자막의 저장 자리와 이름(`MovieFile`). 영상 녹화와 강의 영상이 함께 씀 | 없음 |
@@ -28,7 +28,7 @@
 | `:feature:document` | 안드로이드 라이브러리 | 문서 화면 전부: 보기·메모·펜·쪽 모드, 옆 칸, 찾기, 저장 창, 발표 모드, 인쇄, 크기 줄이기(S4~S30, S33, S34), 강의 화면 | `:core:ui`, `:core:data`, `:core:media`, `:engine:api`, `:engine:lesson` |
 | `:feature:settings` | 안드로이드 라이브러리 | 설정 S31~S32 | `:core:ui`, `:core:data` |
 | `:feature:explorer` | 안드로이드 라이브러리 | 폴더 트리로 파일 열기 | `:core:ui`, `:core:data` |
-| `:feature:record` | 안드로이드 라이브러리 | 영상 녹화: 시작 창과 카운트다운, 앞쪽 서비스와 알림, 문서 자리 자르기, 코덱 | `:core:ui`, `:core:data`, `:core:media` |
+| `:feature:record` | 안드로이드 라이브러리 | 영상 녹화: 시작 창과 카운트다운, 앞쪽 서비스와 알림, 문서 자리 자르기, 코덱. 수업 저장의 녹음, 서비스, 창 | `:core:ui`, `:core:data`, `:core:media` |
 | `:feature:update` | 안드로이드 라이브러리 | 자동 업데이트: GitHub 릴리스 확인, 받기와 검사, 시스템 설치, 알림 창 | `:core:ui`, `:core:data` |
 | `:feature:feedback` | 안드로이드 라이브러리 | 불편한 점 보내기: GitHub 기기 로그인, 토큰 보관, 이슈 등록, 화면 | `:core:ui` |
 
@@ -52,7 +52,7 @@
 
 - 앱 ID와 최상위 패키지: `kr.hossam.lecturestudio.android`(확정). 플레이에 올린 뒤에는 못 바꿈
 - 모듈마다 `kr.hossam.lecturestudio.android.<모듈>` 아래에 둠. 예: `kr.hossam.lecturestudio.android.engine.pdf`, `kr.hossam.lecturestudio.android.feature.document.ink`
-- `:feature:document` 안 패키지: `reader`(쪽 판·확대·스크롤), `side`(옆 칸), `search`, `select`(글 고르기), `ink`(판서), `annot`(메모 도구·고르기), `organize`(쪽 정리), `web`(웹뷰로 보는 md, ipynb, html), `lesson`(강의 파일), `present`, `save`(저장 창·임시 보관), `print`, `compress`, `security`(암호와 권한)
+- `:feature:document` 안 패키지: `reader`(쪽 판·확대·스크롤), `side`(옆 칸), `search`, `select`(글 고르기), `ink`(판서), `annot`(메모 도구·고르기), `organize`(쪽 정리), `web`(웹뷰로 보는 md, ipynb, html), `lesson`(강의 파일), `classroom`(수업에서 있던 일을 말하기), `present`, `save`(저장 창·임시 보관), `print`, `compress`, `security`(암호와 권한)
 
 ### 문서 종류 확장점
 
@@ -229,6 +229,22 @@
   - 다 쓸 때까지 `IS_PENDING`으로 두고, 실패하거나 취소하면 지움. 앱이 죽어 남은 것은 다음에 켤 때 지움(`MovieFile.tidy`)
   - 자막과 챕터 목록은 영상 옆에 둠. 시스템이 받지 않으면 문서(Documents) 폴더의 `Hossam Lecture Studio`에 두고 그 자리를 알림
 
+### 수업 저장
+
+- 규칙은 저장소의 `docs/LESSON.md` 「수업을 강의로 저장하기」가 먼저임. 장면으로 나누는 셈은 PC판의 것을 옮김
+- 나눈 자리
+  - `:core:model`의 `classroom`: `ClassTape`(소리와 시각), `ClassLines`(쪽에 있는 선의 변화를 획으로), `ClassNotes`(있던 일을 한 줄씩 적는 꼴), `ClassScore`(적은 것을 장면과 `lesson.json`으로), `DeckFiles`(덱에서 복사할 것). 안드로이드가 없어 단위 시험으로 봄
+  - `:core:data`의 `ClassFolders`: 강의 폴더, 녹음 조각과 있던 일의 파일, 장면마다의 wav, 끝내지 못한 수업의 표식(`noBackupFilesDir/class`)
+  - `:feature:document`의 `classroom`: `PdfClass`와 `DeckClass`. 보는 쪽과 클릭, 그은 선을 시각과 함께 말함. `:core:ui`의 `ClassStage`로 이어 `:feature:record`를 모르게 함
+  - `:feature:record`: `ClassKeeper`(상태와 차례. 앱에 하나), `ClassService`(앞쪽 서비스와 알림), `ClassUi`(창과 단추)
+- 시각: 소리와 판서가 모두 `SystemClock.uptimeMillis`를 씀. 멈춘 동안은 빼고, 소리는 받은 샘플의 수로 맞춤. 펜의 시각은 `MotionEvent`의 것이라 화면이 바빠도 밀리지 않음
+- 굵기: 강의의 `width`는 쪽을 100%로 볼 때의 CSS px이므로 PDF의 pt에 4/3을 곱함. 쪽의 크기와 상관없음
+- 저장하지 않은 판서: 파일을 새로 열어 거기 있는 판서와 견줌. 파일에 없는 것은 0ms에 이미 있는 획으로 적고, 강의에 복사하는 PDF에서는 지움. 그래야 같은 선이 두 번 보이지 않음
+- 앱이 꺼져도 남게: 녹음과 있던 일을 나눠 쓰고, 끝낼 때 장면마다의 wav로 나눔. 나누는 동안 녹음이 두 벌이라 그만큼의 공간을 미리 봄. 다음에 켤 때 표식에 적힌 수업을 모두 마무리하고, 막힌 것은 표식에 남겨 다시 함
+- 앱이 뒤에 있을 때: `microphone` 앞쪽 서비스가 녹음을 이어 감. `AudioRecordingCallback`으로 시스템이 소리를 막은 것을 알아 멈춤으로 바꿈
+- 화면을 찍지 않으므로 `MediaProjection`을 쓰지 않음. 화면 녹화와 마이크를 다투지 않게 한쪽이 도는 동안 다른 쪽은 시작하지 못함
+- 떠난 슬라이드의 판서: Android판은 슬라이드마다의 판서를 간직하므로 사라졌다고 적지 않음
+
 ### 자동 업데이트
 
 - 모듈 `:feature:update`. 권한(`INTERNET`, `REQUEST_INSTALL_PACKAGES`)과 결과를 받는 `InstallReceiver`의 선언도 이 모듈의 매니페스트에 둠. 앱에 하나인 `Updater`(`AppContainer`가 만듦)가 상태를 가지고 `UpdateDialogs`가 그 상태를 창으로 보임
@@ -345,7 +361,8 @@
 
 ### 매니페스트
 
-- 권한: 영상 녹화에 쓰는 다섯(`:feature:record`), 강의 영상에 쓰는 것(`:engine:lesson`의 앞쪽 서비스와 깨우기 잠금), 자동 업데이트에 쓰는 둘(`:feature:update`. `INTERNET`은 `:feature:feedback`도 씀), 폴더 트리와 바로 저장에 쓰는 `MANAGE_EXTERNAL_STORAGE`(`:core:data`)뿐임(DESIGN 「보안」). 평문 통신은 `usesCleartextTraffic="false"`로 막음. 라이브러리가 끌고 오는 권한이 있으면 `tools:node="remove"`로 뺌
+- 권한: 영상 녹화와 수업 저장에 쓰는 다섯(`:feature:record`), 강의 영상에 쓰는 것(`:engine:lesson`의 앞쪽 서비스와 깨우기 잠금), 자동 업데이트에 쓰는 둘(`:feature:update`. `INTERNET`은 `:feature:feedback`도 씀), 폴더 트리와 바로 저장에 쓰는 `MANAGE_EXTERNAL_STORAGE`(`:core:data`)뿐임(DESIGN 「보안」). 평문 통신은 `usesCleartextTraffic="false"`로 막음. 라이브러리가 끌고 오는 권한이 있으면 `tools:node="remove"`로 뺌
+- 자동 백업: `fullBackupContent`(안드로이드 11까지)와 `dataExtractionRules`(12부터. 클라우드 백업과 기기 옮기기)에서 앱의 바깥 저장 자리(`external`)를 뺌. 안드로이드 10에서는 강의를 이 자리에 만들기 때문임. 그 밖의 버전에서 강의가 놓이는 `Documents`는 앱 백업의 대상이 아님. 나머지 앱 자료는 전과 같이 백업함
 - `MainActivity`: `launchMode="singleTask"`, `android:resizeableActivity="true"`, `windowSoftInputMode="adjustResize"`
 - 인텐트 필터
   - `ACTION_VIEW`, `CATEGORY_DEFAULT`·`BROWSABLE`, `mimeType="application/pdf"`, 스킴 `content`
@@ -953,10 +970,15 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 
 ### 다른 이름으로 저장(S19)
 
-- `ActivityResultContracts.CreateDocument("application/pdf")`로 새 URI를 받음. 같은 이름이 있으면 시스템이 번호를 붙임(확인함: 만들기 창은 덮어쓰지 않음)
+- `ActivityResultContracts.CreateDocument("application/pdf")`로 새 URI를 받음. 이름을 그대로 두거나 써넣어 겹치면 시스템이 번호를 붙임
+- 이미 있는 파일도 고를 수 있음: 에뮬레이터(안드로이드 17)의 만들기 창에서 있는 파일을 누르고 저장하면 바꿀지 묻고 그 파일의 URI를 줌(강의 파일로 확인함). 다른 제조사와 클라우드 앱의 저장 창은 확인하지 못함. 그래서 PDF와 강의 모두 새 URI에 이미 내용이 있을 수 있다고 봄
+  - 쓸 것을 앱 안에 다 만든 뒤에만 고른 파일을 건드림
+  - 더 긴 옛 파일의 뒤가 남지 않게 쓴 길이로 자르고 크기를 확인함
+  - 실패하면 쓰기 전에 비어 있던 파일만 지움
+- 강의는 시스템이 모르는 형식을 주면 번호가 확장자 뒤에 붙어(`x.lecture (1)`) 다시 열 수 없음. 그래서 `application/octet-stream`으로 만듦
 - 「함께 저장」: 임시 파일에 사본을 만들고(증분 저장할 수 있으면 원래 바이트 뒤에 덧붙임, 아니면 전체 저장) 확인한 뒤 새 URI에 복사. 문서는 새 파일을 따름: 최근 목록에 넣고 읽던 자리를 물려준 뒤 같은 화면에서 새 파일을 다시 엶. 새 암호를 이미 알므로 다시 묻지 않음
 - 「쪽에 굳혀 저장」: 위 사본을 따로 열어 `bake(true, false)`로 주석을 쪽에 그려 넣고 새로 씀. 문서는 원래 파일을 계속 따르고 저장하지 않은 변경도 그대로임
-- 실패하거나 취소하면 만들다 만 새 파일을 지움
+- 실패하거나 취소하면 만들다 만 새 파일을 지움. 쓰기 전에 내용이 있던 파일은 지우지 않음
 
 ### 저장 버튼과 문서 닫기
 
@@ -1506,6 +1528,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
   - 판서가 있는 블록이 쪽 경계에 걸릴 때의 쪽 나눔, 내보낸 그림의 선명도
 - 녹화: 실제 소리, 긴 변 1920 영상, 소리와 화면이 어긋나는 정도, 기기마다 코덱이 받는 크기, 오래 녹화할 때의 발열
 - 강의 파일: 태블릿의 웹뷰로 그린 화면(그리는 시간, 메모리), 안드로이드 10~14의 가상 화면, 실제로 들리는 소리와 그림의 어긋남, 태블릿의 압축기가 그림을 받는 방식과 걸리는 시간, 안드로이드 14 이하의 서비스, 안드로이드 15부터 있는 하루 시간 제한에 닿았을 때, 안드로이드 10의 자막 저장 자리
+- 수업 저장: 실제로 녹음한 소리와 판서의 어긋남, 수업 중에 온 전화, 유선·USB 마이크를 꽂고 뺄 때, 한 시간 넘는 수업의 발열과 마무리 시간, 제조사의 절전 기능이 녹음을 멈추는지, 안드로이드 10의 저장, 실제 백업에서 빠지는 것
 - 탭: 앱이 죽은 뒤 되살리기, 탭 10개의 메모리
 - 새 판 확인과 설치: 릴리스가 아직 없어 받기와 설치를 보지 못함
 - 불편한 점 보내기: 실제 GitHub 로그인과 새 저장소의 이슈 등록, Android Keystore, 브라우저에 오래 다녀올 때 시스템이 앱의 연결을 막는지

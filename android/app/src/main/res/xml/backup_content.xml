@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 안드로이드 11까지의 자동 백업. 안드로이드 10에서는 수업 녹음과 강의가 앱의 외부 폴더에 있어, 밖으로 나가지 않게 뺌 -->
+<full-backup-content>
+    <exclude domain="external" path="." />
+</full-backup-content>

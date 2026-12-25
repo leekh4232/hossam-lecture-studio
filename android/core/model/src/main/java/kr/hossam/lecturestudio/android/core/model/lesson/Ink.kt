@@ -11,7 +11,9 @@ data class InkPoint(
     val x: Double,
     val y: Double,
     val ms: Double,
-)
+) {
+    val isInPage get() = x in 0.0..1.0 && y in 0.0..1.0
+}
 
 class InkStroke(
     val isMarker: Boolean,
@@ -41,9 +43,10 @@ class InkStroke(
     }
 
     internal companion object {
+        const val PEN = "pen"
         const val MARKER = "highlighter"
-        private const val WIDEST = 100.0
-        private val PENS = listOf("pen", MARKER)
+        const val WIDEST = 100.0
+        private val PENS = listOf(PEN, MARKER)
 
         /** 시각과 색을 이미 본 동작 [fields]의 획. 잘못됐으면 까닭을 던짐 */
         fun of(fields: JsonObject): InkStroke {
@@ -64,7 +67,7 @@ class InkStroke(
             if (times.first() < 0 || times.last() > duration || times.zipWithNext().any { (a, b) -> b < a }) {
                 throw LessonException("points의 시각은 0 이상이고 줄지 않으며 duration_ms를 넘지 않아야 합니다")
             }
-            if (points.none { it.x in 0.0..1.0 && it.y in 0.0..1.0 }) throw LessonException("points가 모두 쪽 밖에 있습니다")
+            if (points.none { it.isInPage }) throw LessonException("points가 모두 쪽 밖에 있습니다")
             return InkStroke(pen == MARKER, width, points, end)
         }
 

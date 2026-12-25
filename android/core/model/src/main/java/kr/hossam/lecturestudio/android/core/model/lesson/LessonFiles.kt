@@ -18,6 +18,9 @@ interface LessonFiles : Closeable {
         /** 강의 폴더와 `.lecture`의 맨 위에 있는 파일 */
         const val LESSON = "lesson.json"
 
+        /** [LESSON]의 `format` */
+        const val FORMAT = "hossam-lecture"
+
         /** 장면 편집으로 처음 저장할 때 남기는 원래 [LESSON] */
         const val BEFORE = "lesson.before-edit.json"
 

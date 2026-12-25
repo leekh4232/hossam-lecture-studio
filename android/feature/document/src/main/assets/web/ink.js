@@ -22,16 +22,24 @@ let fading = [];
 let fadeTimer = 0;
 let beforeErase = null; // 지우개로 쓸기 시작할 때의 선. 한 번 쓸기가 되돌리기 한 단계
 let onHistory = () => {};
+let onFaded = () => {};
 
 export function watchHistory(listener) {
   onHistory = listener;
 }
 
+// 지워지는 펜의 선이 모두 사라짐
+export function watchFading(listener) {
+  onFaded = listener;
+}
+
+export const strokesNow = () => strokes;
+
 // 새 문서나 다른 쪽으로 감. 지금 쪽의 판서와 되돌리기를 돌려주고 그 쪽의 것(kept)을 둠. 처음 보는 쪽이면 kept가 없음
 export function swap(kept) {
   const left = { strokes, done, undone };
   ({ strokes, done, undone } = kept ?? { strokes: [], done: [], undone: [] });
-  fading = [];
+  dropFading();
   beforeErase = null;
   changed();
   return left;
@@ -62,10 +70,15 @@ export function releaseFading(seconds) {
   fadeTimer = setTimeout(() => {
     layers.fading.classList.add('v-gone');
     fadeTimer = setTimeout(() => {
-      fading = [];
+      dropFading();
       draw();
     }, 500);
   }, seconds * 1000);
+}
+
+function dropFading() {
+  fading = [];
+  onFaded();
 }
 
 // 지워지는 펜으로 다시 긋기 시작함. 앞의 획도 함께 남김

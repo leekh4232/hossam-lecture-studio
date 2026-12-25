@@ -63,33 +63,40 @@ class LessonSaving(
         return saved
     }
 
-    /** 강의 전체를 [text]로 고쳐 막 만든 [target]에 `.lecture`로 묶음. 다 쓰지 못했으면 [target]을 지우고 거짓 */
+    /**
+     * 강의 전체를 [text]로 고쳐 저장 창에서 고른 [target]에 `.lecture`로 묶음. 앱 안의 [work] 폴더에 다 만든 뒤에만 [target]을 건드림.
+     * 저장 창은 이미 있는 파일도 고를 수 있으므로, 쓰지 못하면 쓰기 전에 비어 있던 [target]만 지우고 거짓
+     */
     fun saveAs(
         uri: Uri,
         picked: Uri?,
         text: String,
         target: Uri,
-        spare: File,
+        work: File,
     ): Boolean {
+        val isNew = files.isEmpty(target)
+        val made = File(work, "made")
         val done =
             try {
-                files.lesson(uri, picked, spare)?.use { lesson ->
-                    files.writer(target)?.use { out ->
+                work.mkdirs()
+                files.lesson(uri, picked, File(work, "spare"))?.use { lesson ->
+                    FileOutputStream(made).use { out ->
                         when (lesson) {
                             is PackedLesson -> lesson.repack(text.encodeToByteArray(), out)
                             is FolderLesson -> lesson.pack(text.encodeToByteArray(), out)
-                            else -> return@use null
+                            else -> throw IOException("unknown lesson")
                         }
                     }
-                } != null
+                } != null &&
+                    files.write(target, keep = 0, made)
             } catch (_: IOException) {
                 false
             } catch (_: LessonException) {
                 false
             } finally {
-                spare.delete()
+                work.deleteRecursively()
             }
-        if (!done) files.delete(target)
+        if (!done && isNew) files.delete(target)
         return done
     }
 }

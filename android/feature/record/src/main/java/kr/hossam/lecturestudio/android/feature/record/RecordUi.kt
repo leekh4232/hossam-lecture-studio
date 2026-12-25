@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioDeviceInfo
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -15,6 +16,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -113,11 +115,13 @@ import kotlin.coroutines.resume
  * 앱 화면 전체를 감싸 녹화에 필요한 창과 카운트다운을 그 위에 띄움.
  * [content]가 받는 것은 둘임. `controls`는 녹화 단추이고, 녹화 중에는 지난 시간과 일시 정지, 끝. [LocalBarUpright]면 세로로 늘어놓음.
  * 보이는 문서가 없으면 녹화할 것이 없어 단추도 없음. `menuItem`은 「더 보기」에 넣는 글 항목이고 메뉴를 닫는 함수를 받음
+ * 수업을 강의로 저장하는 동안([blocked])에는 시작하지 않음
  */
 @Composable
 fun RecordHost(
     recorder: ScreenRecorder,
     settings: AppSettings,
+    blocked: Boolean,
     content: @Composable (
         controls: @Composable () -> Unit,
         menuItem: @Composable (close: () -> Unit) -> Unit,
@@ -147,7 +151,7 @@ fun RecordHost(
         when (state) {
             RecordState.Idle ->
                 when {
-                    !recorder.stage.hasDocument -> Unit
+                    blocked || !recorder.stage.hasDocument -> Unit
                     options?.recordAsked == false -> {
                         update { it.copy(recordAsked = true) }
                         permissions.launch(PERMISSIONS)
@@ -180,7 +184,7 @@ fun RecordHost(
         CompositionLocalProvider(LocalRecordStage provides stage) {
             content(
                 { if (state is RecordState.Recording || stage.hasDocument) RecordControls(state, onRecord, recorder::togglePause) },
-                { close -> RecordMenuItem(state, close, onRecord) },
+                { close -> RecordMenuItem(state, enabled = !blocked, close, onRecord) },
             )
             if (state is RecordState.Recording && isDocumentHidden(stage)) CoversDocument()
         }
@@ -206,25 +210,54 @@ private fun RecordControls(
 ) {
     if (state !is RecordState.Recording) {
         ActionButton(R.drawable.ic_record, R.string.record_title, enabled = state is RecordState.Idle, onClick = onRecord)
-        return
+    } else {
+        RunningControls(
+            state.seconds,
+            state.paused,
+            R.string.record_pause,
+            R.string.record_resume,
+            R.string.record_finish,
+            onPause,
+            onRecord,
+        )
     }
+}
+
+/** 지난 시간과 일시 정지, 끝. 화면 녹화와 수업 저장이 함께 씀 */
+@Composable
+internal fun RunningControls(
+    seconds: Long,
+    paused: Boolean,
+    @StringRes pause: Int,
+    @StringRes resume: Int,
+    @StringRes finish: Int,
+    onPause: () -> Unit,
+    onFinish: () -> Unit,
+) {
+    val upright = LocalBarUpright.current
     val controls = @Composable {
         val colors = MaterialTheme.colorScheme
-        val color = if (state.paused) colors.onSurfaceVariant else colors.error
+        val color = if (paused) colors.onSurfaceVariant else colors.error
         // 필통은 시간을 색을 채운 알약에 적음
         val pill = LocalLook.current == Look.CASE
-        val box = if (pill) Modifier.background(color, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp) else Modifier
-        Text(timeText(state.seconds), box, if (pill) colors.surface else color, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        if (state.paused) {
-            ActionButton(R.drawable.ic_record, R.string.record_resume, onClick = onPause)
+        val box =
+            when {
+                pill -> Modifier.background(color, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp)
+                // 무대에서는 막대의 맨 앞에 놓임
+                LocalLook.current == Look.STAGE && !upright -> Modifier.padding(start = 12.dp)
+                else -> Modifier
+            }
+        Text(timeText(seconds), box, if (pill) colors.surface else color, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        if (paused) {
+            ActionButton(R.drawable.ic_record, resume, onClick = onPause)
         } else {
-            ActionButton(R.drawable.ic_pause, R.string.record_pause, onClick = onPause)
+            ActionButton(R.drawable.ic_pause, pause, onClick = onPause)
         }
-        KeyButton(stringResource(R.string.record_finish), onClick = onRecord) {
+        KeyButton(stringResource(finish), onClick = onFinish) {
             Icon(painterResource(R.drawable.ic_stop), contentDescription = null, tint = color)
         }
     }
-    if (LocalBarUpright.current) {
+    if (upright) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) { controls() }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) { controls() }
@@ -235,6 +268,7 @@ private fun RecordControls(
 @Composable
 private fun RecordMenuItem(
     state: RecordState,
+    enabled: Boolean,
     close: () -> Unit,
     onRecord: () -> Unit,
 ) {
@@ -246,7 +280,7 @@ private fun RecordMenuItem(
             onRecord()
         },
         leadingIcon = { Icon(painterResource(if (recording) R.drawable.ic_stop else R.drawable.ic_record), contentDescription = null) },
-        enabled = recording || state is RecordState.Idle,
+        enabled = recording || (enabled && state is RecordState.Idle),
     )
 }
 
@@ -374,12 +408,12 @@ private fun StartDialog(
 
 /** 지금 마이크 소리의 크기. 화면이 앞에 있을 때만 듣고 어디에도 남기지 않음 */
 @Composable
-private fun MicLevel() {
+internal fun MicLevel(device: AudioDeviceInfo? = null) {
     var level by remember { mutableFloatStateOf(QUIET) }
     var opened by remember { mutableStateOf(true) }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner) {
-        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) { opened = hearMic { level = it } }
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) { opened = hearMic(device) { level = it } }
     }
     if (!opened) {
         Note(stringResource(R.string.record_mic_busy))
@@ -402,9 +436,12 @@ private fun MicLevel() {
 }
 
 /** 그만둘 때까지 마이크 소리의 크기를 [onLevel]로 알림. 마이크를 열지 못하면 거짓 */
-private suspend fun hearMic(onLevel: (Float) -> Unit): Boolean =
+private suspend fun hearMic(
+    device: AudioDeviceInfo?,
+    onLevel: (Float) -> Unit,
+): Boolean =
     withContext(Dispatchers.IO) {
-        val mic = openMic() ?: return@withContext false
+        val mic = openMic(device) ?: return@withContext false
         try {
             val buffer = ShortArray(SAMPLE_RATE / 10)
             while (isActive) {
@@ -475,9 +512,9 @@ private fun Context.show(intent: Intent) {
     }
 }
 
-private fun Context.openAppSettings() = show(Intent(ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+internal fun Context.openAppSettings() = show(Intent(ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 
-private fun Context.canHear() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+internal fun Context.canHear() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
 /** 기기 소리도 마이크 권한이 있어야 받음 */
 private fun Context.soundChoice(options: Settings) =
@@ -493,7 +530,7 @@ private fun Context.screenRequest(): Intent {
     }
 }
 
-private val PERMISSIONS =
+internal val PERMISSIONS =
     listOfNotNull(
         Manifest.permission.RECORD_AUDIO,
         Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU },
@@ -501,5 +538,5 @@ private val PERMISSIONS =
 
 /** 말소리가 닿으면 좋은 크기(dBFS) */
 private val GOOD = -18f..-6f
-private const val SPACE_TO_START = 1024L * 1024 * 1024
+internal const val SPACE_TO_START = 1024L * 1024 * 1024
 private const val COMPOSED_MS = 100L

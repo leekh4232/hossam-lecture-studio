@@ -62,6 +62,7 @@ import kr.hossam.lecturestudio.android.core.ui.LocalRecordStage
 import kr.hossam.lecturestudio.android.core.ui.MessageHost
 import kr.hossam.lecturestudio.android.core.ui.Pill
 import kr.hossam.lecturestudio.android.core.ui.R
+import kr.hossam.lecturestudio.android.core.ui.ShownForClass
 import kr.hossam.lecturestudio.android.core.ui.SideLayout
 import kr.hossam.lecturestudio.android.core.ui.isWide
 import kr.hossam.lecturestudio.android.core.ui.openLink
@@ -112,6 +113,7 @@ fun WebDocumentScreen(
     val recording = ready && LocalRecordStage.current.ratio != null
     val full = fullPage && ready && !recording
     LaunchedEffect(viewModel, recording) { viewModel.record(recording) }
+    if (ready && viewModel.page.slide != null) viewModel.classroom?.let { ShownForClass(it) }
     if (recording) {
         // 녹화를 끝내야 문서를 떠남
         BackHandler {}
