@@ -9,12 +9,12 @@ plugins {
 val signingFile = File(System.getProperty("user.home"), ".hossam-viewer-android/signing.properties")
 
 android {
-    namespace = "kr.hossam.viewer.android"
+    namespace = "kr.hossam.lecturestudio.android"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
     defaultConfig {
-        applicationId = "kr.hossam.viewer.android"
+        applicationId = "kr.hossam.lecturestudio.android"
         minSdk = 29
         targetSdk = 36
         versionCode = 10

@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "kr.hossam.viewer.android.engine.pdf"
+    namespace = "kr.hossam.lecturestudio.android.engine.pdf"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
