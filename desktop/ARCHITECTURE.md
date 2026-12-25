@@ -412,7 +412,7 @@ object-src 'none';
 - `release` 작업(태그 실행에서만, 권한 `contents: write`): 「업데이터와 서명 키」대로 두 릴리스에 붙임
 - PR과 수동 실행은 릴리스를 만들지 않음. 받는 명령: `gh run download <실행 번호> -n <산출물 이름>`
 - dmg는 Actions에서만 만듦. Tauri는 `CI` 환경 변수가 있으면 dmg 스크립트에 `--skip-jenkins`를 주어 Finder 꾸미기를 건너뜀(확인, `tauri-bundler` `bundle/macos/dmg/mod.rs`). 로컬 빌드는 `bundle.targets`가 `app`이라 `.app`까지만 만듦
-- 서명 비밀값(`TAURI_SIGNING_PRIVATE_KEY`)이 없으면 업데이트 파일(`.app.tar.gz`, 포터블 `.exe`)과 `.sig`를 만들지 않고 설치 파일만 만들어 통과함. 태그 실행은 비밀값이 없으면 첫 단계에서 멈춤. 업데이트되지 않는 판이 릴리스에 올라가는 것을 막기 위함임
+- 서명 비밀값(`TAURI_SIGNING_PRIVATE_KEY`)은 태그 실행에만 넘김. PR과 수동 실행은 그 가지의 코드를 돌리고 산출물이 공개되므로, 키도 앱이 받아들일 서명도 주지 않음. 업데이트 파일(`.app.tar.gz`, 포터블 `.exe`)과 `.sig` 없이 설치 파일만 만들어 통과함. 태그 실행은 비밀값이 없으면 첫 단계에서 멈춤. 업데이트되지 않는 판이 릴리스에 올라가는 것을 막기 위함임
 - `tauri-action`은 쓰지 않음. 이름은 `tauri-apps/tauri-action`, 최신 태그 `action-v1.0.1`(확인, GitHub API와 그 태그의 `action.yml`). `tauri build`와 `gh release`로 충분함
 
 | 액션 | 판 | 고정한 커밋 |
@@ -436,7 +436,7 @@ object-src 'none';
 
 - 업데이터는 서명된 산출물만 설치함. 키는 `tauri signer generate`로 만들고, 공개 키는 `tauri.conf.json`에, 개인 키는 빌드 환경 변수 `TAURI_SIGNING_PRIVATE_KEY`(암호는 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`)로 줌(확인, 업데이터 문서)
 - 개인 키를 잃으면 이미 설치한 사용자에게 다시는 업데이트를 보낼 수 없음(확인, 같은 문서). 주인이 안전한 곳에 사본을 둠
-- 개인 키와 암호는 저장소에 커밋하지 않고 GitHub 저장소 비밀값으로만 둠. 키를 만들고 비밀값을 넣는 일은 주인 승인이 필요함(바깥 서비스에 비밀을 올림)
+- 개인 키와 암호는 저장소에 커밋하지 않음. 원본은 키를 만든 맥의 `~/.tauri/hossam-lecture-studio-desktop.key`·`.key.password`(공개 키는 `.key.pub`), 빌드용은 GitHub 저장소 비밀값에 둠. 키를 만들고 비밀값을 넣는 일은 주인 승인이 필요함(바깥 서비스에 비밀을 올림)
 - 확인 주소: `https://github.com/leekh4232/hossam-lecture-studio/releases/download/desktop-updater/latest.json`. 「최신 릴리스」는 Android판일 수 있어 쓰지 않음
 - 릴리스 워크플로(`desktop.yml`의 release 작업): 버전 릴리스에 설치 파일 셋만 올리고, `latest.json`과 업데이트 파일 둘은 사전 릴리스 `desktop-updater`에 `--clobber`로 올린 뒤 지난 판의 파일을 뺌. `latest.json`의 macOS·포터블 주소는 `desktop-updater`, Windows 설치판 주소는 버전 릴리스의 `setup.exe`를 가리킴
 - 앱 동작: 켤 때마다 확인하고, 새 판이면 묻고, 허락하면 받아 설치하고 다시 시작함(「자동 업데이트」)

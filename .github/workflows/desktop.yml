@@ -11,8 +11,9 @@
 # TAURI_SIGNING_PRIVATE_KEY_PASSWORD (the public key is in tauri.conf.json):
 # the macOS .app.tar.gz, the Windows setup.exe and the portable program, each
 # with a .sig. latest.json holds the signatures and goes to the pre-release
-# `desktop-updater` (「PC판 자동 업데이트용」), where the apps read it. Without
-# the secrets the installers are built with no update files, and a tag stops.
+# `desktop-updater` (「PC판 자동 업데이트용」), where the apps read it. Only a
+# tag's build gets the secrets: the others make the installers with no update
+# files, and a tag without the secrets stops.
 name: desktop
 
 on:
@@ -52,8 +53,10 @@ jobs:
         shell: bash
         working-directory: desktop
     env:
-      # whether the update files are made: only with the key that signs them
-      SIGNED: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+      # whether the update files are made: only for a tag, with the key that
+      # signs them. A pull request's build runs its own code and its files are
+      # public, so it gets neither the key nor a signature the apps would take
+      SIGNED: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -104,8 +107,8 @@ jobs:
 
       - name: Build
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} --config "{\"bundle\":{\"createUpdaterArtifacts\":$SIGNED}}"
 
       # Windows also as a portable zip: the program, the data folder that makes
@@ -115,8 +118,8 @@ jobs:
       - name: Portable zip
         if: matrix.bundle == 'nsis'
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
           version=$(node -p 'require("./package.json").version')
           release=src-tauri/target/${{ matrix.target }}/release

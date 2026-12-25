@@ -20,8 +20,8 @@
 
 ### 첫 판을 내기 전에 할 일
 
-- 저장소 비밀값 등록: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. 없으면 태그 빌드가 첫 단계에서 멈춤
-- 공개 키 맞추기: `tauri.conf.json`의 `plugins.updater.pubkey`는 옛 앱의 키와 짝임. 다른 키를 쓰면 첫 판을 내기 전에 함께 바꿔야 함. 나중에 바꾸면 이미 깔린 앱이 새 판을 받지 못함
+- 서명 키 백업: `~/.tauri/hossam-lecture-studio-desktop.key`와 `.key.password`. 저장소 비밀값(`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`)은 2026-12-25에 등록했지만 다시 꺼내 볼 수 없으므로 백업이 되지 않음
+- 공개 키 유지: `tauri.conf.json`의 `plugins.updater.pubkey`는 위 키와 짝임. 첫 판을 낸 뒤 바꾸면 이미 깔린 앱이 새 판을 받지 못함
 - 「불편한 점 보내기」가 쓰는 GitHub App을 새 저장소에 설치했는지 확인. 설치하지 않으면 이슈를 등록하지 못함
 
 ### 처음 열 때 운영체제 경고

@@ -21,7 +21,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFDQ0E2RjZCOUU3QzQ1RDAKUldUUVJYeWVhMi9Lck96UXBXZGV0eGZKdnRmaWpWY0hMdXJsK0NqdHhYNXB2b000SUQzTVFvaTkK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJEMTNERkMyRTdGRjk4MTcKUldRWG1QL253dDhUdmRSdzI5WlZWTXNjYXdyY202UFl4UG0xcVVZby8vczdQaFVYbXg2Ump3SjkK",
       "endpoints": ["https://github.com/leekh4232/hossam-lecture-studio/releases/download/desktop-updater/latest.json"]
     }
   }
