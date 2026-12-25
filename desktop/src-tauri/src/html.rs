@@ -45,6 +45,12 @@ font-src 'self' data: https:; \
 media-src 'self' data: blob: https:; \
 connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'self'";
 
+/// What a lecture's document may do (docs/LESSON.md 「인터넷과 코드」): the
+/// same, without the web.
+pub fn csp_offline() -> String {
+    CSP.replace(" https:", "")
+}
+
 /// The bridge, after what finds the places it draws on for the AI (places.js).
 pub const BRIDGE: &str = concat!(include_str!("places.js"), include_str!("html-bridge.js"));
 

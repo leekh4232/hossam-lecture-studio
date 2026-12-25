@@ -11,7 +11,8 @@ import type { Shown, Sheet } from './load.ts';
 type Told = { around: string; rects: Rect[] }[];
 /** What stage.js says of a view: where the document is in the window, its own pixel in the window's, and the places sought. */
 type Drawn = { error?: undefined; box: Rect; unit: number; shown: Told | null; places: Told[] };
-type Said = { error: string } | Drawn;
+/** With the web addresses the page was kept from. */
+type Said = ({ error: string } | Drawn) & { blocked?: string[] };
 type View = { said: Said; picture: Blob; sought: string[] };
 
 /** What a target is looked for by: its text, or the pictures; null for a part of the page. */
@@ -25,8 +26,8 @@ export class Staged implements Shown {
     this.views = views;
   }
 
-  /** Has the app draw `document` of the lecture at `path` as each scene of `times` shows it. */
-  static async open(path: string, document: string, kind: 'slides' | 'flow', video: Video, times: Timed[]): Promise<Staged> {
+  /** Has the app draw `document` of the lecture at `path` as each scene of `times` shows it, `allowed` when the user just let its code run. */
+  static async open(path: string, document: string, kind: 'slides' | 'flow', video: Video, times: Timed[], allowed: boolean): Promise<Staged> {
     const slides = kind === 'slides';
     const wanted = new Map<string, { scene: Scene; sought: Set<string> }>();
     for (const { scene, marks } of times) {
@@ -43,6 +44,7 @@ export class Staged implements Shown {
       path,
       document,
       slidev: slides,
+      allowed,
       width: video.width,
       height: video.height,
       views: all.map(({ scene: { page, click, show }, sought }) => ({ slides, page, click, show, seek: sought.map((each) => JSON.parse(each)) })),
@@ -75,6 +77,10 @@ export class Staged implements Shown {
     const { box, places } = said as Drawn;
     const of = async (each: object) => placesOf(places[sought.indexOf(JSON.stringify(each))] ?? []);
     return { texts: (text) => of({ text }), pictures: () => of({}), whole: () => [[0, 0, box[2], box[3]]] };
+  }
+
+  blocked(scene: Scene): string[] {
+    return this.views.get(viewOf(scene))!.said.blocked ?? [];
   }
 
   size(scene: Scene): [number, number] {

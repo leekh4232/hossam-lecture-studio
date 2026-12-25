@@ -10,7 +10,13 @@
 //! lives as long as the window and gives the lecture's files alone: of an
 //! origin that has none of the app's commands, and at its top, where a deck
 //! built with Slidev's own settings looks for its files. A Slidev md has a
-//! Slidev server of its own (slidev.rs).
+//! Slidev server of its own (slidev.rs), which runs what is in the lecture:
+//! only once the user let it (`may_run`).
+//!
+//! A lecture may come from anyone, so the window is kept from the web
+//! (docs/LESSON.md 「인터넷과 코드」): the pages by their policy (html.rs), what
+//! no policy covers by the web view's own switches (`fence`), and going to
+//! another page, opening a window and saving a file by the window's handlers.
 
 use std::io::Write;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -22,6 +28,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::Value;
 use tauri::ipc::Response;
+use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use super::{file_beside, is_packed, unpack, LESSON};
@@ -43,6 +50,17 @@ const LOOK: Duration = Duration::from_millis(16);
 /// What the page runs first.
 const SCRIPT: &str = concat!(include_str!("../places.js"), include_str!("stage.js"));
 
+/// WebView2 without the web: all but `localhost`, by which the pages come, goes
+/// by a proxy that is not there, and WebRTC only by it. The first argument is
+/// that of the app's other windows (wry).
+#[cfg(windows)]
+const ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>;localhost;*.localhost --webrtc-ip-handling-policy=disable_non_proxied_udp";
+
+/// The error of a lecture whose code the user has not let run (src/lesson/load.ts).
+const ASKS: &str = "asks:run";
+/// The folders whose lectures the user let run their code, until the app ends.
+static ALLOWED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
 /// One lecture is drawn at a time, as there is one hidden window.
 static ONE: Mutex<()> = Mutex::new(());
 
@@ -60,7 +78,7 @@ struct Drawn {
 /// a video of `width`×`height`: for each, what stage.js said of it as JSON and
 /// its picture as a PNG, each after its length (32 bits, little endian). One
 /// that could not be shown has its `error` and no picture. `slidev` is whether
-/// a Markdown is a Slidev deck.
+/// a Markdown is a Slidev deck, and `allowed` whether the user just let it run.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn lesson_stage(
@@ -70,23 +88,41 @@ pub async fn lesson_stage(
     path: PathBuf,
     document: String,
     slidev: bool,
+    allowed: bool,
     width: u32,
     height: u32,
     views: Vec<Value>,
 ) -> Result<Response, String> {
     picked.check(&store, &path)?;
+    let runs = may_run(&path, allowed);
     tauri::async_runtime::spawn_blocking(move || {
         let _awake = Awake::keep(&app);
         let _one = ONE.lock().unwrap_or_else(|gone| gone.into_inner());
         let unpacked = app.state::<Store>().root().join(UNPACKED);
-        let done = file_of(&path, &document, &unpacked)
-            .and_then(|(folder, file)| draw(&app, &folder, &file, slidev, (width, height), &views));
+        let done = file_of(&path, &document, &unpacked).and_then(|(folder, file)| {
+            draw(&app, &folder, &file, slidev, runs, (width, height), &views)
+        });
         slidev::stop(&app, LABEL);
         let _ = std::fs::remove_dir_all(&unpacked);
         done.map(Response::new)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Whether Node may run the Slidev deck of the lecture at `path`, and with it
+/// whatever its folder has: its Vite config, setup, components, node_modules.
+/// The user's leave holds for that folder; a .lecture is asked of every time.
+fn may_run(path: &Path, allowed: bool) -> bool {
+    let folder = path.parent().and_then(|folder| folder.canonicalize().ok());
+    let Some(folder) = folder.filter(|_| !is_packed(path)) else {
+        return allowed;
+    };
+    let mut all = ALLOWED.lock().unwrap();
+    if allowed && !all.contains(&folder) {
+        all.push(folder.clone());
+    }
+    all.contains(&folder)
 }
 
 /// Keeps the page that waits for the pictures awake: WebKit puts one out of
@@ -138,6 +174,7 @@ fn draw(
     folder: &Path,
     file: &Path,
     slidev: bool,
+    runs: bool,
     (width, height): (u32, u32),
     views: &[Value],
 ) -> Result<Vec<u8>, String> {
@@ -147,32 +184,46 @@ fn draw(
         let site = Site::open(folder, file).map_err(|e| e.to_string())?;
         let url = format!("http://localhost:{}/", site.port);
         _site = Some(site);
-        WebviewUrl::External(url.parse().map_err(|e| format!("{e}"))?)
+        url
     } else {
         // the lecture was picked, and its document with it
         app.state::<Picked>().allow(file);
         if slidev {
-            let url = slidev::start(app, file, LABEL.into()).map_err(|error| {
+            if !runs {
+                return Err(ASKS.into());
+            }
+            slidev::start(app, file, LABEL.into(), true).map_err(|error| {
                 match error.strip_prefix("missing:") {
                     Some(what) => format!("Slidev md 강의에는{what}가 필요합니다. 덱(md)을 이 앱에서 한 번 열어 설치하거나, 빌드한 html을 쓰세요"),
                     None => error,
                 }
-            })?;
-            WebviewUrl::External(url.parse().map_err(|e| format!("{e}"))?)
+            })?
         } else {
-            WebviewUrl::App(md_page(file)?.into())
+            md_page(app, file)?
         }
     };
+    let url: Url = url.parse().map_err(|e| format!("{e}"))?;
+    let own = origin_of(&url);
+    // nothing of the lecture before the fence is there
+    let blank = WebviewUrl::External("about:blank".parse().expect("a URL"));
     let scale = LONG / f64::from(width.max(height));
     let size = [f64::from(width) * scale, f64::from(height) * scale];
-    let window = WebviewWindowBuilder::new(app, LABEL, url)
+    let window = WebviewWindowBuilder::new(app, LABEL, blank)
         .title("강의 화면")
         .inner_size(size[0], size[1])
         .decorations(false)
         .resizable(false)
         .focused(false)
         .skip_taskbar(true)
+        .incognito(true)
+        .on_navigation(move |to| matches!(to.scheme(), "about" | "blob") || origin_of(to) == own)
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_download(|_, _| false)
         .initialization_script(SCRIPT);
+    #[cfg(windows)]
+    let window = window
+        .data_directory(app.state::<Store>().root().join("lesson-web"))
+        .additional_browser_args(ARGS);
     // WebView2 draws no page of a hidden window: there it is out of the screen instead
     let window = if cfg!(windows) {
         window.position(-20_000.0, -20_000.0)
@@ -180,7 +231,9 @@ fn draw(
         window.visible(false)
     };
     let window = window.build().map_err(|e| e.to_string())?;
-    let done = pictures(&window, size, (width, height), views);
+    let done = fence(&window)
+        .and_then(|()| window.navigate(url).map_err(|e| e.to_string()))
+        .and_then(|()| pictures(&window, size, (width, height), views));
     let _ = window.destroy();
     // its name is free again once it is gone
     let gone = Instant::now();
@@ -190,8 +243,69 @@ fn draw(
     done
 }
 
+/// The scheme, the host and the port of `url`.
+fn origin_of(url: &Url) -> (String, Option<String>, Option<u16>) {
+    let host = url.host_str().map(str::to_string);
+    (url.scheme().into(), host, url.port_or_known_default())
+}
+
+/// Turns off in the window's web view what reaches the web past a page's
+/// policy: WebRTC, connecting ahead, service workers, the microphone. WebKit
+/// has them as switches of its own, not in its public API; one that lacks a
+/// switch is not used. WebView2 has its arguments (`ARGS`).
+#[cfg(target_os = "macos")]
+fn fence(window: &WebviewWindow) -> Result<(), String> {
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use objc2::{msg_send, sel};
+    use objc2_foundation::{NSArray, NSString};
+
+    const OFF: [&str; 4] = [
+        "PeerConnectionEnabled",
+        "LinkPreconnect",
+        "ServiceWorkersEnabled",
+        // no question about the microphone from a window out of sight
+        "MediaDevicesEnabled",
+    ];
+    let (sent, got) = mpsc::channel();
+    window
+        .with_webview(move |webview| unsafe {
+            let view = &*(webview.inner() as *const AnyObject);
+            let config: Retained<AnyObject> = msg_send![view, configuration];
+            let settings: Retained<AnyObject> = msg_send![&config, preferences];
+            let class: &AnyClass = settings.class();
+            let has = |what| -> bool { msg_send![&settings, respondsToSelector: what] };
+            let listed: Bool = msg_send![class, respondsToSelector: sel!(_features)];
+            let mut off = 0;
+            if listed.as_bool() && has(sel!(_setEnabled:forFeature:)) {
+                let all: Retained<NSArray<AnyObject>> = msg_send![class, _features];
+                for feature in &all {
+                    let key: Retained<NSString> = msg_send![&feature, key];
+                    if OFF.contains(&key.to_string().as_str()) {
+                        let _: () = msg_send![&settings, _setEnabled: false, forFeature: &*feature];
+                        off += 1;
+                    }
+                }
+            }
+            if has(sel!(_setDNSPrefetchingEnabled:)) {
+                let _: () = msg_send![&settings, _setDNSPrefetchingEnabled: false];
+            }
+            let _ = sent.send(off == OFF.len());
+        })
+        .map_err(|e| e.to_string())?;
+    match got.recv_timeout(Duration::from_secs(20)) {
+        Ok(true) => Ok(()),
+        _ => Err("이 macOS의 웹 보기로는 강의의 인터넷 연결을 막을 수 없어 열지 않습니다. macOS를 업데이트하거나 PDF 강의를 쓰세요".into()),
+    }
+}
+
+#[cfg(windows)]
+fn fence(_: &WebviewWindow) -> Result<(), String> {
+    Ok(())
+}
+
 /// The address of the md page with the document at `file` (src/md/lesson.ts).
-fn md_page(file: &Path) -> Result<String, String> {
+fn md_page(app: &AppHandle, file: &Path) -> Result<String, String> {
     let path = file.to_string_lossy();
     // a file URL has no \\?\ of Windows (src/md/paths.ts)
     let plain = match path.strip_prefix(r"\\?\UNC\") {
@@ -202,11 +316,17 @@ fn md_page(file: &Path) -> Result<String, String> {
     let encoded = |text: &str| {
         percent_encoding::utf8_percent_encode(text, percent_encoding::NON_ALPHANUMERIC).to_string()
     };
-    Ok(format!(
-        "md/lesson.html?file={}&path={}",
+    let main = app.get_webview_window(docs::MAIN).ok_or("창이 없습니다")?;
+    let app_page = main.url().map_err(|e| e.to_string())?;
+    let page = format!(
+        "/md/lesson.html?file={}&path={}",
         encoded(url.as_str()),
         encoded(&path)
-    ))
+    );
+    app_page
+        .join(&page)
+        .map(String::from)
+        .map_err(|e| e.to_string())
 }
 
 fn pictures(
@@ -371,7 +491,9 @@ fn give(mut stream: &TcpStream, port: u16, folder: &Path, file: &Path) {
     };
     // no other name for this computer, by which a web page could read it
     let ours = request.headers.get("host") == Some(&format!("localhost:{port}"));
-    let found = (ours && request.method == "GET")
+    // what a page leaves behind to answer for it later
+    let worker = request.headers.contains_key("service-worker");
+    let found = (ours && !worker && request.method == "GET")
         .then(|| html::asked(folder, file, &request.path))
         .flatten()
         .and_then(|file| Some((std::fs::read(&file).ok()?, html::kind_of(&file))));
@@ -380,9 +502,9 @@ fn give(mut stream: &TcpStream, port: u16, folder: &Path, file: &Path) {
         None => ("404 Not Found", "text/plain", Vec::new()),
     };
     let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nContent-Security-Policy: {}\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nContent-Security-Policy: {}\r\nConnection-Allowlist: (response-origin);webrtc=block\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         bytes.len(),
-        html::CSP
+        html::csp_offline()
     );
     let _ = stream
         .write_all(head.as_bytes())
@@ -404,6 +526,24 @@ mod tests {
     }
 
     #[test]
+    fn runs_a_deck_only_where_the_user_let_it() {
+        let top = std::env::temp_dir().join(format!("hv-runs-{}", std::process::id()));
+        let lesson = |name: &str| {
+            let folder = top.join(name);
+            std::fs::create_dir_all(&folder).unwrap();
+            folder.join(LESSON)
+        };
+        let (one, other) = (lesson("one"), lesson("other"));
+        let packed = top.join("one").join("a.lecture");
+        assert!(!may_run(&one, false));
+        assert!(may_run(&one, true) && may_run(&one, false));
+        assert!(!may_run(&other, false));
+        // one packed is asked of every time, in a folder let too
+        assert!(may_run(&packed, true) && !may_run(&packed, false));
+        std::fs::remove_dir_all(top).unwrap();
+    }
+
+    #[test]
     fn answers_its_own_name_alone() {
         let folder = std::env::temp_dir().canonicalize().unwrap();
         let file = folder.join(format!("hv-site-{}.html", std::process::id()));
@@ -416,7 +556,11 @@ mod tests {
             std::io::Read::read_to_string(&mut stream, &mut said).unwrap();
             said
         };
-        assert!(ask(&format!("localhost:{}", site.port)).ends_with("\r\n\r\nhello"));
+        let own = format!("localhost:{}", site.port);
+        let page = ask(&own);
+        assert!(page.ends_with("\r\n\r\nhello") && !page.contains("https:"));
+        let worker = format!("{own}\r\nService-Worker: script");
+        assert!(ask(&worker).starts_with("HTTP/1.1 404"));
         assert!(ask("evil.example").starts_with("HTTP/1.1 404"));
         std::fs::remove_file(file).unwrap();
     }

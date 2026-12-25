@@ -8,7 +8,10 @@
 (() => {
   const places = window.__hvPlaces;
   delete window.__hvPlaces;
-  if (window !== top) return;
+  if (window !== top || location.protocol === 'about:') return;
+  /** The web addresses the page was kept from since the last answer. */
+  const blocked = new Set();
+  addEventListener('securitypolicyviolation', ({ blockedURI }) => /^(http|ws)s?:/.test(blockedURI) && blocked.add(blockedURI), true);
   /** How long nothing changes in a page that is all drawn, and how long one that never rests is waited for, in milliseconds. */
   const QUIET = 300;
   const RESTLESS = 5000;
@@ -169,7 +172,11 @@
         answer = null;
         run(job)
           .catch((error) => ({ error: String(error?.message ?? error) }))
-          .then((came) => asked === n && (answer = came));
+          .then((came) => {
+            if (asked !== n) return;
+            answer = { ...came, blocked: [...blocked] };
+            blocked.clear();
+          });
       }
       move();
       return answer && JSON.stringify(answer);

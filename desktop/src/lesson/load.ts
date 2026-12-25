@@ -19,6 +19,15 @@ const KEPT = 3;
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** The app's error of a lecture whose code the user has not let run (src-tauri/src/lesson/stage.rs). */
+const ASKS = 'asks:run';
+/** What the user is told before letting the code of the lecture at `path` run. */
+export const runsText = (path: string) =>
+  `이 강의의 문서는 Slidev md입니다. 열면 강의에 든 코드(vite 설정, setup, 컴포넌트, node_modules)가 이 컴퓨터에서 실행됩니다. 실행된 코드는 내 파일을 읽고 쓰고 인터넷에 연결할 수 있으며, 앱이 막지 못합니다. 만든 사람을 믿을 때만 허락하세요.\n\n${isPacked(path) ? `묶음: ${path}\n허락은 이번 한 번만 적용합니다.` : `폴더: ${path.replace(/[\\/][^\\/]*$/, '')}\n허락은 앱을 끌 때까지 이 폴더에만 적용합니다. 그동안 바뀐 파일도 묻지 않고 실행합니다.`}`;
+const isPacked = (path: string) => /\.lecture$/i.test(path);
+const asksText = (path: string) =>
+  `Slidev md 강의는 강의에 든 코드를 실행하므로 사용자가 허락해야 합니다. AI 연결로는 허락할 수 없습니다. ${isPacked(path) ? '묶음(.lecture)은 열 때마다 허락을 받으므로, 폴더로 푼 강의나 빌드한 html을 쓰세요' : '앱에서 이 강의를 열어 「허락하고 열기」를 누른 뒤 다시 하거나, 빌드한 html을 쓰세요'}`;
+
 /** What a scene shows of the document, as large as the video holds it: the pixels to one of the document's units, and how many of those a CSS pixel is, which the marks' lines go by. */
 export type Sheet = { picture: ImageBitmap; scale: number; unit: number };
 /** The document of a lecture, by what each scene shows of it. */
@@ -31,6 +40,8 @@ export interface Shown {
   places(scene: Scene): Places<Rect[]>;
   /** How large what `scene` shows is: a mark out of it is not seen. */
   size(scene: Scene): [number, number];
+  /** The web addresses the document was kept from as it came to `scene`. */
+  blocked?(scene: Scene): string[];
   sheet(scene: Scene): Promise<Sheet>;
   close(): void;
 }
@@ -123,17 +134,19 @@ export class Opened {
   total = 0;
   errors: Fault[] = [];
   warnings: Fault[] = [];
+  /** Whether it waits for the user to let its code run. */
+  asks = false;
   private shown: Shown | null = null;
 
   private constructor(path: string) {
     this.path = path;
   }
 
-  /** Opens the lecture at `path` and checks all of it. */
-  static async at(path: string): Promise<Opened> {
+  /** Opens the lecture at `path` and checks all of it, `allowed` when the user just let its code run. */
+  static async at(path: string, allowed = false): Promise<Opened> {
     const opened = new Opened(path);
     try {
-      await opened.check();
+      await opened.check(allowed);
     } catch (error) {
       opened.errors.push({ scene: null, message: said(error) });
     }
@@ -158,7 +171,7 @@ export class Opened {
   /** What a scene shows of the document. */
   readonly sheet = kept((scene: Scene): Promise<Sheet> => this.shown!.sheet(scene), viewOf);
 
-  private async check(): Promise<void> {
+  private async check(allowed: boolean): Promise<void> {
     const text = new TextDecoder().decode(await readOf(this.path, 'lesson.json'));
     let value: unknown;
     try {
@@ -191,7 +204,13 @@ export class Opened {
     this.times = timed.times;
     this.total = totalOf(timed.times);
     warnings.push(...timed.warnings);
-    if (found && found.kind !== 'pages') this.shown = (await Staged.open(this.path, lesson.document, found.kind, lesson.video, this.times).catch(noDocument)) ?? null;
+    if (found && found.kind !== 'pages') {
+      const refused = (error: unknown) => {
+        this.asks = said(error) === ASKS;
+        noDocument(this.asks ? asksText(this.path) : error);
+      };
+      this.shown = (await Staged.open(this.path, lesson.document, found.kind, lesson.video, this.times, allowed).catch(refused)) ?? null;
+    }
     errors.push(...missed.filter((fault) => !errors.includes(fault)));
     if (this.shown) await this.placeMarks(this.shown, found?.kind !== 'flow');
     if (!errors.length && !(this.total > 0)) errors.push({ scene: null, message: '강의의 길이가 0입니다' });
@@ -212,11 +231,18 @@ export class Opened {
   private async placeMarks(shown: Shown, paged: boolean): Promise<void> {
     // where each mark was in the scene before
     const last = new Map<Step, { rects: Rect[]; from: Rect[] | null }>();
+    const blocked = new Set<string>();
     for (const [i, { scene, marks }] of this.times.entries()) {
       // told of already
       if (paged && !scene.page) continue;
       const wrong = (message: string) => void this.errors.push({ scene: scene.id, message });
       const page = scene.page || null;
+      for (const url of shown.blocked?.(scene) ?? []) {
+        if (blocked.has(url)) continue;
+        blocked.add(url);
+        // a document that scrolls is all there from its first scene on
+        this.warnings.push({ scene: paged ? scene.id : null, message: `인터넷의 파일은 쓰지 않습니다. 강의 폴더에 넣고 상대 경로로 적으세요: ${url}` });
+      }
       try {
         await shown.check(scene);
       } catch (error) {
