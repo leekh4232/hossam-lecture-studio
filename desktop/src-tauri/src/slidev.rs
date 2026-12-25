@@ -296,7 +296,7 @@ pub async fn slidev_start(app: AppHandle, path: PathBuf, id: String) -> Result<S
         .map_err(|e| e.to_string())?
 }
 
-fn start(app: &AppHandle, path: &Path, id: String) -> Result<String, String> {
+pub fn start(app: &AppHandle, path: &Path, id: String) -> Result<String, String> {
     let store = app.state::<Store>();
     app.state::<Picked>().check(&store, path)?;
     let file = path.canonicalize().map_err(|e| e.to_string())?;
@@ -329,6 +329,8 @@ fn start(app: &AppHandle, path: &Path, id: String) -> Result<String, String> {
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = quiet(&mut command).spawn().map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    end_with_app(&child);
     let said = Arc::new(Mutex::new(Vec::new()));
     for out in [
         child
@@ -382,7 +384,7 @@ fn start(app: &AppHandle, path: &Path, id: String) -> Result<String, String> {
 }
 
 /// Ends the server `id` the app started, with what it started.
-fn stop(app: &AppHandle, id: &str) {
+pub fn stop(app: &AppHandle, id: &str) {
     let Some(mut child) = app.state::<Servers>().0.lock().unwrap().remove(id) else {
         return;
     };
@@ -420,6 +422,80 @@ pub fn stop_all(app: &AppHandle) {
         .collect();
     for id in ids {
         stop(app, &id);
+    }
+}
+
+// ---------- servers left by an app cut off ----------
+
+/// Ends the servers an app cut off (killed, or crashed) left running, as the
+/// app starts. Windows has none: there they end with the app (`end_with_app`).
+#[cfg(unix)]
+pub fn end_left(root: &Path) {
+    let hook = root.join("slidev-hook.cjs").display().to_string();
+    std::thread::spawn(move || {
+        // not by `output`, which reads only at the end: this is more than a pipe holds
+        let listed = Command::new("ps")
+            .args(["-axww", "-o", "pid=,ppid=,pgid=,command="])
+            .output();
+        let Ok(listed) = listed else { return };
+        for id in left_of(&String::from_utf8_lossy(&listed.stdout), &hook) {
+            let _ = Command::new("kill")
+                .args(["-TERM", &format!("-{id}")])
+                .status();
+        }
+    });
+}
+
+/// The servers in what `ps` lists that an app now gone started: Slidev run
+/// with `hook`, the file of this app's own data folder that only `start` gives
+/// to a server, at the head of its group as `start` makes it, and whose parent
+/// is gone (launchd, 1, has it). One the user started has no such file, and
+/// one of an app still running has its parent.
+#[cfg(unix)]
+fn left_of(listed: &str, hook: &str) -> Vec<u32> {
+    let ours = format!(" --require {hook} ");
+    let server = |line: &str| {
+        let mut parts = line.split_whitespace();
+        let mut number = || parts.next()?.parse::<u32>().ok();
+        let (id, parent, group) = (number()?, number()?, number()?);
+        let run = line.contains(&ours) && line.contains("/bin/slidev.mjs ");
+        (run && parent == 1 && group == id).then_some(id)
+    };
+    listed.lines().filter_map(server).collect()
+}
+
+/// Puts a server in the app's job, which Windows ends with all in it once the
+/// app is gone, however it went.
+#[cfg(windows)]
+fn end_with_app(child: &Child) {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    // its handle stays open as long as the app runs
+    static JOB: OnceLock<Option<usize>> = OnceLock::new();
+    let job = JOB.get_or_init(|| unsafe {
+        let job = CreateJobObjectW(None, windows::core::PCWSTR::null()).ok()?;
+        let mut limit = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limit.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&limit).cast(),
+            size_of_val(&limit) as u32,
+        )
+        .ok()?;
+        Some(job.0 as usize)
+    });
+    let put = job.map(|job| unsafe {
+        AssignProcessToJobObject(HANDLE(job as *mut _), HANDLE(child.as_raw_handle()))
+    });
+    if !matches!(put, Some(Ok(()))) {
+        eprintln!("the Slidev server may outlive an app cut off: {put:?}");
     }
 }
 
@@ -565,4 +641,31 @@ fn install_node(app: &AppHandle, data: &Path, work: &Path) -> Result<PathBuf, St
     let unpacked = work.join(name.trim_end_matches(".zip").trim_end_matches(".tar.xz"));
     std::fs::rename(unpacked, &dir).map_err(|e| e.to_string())?;
     Ok(program)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::left_of;
+
+    #[test]
+    fn takes_only_its_own_servers_whose_app_is_gone() {
+        let hook = "/Users/a/Library/Application Support/app/slidev-hook.cjs";
+        let run = |rest: &str| format!("/opt/node {rest} /cli/bin/slidev.mjs 덱.md --port 3030");
+        let ours = run(&format!("--require {hook}"));
+        let listed = [
+            format!("  101     1   101 {ours}"),
+            // an app still running has it, and one in another's group
+            format!("  102   900   102 {ours}"),
+            format!("  103     1   900 {ours}"),
+            // the user's own, another app's, and what only names the file
+            format!("  104     1   104 {}", run("")),
+            format!(
+                "  105     1   105 {}",
+                run("--require /else/slidev-hook.cjs")
+            ),
+            format!("  106     1   106 cat {hook}"),
+            "nothing".into(),
+        ];
+        assert_eq!(left_of(&listed.join("\n"), hook), [101]);
+    }
 }

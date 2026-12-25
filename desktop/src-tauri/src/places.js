@@ -102,12 +102,16 @@
 
   /** Every picture of `root`, in order; its own pixels are `scale` of the window's. */
   const pictures = (root, scale) =>
-    [...root.querySelectorAll('img, canvas, video, svg')].flatMap((el) => {
+    [...root.querySelectorAll('img, canvas, video, svg, .mermaid')].flatMap((el) => {
+      // Slidev draws a Mermaid out of the page's reach, in a shadow root; others leave its svg in the page
+      if (el.matches('.mermaid') && !el.shadowRoot) return [];
+      // Slidev's own layer of lines, over its slides
+      if (el.localName === 'svg' && el.parentElement?.closest('#slide-content') && !el.closest('.slidev-page')) return [];
       if (!seen(el)) return [];
       const { width, height } = el.getBoundingClientRect();
       const size = [width / scale, height / scale];
       if (el.localName === 'svg' && (el.parentElement?.closest('svg, .katex, mjx-container') || size[0] < PICTURE[0] || size[1] < PICTURE[1])) return [];
-      return [{ around: `${el.getAttribute('alt') || el.localName} ${size.map(Math.round).join('×')}`, el }];
+      return [{ around: `${el.getAttribute('alt') || (el.shadowRoot ? 'mermaid' : el.localName)} ${size.map(Math.round).join('×')}`, el }];
     });
 
   /** The boxes of `ranges`, those side by side on a line as one. */
@@ -143,6 +147,12 @@
         around: place.around,
         shown: rectsOf(place).some(([left, top, right, bottom]) => right > view[0] && bottom > view[1] && left < view[2] && top < view[3]),
       })),
+
+    /** The places sought in `root` as they are now, with their boxes and an element each is in. */
+    boxes: (root, sought, scale) => {
+      flat = null;
+      return find(root, sought, scale).map((place) => ({ around: place.around, rects: rectsOf(place), element: place.el ?? place.ranges[0].startContainer.parentElement }));
+    },
 
     /** Follows the `sought.nth` of those places, found again when the page made its text anew. */
     hold: (root, sought, scale) => {

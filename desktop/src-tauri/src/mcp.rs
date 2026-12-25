@@ -37,7 +37,7 @@ const MOST: usize = 1 << 20;
 /// How long the window's page may take to answer.
 const WAIT: Duration = Duration::from_secs(15);
 /// How long it may take over a lecture file, all of which it checks first.
-const WAIT_LESSON: Duration = Duration::from_secs(120);
+const WAIT_LESSON: Duration = Duration::from_secs(300);
 /// What a tool gives of a long text at once, in characters.
 const LIMIT: usize = 20_000;
 /// What 지금 화면 says of the text it read in the pictures.
@@ -168,14 +168,14 @@ fn start(app: &AppHandle) -> Result<(), String> {
 
 // ---------- HTTP ----------
 
-struct Request {
-    method: String,
-    path: String,
-    headers: HashMap<String, String>,
+pub struct Request {
+    pub method: String,
+    pub path: String,
+    pub headers: HashMap<String, String>,
     body: Vec<u8>,
 }
 
-fn read_request(stream: &TcpStream) -> Option<Request> {
+pub fn read_request(stream: &TcpStream) -> Option<Request> {
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
     reader.read_line(&mut line).ok()?;
@@ -363,7 +363,7 @@ fn tools() -> Value {
         tool
     };
     let lesson_check = with_path(tool("lesson_check", "강의 파일 검사",
-        "강의 파일(문서, 장면별 음성, 판서를 lesson.json으로 묶은 것)을 검사합니다. 찾은 문제를 하나에서 멈추지 않고 모두 장면 id와 함께 errors(고쳐야 함)와 warnings(그대로도 됨)로 돌려주고, 전체 길이와 장면마다의 시작 시각을 알려 줍니다. 화면은 바뀌지 않습니다. 재생이나 영상 만들기 전에 부르고, 파일을 고친 뒤 다시 부릅니다. 지금은 PDF 강의만 됩니다.",
+        "강의 파일(문서, 장면별 음성, 판서를 lesson.json으로 묶은 것)을 검사합니다. 찾은 문제를 하나에서 멈추지 않고 모두 장면 id와 함께 errors(고쳐야 함)와 warnings(그대로도 됨)로 돌려주고, 전체 길이와 장면마다의 시작 시각을 알려 줍니다. 화면은 바뀌지 않습니다. 재생이나 영상 만들기 전에 부르고, 파일을 고친 뒤 다시 부릅니다. 문서는 PDF, Slidev(빌드한 html, md), html, md, ipynb가 됩니다. PDF가 아니면 장면마다의 화면을 그려 보므로 시간이 더 걸립니다.",
         json!({ "path": lecture })));
     let lesson_play = with_path(changing("lesson_play", "강의 재생",
         "강의 파일을 앱의 탭에 열어 음성, 쪽, 판서를 맞춰 재생하고 바로 답합니다. 소리가 납니다. 이미 열린 강의면 파일을 다시 읽습니다. 오류가 있으면 재생하지 않고 모두 알려 줍니다. 창을 앞으로 가져오지는 않습니다.",
