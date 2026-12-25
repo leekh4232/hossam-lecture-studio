@@ -143,17 +143,18 @@ fun framesOf(
     fps: Int,
 ): Int = ceil(total * fps / 1000 - 1e-6).toInt()
 
-/** 장면마다 음성의 길이가 [voices](ms)일 때의 때 */
+/** 장면마다 음성의 길이가 [voices](ms)일 때의 때. [guessed]면 어림한 길이이므로 음성보다 늦은 것을 알리지 않음 */
 fun timesOf(
     scenes: List<LessonScene>,
     voices: List<Double>,
+    guessed: Boolean = false,
 ): LessonTimes {
     val warnings = mutableListOf<Fault>()
     val times = mutableListOf<TimedScene>()
     var start = 0.0
     scenes.forEachIndexed { i, scene ->
         val warn = { message: String -> warnings += Fault(scene.id, message) }
-        val timed = timeOf(scene, start, voices[i], times.lastOrNull(), warn)
+        val timed = timeOf(scene, start, voices[i], guessed, times.lastOrNull(), warn)
         times += timed
         start += timed.length
     }
@@ -179,11 +180,12 @@ private fun timeOf(
     scene: LessonScene,
     start: Double,
     voiceMs: Double,
+    guessed: Boolean,
     before: TimedScene?,
     warn: (String) -> Unit,
 ): TimedScene {
     val voice = start + scene.leadMs
-    val isLate = { ms: Double -> voiceMs > 0 && ms >= voiceMs }
+    val isLate = { ms: Double -> !guessed && voiceMs > 0 && ms >= voiceMs }
     val length = floor(voiceMs + 0.5).toLong()
     val moves = movesOf(scene.steps)
     for (move in moves) if (isLate(move.begin)) warn("${move.at + 1}번째 판서가 음성(${length}ms)보다 늦게 시작합니다")

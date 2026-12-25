@@ -14,6 +14,7 @@ class DocumentKindTest {
         assertEquals(DocumentKind.PDF, DocumentKind.of("a.md.pdf", "text/markdown"))
         assertEquals(DocumentKind.LESSON, DocumentKind.of("강의.v2.lecture", "application/octet-stream"))
         assertEquals(DocumentKind.LESSON, DocumentKind.of("강의/lesson.json", "application/json"))
+        assertEquals(DocumentKind.DRAFT, DocumentKind.of("강의/draft.json", "application/json"))
         assertEquals(DocumentKind.NOTEBOOK, DocumentKind.of("my-lesson.json", "application/json"))
     }
 

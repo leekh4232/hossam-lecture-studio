@@ -14,6 +14,7 @@ import kr.hossam.lecturestudio.android.core.model.lesson.LessonException
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonFiles
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonKind
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonMark
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonRead
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonScene
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonTimes
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonView
@@ -52,9 +53,21 @@ class LessonOpener(
     suspend fun open(
         uri: Uri,
         folder: Uri?,
-    ): OpenedLesson? {
+    ): OpenedLesson? = open(uri, folder, ::OpenedLesson)
+
+    /** [uri]의 초안을 열고 전체를 검사함(docs/DRAFT.md 「검사」). 나머지는 [open]과 같음 */
+    suspend fun openDraft(
+        uri: Uri,
+        folder: Uri?,
+    ): OpenedDraft? = open(uri, folder, ::OpenedDraft)
+
+    private suspend fun <T : OpenedLesson> open(
+        uri: Uri,
+        folder: Uri?,
+        make: (LessonSource) -> T,
+    ): T? {
         val own = File(work, UUID.randomUUID().toString())
-        var opened: OpenedLesson? = null
+        var opened: T? = null
         try {
             withContext(Dispatchers.IO) {
                 own.mkdirs()
@@ -62,10 +75,10 @@ class LessonOpener(
                     try {
                         files.lesson(uri, folder, File(own, "copy")) ?: return@withContext
                     } catch (e: LessonException) {
-                        opened = OpenedLesson(LessonSource(null, engine, stage, own)).apply { fail(e) }
+                        opened = make(LessonSource(null, engine, stage, own)).apply { fail(e) }
                         return@withContext
                     }
-                opened = OpenedLesson(LessonSource(source, engine, stage, own)).apply { check() }
+                opened = make(LessonSource(source, engine, stage, own)).apply { check() }
             }
         } catch (e: CancellationException) {
             opened?.close()
@@ -78,10 +91,16 @@ class LessonOpener(
 }
 
 /** 연 강의 파일. 화면 그림과 음성은 쓸 때 하나씩 만들어 몇 개만 들고 있음(PC판 desktop/src/lesson/load.ts를 옮김) */
-class OpenedLesson internal constructor(
-    private val source: LessonSource,
+open class OpenedLesson internal constructor(
+    internal val source: LessonSource,
 ) : AutoCloseable {
-    /** 검사한 lesson.json의 글 */
+    /** 문서와 음성을 뺀 모두를 말하는 파일 */
+    internal open val file = LessonFiles.LESSON
+
+    /** 음성의 길이가 어림한 것인지 */
+    internal open val guessed = false
+
+    /** 검사한 [file]의 글 */
     var text = ""
         private set
 
@@ -116,8 +135,10 @@ class OpenedLesson internal constructor(
     /** 쪽이 없는 문서인지 */
     val flows get() = source.shown?.hasPages == false
 
-    /** 문서와 음성은 그대로 두고 lesson.json만 [text]로 바꾼 강의. 문서와 음성을 함께 쓰므로 둘 가운데 하나만 닫음 */
-    suspend fun revised(text: String): OpenedLesson = OpenedLesson(source).also { withContext(Dispatchers.IO) { it.check(text) } }
+    /** 문서와 음성은 그대로 두고 [file]만 [text]로 바꾼 강의. 문서와 음성을 함께 쓰므로 둘 가운데 하나만 닫음 */
+    open suspend fun revised(text: String): OpenedLesson = OpenedLesson(source).also { it.revise(text) }
+
+    internal suspend fun revise(text: String) = withContext(Dispatchers.IO) { check(text) }
 
     /** [view]에서 글과 그림을 찾는 동안 [work]를 함. 볼 수 없는 화면이면 까닭을 던짐 */
     suspend fun <T> look(
@@ -131,7 +152,7 @@ class OpenedLesson internal constructor(
 
     internal suspend fun check() {
         try {
-            check(source.files!!.open(LessonFiles.LESSON).use { it.readBytes().decodeToString() })
+            check(source.files!!.open(file).use { it.readBytes().decodeToString() })
         } catch (e: LessonException) {
             fail(e)
         } catch (e: IOException) {
@@ -143,7 +164,7 @@ class OpenedLesson internal constructor(
         this.text = text
         try {
             // 문서를 읽지 못하는 까닭은 [LessonSource.show]가 알림
-            val read = parseLesson(text) { runCatching { source.kindOf(it) }.getOrDefault(LessonKind.PAGES) }
+            val read = read(text) { runCatching { source.kindOf(it) }.getOrDefault(LessonKind.PAGES) }
             mutableErrors += read.errors
             mutableWarnings += read.warnings
             lesson = read.lesson
@@ -155,10 +176,19 @@ class OpenedLesson internal constructor(
         }
     }
 
-    private suspend fun check(lesson: Lesson) {
+    internal open fun read(
+        text: String,
+        kindOf: (String) -> LessonKind,
+    ): LessonRead = parseLesson(text, kindOf)
+
+    internal fun warn(faults: List<Fault>) {
+        mutableWarnings += faults
+    }
+
+    internal open suspend fun check(lesson: Lesson) {
         // 문서의 문제는 음성의 문제보다 앞에 알림
         val first = mutableErrors.size
-        times = timesOf(lesson.scenes, lesson.scenes.indices.map { lengthOf(lesson, it) })
+        times = timesOf(lesson.scenes, lesson.scenes.indices.map { lengthOf(lesson, it) }, guessed)
         mutableWarnings += times.warnings
         mutableWarnings += chapterWarnings(chapters, times.total)
         for (scene in lesson.scenes) {
@@ -285,8 +315,7 @@ internal class LessonSource(
             shown =
                 when {
                     kind == LessonKind.PAGES -> openPages(engine, copy(name, "document.pdf"), name, lesson.video)
-                    kind == LessonKind.SLIDES && !LessonKind.isHtml(name) ->
-                        throw LessonException("Android판은 Slidev md($name)를 지원하지 않습니다. Slidev로 빌드한 html을 쓰세요")
+                    isSource(name) -> throw LessonException(unsupported(name))
                     else -> Staged(stage, StageDocument(name, kind, files!!, lesson.video), work)
                 }
         }
@@ -299,6 +328,9 @@ internal class LessonSource(
             throw e
         }
     }
+
+    /** 강의에 든 코드를 실행해야 보이는 Slidev md인지 */
+    fun isSource(name: String) = kindOf(name) == LessonKind.SLIDES && !LessonKind.isHtml(name)
 
     fun kindOf(name: String) = kinds.getOrPut(name) { LessonKind.of(name) { files!!.open(name).reader().use(::startOf) } }
 
@@ -345,6 +377,8 @@ internal class LessonSource(
         const val LOOKED = 1024 * 1024
     }
 }
+
+internal fun unsupported(name: String) = "Android판은 Slidev md($name)를 지원하지 않습니다. Slidev로 빌드한 html을 쓰세요"
 
 /** 마지막에 쓴 몇 개만 들고 있음. 보이는 것과 다음 것, 앞의 것까지면 됨 */
 internal class Kept<K, V : Any>(

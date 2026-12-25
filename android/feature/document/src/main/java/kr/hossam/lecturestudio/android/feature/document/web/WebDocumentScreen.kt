@@ -436,8 +436,8 @@ private val WebDocumentViewModel.notSaved
         when (kind) {
             DocumentKind.NOTEBOOK -> R.string.web_not_saved_notebook
             DocumentKind.HTML -> if (page.slide == null) R.string.web_not_saved_html else R.string.web_not_saved_slides
-            // PDF와 강의 파일은 이 화면에 오지 않음
-            DocumentKind.MARKDOWN, DocumentKind.PDF, DocumentKind.LESSON -> R.string.web_not_saved
+            // PDF와 강의 파일, 초안은 이 화면에 오지 않음
+            DocumentKind.MARKDOWN, DocumentKind.PDF, DocumentKind.LESSON, DocumentKind.DRAFT -> R.string.web_not_saved
         }
 
 private val BodyWidth.label

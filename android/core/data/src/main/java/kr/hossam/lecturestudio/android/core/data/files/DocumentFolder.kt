@@ -117,13 +117,20 @@ internal class RealFolder(
 ) : DocumentFolder {
     override val name: String get() = root.name
 
-    override fun open(path: List<String>): InputStream? {
+    override fun open(path: List<String>): InputStream? =
+        try {
+            file(path)?.let(::FileInputStream)
+        } catch (_: IOException) {
+            null
+        }
+
+    /** [path]를 따라간 실제 파일. 폴더 밖이거나 없으면 null */
+    fun file(path: List<String>): File? {
         // 주소의 %2F를 푼 조각에는 /가 들어 있을 수 있음
         if (path.any { it.isEmpty() || it == "." || it == ".." || '/' in it }) return null
         return try {
             // 심볼릭 링크가 폴더 밖을 가리키면 내주지 않음
-            val file = follow(path)
-            if (file.startsWith(root) && file.isFile) FileInputStream(file) else null
+            follow(path).takeIf { it.startsWith(root) && it.isFile }
         } catch (_: IOException) {
             null
         }

@@ -170,6 +170,7 @@ private val DocumentKind.tag
             DocumentKind.NOTEBOOK -> "ipynb"
             DocumentKind.HTML -> "html"
             DocumentKind.LESSON -> "강의"
+            DocumentKind.DRAFT -> "초안"
         }
 
 @Composable
@@ -352,6 +353,7 @@ private fun subtitle(
                 DocumentKind.NOTEBOOK -> stringResource(R.string.s1_card_notebook, day)
                 DocumentKind.HTML -> stringResource(R.string.s1_card_html, day)
                 DocumentKind.LESSON -> stringResource(R.string.s1_card_lesson, item.page + 1, day)
+                DocumentKind.DRAFT -> stringResource(R.string.s1_card_draft, item.page + 1, day)
             }
         }
     }

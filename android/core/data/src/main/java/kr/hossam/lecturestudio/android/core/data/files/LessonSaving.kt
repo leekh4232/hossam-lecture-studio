@@ -101,7 +101,7 @@ class LessonSaving(
     }
 }
 
-/** 강의 파일 [file](`lesson.json`이나 `.lecture`)을 고침. [stamp]가 있으면 그때와 같은지 먼저 봄 */
+/** 강의 파일 [file](`lesson.json`, `draft.json`, `.lecture`)을 고침. [stamp]가 있으면 그때와 같은지 먼저 봄 */
 internal fun replaceLesson(
     file: File,
     text: String,
@@ -111,7 +111,7 @@ internal fun replaceLesson(
     // 저장하다 앱이 꺼져 남은 것
     folder.listFiles { it -> it.name.startsWith(".${file.name}.") && it.name.endsWith(TEMPORARY) }?.forEach { it.delete() }
     val fresh = File(folder, ".${file.name}.${UUID.randomUUID()}$TEMPORARY")
-    val packed = file.name != LessonFiles.LESSON
+    val packed = file.name !in LessonFiles.UNPACKED
     return try {
         val now = stampOf(file, packed)
         if (stamp != null && now != stamp.copy(size = if (packed) stamp.size else 0, modifiedAt = if (packed) stamp.modifiedAt else 0)) {
@@ -138,12 +138,12 @@ internal fun replaceLesson(
     }
 }
 
-/** 처음 저장할 때 원래 lesson.json을 옆에 남김. 이미 있으면 그대로 둠 */
+/** 처음 저장할 때 원래 것을 옆에 남김. 이미 있으면 그대로 둠 */
 private fun keepBefore(
     file: File,
     fresh: File,
 ) {
-    val before = File(file.parentFile, LessonFiles.BEFORE)
+    val before = File(file.parentFile, if (file.name == LessonFiles.DRAFT) LessonFiles.DRAFT_BEFORE else LessonFiles.BEFORE)
     if (before.exists()) return
     write(fresh) { out -> file.inputStream().use { it.copyTo(out) } }
     try {

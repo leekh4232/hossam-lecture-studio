@@ -8,6 +8,12 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonFields.INK
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonFields.QUIZ
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonFields.SCENE
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonFields.STEP
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonFields.TARGET
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonFields.VIDEO
 
 // 강의 파일(docs/LESSON.md)의 lesson.json이 말하는 것과 거기서 잘못된 것(PC판 desktop/src/lesson/lesson.ts를 옮김)
 
@@ -96,15 +102,23 @@ class LessonRead(
 fun parseLesson(
     text: String,
     kindOf: (String) -> LessonKind = { LessonKind.PAGES },
-): LessonRead {
-    val value =
-        try {
-            Json.parseToJsonElement(text.removePrefix("\uFEFF")).also(::requireStrict)
-        } catch (e: SerializationException) {
-            throw LessonException("lesson.json을 읽지 못했습니다: ${e.message?.lineSequence()?.first()}")
-        }
-    return LessonReader(kindOf).read(value)
-}
+): LessonRead = readLesson(jsonOf(text, LessonFiles.LESSON), kindOf)
+
+internal fun readLesson(
+    value: JsonElement,
+    kindOf: (String) -> LessonKind,
+): LessonRead = LessonReader(kindOf).read(value)
+
+/** [file]에 든 [text]의 값. JSON이 아니면 던짐 */
+internal fun jsonOf(
+    text: String,
+    file: String,
+): JsonElement =
+    try {
+        Json.parseToJsonElement(text.removePrefix("\uFEFF")).also(::requireStrict)
+    } catch (e: SerializationException) {
+        throw LessonException("${file}을 읽지 못했습니다: ${e.message?.lineSequence()?.first()}")
+    }
 
 private val NUMBER = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
 
@@ -190,7 +204,7 @@ private class LessonReader(
         val video = videoOf(value["video"])
         val scenes = value["scenes"] as? JsonArray
         if (scenes.isNullOrEmpty()) {
-            wrong("scenes(장면 목록)가 없거나 비었습니다")
+            wrong(NO_SCENES)
             return done(null)
         }
         val ids = mutableSetOf<String>()
@@ -232,39 +246,37 @@ private class LessonReader(
         known(fields, SCENE)
         val page = fields["page"].takeIf { "page" in kind.places }
         if ("page" in kind.places && page?.isCount() != true) wrong("page(쪽 번호)를 1 이상의 정수로 적어야 합니다")
-        val quiz = fields["quiz"]?.let(::quizOf)
-        if (quiz != null) for (name in NOT_IN_QUIZ) if (name in fields) warn("멈춤 문제 장면에서는 ${name}를 쓰지 않습니다")
+        val asks = "quiz" in fields
+        if (asks) for (name in NOT_IN_QUIZ) if (name in fields) warn("멈춤 문제 장면에서는 ${name}를 쓰지 않습니다")
         for (name in PLACES) {
-            val told = quiz != null && name in NOT_IN_QUIZ
+            val told = asks && name in NOT_IN_QUIZ
             if (name in fields && name !in kind.places && !told) warn("${name}은(는) ${kind.said} 강의에서 쓰지 않습니다")
         }
-        val view =
-            LessonView(
-                page = if (page?.isCount() == true) page.numberOrNull()!!.toInt() else 0,
-                click = if (kind == LessonKind.SLIDES) clickOf(fields) else 0,
-                show = if (kind == LessonKind.FLOW) (if (quiz == null) showOf(fields) else show) else null,
-            )
+        if (kind == LessonKind.FLOW && !asks) readShow(fields)
+        val shown = show
         val audio = fields["audio"].filledText()
         if ("audio" in fields && audio == null) wrong("audio는 음성 파일의 경로여야 합니다")
-        if ("audio" !in fields && "duration_ms" !in fields && quiz == null) wrong("audio나 duration_ms 가운데 하나가 있어야 합니다")
+        if ("audio" !in fields && "duration_ms" !in fields && !asks) wrong("audio나 duration_ms 가운데 하나가 있어야 합니다")
         if ("audio" in fields && "duration_ms" in fields) warn("audio가 있어 duration_ms는 쓰지 않습니다")
-        val said = if (quiz == null) list(fields, "steps") else null
+        val said = if (asks) null else list(fields, "steps")
         val steps = said.orEmpty().mapIndexedNotNull { n, it -> stepOf("${n + 1}번째 판서", it, page) }
         val captions = list(fields, "captions")?.mapIndexedNotNull { n, it -> captionOf("${n + 1}번째 자막", it) }
-        val text = take(fields, "text", "", "글자", { it.text() != null }) { it.text()!! }
         val chapter = chapterOf(fields)
-        val needsVoice = saysOther(fields["audio_text"], text, audio)
+        val needsVoice = saysOther(fields["audio_text"], fields["text"]?.text().orEmpty(), audio)
+        val quiz = fields["quiz"]?.let(::quizOf)
+        val click = if (kind == LessonKind.SLIDES) clickOf(fields) else 0
+        // 잘못된 것을 PC판과 같은 차례로 알리려고 이 차례로 읽음
         return LessonScene(
             id = scene!!,
-            view = view,
-            saysShow = quiz == null && view.show != null && "show" in fields,
+            view = LessonView(if (page?.isCount() == true) page.numberOrNull()!!.toInt() else 0, click, shown),
+            saysShow = !asks && shown != null && "show" in fields,
             audio = audio,
             durationMs = time(fields, "duration_ms", 0.0),
-            text = text,
+            text = take(fields, "text", "", "글자", { it.text() != null }) { it.text()!! },
             captions = captions,
             steps = steps,
             keepMarks =
-                quiz == null &&
+                !asks &&
                     take(fields, "keep_marks", false, "true나 false", { it.isFlag() }) { (it as JsonPrimitive).booleanOrNull!! },
             leadMs = time(fields, "lead_ms", 300.0),
             tailMs = time(fields, "tail_ms", 600.0),
@@ -295,10 +307,10 @@ private class LessonReader(
         return title
     }
 
-    /** 잘못된 것은 알리고 처음 값으로 둠. 오류가 있으면 보이지 않으므로 어느 값이든 됨 */
-    private fun quizOf(said: JsonElement): Quiz {
+    /** 잘못된 것은 알리고 처음 값으로 둠. 읽을 수 없으면 null */
+    private fun quizOf(said: JsonElement): Quiz? {
         if (said !is JsonObject) wrong("quiz는 { }로 적어야 합니다")
-        val fields = said as? JsonObject ?: return Quiz("", emptyList(), 1, "", THINK, ANSWER)
+        val fields = said as? JsonObject ?: return null
         known(fields, QUIZ, "quiz의 ")
         val question = fields["question"].filledText()
         if (question == null) wrong("quiz의 question(문제)이 없습니다")
@@ -310,7 +322,7 @@ private class LessonReader(
         val explain = fields["explain"]
         if (explain != null && explain.text() == null) wrong("quiz의 explain은 글자여야 합니다")
         val time = { name: String, none: Double ->
-            val ms = fields[name]
+            val ms = fields[name]?.takeIf { it != JsonNull }
             if (ms == null || ms.numberOrNull()?.let { it in 1000.0..120_000.0 } == true) {
                 ms?.numberOrNull() ?: none
             } else {
@@ -331,10 +343,9 @@ private class LessonReader(
     private fun clickOf(fields: JsonObject) =
         take(fields, "click", 0, "0 이상의 정수", { it.isCount() || it.numberOrNull() == 0.0 }) { it.numberOrNull()!!.toInt() }
 
-    private fun showOf(fields: JsonObject): JsonObject? {
+    private fun readShow(fields: JsonObject) {
         show = take(fields, "show", show, "{ }로 적은 대상이", { it is JsonObject }) { it as JsonObject }
         (fields["show"] as? JsonObject)?.let { known(it, TARGET, "show의 ") }
-        return show
     }
 
     private fun stepOf(
@@ -350,10 +361,6 @@ private class LessonReader(
         val isInk = step["do"]?.text() == Shape.INK.said
         val unused = if (isInk) AIMS.map { it to "ink에서는 ${it}을 쓰지 않습니다" } else INK.map { (name, told) -> name to "$told ink에서만 씁니다" }
         for ((name, why) in unused) if (name in step) warn("$where: $why")
-        if (isInk && kind == LessonKind.FLOW) {
-            wrong("$where: ink는 쪽이 있는 문서(PDF, Slidev)에서만 씁니다")
-            return null
-        }
         for (name in if (isInk) emptyList() else AIMS) {
             val aim = step[name] ?: continue
             if (aim !is JsonObject) {
@@ -367,6 +374,10 @@ private class LessonReader(
             warn("${where}의 page는 ${kind.said} 강의에서 쓰지 않습니다")
         } else if (own != null && !own.isSame(page)) {
             wrong("$where: 장면의 쪽(${page.plain()})과 다른 쪽(${own.plain()})에는 그리지 않습니다")
+        }
+        if (isInk && kind == LessonKind.FLOW) {
+            wrong("$where: ink는 쪽이 있는 문서(PDF, Slidev)에서만 씁니다")
+            return null
         }
         return try {
             Step.of(step)
@@ -394,28 +405,34 @@ private class LessonReader(
 
     private companion object {
         val TOP = setOf("format", "version", "title", "document", "video", "scenes")
-        val VIDEO = setOf("width", "height", "fps", "background")
-        val SCENE =
-            setOf("id", "page", "click", "show", "audio", "duration_ms") +
-                setOf("text", "captions", "steps", "keep_marks", "lead_ms", "tail_ms", "chapter", "quiz", "audio_text")
-        val QUIZ = setOf("question", "choices", "answer", "explain", "think_ms", "answer_ms")
         val NOT_IN_QUIZ = listOf("steps", "show", "keep_marks")
         const val MOST_CHOICES = 5
         const val THINK = 10_000.0
         const val ANSWER = 5000.0
         val PLACES = listOf("page", "click", "show")
-
-        /** 손으로 쓴 판서만 쓰는 필드와, 알릴 때 부르는 말 */
-        val INK = mapOf("pen" to "pen은", "width" to "width는", "points" to "points는", "end_ms" to "end_ms는")
-        val STEP = setOf("do", "id", "page", "target", "from", "start_ms", "duration_ms", "color", "ids") + INK.keys
         val AIMS = listOf("target", "from")
-        val TARGET = setOf("text", "nth", "picture", "area")
         val CAPTION = setOf("start_ms", "end_ms", "text")
     }
 }
 
+internal const val NO_SCENES = "scenes(장면 목록)가 없거나 비었습니다"
+
+/** 앱이 아는 필드 */
+internal object LessonFields {
+    val VIDEO = setOf("width", "height", "fps", "background")
+    val SCENE =
+        setOf("id", "page", "click", "show", "audio", "duration_ms") +
+            setOf("text", "captions", "steps", "keep_marks", "lead_ms", "tail_ms", "chapter", "quiz", "audio_text")
+    val QUIZ = setOf("question", "choices", "answer", "explain", "think_ms", "answer_ms")
+
+    /** 손으로 쓴 판서만 쓰는 필드와, 알릴 때 부르는 말 */
+    val INK = mapOf("pen" to "pen은", "width" to "width는", "points" to "points는", "end_ms" to "end_ms는")
+    val STEP = setOf("do", "id", "page", "target", "from", "start_ms", "duration_ms", "color", "ids") + INK.keys
+    val TARGET = setOf("text", "nth", "picture", "area")
+}
+
 /** 빈칸만이 아닌 글 */
-private fun JsonElement?.filledText(): String? = this?.text()?.takeIf { it.jsTrim().isNotEmpty() }
+internal fun JsonElement?.filledText(): String? = this?.text()?.takeIf { it.jsTrim().isNotEmpty() }
 
 /** 앞뒤 빈칸을 빼고, 줄바꿈과 이어진 빈칸을 빈칸 하나로 바꾼 글 */
 internal fun String.inOneLine() =

@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import kr.hossam.lecturestudio.android.core.data.AppStores
 import kr.hossam.lecturestudio.android.core.data.files.ClassFolders
 import kr.hossam.lecturestudio.android.core.data.files.DocumentFiles
+import kr.hossam.lecturestudio.android.core.data.files.DraftApprovals
 import kr.hossam.lecturestudio.android.core.data.files.LessonSaving
 import kr.hossam.lecturestudio.android.core.data.files.SharedStorage
 import kr.hossam.lecturestudio.android.core.data.recent.Thumbnails
@@ -56,6 +57,9 @@ class AppContainer(
     val classKeeper = ClassKeeper(context, ClassFolders(storage, File(context.noBackupFilesDir, "class")))
     val lessons = LessonOpener(files, engine, WebStage(context, settings), File(context.cacheDir, "lesson"))
     val lessonSaving = LessonSaving(files, storage)
+
+    /** 다른 기기로 옮겨지지 않게 백업에서 빠지는 자리에 둠 */
+    val approvals = DraftApprovals(files, File(context.noBackupFilesDir, "approvals"))
     val videoMaker = VideoMaker(context, lessons, CoroutineScope(SupervisorJob() + Dispatchers.Default))
     val updater = Updater(context, settings) { recorder.state.value.busy || classKeeper.busy || videoMaker.busy }
 

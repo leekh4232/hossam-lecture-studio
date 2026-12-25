@@ -84,6 +84,9 @@
                 <data
                     android:pathSuffix="/lesson.json"
                     tools:targetApi="31" />
+                <data
+                    android:pathSuffix="/draft.json"
+                    tools:targetApi="31" />
             </intent-filter>
             <!-- 다른 앱의 「공유」 -->
             <intent-filter>

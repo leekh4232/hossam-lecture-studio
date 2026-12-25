@@ -475,8 +475,6 @@ class LessonViewModel(
             ready?.opened?.close()
         }
     }
-
-    private companion object {
-        const val FOLDER_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-    }
 }
+
+internal const val FOLDER_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
