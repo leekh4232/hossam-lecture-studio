@@ -360,7 +360,7 @@ pub fn class_begin(
         Ok(())
     };
     if let Err(e) = made() {
-        let _ = std::fs::remove_dir_all(&folder);
+        let _ = remove(&folder);
         return Err(why(e));
     }
     let document = match deck {
@@ -733,7 +733,7 @@ pub fn class_finish(
     let made = finish(&folder, &lesson, &cuts)
         .map_err(|e| format!("강의로 마무리하지 못했습니다: {e}\n\n{}", folder.display()))?;
     let _ = std::fs::remove_file(store.root().join(LEFT));
-    let _ = std::fs::remove_dir_all(folder.join(PARTS));
+    let _ = remove(&folder.join(PARTS));
     let made = crate::files::real(&made);
     picked.allow(&made);
     Ok(made)
@@ -769,7 +769,21 @@ pub fn class_drop(folder: PathBuf, app: AppHandle, store: State<Store>) -> Resul
         return Err("not a class that did not start".into());
     }
     let _ = std::fs::remove_file(store.root().join(LEFT));
-    std::fs::remove_dir_all(folder).map_err(|e| e.to_string())
+    remove(&folder).map_err(|e| e.to_string())
+}
+
+/// Removes a folder made here, one file after another: `remove_dir_all` fails
+/// on a 문서 folder that Windows has from another computer.
+fn remove(folder: &Path) -> io::Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            remove(&entry.path())?;
+        } else {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    std::fs::remove_dir(folder)
 }
 
 /// The header of a WAV of `length` bytes: 16-bit mono at 48 kHz.
@@ -919,7 +933,8 @@ mod tests {
             (700 * 48, 300, 999)
         );
         assert!(folder.join(PARTS).join(SOUND).exists());
-        std::fs::remove_dir_all(folder).unwrap();
+        remove(&folder).unwrap();
+        assert!(!folder.exists());
     }
 
     #[test]
