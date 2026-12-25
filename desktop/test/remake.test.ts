@@ -46,6 +46,14 @@ test('what was changed in the lecture stays, its times by the new voices', () =>
   assert.deepEqual(clashesOf({ value, parts: [], lesson: again.lesson, made: again.made, files }), []);
 });
 
+test('a stroke goes as its words end in the new voice, but not before it is written', () => {
+  const ink = { do: 'ink', pen: 'pen', width: 3, points: [[0.1, 0.1, 0], [0.2, 0.2, 400]], duration_ms: 400 };
+  const lesson = put(first.lesson, 'a', { steps: [{ ...ink, start_ms: 200, end_ms: 900 }, { ...ink, start_ms: 200, end_ms: 700 }, { ...ink, start_ms: 200 }] });
+  const strokes = (length: number) => (at(remade({ value, parts: voices(3, length), lesson, made, files }, none, tidy).lesson, 'a').steps as Fields[]).map(({ start_ms, end_ms }) => [start_ms, end_ms]);
+  assert.deepEqual(strokes(2000), [[400, 1800], [400, 1400], [400, undefined]]);
+  assert.deepEqual(strokes(500), [[100, 500], [100, 500], [100, undefined]]);
+});
+
 test('what was changed in the draft comes in, and is asked of where both were', () => {
   const now = draftOf([scene('a', { say: ['새 다라', '끝입니다'] }), scene('n'), scene('b', { say: ['새 다라', '끝입니다'] }), scene('c', { say: [{ say: '가나다라', unsure: '확인' }, '끝입니다'] })], { title: '새 제목' });
   const lesson = put(put(first.lesson, 'b', moves), 'c', moves);
