@@ -199,6 +199,12 @@
   - 웹 문서에서 놓은 자리의 낱말은 화면 밖 웹뷰에 물음(`words.js`). 보이는 곳마다 한 번 물은 답을 기억함
   - 저장은 `:core:data`의 `LessonSaving`. 같은 폴더에 새 파일을 다 쓰고 읽어 확인한 뒤 바꿔 넣음. 연 때의 내용과 다르면 쓰지 않고 물음. 실제 파일이 아니거나 쓸 수 없으면 강의 전체를 `.lecture`로 묶어 다른 이름으로 저장함
   - `.lecture`를 고칠 때는 `lesson.json`만 새로 쓰고 나머지 파일은 압축을 풀지 않고 옮김(`LessonPacker`)
+- 대본 확인: 규칙은 저장소의 `docs/DRAFT.md`가 먼저이고, `desktop/src/draft/`와 `desktop/src-tauri/src/lesson/approve.rs`를 옮김
+  - 초안은 음성 길이를 글자로 어림한 강의로 바꿔(`LectureDraft`의 `parseDraft`) 강의의 검사, 시각, 그림을 그대로 씀. 여는 것은 `OpenedLesson`의 하위 클래스 `OpenedDraft`
+  - 고치는 셈은 `DraftSentences`. 되돌리기와 한 번에 하나씩 하는 일은 장면 편집과 함께 쓰는 `SceneEdits`, 저장도 같은 `LessonSaving`. 장면 편집과 달리 오류가 있어도 저장함
+  - 승인은 `:core:data`의 `DraftApprovals`가 `noBackupFilesDir/approvals`에 적음. 승인한 초안의 글과 문서와 옆 파일의 SHA-256을 적고, 지금 것과 견줘(`DraftChanges`) 바뀐 장면을 가림. 강의 폴더의 파일이나 문서의 코드로는 승인되지 않음. 부르는 곳은 승인 창의 단추 하나
+  - 화면이 보이는 동안 2초마다 초안의 글과 문서의 크기·고친 때를 봄. 두 번 이어 같을 때(다 썼을 때) 다시 읽고, 저장하지 않은 편집이 있으면 알리기만 함
+  - 폴더 고르기로 연 초안은 바꿔 넣을 수도, 심볼릭 링크를 가려낼 수도 없어 보기와 검사만 함
 - 파일: 풀지 않고 필요한 것만 읽음. 음성은 해독해 `cache/lesson`에 두고 닫을 때 지움. 쪽 그림과 음성은 셋까지만 들고 있음
 - 문서의 화면
   - PDF와 나머지를 `Shown` 하나로 나눔. 검사는 여기에 쪽과 글의 자리를 묻고, 재생과 영상은 그 화면의 그림(`Sheet`)을 받음
@@ -369,7 +375,7 @@
   - `ACTION_VIEW`, `text/markdown`·`text/x-markdown`. md를 다른 형식으로 알리는 앱이 많아 이름이 `.md`·`.markdown`으로 끝나는 `content` 주소도 받음
   - `ACTION_VIEW`, `application/x-ipynb+json`. `application/json`을 비롯한 다른 형식은 이름이 `.ipynb`로 끝나는 `content` 주소만 받음
   - `ACTION_VIEW`, `text/html`. 다른 형식은 이름이 `.html`·`.htm`으로 끝나는 `content` 주소만 받음
-  - 강의 파일: 이름이 `.lecture`로 끝나거나 `lesson.json`인 `content` 주소. `lesson.json`은 안드로이드 12부터 있는 `pathSuffix`로 가림
+  - 강의 파일과 초안: 이름이 `.lecture`로 끝나거나 `lesson.json`, `draft.json`인 `content` 주소. 뒤의 둘은 안드로이드 12부터 있는 `pathSuffix`로 가림
   - `ACTION_SEND`, `application/octet-stream`(다른 앱이 `.lecture`를 모르는 형식으로 보냄), `application/pdf`, md의 두 형식, `application/x-ipynb+json`, `text/html`
 - 태블릿 전용: `<supports-screens android:smallScreens="false" android:normalScreens="false" android:largeScreens="true" android:xlargeScreens="true"/>`로 플레이에서 작은 화면 기기를 거름(플레이 필터 문서, 확인함). `requiresSmallestWidthDp`는 플레이가 거르는 데 쓰지 않음(확인함). 플레이 콘솔 기기 목록에서 더 빼는 방법은 확인 필요
 - APK를 직접 설치하면 휴대폰에도 깔림. 앱 안에서 막지 않고 그대로 둠(휴대폰 화면은 설계하지 않음)

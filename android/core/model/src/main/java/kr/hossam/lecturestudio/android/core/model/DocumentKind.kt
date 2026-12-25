@@ -14,6 +14,9 @@ enum class DocumentKind(
 
     /** 강의 파일(docs/LESSON.md). 묶지 않은 강의는 폴더의 lesson.json으로 엶 */
     LESSON(listOf("application/x-hossam-lecture"), setOf("lecture")),
+
+    /** 강의의 초안(docs/DRAFT.md). 폴더의 draft.json으로만 엶 */
+    DRAFT(listOf("application/json"), emptySet()),
     ;
 
     val mime get() = mimes.first()
@@ -39,7 +42,10 @@ enum class DocumentKind(
         }
 
         private fun byExtension(name: String): DocumentKind? {
-            if (name.substringAfterLast('/') == LessonFiles.LESSON) return LESSON
+            when (name.substringAfterLast('/')) {
+                LessonFiles.LESSON -> return LESSON
+                LessonFiles.DRAFT -> return DRAFT
+            }
             val extension = name.substringAfterLast('.', "").lowercase()
             return entries.firstOrNull { extension in it.extensions }
         }

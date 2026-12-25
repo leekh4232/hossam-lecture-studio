@@ -45,14 +45,14 @@ class DocumentFiles(
     }
 
     /**
-     * 다른 앱이 넘겨준 [uri] 대신 쓸 실제 파일의 주소. 원래 자리에 저장할 수 없는 주소이거나 옆 파일을 읽는 html과 강의 파일일 때만 찾음.
+     * 다른 앱이 넘겨준 [uri] 대신 쓸 실제 파일의 주소. 원래 자리에 저장할 수 없는 주소이거나 옆 파일을 읽는 html, 강의 파일, 초안일 때만 찾음.
      * 권한이 없거나, 같은 파일을 찾지 못했거나, 바꿀 까닭이 없으면 null
      */
     fun direct(uri: Uri): Uri? {
         if (uri.scheme != ContentResolver.SCHEME_CONTENT || !storage.granted) return null
         val opened = (open(uri) as? Outcome.Ok)?.value ?: return null
         return opened.use {
-            val readsBeside = kind(uri).let { kind -> kind == DocumentKind.HTML || kind == DocumentKind.LESSON }
+            val readsBeside = kind(uri) in setOf(DocumentKind.HTML, DocumentKind.LESSON, DocumentKind.DRAFT)
             if (it.writable && !readsBeside) return null
             storage.locate(uri, it.descriptor) { file -> readsBeside || file.canWrite() }?.let(Uri::fromFile)
         }
@@ -105,13 +105,13 @@ class DocumentFiles(
     fun folder(tree: Uri): DocumentFolder = TreeFolder(resolver, tree)
 
     /** 실제 파일 [uri]가 든 폴더. 저장소의 맨 위면 저장소 전체를 읽게 되므로 null */
-    fun folderAround(uri: Uri): DocumentFolder? {
-        val folder = storage.fileOf(uri)?.parentFile ?: return null
-        return if (storage.volumes().any { folder == it.folder }) null else RealFolder(folder)
-    }
+    fun folderAround(uri: Uri): DocumentFolder? = realFolder(uri)?.let(::RealFolder)
+
+    fun realFolder(uri: Uri): File? =
+        storage.fileOf(uri)?.parentFile?.takeUnless { folder -> storage.volumes().any { folder == it.folder } }
 
     /**
-     * 강의 파일 [uri]에 든 파일들. 묶은 것이면 그 안, lesson.json이면 든 폴더이고 그 폴더를 읽을 수 없으면 사용자가 고른 [picked].
+     * 강의 파일 [uri]에 든 파일들. 묶은 것이면 그 안, lesson.json이나 draft.json이면 든 폴더이고 그 폴더를 읽을 수 없으면 사용자가 고른 [picked].
      * 둘 다 없으면 null. 앞뒤로 옮겨 다니며 읽을 수 없는 제공자의 파일은 [spare]에 베껴 읽음. 읽을 수 없으면 [LessonException]
      */
     fun lesson(
@@ -120,7 +120,7 @@ class DocumentFiles(
         spare: File,
     ): LessonFiles? {
         val opened = (open(uri) as? Outcome.Ok)?.value ?: throw LessonException("파일을 열 수 없습니다. 옮겼거나 지웠는지 확인하세요")
-        if (opened.displayName.substringAfterLast('/') == LessonFiles.LESSON) {
+        if (opened.displayName.substringAfterLast('/') in LessonFiles.UNPACKED) {
             opened.close()
             return (folderAround(uri) ?: picked?.let(::folder))?.let(::FolderLesson)
         }
@@ -347,7 +347,7 @@ class DocumentFiles(
     ): OpenedFile {
         storage.fileOf(uri)?.let {
             // 강의 폴더마다 이름이 같으므로 폴더를 함께 보임
-            val name = if (it.name == LessonFiles.LESSON) "${it.parentFile?.name}/${it.name}" else it.name
+            val name = if (it.name in LessonFiles.UNPACKED) "${it.parentFile?.name}/${it.name}" else it.name
             return OpenedFile(uri, descriptor, openedReadWrite, name, descriptor.statSize, it.lastModified())
         }
         var name: String? = null

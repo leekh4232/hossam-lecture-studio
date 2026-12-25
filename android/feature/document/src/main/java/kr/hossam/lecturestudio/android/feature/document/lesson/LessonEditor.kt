@@ -5,9 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -77,28 +75,9 @@ internal interface EditedScreen {
 internal class LessonEditor(
     text: String,
     private val screen: EditedScreen,
-    private val scope: CoroutineScope,
-) {
-    /** 되돌릴 내용과 그때 보던 장면 */
-    private class Past(
-        val draft: LessonDraft,
-        val scene: Int,
-    )
-
-    /** 보이는 강의와 늘 같음 */
-    var draft by mutableStateOf(LessonDraft.of(text))
-        private set
-    var saved by mutableStateOf(draft)
-        private set
-    private var before by mutableStateOf<List<Past>>(emptyList())
-    private var after by mutableStateOf<List<Past>>(emptyList())
-
-    /** 고친 것을 검사하거나 저장하는 중. 그동안 다른 것을 고치지 못함 */
-    var busy by mutableStateOf(false)
-        private set
-    val canUndo get() = before.isNotEmpty() && !busy
-    val canRedo get() = after.isNotEmpty() && !busy
-    val isDirty get() = draft != saved
+    scope: CoroutineScope,
+) : SceneEdits(text, scope) {
+    override val scene get() = screen.scene
 
     /** 고른 판서의 장면과 동작 차례 */
     private var picked by mutableStateOf<Pair<Int, Int>?>(null)
@@ -146,23 +125,20 @@ internal class LessonEditor(
 
     // ---------- 고치기 ----------
 
-    /** 한 번에 하나씩만 함. 끝나면 끌던 자리는 고친 강의의 자리로 바뀜 */
-    fun work(block: suspend () -> Unit) {
-        if (busy) return
-        busy = true
-        scope.launch {
-            try {
-                block()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // 화면 밖의 웹뷰와 해독기가 던지는 예외가 저마다 다름
-                screen.say(R.string.edit_failed)
-            } finally {
-                busy = false
-                moved = null
-            }
-        }
+    override suspend fun revise(
+        draft: LessonDraft,
+        scene: Int,
+    ) = screen.revise(draft, scene)
+
+    override fun failed() = screen.say(R.string.edit_failed)
+
+    /** 끌던 자리는 고친 강의의 자리로 바뀌었음 */
+    override fun settled() {
+        moved = null
+    }
+
+    override fun undone() {
+        picked = null
     }
 
     private fun change(
@@ -176,53 +152,7 @@ internal class LessonEditor(
         scene: Int,
         pick: Int?,
     ) {
-        if (next == draft) return
-        val past = Past(draft, screen.scene)
-        show(next, scene)
-        before += past
-        after = emptyList()
-        picked = pick?.let { scene to it }
-    }
-
-    private suspend fun show(
-        next: LessonDraft,
-        scene: Int,
-    ) {
-        screen.revise(next, scene)
-        draft = next
-    }
-
-    fun undo() {
-        val past = before.lastOrNull() ?: return
-        work {
-            val now = goTo(past)
-            before = before.dropLast(1)
-            after += now
-        }
-    }
-
-    fun redo() {
-        val next = after.lastOrNull() ?: return
-        work {
-            val now = goTo(next)
-            after = after.dropLast(1)
-            before += now
-        }
-    }
-
-    /** [past]로 바꾸고 바꾸기 전의 것을 돌려줌 */
-    private suspend fun goTo(past: Past): Past {
-        val now = Past(draft, screen.scene)
-        show(past.draft, past.scene)
-        picked = null
-        return now
-    }
-
-    /** 마지막으로 저장한 내용으로 돌아감 */
-    suspend fun discard() = show(saved, screen.scene)
-
-    fun saved(draft: LessonDraft) {
-        saved = draft
+        if (apply(next, scene)) picked = pick?.let { scene to it }
     }
 
     // ---------- 판서 ----------

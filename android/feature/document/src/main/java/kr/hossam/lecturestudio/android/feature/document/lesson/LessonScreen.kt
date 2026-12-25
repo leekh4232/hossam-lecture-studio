@@ -1,10 +1,12 @@
 package kr.hossam.lecturestudio.android.feature.document.lesson
 
+import android.net.Uri
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -68,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kr.hossam.lecturestudio.android.core.ui.ActionButton
 import kr.hossam.lecturestudio.android.core.ui.DelayedProgressLine
@@ -102,7 +105,7 @@ fun LessonScreen(
     // 화면을 돌리거나 창 크기를 바꿀 때는 재생을 이어 감
     LifecycleStartEffect(viewModel) { onStopOrDispose { if (activity?.isChangingConfigurations != true) viewModel.onStop() } }
     val snackbar = remember { SnackbarHostState() }
-    LessonEvents(viewModel, snackbar, host.onLeave)
+    LessonEvents(viewModel.events, snackbar, host.onLeave)
     val close = { viewModel.leave(null) }
     val load = viewModel.load
     val ready = load as? LessonLoad.Ready
@@ -134,7 +137,7 @@ fun LessonScreen(
         }
     }, hasBanner = false, banners = {}) {
         when (load) {
-            LessonLoad.Checking -> Checking(floats)
+            LessonLoad.Checking -> Checking(R.string.lesson_checking, floats)
             is LessonLoad.Lost ->
                 OpenFailedPane(
                     floats,
@@ -145,7 +148,7 @@ fun LessonScreen(
                     },
                     onFindAgain = host.onPickFile,
                 )
-            LessonLoad.NeedsFolder -> FolderPane(viewModel, floats)
+            LessonLoad.NeedsFolder -> FolderPane(viewModel.uri, R.string.lesson_folder_note, floats, viewModel::pickFolder)
             is LessonLoad.Faulty -> FaultPane(load.faults, floats, viewModel::check)
             is LessonLoad.Ready -> LessonContent(viewModel, load, bars, floats, full, onMake = { making = true })
         }
@@ -157,15 +160,15 @@ fun LessonScreen(
 }
 
 @Composable
-private fun LessonEvents(
-    viewModel: LessonViewModel,
+internal fun LessonEvents(
+    events: Flow<DocumentEvent>,
     snackbar: SnackbarHostState,
     onLeave: (String?) -> Unit,
 ) {
     val resources = LocalResources.current
     val currentOnLeave by rememberUpdatedState(onLeave)
-    LaunchedEffect(viewModel) {
-        viewModel.events.collect { event ->
+    LaunchedEffect(events) {
+        events.collect { event ->
             when (event) {
                 is DocumentEvent.Say -> launch { snackbar.showSnackbar(resources.getString(event.text)) }
                 is DocumentEvent.Leave -> currentOnLeave(event.to)
@@ -346,22 +349,29 @@ private fun MoreMenu(
 }
 
 @Composable
-private fun Checking(floats: Floats) {
+internal fun Checking(
+    @StringRes text: Int,
+    floats: Floats,
+) {
     BehindStatusBar(floats, setOf(MaterialTheme.colorScheme.surfaceDim.isLight), sideOpen = false)
     DelayedProgressLine(progress = null)
-    Box(Modifier.fillMaxSize(), Alignment.Center) { Note(stringResource(R.string.lesson_checking)) }
+    Box(Modifier.fillMaxSize(), Alignment.Center) { Note(stringResource(text)) }
 }
 
 @Composable
-private fun FolderPane(
-    viewModel: LessonViewModel,
+internal fun FolderPane(
+    file: Uri,
+    @StringRes note: Int,
     floats: Floats,
+    onPick: (Uri) -> Unit,
+    more: LazyListScope.() -> Unit = {},
 ) {
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) viewModel.pickFolder(it) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) onPick(it) }
     PlainPane(floats) {
         item { PaneTitle(stringResource(R.string.lesson_folder)) }
-        item { Note(stringResource(R.string.lesson_folder_note)) }
-        item { Button(onClick = { picker.launch(viewModel.uri) }) { Text(stringResource(R.string.lesson_folder_pick)) } }
+        item { Note(stringResource(note)) }
+        item { Button(onClick = { picker.launch(file) }) { Text(stringResource(R.string.lesson_folder_pick)) } }
+        more()
     }
 }
 
@@ -379,10 +389,10 @@ private fun FaultPane(
 }
 
 @Composable
-private fun PaneTitle(text: String) = Text(text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+internal fun PaneTitle(text: String) = Text(text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
 
 @Composable
-private fun PlainPane(
+internal fun PlainPane(
     floats: Floats,
     content: LazyListScope.() -> Unit,
 ) {

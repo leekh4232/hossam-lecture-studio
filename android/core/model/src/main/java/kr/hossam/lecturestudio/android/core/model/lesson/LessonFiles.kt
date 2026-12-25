@@ -24,6 +24,15 @@ interface LessonFiles : Closeable {
         /** 장면 편집으로 처음 저장할 때 남기는 원래 [LESSON] */
         const val BEFORE = "lesson.before-edit.json"
 
+        /** 강의 폴더에 있는 초안(docs/DRAFT.md) */
+        const val DRAFT = "draft.json"
+
+        /** 처음 저장할 때 남기는 원래 [DRAFT] */
+        const val DRAFT_BEFORE = "draft.before-edit.json"
+
+        /** 묶지 않은 폴더에서 여는 파일 */
+        val UNPACKED = setOf(LESSON, DRAFT)
+
         /** `.lecture`를 푼 크기와 파일 하나의 상한 */
         const val MOST_BYTES = 2L shl 30
 
@@ -34,7 +43,13 @@ interface LessonFiles : Closeable {
 }
 
 /** 강의 파일에 적힌 이름 [name]의 파일. 한글을 풀어 적은 이름(macOS)으로 들어 있어도 찾음 */
-fun LessonFiles.open(name: String): InputStream {
+fun LessonFiles.open(name: String): InputStream = byName(name) { AtMost(open(it, name)) }
+
+/** [name]의 경로로 [open]을 해 보고, 안 되면 한글을 모으거나 푼 이름으로 해 봄 */
+fun <T> byName(
+    name: String,
+    open: (List<String>) -> T,
+): T {
     var first: LessonException? = null
     for (each in listOf(
         name,
@@ -42,7 +57,7 @@ fun LessonFiles.open(name: String): InputStream {
         Normalizer.normalize(name, Normalizer.Form.NFD),
     ).distinct()) {
         try {
-            return AtMost(open(lessonPath(each), name))
+            return open(lessonPath(each))
         } catch (e: LessonException) {
             if (first == null) first = e
         }
