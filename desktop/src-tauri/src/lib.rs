@@ -192,7 +192,7 @@ pub fn run() {
         .manage(files::Picked::default())
         .manage(update::Ready::default())
         .manage(docs::Tabs::default())
-        .manage(html::Folders::default())
+        .manage(html::Opened::default())
         .manage(slidev::Servers::default())
         .manage(mcp::Mcp::default())
         .manage(record::Recorder::default())
