@@ -3,6 +3,7 @@
 // approves one: that is the user's own press there (src/draft/entry.ts).
 import { OpenedDraft } from '../draft/load.ts';
 import { faultLine } from '../lesson/lesson.ts';
+import { plainPath } from '../md/paths.ts';
 
 export type DraftAsk = { ask: 'draft'; what: 'check' | 'status' | 'open'; path: string };
 
@@ -19,7 +20,7 @@ export async function answerDraft({ what, path }: DraftAsk, show: (path: string)
   if (what !== 'check') {
     const { changes } = opened;
     return {
-      path,
+      path: plainPath(path),
       stage: opened.stage,
       approved: opened.approved,
       // what the user has to look at again
@@ -31,7 +32,7 @@ export async function answerDraft({ what, path }: DraftAsk, show: (path: string)
   }
   return {
     ok: !errors.length,
-    path,
+    path: plainPath(path),
     title: lesson?.title,
     about_ms: Math.round(draft.about_ms),
     ...counts,

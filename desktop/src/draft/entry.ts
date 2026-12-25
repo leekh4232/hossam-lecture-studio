@@ -9,6 +9,7 @@ import { readApp } from '../platform/app-settings.ts';
 import { takeDrops } from '../platform/drop.ts';
 import { followMcp } from '../platform/mcp-switch.ts';
 import { shell } from '../platform/shell.ts';
+import { plainPath } from '../md/paths.ts';
 import { Board } from '../lesson/board.ts';
 import { choose, make } from '../lesson/edits.ts';
 import { runsText } from '../lesson/load.ts';
@@ -150,7 +151,7 @@ $('approve').addEventListener('click', async () => {
 // ---------- the AI ----------
 
 /** What the user sends their AI, to have the draft written or put right. */
-const letter = (writes: boolean) => `Hossam Lecture Studio의 ${writes ? 'draft_guide 도구로 쓰는 방법을 읽고, 이 강의 초안에 슬라이드와 대본을 써 주세요' : 'draft_status와 draft_check 도구로 남은 부탁과 오류를 보고, 이 강의 초안을 고쳐 주세요'}.\n${path}`;
+const letter = (writes: boolean) => `Hossam Lecture Studio의 ${writes ? 'draft_guide 도구로 쓰는 방법을 읽고, 이 강의 초안에 슬라이드와 대본을 써 주세요' : 'draft_status와 draft_check 도구로 남은 부탁과 오류를 보고, 이 강의 초안을 고쳐 주세요'}.\n${plainPath(path)}`;
 const start = $('start');
 start.querySelector('pre')!.textContent = letter(true);
 async function copy(button: HTMLButtonElement, text: string): Promise<void> {

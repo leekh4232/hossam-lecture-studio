@@ -601,11 +601,24 @@ pub fn open_page(page: String) {
 }
 
 /// Opens `url` in the default browser.
+#[cfg(windows)]
+pub fn browse(url: &str) {
+    use windows::core::{w, HSTRING};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    // not explorer.exe, which shows a folder for an address with a ? or a comma
+    let url = HSTRING::from(url);
+    let done = unsafe { ShellExecuteW(None, w!("open"), &url, None, None, SW_SHOWNORMAL) };
+    // more than 32 once it is opened
+    if done.0 as usize <= 32 {
+        eprintln!("cannot open {url}: {}", done.0 as usize);
+    }
+}
+
+#[cfg(not(windows))]
 pub fn browse(url: &str) {
     let opener = if cfg!(target_os = "macos") {
         "open"
-    } else if cfg!(windows) {
-        "explorer"
     } else {
         "xdg-open"
     };
