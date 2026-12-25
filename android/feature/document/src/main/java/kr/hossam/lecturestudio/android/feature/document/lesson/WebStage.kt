@@ -14,7 +14,6 @@ import android.os.Looper
 import android.view.PixelCopy
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.webkit.MimeTypeMap
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -108,7 +107,7 @@ private class SitePage(
     app: Context,
     document: StageDocument,
 ) : StagePage {
-    private val site = HtmlSite(app.assets, SCRIPTS)
+    private val site = HtmlSite(app.assets, listOf("icon.js") + SCRIPTS)
     override val url get() = site.origin + site.base
 
     init {
@@ -133,15 +132,20 @@ private class TextPage(
 ) : StagePage {
     private val text = document.read().decodeToString().removePrefix("\uFEFF")
     private val kind = if (document.name.endsWith(".ipynb", ignoreCase = true)) DocumentKind.NOTEBOOK else DocumentKind.MARKDOWN
-    private val headers = fence(POLICY.replace("img-src data:", "img-src 'self' data:"))
-    override val url = "$ORIGIN/page.html"
+    private val headers = fence(POLICY.replace("img-src data:", "img-src 'self' data:; connect-src 'self'"))
 
-    override fun start(look: Settings): String {
-        val beside =
-            "$ORIGIN$LECTURE" + Uri.encode(document.name.substringBeforeLast('/', "").let { if (it.isEmpty()) it else "$it/" }, "/")
-        return "page.look('${look.readTheme}','${look.bodyWidth}',${look.textScale}),page.makeRoom(0,$BOTTOM)," +
-            "page.show('$kind',${JSONObject.quote(text)},{block:0,offset:0},'$beside')"
-    }
+    /** 강의에서 문서가 있는 자리. `./글/강의.md`처럼 적은 것도 주소와 같은 꼴로 함 */
+    private val path = document.name.split('/').filter { it.isNotEmpty() && it != "." }
+
+    /** 문서가 있는 폴더. 비었거나 `/`로 끝남 */
+    private val folder = path.dropLast(1).joinToString("") { "$it/" }
+
+    // file은 그림의 이름을 풀 문서의 자리. PC판의 화면과 이름과 꼴이 같아 stage.js를 그대로 씀
+    override val url = "$ORIGIN/page.html?file=" + Uri.encode("file://$LECTURE" + Uri.encode(path.joinToString("/"), "/"))
+
+    override fun start(look: Settings) =
+        "page.look('${look.readTheme}','${look.bodyWidth}',${look.textScale}),page.makeRoom(0,$BOTTOM)," +
+            "page.show('$kind',${JSONObject.quote(text)},{block:0,offset:0})"
 
     override fun answer(request: WebResourceRequest): WebResourceResponse {
         val path = request.url.path.orEmpty()
@@ -158,16 +162,30 @@ private class TextPage(
         return WebResourceResponse("text/html", "utf-8", 200, "OK", headers, html.withScripts(listOf("lesson.js") + SCRIPTS))
     }
 
-    /** 문서가 보이는 그림. 강의에 든 것만 줌 */
+    /** 문서가 보이는 그림. PC판처럼 문서가 있는 폴더에 든 것만 줌 */
     private fun picture(name: String): WebResourceResponse? {
-        val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.').lowercase())
-        if (type?.startsWith("image/") != true) return null
+        val type = PICTURES[name.substringAfterLast('.').lowercase()]
+        if (type == null || !name.startsWith(folder)) return null
         return document.files.openOrNull(name)?.let { WebResourceResponse(type, null, 200, "OK", headers, it) }
     }
 
     private companion object {
         /** 강의에 든 그림의 자리 */
         const val LECTURE = "/lecture/"
+
+        /** PC판이 읽는 그림의 형식 */
+        val PICTURES =
+            mapOf(
+                "png" to "image/png",
+                "jpg" to "image/jpeg",
+                "jpeg" to "image/jpeg",
+                "gif" to "image/gif",
+                "svg" to "image/svg+xml",
+                "webp" to "image/webp",
+                "bmp" to "image/bmp",
+                "avif" to "image/avif",
+                "ico" to "image/x-icon",
+            )
 
         /** PC판과 문서 끝의 여백이 같아지는, 겹쳐 뜬 도구의 높이(CSS px) */
         const val BOTTOM = 32

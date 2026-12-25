@@ -18,6 +18,7 @@ import kr.hossam.lecturestudio.android.core.model.lesson.PEN_UNIT
 import kr.hossam.lecturestudio.android.core.model.lesson.PlaceFinder
 import kr.hossam.lecturestudio.android.core.model.lesson.StagedView
 import kr.hossam.lecturestudio.android.core.model.lesson.TimedScene
+import kr.hossam.lecturestudio.android.core.model.lesson.blockedIn
 import kr.hossam.lecturestudio.android.core.model.lesson.jobsOf
 import kr.hossam.lecturestudio.android.engine.api.DocumentEngine
 import kr.hossam.lecturestudio.android.engine.api.OpenDocument
@@ -42,6 +43,9 @@ internal interface Shown : AutoCloseable {
 
     /** 판서가 가리킨 것이 화면 밖에 있을 때 알리는 까닭 */
     val outside: String
+
+    /** [view]를 그리는 동안 문서가 부르다 막힌 인터넷 주소 */
+    fun blocked(view: LessonView): List<String> = emptyList()
 
     /** [view]에서 글과 그림을 찾는 곳. 보일 수 없는 곳이면 까닭을 던짐 */
     suspend fun finder(view: LessonView): PlaceFinder
@@ -143,10 +147,12 @@ internal suspend fun stage(
 ): Shown {
     val slides = document.kind == LessonKind.SLIDES
     val views = mutableMapOf<LessonView, Result<Drawn>>()
+    val blocked = mutableMapOf<LessonView, List<String>>()
     stage.open(document) { screen ->
         for ((n, job) in jobsOf(scenes).withIndex()) {
             if (slides && job.view.page == 0) continue
             val said = screen.look(job.toJson(slides))
+            blocked[job.view] = blockedIn(said)
             views[job.view] =
                 try {
                     val view = job.read(said)
@@ -158,7 +164,7 @@ internal suspend fun stage(
                 }
         }
     }
-    return Staged(views, document.video, slides)
+    return Staged(views, blocked, document.video, slides)
 }
 
 private class Drawn(
@@ -178,11 +184,14 @@ private suspend fun save(
 
 private class Staged(
     private val views: Map<LessonView, Result<Drawn>>,
+    private val blocked: Map<LessonView, List<String>>,
     private val video: LessonVideo,
     override val hasPages: Boolean,
 ) : Shown {
     override val outside =
         if (hasPages) OUT_OF_PAGE else "대상이 이 장면의 화면 밖에 있습니다. 장면의 show로 보이게 하세요"
+
+    override fun blocked(view: LessonView) = blocked.getValue(view)
 
     override suspend fun finder(view: LessonView): PlaceFinder = views.getValue(view).getOrThrow().view
 

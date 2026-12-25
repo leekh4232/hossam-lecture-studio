@@ -32,11 +32,11 @@ let settling = false; // 문서에 든 그림을 기다리는 중
 
 // ---------- 문서 ----------
 
-// 다 그렸으면 true, 열 수 없으면 까닭을 돌려줌. 그리다 실패하면 앱은 null을 받음. 강의이면 beside가 문서 옆의 주소
-function show(kind, text, at, beside) {
+// 다 그렸으면 true, 열 수 없으면 까닭을 돌려줌. 그리다 실패하면 앱은 null을 받음
+function show(kind, text, at) {
   const content = RENDERERS[kind](text);
   if (typeof content === 'string') return content;
-  content.querySelectorAll('img').forEach((img) => holdImage(img, beside));
+  const images = [...content.querySelectorAll('img')].map(window.hvLost ? readImage : holdImage);
   doc.replaceChildren(content);
   blocks = doc.querySelectorAll(`.jp-MarkdownCell .markdown-body > *, ${ink.CELL_BLOCKS}`);
   ink.swap();
@@ -47,7 +47,7 @@ function show(kind, text, at, beside) {
   native.headings(JSON.stringify(headings.map((h) => ({ title: h.textContent.trim(), depth: level(h) - top }))));
   place = at;
   relayout();
-  settle();
+  Promise.all(images).then(settle);
   return true;
 }
 
@@ -63,21 +63,29 @@ async function settle() {
 
 const level = (heading) => Number(heading.tagName[1]);
 
-// 문서에 든 그림과 강의에 든 그림만 보임. 나머지는 읽을 수 없으므로 대체 글로 바꿈
-function holdImage(img, beside) {
+// 문서에 든 그림만 보임. 나머지는 읽을 수 없으므로 대체 글로 바꿈
+function holdImage(img) {
   // 보일 때까지 미루면 settle이 끝나지 않고 PDF에서 빠짐
   img.removeAttribute('loading');
   const src = img.getAttribute('src') ?? '';
   if (/^data:/i.test(src)) return;
-  const url = beside && src && URL.canParse(src, beside) ? new URL(src, beside) : null;
-  if (url?.href.startsWith(`${location.origin}/lecture/`)) {
-    img.src = url.href;
-    return;
-  }
   const text = document.createElement('span');
   text.className = 'v-no-image';
   text.textContent = `그림: ${img.alt || src || '이름 없음'}`;
   img.replaceWith(text);
+}
+
+// 강의의 그림(fragment.js의 data-src)은 문서 옆에서 읽고(WebStage.kt), 읽지 못한 주소를 hvLost에 넣음
+async function readImage(img) {
+  img.removeAttribute('loading');
+  const { src } = img.dataset;
+  if (!src) return;
+  const file = new URLSearchParams(location.search).get('file');
+  if (!URL.canParse(src, file)) return;
+  const { href } = new URL(src, file);
+  const address = href.replace('file:///lecture/', `${location.origin}/lecture/`);
+  if (address !== href && (await fetch(address)).ok) img.src = address;
+  else window.hvLost.add(href);
 }
 
 // GitHub 방식의 id. 문서 안 링크(#제목)가 이 id로 감
