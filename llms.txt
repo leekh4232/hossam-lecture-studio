@@ -1,0 +1,17 @@
+# Hossam Lecture Studio
+
+> 교안을 강의 영상으로 만드는 앱입니다. AI가 대본, 음성, 판서 순서를 담은 강의 파일을 만들면, 앱이 그것을 재생하고 MP4 영상과 SRT 자막으로 만듭니다. 문서 보기, 펜 판서, 화면 녹화도 됩니다.
+
+- 상태: 0.1.0 준비 중(2026-12-25). 받을 수 있는 설치 파일은 아직 없음
+- PC판: Windows 11 이상(x64), macOS 13 이상(Apple 실리콘). Windows는 자동 빌드만 확인하고 실제로 돌려 보지 않음
+- Android판: Android 10 이상 태블릿(arm64-v8a). 강의 파일 기능은 개발 중
+- 앱에 없는 것: AI, 음성 합성, 대본 쓰기. 쓰는 사람의 AI가 앱 밖에서 함
+- 강의 파일에 쓰는 교안: PDF, Slidev(md, 빌드한 html), html, md, ipynb
+- 라이선스: AGPL-3.0-or-later, 무료
+
+## 문서
+
+- [강의 파일 형식](https://github.com/leekh4232/hossam-lecture-studio/blob/main/docs/LESSON.md): `lesson.json`의 필드와 검사, 영상 만들기 규칙
+- [PC판 기능](https://github.com/leekh4232/hossam-lecture-studio/blob/main/desktop/docs/FEATURES.md): 기능과 AI 연결(MCP) 도구
+- [Android판](https://github.com/leekh4232/hossam-lecture-studio/blob/main/android/README.md): 되는 일과 확인하지 못한 것
+- [소스 코드](https://github.com/leekh4232/hossam-lecture-studio)
