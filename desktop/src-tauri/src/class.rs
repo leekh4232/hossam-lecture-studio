@@ -32,7 +32,7 @@ const FOLDER: &str = "Hossam Lecture Studio";
 const PARTS: &str = "recording";
 const SOUND: &str = "sound.pcm";
 const NOTES: &str = "notes.jsonl";
-/// What names the folder of a class not yet made into its lecture, in the app's data folder.
+/// The folders of the classes not yet made into their lectures, in the app's data folder.
 const LEFT: &str = "class.json";
 /// The folder of a deck's files in the lecture's.
 const DECK: &str = "deck";
@@ -218,6 +218,7 @@ impl Drop for Ear {
 }
 
 struct Class {
+    folder: PathBuf,
     notes: File,
     tape: Arc<Mutex<Tape>>,
     microphone: Microphone,
@@ -236,6 +237,13 @@ pub struct Classes(Mutex<Option<Class>>);
 pub fn on(app: &AppHandle) -> bool {
     app.try_state::<Classes>()
         .is_some_and(|classes| classes.0.lock().unwrap().is_some())
+}
+
+/// Whether the class going on is the one in `folder`.
+fn is_going(app: &AppHandle, folder: &Path) -> bool {
+    let class = app.state::<Classes>();
+    let class = class.0.lock().unwrap();
+    class.as_ref().is_some_and(|class| class.folder == folder)
 }
 
 fn listen(microphone: &Microphone, tape: &Arc<Mutex<Tape>>) -> Result<Ear, String> {
@@ -412,10 +420,7 @@ fn calls_files(deck: &Path) -> Result<bool, String> {
     let page = std::fs::read(deck).map_err(unread)?;
     let page = String::from_utf8_lossy(&page);
     // asked of the system rather than compared: macOS writes a Korean name in more ways than one
-    let is_beside = |word: &str| {
-        let address = word.split(['?', '#']).next().unwrap_or_default();
-        let address = percent_encoding::percent_decode_str(address).decode_utf8_lossy();
-        let path = Path::new(address.trim_start_matches("./").trim_start_matches('/'));
+    let is_there = |path: &Path| {
         let copied = path.components().all(
             |part| matches!(part, Component::Normal(name) if !is_left_out(&name.to_string_lossy())),
         );
@@ -425,6 +430,20 @@ fn calls_files(deck: &Path) -> Result<bool, String> {
             && file
                 .symlink_metadata()
                 .is_ok_and(|meta| meta.is_file() && !is_hidden(&meta))
+    };
+    let is_beside = |word: &str| {
+        let address = word.split(['?', '#']).next().unwrap_or_default();
+        let address = percent_encoding::percent_decode_str(address).decode_utf8_lossy();
+        // built for a folder of a web server, its files have that folder's name in front (html.rs `asked`)
+        let base = address.starts_with('/') && !address.starts_with("//");
+        let mut path = address.trim_start_matches("./").trim_start_matches('/');
+        while !is_there(Path::new(path)) {
+            match path.split_once('/') {
+                Some((_, rest)) if base => path = rest,
+                _ => return false,
+            }
+        }
+        true
     };
     // whatever may be an address, in quotes or in the code around: a name may have brackets itself
     let words: HashSet<&str> = ["\"'`\\", "\"'`\\()<>[]{}=,;"]
@@ -516,12 +535,12 @@ pub fn class_go(
         },
     )));
     let ear = listen(&microphone, &tape)?;
-    let left = serde_json::to_vec(&folder).map_err(|e| e.to_string())?;
-    std::fs::write(store.root().join(LEFT), left).map_err(why)?;
+    change_left(store.root(), |left| left.push(folder.clone())).map_err(why)?;
     let over = Arc::new(AtomicBool::new(false));
     tape.lock().unwrap().go(Instant::now());
-    watch(app.clone(), folder, tape.clone(), over.clone());
+    watch(app.clone(), folder.clone(), tape.clone(), over.clone());
     *app.state::<Classes>().0.lock().unwrap() = Some(Class {
+        folder,
         notes,
         tape,
         microphone,
@@ -634,7 +653,7 @@ fn listen_again(classes: &Classes) -> Result<(), String> {
     Ok(())
 }
 
-/// Ends the class's sound and its notes; `class_left` has them then.
+/// Ends the class's sound and its notes, which `class_kept` has.
 #[tauri::command(async)]
 pub fn class_stop(app: AppHandle) {
     stop(&app);
@@ -669,30 +688,69 @@ pub fn class_level(classes: State<Classes>) -> f32 {
 
 // ---------- the lecture made of it ----------
 
-/// A class not yet made into its lecture: its folder, notes and milliseconds of sound.
+/// What was kept of a class: its notes, and the milliseconds of its sound.
 #[derive(Serialize)]
-pub struct Left {
-    folder: PathBuf,
+pub struct Kept {
     notes: String,
     ms: u64,
 }
 
-fn left_in(root: &Path) -> Option<PathBuf> {
-    serde_json::from_slice(&std::fs::read(root.join(LEFT)).ok()?).ok()
+fn left_in(root: &Path) -> io::Result<Vec<PathBuf>> {
+    match std::fs::read(root.join(LEFT)) {
+        // before there could be more than one, it had one alone
+        Ok(left) => Ok(serde_json::from_slice(&left)
+            .or_else(|_| serde_json::from_slice(&left).map(|one| vec![one]))?),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
+    }
 }
 
-/// The class ended and not yet made into its lecture, also one of an app cut off; none while one goes on.
+/// Changes which classes are left: one may start while another is made into its lecture.
+fn change_left(root: &Path, change: impl FnOnce(&mut Vec<PathBuf>)) -> io::Result<()> {
+    static CHANGING: Mutex<()> = Mutex::new(());
+    let _changing = CHANGING.lock().unwrap();
+    let mut left = left_in(root)?;
+    change(&mut left);
+    replace(&root.join(LEFT), |out| {
+        Ok(serde_json::to_writer(out, &left)?)
+    })
+}
+
+/// Lets go of the class in `folder`.
+fn forget(root: &Path, folder: &Path) {
+    let _ = change_left(root, |left| left.retain(|one| one != folder));
+}
+
+/// The folders of the classes ended and not yet made into their lectures, also those of an app cut off.
 #[tauri::command(async)]
-pub fn class_left(app: AppHandle, store: State<Store>) -> Result<Option<Left>, String> {
-    let Some(folder) = left_in(store.root()).filter(|_| !on(&app)) else {
-        return Ok(None);
-    };
-    let parts = folder.join(PARTS);
-    // moved or thrown away by the user since
-    if !parts.is_dir() {
-        let _ = std::fs::remove_file(store.root().join(LEFT));
-        return Ok(None);
+pub fn class_left(app: AppHandle, store: State<Store>) -> Result<Vec<PathBuf>, String> {
+    let mut left = left_in(store.root())
+        .map_err(|e| format!("끝내지 못한 수업의 목록을 읽지 못했습니다: {e}"))?;
+    left.retain(|folder| {
+        let is_there = folder.join(PARTS).is_dir();
+        // moved or thrown away by the user since, and not on a disk that is away
+        if !is_there && folder.parent().is_some_and(Path::is_dir) {
+            forget(store.root(), folder);
+        }
+        is_there && !is_going(&app, folder)
+    });
+    Ok(left)
+}
+
+/// Whether the class in `folder` is one of those left.
+fn check_left(app: &AppHandle, root: &Path, folder: &PathBuf) -> Result<(), String> {
+    let left = left_in(root).map_err(|e| e.to_string())?;
+    if !left.contains(folder) || is_going(app, folder) {
+        return Err("not a class left".into());
     }
+    Ok(())
+}
+
+/// What was kept of the class left in `folder`.
+#[tauri::command(async)]
+pub fn class_kept(folder: PathBuf, app: AppHandle, store: State<Store>) -> Result<Kept, String> {
+    check_left(&app, store.root(), &folder)?;
+    let parts = folder.join(PARTS);
     let why = |e: io::Error| {
         format!(
             "저장하던 수업을 읽지 못했습니다: {e}\n\n{}",
@@ -701,11 +759,10 @@ pub fn class_left(app: AppHandle, store: State<Store>) -> Result<Option<Left>, S
     };
     let notes = std::fs::read(parts.join(NOTES)).map_err(why)?;
     let sound = std::fs::metadata(parts.join(SOUND)).map_err(why)?;
-    Ok(Some(Left {
+    Ok(Kept {
         notes: String::from_utf8_lossy(&notes).into_owned(),
         ms: sound.len() / BYTES / FRAMES as u64,
-        folder,
-    }))
+    })
 }
 
 /// A scene's voice: where it goes in the lecture, and the milliseconds of the sound it is.
@@ -716,23 +773,22 @@ pub struct Cut {
     to: u64,
 }
 
-/// Makes the class left into its lecture: the voices cut from its sound, and
+/// Makes the class left in `folder` into its lecture: the voices cut from its sound, and
 /// `lesson` as its lesson.json, written last. What it was made of goes only then.
 #[tauri::command(async)]
 pub fn class_finish(
+    folder: PathBuf,
     lesson: String,
     cuts: Vec<Cut>,
     app: AppHandle,
     store: State<Store>,
     picked: State<Picked>,
 ) -> Result<PathBuf, String> {
-    let folder = left_in(store.root())
-        .filter(|_| !on(&app))
-        .ok_or("no class left")?;
+    check_left(&app, store.root(), &folder)?;
     let _awake = Awake::keep(&app);
     let made = finish(&folder, &lesson, &cuts)
         .map_err(|e| format!("강의로 마무리하지 못했습니다: {e}\n\n{}", folder.display()))?;
-    let _ = std::fs::remove_file(store.root().join(LEFT));
+    forget(store.root(), &folder);
     let _ = remove(&folder.join(PARTS));
     let made = crate::files::real(&made);
     picked.allow(&made);
@@ -765,10 +821,10 @@ fn finish(folder: &Path, lesson: &str, cuts: &[Cut]) -> io::Result<PathBuf> {
 pub fn class_drop(folder: PathBuf, app: AppHandle, store: State<Store>) -> Result<(), String> {
     let parts = folder.join(PARTS);
     let empty = std::fs::metadata(parts.join(SOUND)).map_or(true, |sound| sound.len() == 0);
-    if on(&app) || !parts.is_dir() || !empty || folder.join(LESSON).exists() {
+    if is_going(&app, &folder) || !parts.is_dir() || !empty || folder.join(LESSON).exists() {
         return Err("not a class that did not start".into());
     }
-    let _ = std::fs::remove_file(store.root().join(LEFT));
+    forget(store.root(), &folder);
     remove(&folder).map_err(|e| e.to_string())
 }
 
@@ -938,6 +994,21 @@ mod tests {
     }
 
     #[test]
+    fn keeps_every_class_left() {
+        let root = empty("left");
+        let [a, b] = ["수업", "수업 (2)"].map(PathBuf::from);
+        for folder in [&a, &b] {
+            change_left(&root, |left| left.push(folder.clone())).unwrap();
+        }
+        assert_eq!(left_in(&root).unwrap(), [a.clone(), b.clone()]);
+        forget(&root, &a);
+        assert_eq!(left_in(&root).unwrap(), [b]);
+        std::fs::write(root.join(LEFT), "\"수업\"").unwrap();
+        assert_eq!(left_in(&root).unwrap(), [a]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn tells_a_deck_of_one_file() {
         let folder = empty("one");
         std::fs::create_dir(folder.join("assets")).unwrap();
@@ -957,6 +1028,9 @@ mod tests {
             ("<a href=\"https://a.b/pic.png\">pic</a>", false),
             ("<script src=\"./assets/a%20b.js?v=1\"></script>", true),
             ("<script>f({src:\"/pic.png\"})</script>", true),
+            ("<script src=\"/lectures/statistics/assets/a%20b.js\"></script>", true),
+            ("<script src=\"/lectures/index.html\"></script>", false),
+            ("<img src=\"//a.b/pic.png\">", false),
             ("<style>a{background:url(pic.png)}</style>", true),
             ("<img src='./a%20(1).png'>", true),
             // a hidden file is never copied, so naming it calls for nothing
