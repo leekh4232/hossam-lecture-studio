@@ -1,6 +1,5 @@
 package kr.hossam.lecturestudio.android.feature.document.lesson
 
-import android.content.Intent
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -130,7 +130,10 @@ fun DraftScreen(
                     },
                     onFindAgain = host.onPickFile,
                 )
-            DraftLoad.NeedsFolder -> FolderPane(viewModel.uri, R.string.draft_folder_note, floats, viewModel::pickFolder)
+            DraftLoad.NeedsFolder ->
+                FolderPane(viewModel.uri, R.string.draft_folder_note, floats, viewModel::pickFolder) {
+                    item { LookOnly(viewModel) }
+                }
             is DraftLoad.Refused -> Telling(R.string.draft_refused, load.why, emptyList(), floats)
             is DraftLoad.Unread -> Telling(R.string.draft_unread, stringResource(R.string.draft_unread_note), load.faults, floats)
             is DraftLoad.Ready -> DraftContent(viewModel, load, host, floats)
@@ -170,7 +173,7 @@ private fun MoreMenu(
     }
 }
 
-/** 넓으면 목록과 화면, 문장을 나란히 두고, 좁으면 화면 아래에 문장을 둠. 낮은 화면에서는 위의 것도 문장과 함께 밀림 */
+/** 넓으면 목록과 화면, 문장을 나란히 두고, 좁으면 화면 아래에 문장을 둠. 폰처럼 작은 화면에서는 위의 것도 문장과 함께 밀림 */
 @Composable
 private fun DraftContent(
     viewModel: DraftViewModel,
@@ -180,27 +183,37 @@ private fun DraftContent(
 ) {
     val back = MaterialTheme.colorScheme.surface
     BehindStatusBar(floats, setOf(back.isLight), sideOpen = false)
-    BoxWithConstraints(Modifier.fillMaxSize().background(back).clearOf(floats).padding(bottom = bottomInset())) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(back)
+            .clearOf(floats)
+            .padding(bottom = bottomInset()),
+    ) {
         val isWide = maxWidth >= WIDE
-        val isLow = maxHeight < LOW
-        val high = maxHeight
+        val isSmall = maxHeight < LOW || maxWidth < NARROW
+        val ratio =
+            ready.opened.lesson
+                ?.video
+                ?.run { width.toFloat() / height } ?: 1f
+        val high = minOf(maxWidth / ratio, maxHeight * PICTURE_PART)
         val head = @Composable { DraftHead(viewModel, ready, host) }
         Column {
-            if (!isLow) {
+            if (!isSmall) {
                 head()
                 HorizontalDivider()
             }
             val list = @Composable { width: Modifier -> SceneList(viewModel, ready, width.fillMaxHeight()) }
             val picture = @Composable { room: Modifier -> Picture(viewModel, ready, room) }
-            val sentences = @Composable { room: Modifier -> Sentences(viewModel, ready, room, head.takeIf { isLow }) }
+            val sentences = @Composable { room: Modifier -> Sentences(viewModel, ready, room, head.takeIf { isSmall }) }
             when {
                 ready.draft.scenes.isEmpty() -> {
-                    if (isLow) head()
+                    if (isSmall) head()
                     Empty(Modifier.weight(1f))
                 }
                 isWide ->
                     Row(Modifier.weight(1f)) {
-                        if (!isLow) {
+                        if (!isSmall) {
                             list(Modifier.width(LIST_WIDTH))
                             VerticalDivider()
                         }
@@ -212,7 +225,7 @@ private fun DraftContent(
                         sentences(Modifier.width(SENTENCES_WIDTH).fillMaxHeight())
                     }
                 else -> {
-                    picture(Modifier.fillMaxWidth().heightIn(max = high * PICTURE_PART))
+                    picture(Modifier.fillMaxWidth().height(high))
                     SceneKeys(viewModel, ready)
                     HorizontalDivider()
                     sentences(Modifier.weight(1f).fillMaxWidth())
@@ -245,7 +258,7 @@ private fun DraftHead(
         }
         Keys(viewModel, viewModel.editor, ready) { MoreMenu(viewModel, host) }
     }
-    if (viewModel.editor == null && !viewModel.inPlace) LookOnly(viewModel.accessSettings, viewModel.isOld)
+    if (viewModel.editor == null && !viewModel.inPlace) LookOnly(viewModel)
     if (viewModel.outside) {
         Told {
             Text(stringResource(R.string.draft_outside), Modifier.weight(1f), fontSize = 13.sp)
@@ -322,20 +335,19 @@ private fun Keys(
 
 /** 고치지도 승인하지도 못하는 까닭 */
 @Composable
-private fun LookOnly(
-    settings: Intent?,
-    isOld: Boolean,
-) = Told {
-    val context = LocalContext.current
-    val why =
-        when {
-            isOld -> R.string.draft_look_only_old
-            settings != null -> R.string.draft_look_only
-            else -> R.string.draft_look_only_here
-        }
-    Text(stringResource(why), Modifier.weight(1f), fontSize = 13.sp)
-    if (settings != null) TextButton({ context.startActivity(settings) }) { Text(stringResource(R.string.draft_access)) }
-}
+private fun LookOnly(viewModel: DraftViewModel) =
+    Told {
+        val context = LocalContext.current
+        val settings = viewModel.accessSettings
+        val why =
+            when {
+                viewModel.isOld -> R.string.draft_look_only_old
+                settings != null -> R.string.draft_look_only
+                else -> R.string.draft_look_only_here
+            }
+        Text(stringResource(why), Modifier.weight(1f), fontSize = 13.sp)
+        if (settings != null) TextButton({ context.startActivity(settings) }) { Text(stringResource(R.string.draft_access)) }
+    }
 
 @Composable
 private fun Standing(
@@ -554,9 +566,10 @@ private val WHEN = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, For
 /** 손가락으로 누르는 자리의 높이 */
 internal val TOUCH = 48.dp
 private val WIDE = 840.dp
+private val NARROW = 600.dp
 private val LOW = 480.dp
 private val LIST_WIDTH = 220.dp
-private val SENTENCES_WIDTH = 400.dp
+private val SENTENCES_WIDTH = 420.dp
 
-/** 세로 화면에서 그림이 쓰는 높이 */
+/** 세로 화면에서 그림이 쓰는 가장 큰 높이 */
 private const val PICTURE_PART = 0.4f

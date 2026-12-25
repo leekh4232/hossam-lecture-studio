@@ -364,12 +364,14 @@ internal fun FolderPane(
     @StringRes note: Int,
     floats: Floats,
     onPick: (Uri) -> Unit,
+    more: LazyListScope.() -> Unit = {},
 ) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) onPick(it) }
     PlainPane(floats) {
         item { PaneTitle(stringResource(R.string.lesson_folder)) }
         item { Note(stringResource(note)) }
         item { Button(onClick = { picker.launch(file) }) { Text(stringResource(R.string.lesson_folder_pick)) } }
+        more()
     }
 }
 

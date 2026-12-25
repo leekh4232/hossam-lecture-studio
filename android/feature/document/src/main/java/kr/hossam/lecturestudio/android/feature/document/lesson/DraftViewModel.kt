@@ -330,9 +330,9 @@ class DraftViewModel(
 
     /** 화면이 보이는 동안 다른 프로그램이 초안이나 문서를 고치는지 지켜봄 */
     internal suspend fun watch() {
+        // 그 사이에 파일 접근을 허락했으면 실제 파일로 다시 엶
+        if (!inPlace) withContext(Dispatchers.IO) { files.direct(uri) }?.let { return leave(it.toString()) }
         while (true) {
-            // 그 사이에 파일 접근을 허락했을 수 있음
-            if (!inPlace && idle && withContext(Dispatchers.IO) { approvals.has(uri) }) check()
             delay(LOOK_MS)
             // 화면이 가려져도 읽던 것은 마저 읽음
             scope.launch { look() }.join()

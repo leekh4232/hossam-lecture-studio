@@ -1,6 +1,7 @@
 package kr.hossam.lecturestudio.android.feature.document.lesson
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -89,7 +90,12 @@ private fun SentenceCard(
     editor: DraftViewModel.Editor?,
     sentence: DraftSentence,
     n: Int,
-) = Surface(onClick = { viewModel.replay(n) }, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+) = Surface(
+    onClick = { viewModel.replay(n) },
+    Modifier.fillMaxWidth(),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+) {
     val scene = viewModel.scene
     val idle = viewModel.idle
     Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp), Arrangement.spacedBy(6.dp)) {
@@ -103,14 +109,14 @@ private fun SentenceCard(
         }
         if (sentence.unsure != null) {
             FlowRow(
-                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 12.dp),
+                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 12.dp),
                 Arrangement.SpaceBetween,
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     stringResource(R.string.draft_sentence_unsure, sentence.unsure.orEmpty()),
                     Modifier.padding(vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
                     fontSize = 14.sp,
                 )
                 if (editor != null) {
