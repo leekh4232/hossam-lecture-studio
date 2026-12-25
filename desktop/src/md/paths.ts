@@ -5,6 +5,9 @@ import { mac } from '../platform/os.ts';
 /** The \\?\ of a Windows path as the app keeps it (files.rs real): \\?\C:\… and \\?\UNC\server\…. */
 const VERBATIM = /^\\\\\?\\(UNC\\)?/i;
 
+/** A path without the \\?\ of Windows, as the user knows it. */
+export const plainPath = (path: string) => (mac ? path : path.replace(VERBATIM, (_, unc) => (unc ? '\\\\' : '')));
+
 /**
  * The file URL of a path, as the viewer takes a document's place: file:///C:/…
  * on Windows, file://server/share/… for a shared folder. The \\?\ of the
@@ -12,7 +15,7 @@ const VERBATIM = /^\\\\\?\\(UNC\\)?/i;
  * for one with a server's name, which makes file://///%3F/C:/… no URL.
  */
 export function fileUrl(path: string): string {
-  const plain = (mac ? path : path.replace(VERBATIM, (_, unc) => (unc ? '\\\\' : ''))).replace(/\\/g, '/');
+  const plain = plainPath(path).replace(/\\/g, '/');
   const head = mac ? 'file://' : plain.startsWith('//') ? 'file:' : 'file:///';
   return head + plain.split('/').map((part) => (/^[A-Za-z]:$/.test(part) ? part : encodeURIComponent(part))).join('/');
 }

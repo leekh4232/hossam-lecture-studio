@@ -6,13 +6,13 @@ import { invoke } from '@tauri-apps/api/core';
 import type { Rect } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
 import { find, type Place, type Places, type Target } from '../ink/steps.ts';
 import { viewOf, type Scene, type Timed, type Video } from './lesson.ts';
-import type { Shown, Sheet } from './load.ts';
+import type { Lost, Shown, Sheet } from './load.ts';
 
 type Told = { around: string; rects: Rect[] }[];
 /** What stage.js says of a view: where the document is in the window, its own pixel in the window's, and the places sought. */
 type Drawn = { error?: undefined; box: Rect; unit: number; shown: Told | null; places: Told[] };
-/** With the web addresses the page was kept from. */
-type Said = ({ error: string } | Drawn) & { blocked?: string[] };
+/** With the web addresses the page was kept from, and the pictures it could not read. */
+type Said = ({ error: string } | Drawn) & { blocked?: string[]; lost?: Lost[] };
 type View = { said: Said; picture: Blob; sought: string[] };
 
 /** What a target is looked for by: its text, or the pictures; null for a part of the page. */
@@ -81,6 +81,10 @@ export class Staged implements Shown {
 
   blocked(scene: Scene): string[] {
     return this.views.get(viewOf(scene))!.said.blocked ?? [];
+  }
+
+  lost(scene: Scene): Lost[] {
+    return this.views.get(viewOf(scene))!.said.lost ?? [];
   }
 
   size(scene: Scene): [number, number] {

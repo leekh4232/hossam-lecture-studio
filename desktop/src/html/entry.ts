@@ -23,6 +23,8 @@ import { takeDrops } from '../platform/drop.ts';
 import { exportButton, exportPdf } from '../platform/export.ts';
 import { windowsKey } from '../platform/os.ts';
 import { shell } from '../platform/shell.ts';
+import { plainPath } from '../md/paths.ts';
+import { runsWith } from '../slidev/leave.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 const stage = $('stage');
@@ -220,6 +222,7 @@ function readPage(): Promise<Extract<Said, { kind: 'read' }>> {
 }
 /** Asks the page and gives what it says with the same id. */
 function askPage<K extends 'read' | 'sought'>(message: { hv: string; [key: string]: unknown }): Promise<Extract<Said, { kind: K }>> {
+  if (!$('asks').hidden) return Promise.reject(new Error('사용자가 앱에서 이 덱의 코드 실행을 허락해야 슬라이드가 열립니다. AI 연결로는 허락할 수 없습니다'));
   const id = ++askId;
   return new Promise((resolve, reject) => {
     asked.set(id, (said) => resolve(said as Extract<Said, { kind: K }>));
@@ -315,20 +318,33 @@ serveMenu(ink, zoom, bar, {
 
 /**
  * The address of the deck's slides: a Slidev server of its own, started once
- * this computer has what runs it, which the app installs with leave (DESIGN
- * 「Slidev 실행 환경」). The server ends as this page goes.
+ * the user let the decks of its folder run and this computer has what runs
+ * it, which the app installs with leave (DESIGN 「Slidev 실행 환경」). The
+ * server ends as this page goes.
  */
 async function slidesOf(file: string): Promise<string> {
   const id = crypto.randomUUID();
   addEventListener('pagehide', () => void invoke('slidev_stop', { id }));
-  const found = await invoke<{ node: string | null; cli: string | null; install_to: string }>('slidev_find', { path: file });
+  const found = await invoke<{ node: string | null; cli: string | null; install_to: string; folder: string; allowed: boolean }>('slidev_find', { path: file });
+  if (!found.allowed) await letRun(found.folder);
   if (!found.node || !found.cli) await install(found.install_to, !found.node);
   waiting('Slidev를 띄우는 중입니다…');
   try {
-    return await invoke<string>('slidev_start', { path: file, id });
+    return await invoke<string>('slidev_start', { path: file, id, allowed: !found.allowed });
   } finally {
     waiting(null);
   }
+}
+
+/** Waits for the user to let the decks of `folder` run their code: only by the button, not for the AI. */
+async function letRun(folder: string): Promise<void> {
+  // the tab has its document while it waits, and 「md로 보기」 and 「닫기」 work
+  shell.report(window, { name, failed: false, dirty: false });
+  const asks = $('asks');
+  asks.querySelector('p')!.textContent = `이 문서를 슬라이드로 보면 ${runsWith('덱에')}\n\n폴더: ${plainPath(folder)}\n허락은 이 폴더의 덱에만 적용하고 앱을 다시 켜도 기억합니다. 하위 폴더에는 적용하지 않습니다. 환경 설정 「창과 탭」에서 지울 수 있습니다.`;
+  asks.hidden = false;
+  await new Promise((resolve) => asks.querySelector('button')!.addEventListener('click', resolve, { once: true }));
+  asks.hidden = true;
 }
 
 function waiting(text: string | null): void {

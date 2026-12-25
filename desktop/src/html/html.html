@@ -11,8 +11,12 @@
   .hv-ink { will-change: transform; }
   #toast { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 60; padding: 8px 14px; border-radius: 8px;
     background: rgba(29, 29, 31, .9); color: #fff; font: 13px system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
-  #failed, #wait { position: fixed; inset: var(--hv-bar-h, 52px) 0 0 0; padding: 40px; white-space: pre-wrap; background: #fff;
+  #failed, #asks, #wait { position: fixed; inset: var(--hv-bar-h, 52px) 0 0 0; padding: 40px; white-space: pre-wrap; background: #fff;
     font: 14px/1.6 system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1d1d1f; }
+  #asks { white-space: normal; overflow: auto; }
+  #asks h1 { margin: 0 0 8px; font-size: 18px; }
+  #asks p { max-width: 720px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #asks button { height: 32px; padding: 0 14px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; font: inherit; }
   [hidden] { display: none !important; }
 </style>
 <script type="module" src="html.js"></script>
@@ -21,6 +25,7 @@
 <div id="stage"><iframe id="doc" title="문서" sandbox="allow-scripts allow-same-origin allow-forms allow-modals"></iframe></div>
 <div id="toast" hidden></div>
 <div id="wait" role="status" hidden></div>
+<div id="asks" hidden><h1>덱에 든 코드를 실행할까요?</h1><p></p><button type="button">허락하고 보기</button></div>
 <div id="failed" hidden></div>
 </body>
 </html>

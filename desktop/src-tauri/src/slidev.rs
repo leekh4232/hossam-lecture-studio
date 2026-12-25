@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -46,6 +47,9 @@ pub struct Found {
     cli: Option<PathBuf>,
     /// Where the app puts what it installs, for the question before it does.
     install_to: PathBuf,
+    /// The deck's folder, and whether the user let the decks of it run.
+    folder: PathBuf,
+    allowed: bool,
 }
 
 /// The PATH of a program run from Finder lacks what a login shell adds
@@ -149,16 +153,14 @@ fn cli_ok(dir: &Path) -> bool {
 }
 
 /// The `@slidev/cli` for the deck in `folder`, in Open with Slidev's order:
-/// a project's own above the deck, the one found last time, the global one
-/// of npm, the one of `slidev` in the search path, the app's own.
+/// a project's own above the deck, the global one of npm, the one of `slidev`
+/// in the search path, the app's own. Which one it was is not kept: one that
+/// came with a deck would run for the others too.
 fn find_cli(folder: &Path, node: Option<&Path>, store: &Store) -> Option<PathBuf> {
     let local = folder
         .ancestors()
         .map(|dir| dir.join("node_modules").join("@slidev").join("cli"))
         .find(|dir| cli_ok(dir));
-    let kept = store
-        .app("slidevCli")
-        .and_then(|value| value.as_str().map(PathBuf::from));
     let global = || {
         let npm = npm_of(node?)?;
         let root = output(
@@ -198,7 +200,6 @@ fn find_cli(folder: &Path, node: Option<&Path>, store: &Store) -> Option<PathBuf
         .join("@slidev")
         .join("cli");
     local
-        .or_else(|| kept.filter(|dir| cli_ok(dir)))
         .or_else(|| global().filter(|dir| cli_ok(dir)))
         .or_else(from_path)
         .or_else(|| cli_ok(&own).then_some(own))
@@ -223,7 +224,37 @@ fn find(store: &Store, folder: &Path) -> Found {
         node,
         cli,
         install_to: store.root().to_path_buf(),
+        folder: folder.to_path_buf(),
+        allowed: lets(store, folder),
     }
+}
+
+/// The folders whose decks the user let run in a tab, kept between runs and
+/// shown in 환경 설정 (src/platform/options.ts).
+const FOLDERS: &str = "slidevFolders";
+/// The error of a deck whose code the user has not let run (src/slidev/leave.ts).
+pub const ASKS: &str = "asks:run";
+
+/// Whether the user let the decks of `folder` itself run, not of one above it.
+fn lets(store: &Store, folder: &Path) -> bool {
+    kept_folders(store).contains(&folder.to_string_lossy().into())
+}
+
+fn kept_folders(store: &Store) -> Vec<Value> {
+    match store.app(FOLDERS) {
+        Some(Value::Array(folders)) => folders,
+        _ => Vec::new(),
+    }
+}
+
+/// Keeps the user's leave for the decks of `folder`.
+fn let_run(store: &Store, folder: &Path) -> Result<(), String> {
+    if lets(store, folder) {
+        return Ok(());
+    }
+    let mut folders = kept_folders(store);
+    folders.push(folder.to_string_lossy().into());
+    store.put_app(FOLDERS, folders.into())
 }
 
 /// What runs the deck at `path`, one the user picked; what is missing the app may install (slidev_install).
@@ -231,8 +262,9 @@ fn find(store: &Store, folder: &Path) -> Found {
 pub async fn slidev_find(app: AppHandle, path: PathBuf) -> Result<Found, String> {
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<Picked>().check(&app.state::<Store>(), &path)?;
-        let folder = path.parent().ok_or("no folder")?.to_path_buf();
-        Ok(find(&app.state::<Store>(), &folder))
+        let file = path.canonicalize().map_err(|e| e.to_string())?;
+        let folder = file.parent().ok_or("no folder")?;
+        Ok(find(&app.state::<Store>(), folder))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -288,16 +320,34 @@ fn tail(lines: &Mutex<Vec<String>>) -> String {
 /// Starts a Slidev server `id` for the deck at `path`, one the user picked,
 /// and waits for it to answer, giving the address the tab shows. What is
 /// missing to run it is an error that starts with `missing:`. The tab may
-/// stop it by its id while it starts.
+/// stop it by its id while it starts. The deck's code runs with it, so only
+/// in a folder the user let, now with `allowed` or before.
 #[tauri::command]
-pub async fn slidev_start(app: AppHandle, path: PathBuf, id: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || start(&app, &path, id, false))
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn slidev_start(
+    app: AppHandle,
+    path: PathBuf,
+    id: String,
+    allowed: bool,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = app.state::<Store>();
+        app.state::<Picked>().check(&store, &path)?;
+        let file = path.canonicalize().map_err(|e| e.to_string())?;
+        let folder = file.parent().ok_or("no folder")?;
+        if allowed {
+            let_run(&store, folder)?;
+        }
+        if !lets(&store, folder) {
+            return Err(ASKS.into());
+        }
+        start(&app, &path, id, false)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The server of a tab's deck, or of a `lecture`'s (lesson/stage.rs), whose
-/// pages are kept from the web and whose own Slidev no other deck is run with.
+/// pages are kept from the web. The caller has the user's leave to run it.
 pub fn start(app: &AppHandle, path: &Path, id: String, lecture: bool) -> Result<String, String> {
     let store = app.state::<Store>();
     app.state::<Picked>().check(&store, path)?;
@@ -307,9 +357,6 @@ pub fn start(app: &AppHandle, path: &Path, id: String, lecture: bool) -> Result<
     let (Some(node), Some(cli)) = (found.node, found.cli) else {
         return Err("missing: Node.js 또는 Slidev".into());
     };
-    if !lecture && !cli.starts_with(store.root()) {
-        let _ = store.put_app("slidevCli", cli.display().to_string().into());
-    }
     // a tab starting its deck again lets go of the server it had
     stop(app, &id);
     let port = free_port().ok_or("빈 포트를 찾지 못했습니다")?;
@@ -653,7 +700,34 @@ fn install_node(app: &AppHandle, data: &Path, work: &Path) -> Result<PathBuf, St
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::left_of;
+    use super::{find_cli, left_of, let_run, lets};
+    use crate::store::Store;
+
+    #[test]
+    fn keeps_a_leave_for_its_folder_and_no_slidev_of_a_deck() {
+        let top = std::env::temp_dir().join(format!("hv-leave-{}", std::process::id()));
+        let store = || Store::new(top.join("data").join("store"));
+        let (one, other) = (top.join("one"), top.join("other"));
+        let_run(&store(), &one).unwrap();
+        let_run(&store(), &one).unwrap();
+        // by the file, as after the app starts again
+        let kept = store();
+        assert!(lets(&kept, &one));
+        assert!(!lets(&kept, &top) && !lets(&kept, &one.join("below")) && !lets(&kept, &other));
+        assert_eq!(super::kept_folders(&kept).len(), 1);
+
+        let cli = one.join("node_modules").join("@slidev").join("cli");
+        for file in ["bin/slidev.mjs", "dist/index.mjs"] {
+            std::fs::create_dir_all(cli.join(file).parent().unwrap()).unwrap();
+            std::fs::write(cli.join(file), "").unwrap();
+        }
+        // as an app before this kept it
+        let shown = cli.to_string_lossy().into_owned();
+        kept.put_app("slidevCli", shown.into()).unwrap();
+        assert_eq!(find_cli(&one, None, &kept).as_ref(), Some(&cli));
+        assert_ne!(find_cli(&other, None, &kept).as_ref(), Some(&cli));
+        std::fs::remove_dir_all(top).unwrap();
+    }
 
     #[test]
     fn takes_only_its_own_servers_whose_app_is_gone() {

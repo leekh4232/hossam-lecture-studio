@@ -74,12 +74,36 @@
   };
 
   const shows = (el) => el.checkVisibility?.() ?? true;
+  /** Whether the md viewer could not read the picture `img` (src/md/lesson.ts), or never will, as it is no file. */
+  const isLost = (img) => {
+    if (!window.hvLost || !img.dataset.src || img.getAttribute('src')) return false;
+    try {
+      const url = new URL(img.dataset.src, new URLSearchParams(location.search).get('file'));
+      return url.protocol !== 'file:' || window.hvLost.has(url.href);
+    } catch {
+      return true;
+    }
+  };
+  /** The name of a picture as written, without the %s the viewer puts in it. */
+  const nameOf = ({ dataset: { src } }) => {
+    try {
+      return decodeURIComponent(src);
+    } catch {
+      return src;
+    }
+  };
+  /** The pictures that could not be read, by the names the document gives them, and whether each shows now. */
+  const lostNow = () =>
+    [...document.images].filter(isLost).map((img) => {
+      const { top, bottom, left, right } = img.getBoundingClientRect();
+      return { name: nameOf(img), seen: shows(img) && bottom >= 0 && top <= innerHeight && right >= 0 && left <= innerWidth };
+    });
   /** What the page still loads, as the user is told; null for nothing. */
   const loading = () => {
     if (document.readyState !== 'complete') return '문서';
     // set once, as setting it is a change too
     for (const img of document.querySelectorAll('img[loading=lazy]')) img.loading = 'eager';
-    if ([...document.images].some((img) => !img.complete || (!img.getAttribute('src') && img.dataset.src))) return '그림';
+    if ([...document.images].some((img) => !img.complete || (!img.getAttribute('src') && img.dataset.src && !isLost(img)))) return '그림';
     if (document.fonts.status !== 'loaded') return '글꼴';
     if ([...document.querySelectorAll('.slidev-slide-loading')].some(shows) || [...document.querySelectorAll('.slidev-page')].filter(shows).length > 1) return '슬라이드';
     if ([...document.querySelectorAll('.mermaid')].some((el) => el.shadowRoot && shows(el) && !el.shadowRoot.querySelector('svg'))) return 'Mermaid 그림';
@@ -161,7 +185,7 @@
         await drawn();
       }
     }
-    return { box: [left, top, width, height], scroll: [scrollX, scrollY], unit, shown, places: seek.map(told) };
+    return { box: [left, top, width, height], scroll: [scrollX, scrollY], unit, shown, places: seek.map(told), lost: lostNow() };
   };
 
   window.__hvStage = {

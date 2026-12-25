@@ -5,3 +5,4 @@ declare module '*/md-viewer/extension/settings.js' {
   export const PAPER_SIZES: Record<string, [number, number]>;
 }
 declare module '*/md-viewer/extension/options.js';
+declare module '*/md-viewer/extension/viewer.js';
