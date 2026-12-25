@@ -1,0 +1,66 @@
+/* The page of a lecture's tab: its player (lesson.html) and the review of its draft (src/draft/draft.html). */
+html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; }
+#stage { position: fixed; inset: var(--hv-bar-h, 52px) 0 0 0; display: flex; flex-direction: column; background: #e9e9ec;
+  font: 13px system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1d1d1f; }
+/* the picture in the middle, scrolled once it is larger than its place */
+#view { flex: 1; min-width: 0; min-height: 0; display: grid; place-items: safe center; }
+#sheet { position: relative; }
+#picture { display: block; width: 100%; height: 100%; }
+/* as large as the picture, not as it was before the picture shrank */
+.hv-ink { width: 100%; height: 100%; will-change: transform; }
+#controls { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-top: 1px solid #c9c9ce; background: #f6f6f8; }
+#controls :is(button, select) { height: 32px; padding: 0 12px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; color: inherit; font: inherit; }
+#controls button:hover:enabled { background: #ececf0; }
+#controls button[aria-pressed=true] { background: #1d1d1f; border-color: #1d1d1f; color: #fff; }
+#controls :disabled { opacity: .45; }
+#play { min-width: 84px; font-weight: 600; }
+#at { flex: 1; min-width: 80px; }
+#scenes { max-width: 200px; }
+#time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#body { flex: 1; min-height: 0; display: flex; }
+/* the editor: its panel, and the layer over the picture its marks are dragged on */
+#panel { flex: none; width: 320px; box-sizing: border-box; padding: 12px; overflow: auto; border-left: 1px solid #c9c9ce; background: #fff; }
+#panel h3 { margin: 20px 0 8px; font-size: 14px; }
+#panel p { margin: 8px 0; color: #515157; line-height: 1.5; }
+#panel .errors, #panel .stale { color: #b42318; }
+#panel .errors { margin: 8px 0; padding-left: 18px; overflow-wrap: anywhere; }
+#panel ol { margin: 8px 0; padding: 0; list-style: none; }
+#panel ol button { width: 100%; text-align: left; border-top-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#panel ol li:first-child button { border-top-width: 1px; }
+#panel label { display: block; margin: 8px 0; }
+#panel :is(input, select, textarea) { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; padding: 6px 8px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; color: inherit; font: inherit; resize: vertical; }
+#panel input[type=color] { height: 32px; padding: 2px; }
+#panel .check { display: flex; align-items: center; gap: 8px; }
+#panel .check input { width: auto; margin: 0; }
+#panel .row { display: flex; flex-wrap: wrap; gap: 6px; }
+#panel .choice { display: flex; align-items: end; gap: 6px; margin: 8px 0; }
+#panel .choice label { flex: 1; margin: 0; }
+#panel .picked { margin: 8px 0; padding: 4px 10px 10px; border: 1px solid #c9c9ce; background: #f6f6f8; }
+:is(#panel, dialog) button { min-height: 32px; padding: 0 10px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; color: inherit; font: inherit; }
+:is(#panel, dialog) button:hover:enabled { background: #ececf0; }
+#panel button[aria-pressed=true] { background: #1d1d1f; border-color: #1d1d1f; color: #fff; }
+#panel :disabled { opacity: .45; }
+#marks { position: absolute; inset: 0; z-index: 6; overflow: hidden; touch-action: none; }
+#marks:not([data-tool=""]) { cursor: crosshair; }
+#marks .frame { position: absolute; box-sizing: border-box; min-width: 2px; min-height: 2px; outline: 2px solid #0a66d8; }
+#marks i { position: absolute; width: 12px; height: 12px; margin: -6px; border: 2px solid #0a66d8; box-sizing: border-box; background: #fff; }
+#marks i:nth-child(1) { left: 0; top: 0; cursor: nwse-resize; }
+#marks i:nth-child(2) { left: 100%; top: 0; cursor: nesw-resize; }
+#marks i:nth-child(3) { left: 0; top: 100%; cursor: nesw-resize; }
+#marks i:nth-child(4) { left: 100%; top: 100%; cursor: nwse-resize; }
+dialog { max-width: 420px; padding: 20px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; color: #1d1d1f; font: 14px/1.6 system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+dialog::backdrop { background: rgba(0, 0, 0, .35); }
+dialog h3 { margin: 0 0 8px; font-size: 16px; }
+dialog .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+/* over the choices as the picture shows them, and what follows a choice */
+#choices button { position: absolute; padding: 0; border: 0; border-radius: 0; background: none; cursor: pointer; }
+#choices button:is(:hover, :focus-visible) { outline: 3px solid #1f2937; }
+#quiz { position: absolute; right: 3%; bottom: 3%; display: flex; align-items: center; gap: 8px; }
+#quiz button { height: 36px; padding: 0 16px; border: 1px solid #1d1d1f; border-radius: 0; background: #1d1d1f; color: #fff; font: inherit; font-weight: 600; }
+#quiz span { padding: 8px 12px; border: 1px solid #c9c9ce; background: #fff; }
+#wait, #asks, #failed { position: fixed; inset: var(--hv-bar-h, 52px) 0 0 0; padding: 40px; overflow: auto; background: #fff; color: #1d1d1f;
+  font: 14px/1.6 system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+:is(#asks, #failed) h1 { margin: 0 0 8px; font-size: 18px; }
+#asks p, #failed li { max-width: 720px; white-space: pre-wrap; overflow-wrap: anywhere; }
+:is(#asks, #failed) button { height: 32px; padding: 0 14px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; font: inherit; }
+[hidden] { display: none !important; }

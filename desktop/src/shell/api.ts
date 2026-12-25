@@ -8,6 +8,7 @@ import type { PdfWorker } from '../../upstream/pdf-viewer/src/viewer/worker-clie
 import type { Script } from '../ink/drawing.ts';
 import type { Drawn } from '../class/lines.ts';
 import type { Written } from '../class/score.ts';
+import type { OpenedDraft } from '../draft/load.ts';
 import type { Opened } from '../lesson/load.ts';
 import type { Stroke } from '../lesson/stroke.ts';
 import type { Color } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
@@ -170,6 +171,8 @@ declare global {
       /** The scene whose question waits for the user's answer, or null. */
       asking(): string | null;
     };
+    /** The draft of a lecture in its tab (src/draft/entry.ts), once it is checked and shows. */
+    hvDraft?: Promise<OpenedDraft>;
     /** PC판: the PDF viewer's pages and worker, which the AI's drawing takes its places from (upstream main.ts, src/pdf/board.ts). */
     hvPages?: { view: PageView; worker: PdfWorker };
   }

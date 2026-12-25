@@ -89,9 +89,14 @@ pub fn documents_in(args: impl IntoIterator<Item = String>, cwd: &Path) -> Vec<P
         .collect()
 }
 
-/// Whether the app opens the file at `path`, by its kind; a lecture's folder and its lesson.json too.
+/// The lecture, or for want of one the draft of it, that `path` is or its folder has.
+fn lecture_in(path: &Path) -> Option<PathBuf> {
+    crate::lesson::of(path).or_else(|| crate::lesson::draft_of(path))
+}
+
+/// Whether the app opens the file at `path`, by its kind; a lecture's folder, its lesson.json and its draft.json too.
 fn is_document(path: &Path) -> bool {
-    crate::lesson::of(path).is_some()
+    lecture_in(path).is_some()
         || path.is_file()
             && path
                 .extension()
@@ -295,7 +300,7 @@ fn show(app: &AppHandle) {
 /// Puts the document at `path`, which the user picked, in the line of documents
 /// for the shell to open (DESIGN 「열기」, 「창과 탭」).
 fn queue(app: &AppHandle, path: PathBuf) -> Result<(), String> {
-    let path = crate::files::real(&crate::lesson::of(&path).unwrap_or(path));
+    let path = crate::files::real(&lecture_in(&path).unwrap_or(path));
     app.state::<Picked>().allow(&path);
     app.state::<Tabs>()
         .openings

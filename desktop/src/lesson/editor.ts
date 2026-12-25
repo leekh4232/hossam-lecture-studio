@@ -3,13 +3,12 @@
 // on which its marks are picked, dragged and put. Each change is a new value
 // of lesson.json (edit.ts), checked at once as it would be from the file
 // (Opened.revise), and written only by 「저장」.
-import { invoke } from '@tauri-apps/api/core';
 import type { Point, Rect } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
 import { around, SHAPES, type Shape } from '../ink/marks.ts';
 import { colorOf, type Step } from '../ink/steps.ts';
-import { addStep, aimAt, dropScene, dropStep, moveScene, moveStroke, Past, put, putScene, putStep, putText, scenesOf, shifted, stepsOf, timeStroke, written, type Fields } from './edit.ts';
+import { addStep, aimAt, dropScene, dropStep, moveScene, moveStroke, put, putScene, putStep, putText, scenesOf, shifted, stepsOf, timeStroke, type Fields } from './edit.ts';
+import { button, Edits, listOf, make, type EditsHost } from './edits.ts';
 import { drawnAt, faultLine, type Act, type Mark, type Timed } from './lesson.ts';
-import type { Opened } from './load.ts';
 import type { Picture } from './picture.ts';
 import { strokeBox, THICKEST } from './stroke.ts';
 
@@ -19,8 +18,7 @@ const SLACK = 4;
 const MOST_CHOICES = 5;
 
 /** What the player gives its editor. */
-export type Host = {
-  opened: Opened;
+export type Host = EditsHost & {
   picture: Picture;
   /** The lecture's time shown, in milliseconds. */
   now(): number;
@@ -28,47 +26,12 @@ export type Host = {
   pause(): void;
   /** The lecture was checked anew: shows it at `offset` of scene `at`. */
   renewed(at: number, offset: number): void;
-  /** Whether there is anything not saved. */
-  changed(dirty: boolean): void;
-  /** Opens the lecture at `path` in place of this one. */
-  goTo(path: string): void;
 };
-
-const make = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
-  const el = Object.assign(document.createElement(tag), props);
-  el.append(...children);
-  return el;
-};
-const button = (textContent: string, act: () => void, disabled = false) => {
-  const el = make('button', { type: 'button', textContent, disabled });
-  el.dataset.key = textContent;
-  el.addEventListener('click', act);
-  return el;
-};
-
-/** Asks the user in a box of the page, `answers` left to right, the last for leaving it; which was picked. */
-export function choose(title: string, text: string, answers: string[]): Promise<number> {
-  return new Promise((resolve) => {
-    // .sheet: what the window looks for as it closes (src/shell/main.ts)
-    const dialog = make('dialog', { className: 'sheet' }, make('h3', { textContent: title }), make('p', { textContent: text }));
-    const done = (at: number) => {
-      dialog.remove();
-      resolve(at);
-    };
-    dialog.append(make('div', { className: 'acts' }, ...answers.map((answer, i) => button(answer, () => done(i)))));
-    dialog.addEventListener('cancel', () => done(answers.length - 1));
-    document.body.append(dialog);
-    dialog.showModal();
-  });
-}
 
 type Drag = { from: Point; to: Point; rects: Rect[]; corner: number | null; free: boolean; moved: boolean };
 
-export class Editor {
-  private readonly host: Host;
-  private readonly panel: HTMLElement;
+export class Editor extends Edits<Host> {
   private readonly layer: HTMLElement;
-  private readonly past: Past;
   private open = false;
   /** The scene shown, which the panel is of. */
   private scene = 0;
@@ -77,26 +40,14 @@ export class Editor {
   /** What a drag over the picture draws anew. */
   private tool: Shape | null = null;
   private drag: Drag | null = null;
-  private notice = '';
-  /** The check going on, of the last change. */
-  private checking: Promise<void> | null = null;
-  private showing = false;
 
   constructor(host: Host, panel: HTMLElement, layer: HTMLElement) {
-    this.host = host;
-    this.panel = panel;
+    super(host, panel);
     this.layer = layer;
-    this.past = new Past(host.opened.value);
     layer.addEventListener('pointerdown', (event) => this.down(event));
     layer.addEventListener('pointermove', (event) => this.move(event));
     layer.addEventListener('pointerup', () => void this.up());
     layer.addEventListener('pointercancel', () => this.cancel());
-    // typing not yet taken is lost with the page too
-    panel.addEventListener('input', () => host.changed(true));
-  }
-
-  get dirty(): boolean {
-    return this.past.dirty;
   }
 
   get on(): boolean {
@@ -140,65 +91,10 @@ export class Editor {
     return true;
   }
 
-  /** Saves what was changed; false when the file is not what the editor has. */
-  async save(): Promise<boolean> {
-    this.flush();
-    await this.checking;
-    if (!this.dirty) return true;
-    const { opened } = this.host;
-    if (opened.errors.length) {
-      this.show(true);
-      return this.tell('오류가 있어 저장하지 않았습니다. 고치거나 되돌린 뒤 저장하세요');
-    }
-    const { value } = this.past;
-    const write = (force: boolean, to?: string) => invoke<{ state: 'saved' | 'changed' | 'denied'; stamp: string }>('lesson_save', { path: opened.path, to, stamp: opened.stamp, text: written(value), force });
-    try {
-      let { state, stamp } = await write(false);
-      if (state === 'changed') {
-        const answer = await choose('다른 프로그램이 이 강의 파일을 고쳤습니다', '덮어쓰면 그 프로그램이 고친 내용이 없어집니다. 파일을 다시 읽으면 여기서 저장하지 않은 편집이 없어집니다.', ['덮어쓰기', '파일 다시 읽기', '취소']);
-        if (answer === 1) this.host.goTo(opened.path);
-        if (answer) return false;
-        ({ state, stamp } = await write(true));
-      }
-      if (state === 'denied') {
-        if (!/\.lecture$/i.test(opened.path)) return this.tell('강의 폴더에 쓸 권한이 없어 저장하지 못했습니다. 권한을 바꾼 뒤 다시 저장하세요');
-        const answer = await choose('이 파일에는 저장할 수 없습니다', '파일을 고칠 권한이 없습니다. 다른 이름으로 저장하면 원래 파일은 그대로 남습니다.', ['다른 이름으로 저장', '취소']);
-        const to = answer ? null : await invoke<string | null>('pick_save', { name: opened.path.split(/[\\/]/).at(-1), filters: [{ name: '강의 파일', extensions: ['lecture'] }] });
-        if (!to) return false;
-        ({ state } = await write(false, to));
-        if (state !== 'saved') return this.tell('그 자리에도 저장할 수 없습니다. 다른 폴더를 고르세요');
-        this.kept();
-        this.host.goTo(to);
-        return true;
-      }
-      opened.stamp = stamp;
-      this.kept();
-      this.notice = '저장했습니다';
-      this.render();
-      return true;
-    } catch (error) {
-      return this.tell(String(error));
-    }
-  }
-
-  /** Lets go of what is not saved once the user says so, `asking` before they are asked; false when they stay. */
-  async leave(asking = () => {}): Promise<boolean> {
-    this.flush();
-    if (!this.dirty) return true;
-    asking();
-    const answer = await choose('저장하지 않은 편집이 있습니다', '저장하지 않으면 고친 내용이 없어집니다.', ['저장', '저장 안 함', '취소']);
-    return answer === 0 ? this.save() : answer === 1;
-  }
-
-  private kept(): void {
-    this.past.keep();
-    this.host.changed(false);
-  }
-
-  private tell(notice: string): false {
-    this.notice = notice;
-    this.render();
-    return false;
+  protected override refuses(): string | null {
+    if (!this.host.opened.errors.length) return null;
+    this.show(true);
+    return '오류가 있어 저장하지 않았습니다. 고치거나 되돌린 뒤 저장하세요';
   }
 
   // ---------- changes ----------
@@ -216,11 +112,6 @@ export class Editor {
     return stepsOf(scenesOf(this.past.value)[this.scene]);
   }
 
-  /** Takes in what is being typed. */
-  private flush(): void {
-    if (this.panel.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
-  }
-
   private set(value: unknown, scene = this.scene): void {
     this.past.set(value);
     this.changed(scene);
@@ -228,26 +119,11 @@ export class Editor {
 
   /** Has the lecture checked as it is now, and shown at `scene`. */
   private changed(scene: number): void {
-    const { host, past } = this;
+    const { host } = this;
     host.pause();
     const offset = scene === this.scene ? host.now() - this.timed.start : 0;
-    this.scene = Math.min(scene, scenesOf(past.value).length - 1);
-    this.notice = '';
-    host.changed(this.dirty);
-    this.checking ??= (async () => {
-      let done: unknown;
-      while (done !== past.value) {
-        done = past.value;
-        await host.opened.revise(done);
-      }
-    })()
-      .catch((error) => void (this.notice = String(error)))
-      .then(() => {
-        this.checking = null;
-        host.renewed(this.scene, offset);
-        this.render();
-      });
-    this.render();
+    this.scene = Math.min(scene, scenesOf(this.past.value).length - 1);
+    this.recheck(() => host.renewed(this.scene, offset));
   }
 
   private change(fields: Fields): void {
@@ -411,21 +287,6 @@ export class Editor {
 
   // ---------- the panel ----------
 
-  /** A line of the panel: `label` over what is typed, taken once it is left. */
-  private field(key: string, label: string, was: string, take: (now: string) => void, props: Partial<HTMLInputElement> & { rows?: number } = {}): HTMLElement {
-    const { rows, ...rest } = props;
-    const el = rows ? make('textarea', { rows, value: was }) : make('input', { value: was, ...rest });
-    el.dataset.key = key;
-    el.dataset.was = was;
-    el.addEventListener(rest.type === 'color' ? 'change' : 'focusout', () => {
-      if (this.showing) return;
-      if (el.value !== was) take(el.value);
-      else this.host.changed(this.dirty);
-    });
-    if (!rows) el.addEventListener('keydown', (event) => (event as KeyboardEvent).key === 'Enter' && el.blur());
-    return make('label', {}, label, el);
-  }
-
   /** A number of milliseconds, none for what the file does not say, unless it `must`. */
   private time(key: string, label: string, was: unknown, take: (now: number | undefined) => void, none = '', must = false): HTMLElement {
     const props = { type: 'number', min: '0', step: '10', placeholder: none };
@@ -439,36 +300,15 @@ export class Editor {
     return make('label', {}, label, el);
   }
 
-  private render(): void {
+  protected override render(): void {
     if (!this.open) return;
-    const { activeElement: held } = document;
-    const keyed = () => [...this.panel.querySelectorAll<HTMLInputElement>('[data-key]')];
-    const typing = keyed().find((el) => el === held);
-    // which of those of its key
-    const nth = keyed().filter((el) => el.dataset.key === typing?.dataset.key).indexOf(typing!);
-    const { scrollTop } = this.panel;
-    this.showing = true;
-    this.panel.replaceChildren(...this.head(), ...this.marks(), ...this.fields(), ...this.quiz());
-    // what is typed in the next field goes on over a check that ends
-    const again = typing && keyed().filter((el) => el.dataset.key === typing.dataset.key)[nth];
-    if (again) {
-      again.focus();
-      if (again.matches('input:not([type=checkbox]), textarea')) again.value = typing.value;
-    }
-    this.showing = false;
-    this.panel.scrollTop = scrollTop;
+    this.fill(...this.head(), ...this.marks(), ...this.fields(), ...this.quiz());
     this.outline();
   }
 
   private head(): Node[] {
-    const { past, checking, host } = this;
-    const { errors } = host.opened;
-    const said = this.notice || (checking ? '확인하는 중…' : this.dirty ? '저장하지 않은 편집 있음' : '');
-    return [
-      make('div', { className: 'row' }, button('되돌리기', () => this.undo(false), !past.can(false)), button('다시 하기', () => this.undo(true), !past.can(true)), button('저장', () => void this.save(), !this.dirty)),
-      make('p', { role: 'status', textContent: said }),
-      ...(errors.length && !checking ? [make('ul', { className: 'errors' }, ...errors.map((fault) => make('li', { textContent: faultLine(fault) })))] : []),
-    ];
+    const { errors } = this.host.opened;
+    return [...this.tools(), ...(errors.length && !this.checking ? [listOf('errors', errors.map(faultLine))] : [])];
   }
 
   private nameOf(step: Act): string {

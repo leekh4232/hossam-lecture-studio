@@ -1,16 +1,65 @@
 // A draft opened (docs/DRAFT.md): its document and all it marks read and
-// checked as those of the lecture it would be (src/lesson/load.ts).
-import type { Kind } from '../lesson/lesson.ts';
+// checked as those of the lecture it would be (src/lesson/load.ts), and what
+// the user approved of it.
+import { invoke } from '@tauri-apps/api/core';
+import type { Fault, Kind, Mark } from '../lesson/lesson.ts';
 import { Opened, type Checked } from '../lesson/load.ts';
-import { overlapsOf, readDraft, type Draft } from './draft.ts';
+import { changesSince, type Changes, type Standing } from './approval.ts';
+import { overlapsOf, readDraft, stageOf, type Draft } from './draft.ts';
 
 export class OpenedDraft extends Opened {
   protected override readonly file = 'draft.json';
   protected override readonly guessed = true;
   draft: Draft | null = null;
+  standing: Standing = { files: null, wrong: null, approval: null, voiced: false };
+  /** What changed since it was approved; null for one never approved. */
+  changes: Changes | null = null;
 
-  static override at(path: string, allowed = false): Promise<OpenedDraft> {
-    return new OpenedDraft(path).open(allowed);
+  static override async at(path: string, allowed = false): Promise<OpenedDraft> {
+    const opened = await new OpenedDraft(path).open(allowed);
+    if (opened.draft) await opened.stand();
+    return opened;
+  }
+
+  override async revise(value: unknown): Promise<void> {
+    await super.revise(value);
+    this.compare();
+  }
+
+  /** Takes what the app keeps of its approval, and the seal of its document. */
+  async stand(): Promise<void> {
+    this.standing = await invoke<Standing>('draft_standing', { path: this.path });
+    this.compare();
+  }
+
+  private compare(): void {
+    const { approval, files } = this.standing;
+    this.changes = approval && changesSince(approval.draft, this.value, approval.files === files);
+  }
+
+  /** Whether it is as the user approved it. */
+  get approved(): boolean {
+    return this.changes !== null && !this.changes.whole.length && !this.changes.scenes.size;
+  }
+
+  get stage(): string {
+    return stageOf(this.draft!, this.errors, this.approved, this.standing.voiced);
+  }
+
+  /** The marks of scene `at` that start as its sentence `n` is said. */
+  marksOf(at: number, n: number): Mark[] {
+    const timed = this.times[at];
+    const sentence = this.draft?.scenes[at]?.sentences[n];
+    if (!timed || !sentence) return [];
+    // a mark starts at a whole millisecond, and a sentence need not
+    const from = timed.voice + sentence.from - 1;
+    return timed.marks.filter(({ step, begin }) => timed.scene.steps.includes(step) && begin >= from && begin < from + sentence.length);
+  }
+
+  /** What there is to say of scene `id`, or of the whole for null. */
+  faultsOf(id: string | null): { errors: string[]; warnings: string[] } {
+    const of = (faults: Fault[]) => faults.flatMap(({ scene, message }) => (scene === id ? [message] : []));
+    return { errors: of(this.errors), warnings: of(this.warnings) };
   }
 
   protected override reads(value: unknown, kind?: Kind) {

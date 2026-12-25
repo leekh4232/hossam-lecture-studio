@@ -1,0 +1,214 @@
+// What the screens that change a file of a lecture do alike (docs/LESSON.md
+// 「장면 편집」, docs/DRAFT.md 「고침과 부탁」): the values it had, each checked at
+// once as it would be from the file (Opened.revise) and written only by
+// 「저장」, the questions before one is lost, and a panel of fields that is made
+// anew with each change while what is being typed goes on.
+import { invoke } from '@tauri-apps/api/core';
+import { Past, written } from './edit.ts';
+import type { Opened } from './load.ts';
+
+/** An element with `props` and `children`. */
+export const make = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children);
+  return el;
+};
+/** A button of a panel, which `data-key` names. */
+export const button = (textContent: string, act: () => void, disabled = false) => {
+  const el = make('button', { type: 'button', textContent, disabled });
+  el.dataset.key = textContent;
+  el.addEventListener('click', act);
+  return el;
+};
+
+/** Asks the user in a box of the page, `answers` left to right, the last for leaving it; which was picked. */
+export function choose(title: string, text: string, answers: string[]): Promise<number> {
+  return new Promise((resolve) => {
+    // .sheet: what the window looks for as it closes (src/shell/main.ts)
+    const dialog = make('dialog', { className: 'sheet' }, make('h3', { textContent: title }), make('p', { textContent: text }));
+    const done = (at: number) => {
+      dialog.remove();
+      resolve(at);
+    };
+    dialog.append(make('div', { className: 'acts' }, ...answers.map((answer, i) => button(answer, () => done(i)))));
+    dialog.addEventListener('cancel', () => done(answers.length - 1));
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+/** A list of `lines`, as text alone. */
+export const listOf = (className: string, lines: string[]) => make('ul', { className }, ...lines.map((textContent) => make('li', { textContent })));
+
+/** What a screen gives what changes its file. */
+export type EditsHost = {
+  opened: Opened;
+  /** Whether there is anything not saved. */
+  changed(dirty: boolean): void;
+  /** Opens the file at `path` in place of this one, or anew. */
+  goTo(path: string): void;
+};
+
+export abstract class Edits<Host extends EditsHost> {
+  protected readonly host: Host;
+  protected readonly panel: HTMLElement;
+  protected past: Past;
+  protected notice = '';
+  /** The check going on, of the last change. */
+  protected checking: Promise<void> | null = null;
+  /** What the user calls the file. */
+  protected readonly called: string = '강의 파일';
+  private showing = false;
+
+  constructor(host: Host, panel: HTMLElement) {
+    this.host = host;
+    this.panel = panel;
+    this.past = new Past(host.opened.value);
+    // typing not yet taken is lost with the page too
+    panel.addEventListener('input', () => host.changed(true));
+  }
+
+  /** Shows the panel as things are now (`fill`). */
+  protected abstract render(): void;
+  /** Why the file is not written as it is now. */
+  protected refuses(): string | null {
+    return null;
+  }
+
+  get dirty(): boolean {
+    return this.past.dirty;
+  }
+
+  /** Saves what was changed; false when the file is not what the editor has. */
+  async save(): Promise<boolean> {
+    this.flush();
+    await this.checking;
+    if (!this.dirty) return true;
+    const why = this.refuses();
+    if (why) return this.tell(why);
+    const { opened } = this.host;
+    const { value } = this.past;
+    const write = (force: boolean, to?: string) => invoke<{ state: 'saved' | 'changed' | 'denied'; stamp: string }>('lesson_save', { path: opened.path, to, stamp: opened.stamp, text: written(value), force });
+    try {
+      let { state, stamp } = await write(false);
+      if (state === 'changed') {
+        const answer = await choose(`다른 프로그램이 이 ${this.called}을 고쳤습니다`, '덮어쓰면 그 프로그램이 고친 내용이 없어집니다. 파일을 다시 읽으면 여기서 저장하지 않은 편집이 없어집니다.', ['덮어쓰기', '파일 다시 읽기', '취소']);
+        if (answer === 1) this.host.goTo(opened.path);
+        if (answer) return false;
+        ({ state, stamp } = await write(true));
+      }
+      if (state === 'denied') {
+        if (!/\.lecture$/i.test(opened.path)) return this.tell('강의 폴더에 쓸 권한이 없어 저장하지 못했습니다. 권한을 바꾼 뒤 다시 저장하세요');
+        const answer = await choose('이 파일에는 저장할 수 없습니다', '파일을 고칠 권한이 없습니다. 다른 이름으로 저장하면 원래 파일은 그대로 남습니다.', ['다른 이름으로 저장', '취소']);
+        const to = answer ? null : await invoke<string | null>('pick_save', { name: opened.path.split(/[\\/]/).at(-1), filters: [{ name: '강의 파일', extensions: ['lecture'] }] });
+        if (!to) return false;
+        ({ state } = await write(false, to));
+        if (state !== 'saved') return this.tell('그 자리에도 저장할 수 없습니다. 다른 폴더를 고르세요');
+        this.kept();
+        this.host.goTo(to);
+        return true;
+      }
+      opened.stamp = stamp;
+      this.kept();
+      this.notice = '저장했습니다';
+      this.render();
+      return true;
+    } catch (error) {
+      return this.tell(String(error));
+    }
+  }
+
+  /** Lets go of what is not saved once the user says so, `asking` before they are asked; false when they stay. */
+  async leave(asking = () => {}): Promise<boolean> {
+    this.flush();
+    if (!this.dirty) return true;
+    asking();
+    const answer = await choose('저장하지 않은 편집이 있습니다', '저장하지 않으면 고친 내용이 없어집니다.', ['저장', '저장 안 함', '취소']);
+    return answer === 0 ? this.save() : answer === 1;
+  }
+
+  protected kept(): void {
+    this.past.keep();
+    this.host.changed(false);
+  }
+
+  protected tell(notice: string): false {
+    this.notice = notice;
+    this.render();
+    return false;
+  }
+
+  /** Takes in what is being typed. */
+  protected flush(): void {
+    if (this.panel.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  }
+
+  /** Has the file checked as it is now, and then `done` before it shows. */
+  protected recheck(done: () => void): void {
+    const { host, past } = this;
+    this.notice = '';
+    host.changed(this.dirty);
+    this.checking ??= (async () => {
+      let value: unknown;
+      while (value !== past.value) {
+        value = past.value;
+        await host.opened.revise(value);
+      }
+    })()
+      .catch((error) => void (this.notice = String(error)))
+      .then(() => {
+        this.checking = null;
+        done();
+        this.render();
+      });
+    this.render();
+  }
+
+  // ---------- the panel ----------
+
+  /** A line of the panel: `label` over what is typed, taken once it is left. */
+  protected field(key: string, label: string, was: string, take: (now: string) => void, props: Partial<HTMLInputElement> & { rows?: number } = {}): HTMLElement {
+    const { rows, ...rest } = props;
+    const el = rows ? make('textarea', { rows, value: was }) : make('input', { value: was, ...rest });
+    el.dataset.key = key;
+    el.dataset.was = was;
+    el.addEventListener(rest.type === 'color' ? 'change' : 'focusout', () => {
+      if (this.showing) return;
+      if (el.value !== was) take(el.value);
+      else this.host.changed(this.dirty);
+    });
+    if (!rows) el.addEventListener('keydown', (event) => (event as KeyboardEvent).key === 'Enter' && el.blur());
+    return make('label', {}, label, el);
+  }
+
+  /** Puts `nodes` in the panel. */
+  protected fill(...nodes: Node[]): void {
+    const { activeElement: held } = document;
+    const keyed = () => [...this.panel.querySelectorAll<HTMLInputElement>('[data-key]')];
+    const typing = keyed().find((el) => el === held);
+    // which of those of its key
+    const nth = keyed().filter((el) => el.dataset.key === typing?.dataset.key).indexOf(typing!);
+    const { scrollTop } = this.panel;
+    this.showing = true;
+    this.panel.replaceChildren(...nodes);
+    // what is typed in the next field goes on over a check that ends
+    const again = typing && keyed().filter((el) => el.dataset.key === typing.dataset.key)[nth];
+    if (again) {
+      again.focus();
+      if (again.matches('input:not([type=checkbox]), textarea')) again.value = typing.value;
+    }
+    this.showing = false;
+    this.panel.scrollTop = scrollTop;
+  }
+
+  abstract undo(redo: boolean): void;
+
+  /** The buttons for all changes, and what there is to say of them. */
+  protected tools(): Node[] {
+    const { past, checking } = this;
+    const said = this.notice || (checking ? '확인하는 중…' : this.dirty ? '저장하지 않은 편집 있음' : '');
+    return [
+      make('div', { className: 'row' }, button('되돌리기', () => this.undo(false), !past.can(false)), button('다시 하기', () => this.undo(true), !past.can(true)), button('저장', () => void this.save(), !this.dirty)),
+      make('p', { role: 'status', textContent: said }),
+    ];
+  }
+}

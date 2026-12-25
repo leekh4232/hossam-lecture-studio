@@ -1,5 +1,5 @@
-//! A lecture edited in its player (src/lesson/editor.ts) written back
-//! (docs/LESSON.md 「장면 편집」): what lesson.json was at first is kept beside
+//! A lecture edited in its player (src/lesson/editor.ts), or a draft of one
+//! (src/draft/), written back (docs/LESSON.md 「장면 편집」): what lesson.json was at first is kept beside
 //! it, the new one takes its place only once it is whole, and one another
 //! program changed since it was opened is left alone until the user says so. A
 //! .lecture is written anew with all else in it as it was.
@@ -13,12 +13,14 @@ use sha2::{Digest, Sha256};
 use tauri::State;
 use zip::write::SimpleFileOptions;
 
-use super::{file_beside, is_packed, packed, read_beside, read_packed, LESSON, MOST_FILES};
+use super::{file_beside, is_packed, packed, read_beside, read_packed, DRAFT, LESSON, MOST_FILES};
 use crate::files::{self, Picked};
 use crate::store::Store;
 
 /// What lesson.json was before the app first saved it.
-const BEFORE: &str = "lesson.before-edit.json";
+pub const BEFORE: &str = "lesson.before-edit.json";
+/// The same of a draft.json.
+pub const DRAFT_BEFORE: &str = "draft.before-edit.json";
 /// What stops a save as the lecture changed while it was written.
 const CHANGED: &str = "changed";
 
@@ -33,13 +35,24 @@ pub enum Outcome {
     Denied,
 }
 
+/// The stamp of a lesson.json or a draft.json that has `text`.
+pub fn stamp_of_text(text: &[u8]) -> String {
+    format!("{:?}", Sha256::digest(text))
+}
+
+/// Which of the two the file at `path` is.
+fn name_of(path: &Path) -> &'static str {
+    match path.file_name() {
+        Some(name) if name == DRAFT => DRAFT,
+        _ => LESSON,
+    }
+}
+
 /// Tells one state of the lecture at `path` from another: by what its
 /// lesson.json or draft.json has, and a .lecture also by its size and time.
 fn stamp_of(path: &Path) -> Result<String, String> {
-    let hash = |bytes: Vec<u8>| format!("{:?}", Sha256::digest(bytes));
     if !is_packed(path) {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        return read_beside(path, &name).map(hash);
+        return read_beside(path, name_of(path)).map(|bytes| stamp_of_text(&bytes));
     }
     let info = std::fs::metadata(path).map_err(|e| format!("파일이 없습니다: {e}"))?;
     let time = info
@@ -47,14 +60,15 @@ fn stamp_of(path: &Path) -> Result<String, String> {
         .ok()
         .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
         .unwrap_or_default();
-    let lesson = hash(read_packed(path, LESSON)?);
+    let lesson = stamp_of_text(&read_packed(path, LESSON)?);
     Ok(format!("{} {} {lesson}", info.len(), time.as_nanos()))
 }
 
-/// Writes `text` as the lesson.json beside `path`, what it was kept at the first save.
+/// Writes `text` as the lesson.json or the draft.json at `path`, what it was kept at the first save.
 fn save_beside(path: &Path, text: &str) -> io::Result<()> {
-    let file = file_beside(path, LESSON).map_err(io::Error::other)?;
-    let before = file.with_file_name(BEFORE);
+    let name = name_of(path);
+    let file = file_beside(path, name).map_err(io::Error::other)?;
+    let before = file.with_file_name(if name == DRAFT { DRAFT_BEFORE } else { BEFORE });
     if before.symlink_metadata().is_err() {
         let was = std::fs::read(&file)?;
         files::replace(&before, |out| out.write_all(&was))?;
@@ -208,6 +222,16 @@ mod tests {
         std::fs::write(&lesson, "mine").unwrap();
         stamp(over(&lesson, &same, "last"));
         assert_eq!(names(&folder), [BEFORE, LESSON]);
+
+        // a draft beside it is saved as itself
+        let draft = folder.join(DRAFT);
+        std::fs::write(&draft, "draft").unwrap();
+        let opened = stamp_of(&draft).unwrap();
+        stamp(over(&draft, &opened, "edited"));
+        assert_eq!(
+            (read(DRAFT), read(DRAFT_BEFORE), read(LESSON)),
+            ("edited".into(), "draft".into(), "last".into())
+        );
         std::fs::remove_dir_all(folder).unwrap();
     }
 

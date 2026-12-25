@@ -436,12 +436,12 @@ fn calls_files(deck: &Path) -> Result<bool, String> {
 }
 
 /// What is not a deck's by its name: hidden, or what npm installed.
-fn is_left_out(name: &str) -> bool {
+pub fn is_left_out(name: &str) -> bool {
     name.starts_with('.') || name == "node_modules"
 }
 
 /// Whether Windows hides the file, whatever its name.
-fn is_hidden(_meta: &Metadata) -> bool {
+pub fn is_hidden(_meta: &Metadata) -> bool {
     #[cfg(windows)]
     return std::os::windows::fs::MetadataExt::file_attributes(_meta) & 2 != 0;
     #[cfg(not(windows))]

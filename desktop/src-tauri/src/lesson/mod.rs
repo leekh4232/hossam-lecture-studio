@@ -25,6 +25,7 @@ use crate::files::{body, Picked};
 use crate::record::{self, convert, mp4, quality};
 use crate::store::Store;
 
+pub mod approve;
 pub mod save;
 pub mod stage;
 

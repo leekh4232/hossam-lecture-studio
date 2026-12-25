@@ -85,7 +85,7 @@ export const DOC_FILTERS = [
   { name: 'PDF', extensions: ['pdf'] },
   { name: 'Markdown · Notebook', extensions: ['md', 'markdown', 'ipynb'] },
   { name: 'HTML', extensions: ['html', 'htm'] },
-  { name: '강의 파일(.lecture, lesson.json)', extensions: ['lecture', 'json'] },
+  { name: '강의 파일(.lecture, lesson.json)과 초안(draft.json)', extensions: ['lecture', 'json'] },
 ];
 /** The 「파일 열기」 of the PDF viewer opens every kind (upstream main.ts pickFile). */
 window.hvDocTypes = DOC_FILTERS.map(({ name, extensions }) => ({ description: name, accept: { 'application/octet-stream': extensions.map((ext) => `.${ext}`) } }));

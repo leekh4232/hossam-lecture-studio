@@ -12,7 +12,7 @@
 //! switch of their own, open the one at a path the AI gives, read no file out
 //! of its folder and write a video in the folder of the recordings only. So do
 //! those of a draft (docs/DRAFT.md, src/shell/draft.ts), which write nothing:
-//! the AI writes the files, and only the user approves them.
+//! the AI writes the files, and only the user approves them, in the app.
 //!
 //! Streamable HTTP without sessions or streams: each POST to `/mcp` is one
 //! JSON-RPC message and its answer. The same program run with `--mcp-stdio`
@@ -400,6 +400,9 @@ fn tools() -> Value {
     let draft_status = with_path(tool("draft_status", "초안의 단계",
         "초안이 어느 단계인지(stage), 승인되었는지(approved), 사용자가 남기고 아직 답하지 않은 부탁과 그 장면(notes), 오류와 확인이 필요한 문장의 수를 돌려줍니다. 승인은 사용자가 앱에서만 하며 도구로는 할 수 없습니다.",
         json!({ "path": draft })));
+    let draft_open = with_path(changing("draft_open", "대본 확인 화면 열기",
+        "초안을 앱의 탭에 열어 사용자가 슬라이드와 대본을 보고, 고치고, 부탁을 남기고, 승인하게 합니다. 이미 열린 초안은 파일을 다시 읽습니다. draft_check로 오류를 없앤 뒤 부릅니다. 승인하지는 않으며, 사용자가 승인할 때까지 기다립니다. 앱이 창을 앞으로 가져오지는 않습니다.",
+        json!({ "path": draft })));
     json!([
         tool("viewer_now", "지금 화면",
             "사용자가 지금 보는 쪽이나 이 화면에 대해 물으면 이 도구를 먼저 부릅니다. 보이는 탭의 파일 정보(이름, 경로, 형식), 지금 쪽(슬라이드) 번호와 전체 쪽 수, 화면에 보이는 부분의 글, 선택한 글을 한 번에 돌려줍니다. 화면에 보이는 그림 속 글자(코드 화면 그림 등)는 운영체제 글자 인식으로 읽어 picture_text로 함께 줍니다. picture가 true면 판서까지 보이는 화면 그림(PNG)도 줍니다.",
@@ -428,6 +431,7 @@ fn tools() -> Value {
         lesson_status,
         draft_guide,
         draft_check,
+        draft_open,
         draft_status,
     ])
 }
@@ -484,7 +488,7 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Value {
             "lesson_check" | "lesson_play" | "lesson_stop" | "lesson_make" | "lesson_status" => {
                 lesson(app, &name["lesson_".len()..], args)
             }
-            "draft_guide" | "draft_check" | "draft_status" => {
+            "draft_guide" | "draft_check" | "draft_open" | "draft_status" => {
                 draft(app, &name["draft_".len()..], args)
             }
             _ => Err(format!("모르는 도구: {name}")),
@@ -774,7 +778,7 @@ mod tests {
         )
         .unwrap();
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 17);
+        assert_eq!(tools.len(), 18);
         let changing = [
             "viewer_go",
             "viewer_draw",
@@ -783,6 +787,7 @@ mod tests {
             "lesson_play",
             "lesson_stop",
             "lesson_make",
+            "draft_open",
         ];
         assert!(tools
             .iter()
