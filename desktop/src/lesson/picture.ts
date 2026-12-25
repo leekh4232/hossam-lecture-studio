@@ -4,10 +4,33 @@
 // video draw with this alone.
 import { pathData } from '../export/layout.ts';
 import { PENS } from '../ink/ink.ts';
+import type { Shape } from '../ink/marks.ts';
 import { linesAt } from '../ink/steps.ts';
 import { askedAt, captionsOf, drawnAt, sceneAt, viewOf, type Caption, type Scene } from './lesson.ts';
 import type { Opened, Sheet } from './load.ts';
+import { strokeAt, type Stroke } from './stroke.ts';
 import { drawQuiz, FONT, wrap, type Asked } from './quiz.ts';
+
+/** Draws `stroke` as it is `ms` after it began, no further than its page. */
+function drawStroke(context: CanvasRenderingContext2D, stroke: Stroke, ms: number, page: [number, number], unit: number): void {
+  const points = strokeAt(stroke, ms, page);
+  if (!points.length) return;
+  context.save();
+  context.beginPath();
+  context.rect(0, 0, ...page);
+  context.clip();
+  context.globalAlpha = stroke.pen === 'highlighter' ? PENS.marker.opacity : 1;
+  context.strokeStyle = context.fillStyle = stroke.color;
+  context.lineCap = 'round';
+  context.lineWidth = stroke.width * unit;
+  if (points.length > 1) context.stroke(new Path2D(pathData(points)));
+  else {
+    context.beginPath();
+    context.arc(...points[0], context.lineWidth / 2, 0, 2 * Math.PI);
+    context.fill();
+  }
+  context.restore();
+}
 
 export class Picture {
   /** Whether the subtitles are drawn over the page. */
@@ -75,14 +98,19 @@ export class Picture {
 
     context.setTransform(scale, 0, 0, scale, left, top);
     context.lineJoin = 'round';
+    const page: [number, number] = [picture.width / scale, picture.height / scale];
     for (const mark of times[sceneAt(times, t)].marks) {
       const drawn = drawnAt(mark, t);
       if (drawn === null) continue;
+      if (mark.step.do === 'ink') {
+        drawStroke(context, mark.step, t - mark.begin, page, unit);
+        continue;
+      }
       const marker = mark.shape === 'highlight';
       context.strokeStyle = mark.color;
       context.globalAlpha = marker ? PENS.marker.opacity : 1;
       context.lineCap = marker ? 'butt' : 'round';
-      for (const { points, width } of linesAt(mark.shape, mark.rects, mark.from, unit, mark.seed, drawn)) {
+      for (const { points, width } of linesAt(mark.step.do as Shape, mark.rects, mark.from, unit, mark.seed, drawn)) {
         context.lineWidth = width;
         context.stroke(new Path2D(pathData(points)));
       }

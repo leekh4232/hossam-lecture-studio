@@ -6,10 +6,10 @@ import { invoke } from '@tauri-apps/api/core';
 import type { PageSize, Rect } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
 import { PdfWorker } from '../../upstream/pdf-viewer/src/viewer/worker-client.ts';
 import { PX_PER_PT } from '../../upstream/pdf-viewer/src/viewer/geometry.ts';
-import { find, partOf, type Places, type Step, type Target } from '../ink/steps.ts';
+import { find, partOf, type Places, type Target } from '../ink/steps.ts';
 import { looksSlidev } from '../slidev/kind.ts';
 import { ASKS, runsWith } from '../slidev/leave.ts';
-import { chaptersOf, framesOf, placed, read, timesOf, totalOf, viewOf, type Chapter, type Fault, type Kind, type Lesson, type Scene, type Timed, type Video } from './lesson.ts';
+import { chaptersOf, framesOf, placed, read, timesOf, totalOf, viewOf, type Act, type Chapter, type Fault, type Kind, type Lesson, type Scene, type Timed, type Video } from './lesson.ts';
 import { asLame } from './mp3.ts';
 import { fits } from './quiz.ts';
 import { Staged } from './stage.ts';
@@ -32,8 +32,12 @@ const asksText = (path: string) =>
 export type Sheet = { picture: ImageBitmap; scale: number; unit: number };
 /** A picture that could not be read, and whether it shows. */
 export type Lost = { name: string; seen: boolean };
+/** A word a scene shows, in the order it is read, and its place on each line it is on. */
+export type Word = { text: string; rects: Rect[] };
 /** The document of a lecture, by what each scene shows of it. */
 export interface Shown {
+  /** Has what the scenes of `times` show at hand, with where all they mark is. */
+  want(times: Timed[]): Promise<void>;
   /** Throws with why `scene` cannot be shown. */
   check(scene: Scene): Promise<void>;
   /** Throws with why what `scene` is scrolled to is not found, in a document that scrolls. */
@@ -46,6 +50,8 @@ export interface Shown {
   blocked?(scene: Scene): string[];
   /** The document's pictures that could not be read, by the names it gives them, and whether each shows in `scene`. */
   lost?(scene: Scene): Lost[];
+  /** What there is to read in what `scene` shows, which the editor's marks are put on. */
+  words(scene: Scene): Promise<Word[]>;
   sheet(scene: Scene): Promise<Sheet>;
   close(): void;
 }
@@ -102,6 +108,8 @@ class Pdf implements Shown {
     return pdf;
   }
 
+  async want(): Promise<void> {}
+
   async check({ page }: Scene): Promise<void> {
     if (page > this.pages.length) throw new Error(`${page}쪽이 없습니다. 문서는 ${this.pages.length}쪽까지 있습니다`);
   }
@@ -120,6 +128,10 @@ class Pdf implements Shown {
     return [width, height];
   }
 
+  words({ page }: Scene): Promise<Word[]> {
+    return this.worker.request('words', this.doc, { page: page - 1 });
+  }
+
   async sheet(scene: Scene): Promise<Sheet> {
     const [width, height] = this.size(scene);
     const scale = Math.min(this.video.width / width, this.video.height / height);
@@ -131,8 +143,17 @@ class Pdf implements Shown {
   }
 }
 
-export class Opened {
+const noDocument = (error: unknown): Fault => ({ scene: null, message: `document: ${said(error)}` });
+
+/** What lesson.json comes to with its document and its voices. */
+type Checked = { lesson: Lesson | null; times: Timed[]; total: number; chapters: Chapter[]; errors: Fault[]; warnings: Fault[] };
+
+export class Opened implements Checked {
   readonly path: string;
+  /** What lesson.json says, as it is in the file. */
+  value: unknown = null;
+  /** Which file that is, which the app tells one changed since by. */
+  stamp = '';
   lesson: Lesson | null = null;
   times: Timed[] = [];
   total = 0;
@@ -141,7 +162,12 @@ export class Opened {
   warnings: Fault[] = [];
   /** Whether it waits for the user to let its code run. */
   asks = false;
-  private shown: Shown | null = null;
+  shown: Shown | null = null;
+  private document: { kind: Kind; data: ArrayBuffer } | undefined;
+  /** Why the document cannot be read. */
+  private missed: Fault | null = null;
+  /** How long each voice is, or what is wrong with it, by its file. */
+  private readonly lengths = new Map<string, { ms: number; wrong?: string }>();
 
   private constructor(path: string) {
     this.path = path;
@@ -171,58 +197,83 @@ export class Opened {
   readonly voice = kept(async (i: number): Promise<AudioBuffer | null> => {
     const { audio } = this.lesson!.scenes[i];
     return audio === null ? null : decode(await readOf(this.path, audio));
-  }, (i) => i);
+  }, (i) => this.lesson!.scenes[i].audio);
 
   /** What a scene shows of the document. */
   readonly sheet = kept((scene: Scene): Promise<Sheet> => this.shown!.sheet(scene), viewOf);
 
   private async check(allowed: boolean): Promise<void> {
+    this.stamp = await invoke<string>('lesson_stamp', { path: this.path });
     const text = new TextDecoder().decode(await readOf(this.path, 'lesson.json'));
-    let value: unknown;
     try {
-      value = JSON.parse(text);
+      this.value = JSON.parse(text);
     } catch (error) {
       throw new Error(`lesson.json을 읽지 못했습니다: ${said(error)}`);
     }
-    const file = (value as { document?: unknown } | null)?.document;
-    const missed: Fault[] = [];
-    const noDocument = (error: unknown) => void missed.push({ scene: null, message: `document: ${said(error)}` });
-    const found = typeof file === 'string' && file.trim() ? await this.documentOf(file).catch(noDocument) : undefined;
-    const { lesson, errors, warnings } = read(value, found?.kind);
-    errors.push(...missed);
-    Object.assign(this, { lesson, errors, warnings });
-    if (!lesson) return;
-    if (found?.kind === 'pages') this.shown = (await Pdf.open(found.data, lesson.document, lesson.video).catch(noDocument)) ?? null;
+    const file = (this.value as { document?: unknown } | null)?.document;
+    if (typeof file === 'string' && file.trim()) this.document = await this.documentOf(file).catch((error) => void (this.missed = noDocument(error)));
+    Object.assign(this, await this.checked(this.value, allowed));
+  }
+
+  /** Takes `value` in place of what lesson.json said, checked as it would be from the file. */
+  async revise(value: unknown): Promise<void> {
+    const checked = await this.checked(value, false);
+    Object.assign(this, { value, ...checked });
+  }
+
+  /** How long the voice in `file` is. */
+  private async lengthOf(file: string): Promise<{ ms: number; wrong?: string }> {
+    const known = this.lengths.get(file);
+    if (known) return known;
+    // the file's own trouble is told as it is; else it is no sound
+    const length = await readOf(this.path, file).then(
+      (bytes) => decode(bytes).then(
+        (sound) => ({ ms: (sound.length / RATE) * 1000 }),
+        () => ({ ms: 0, wrong: `음성을 읽지 못했습니다: ${file}` }),
+      ),
+      (error) => ({ ms: 0, wrong: `음성: ${said(error)}` }),
+    );
+    this.lengths.set(file, length);
+    return length;
+  }
+
+  private async checked(value: unknown, allowed: boolean): Promise<Checked> {
+    const { document } = this;
+    const { lesson, errors, warnings } = read(value, document?.kind);
+    const checked: Checked = { lesson, times: [], total: 0, chapters: [], errors, warnings };
+    if (this.missed) errors.push(this.missed);
+    if (!lesson) return checked;
+    let { shown } = this;
+    let refused: Fault | null = null;
+    if (document?.kind === 'pages') shown ??= await Pdf.open(document.data, lesson.document, lesson.video).catch((error) => ((refused = noDocument(error)), null));
 
     const voices: number[] = [];
-    for (const [i, { id, audio, duration_ms }] of lesson.scenes.entries()) {
-      let ms = duration_ms;
-      if (audio !== null) {
-        // the file's own trouble is told as it is; else it is no sound
-        const bytes = await readOf(this.path, audio).catch((error) => void errors.push({ scene: id, message: `음성: ${said(error)}` }));
-        const sound = bytes && (await decode(bytes).catch(() => void errors.push({ scene: id, message: `음성을 읽지 못했습니다: ${audio}` })));
-        ms = sound ? (sound.length / RATE) * 1000 : 0;
-      }
-      voices[i] = ms;
+    for (const { id, audio, duration_ms } of lesson.scenes) {
+      const { ms, wrong } = audio === null ? { ms: duration_ms } : await this.lengthOf(audio);
+      if (wrong) errors.push({ scene: id, message: wrong });
+      voices.push(ms);
     }
     const timed = timesOf(lesson.scenes, voices);
-    this.times = timed.times;
-    this.total = totalOf(timed.times);
-    const { chapters, warnings: short } = chaptersOf(timed.times, lesson.title);
-    this.chapters = chapters;
+    const { times } = timed;
+    const total = totalOf(times);
+    const { chapters, warnings: short } = chaptersOf(times, lesson.title);
+    Object.assign(checked, { times, total, chapters });
     warnings.push(...timed.warnings, ...short);
     const { width, height } = lesson.video;
     for (const { id, quiz } of lesson.scenes) if (quiz && !fits(quiz, width, height)) warnings.push({ scene: id, message: '문제가 길어 화면에 다 들어가지 않습니다' });
-    if (found && found.kind !== 'pages') {
-      const refused = (error: unknown) => {
-        this.asks = said(error) === ASKS;
-        noDocument(this.asks ? asksText(this.path) : error);
-      };
-      this.shown = (await Staged.open(this.path, lesson.document, found.kind, lesson.video, this.times, allowed).catch(refused)) ?? null;
+    if (document && document.kind !== 'pages') shown ??= new Staged(this.path, lesson.document, document.kind, lesson.video, allowed);
+    try {
+      await shown?.want(times);
+      this.shown = shown;
+    } catch (error) {
+      this.asks = said(error) === ASKS;
+      refused = noDocument(this.asks ? asksText(this.path) : error);
+      shown = null;
     }
-    errors.push(...missed.filter((fault) => !errors.includes(fault)));
-    if (this.shown) await this.placeMarks(this.shown, found?.kind !== 'flow');
-    if (!errors.length && !(this.total > 0)) errors.push({ scene: null, message: '강의의 길이가 0입니다' });
+    if (refused) errors.push(refused);
+    if (shown) await this.placeMarks(shown, document?.kind !== 'flow', checked);
+    if (!errors.length && !(total > 0)) errors.push({ scene: null, message: '강의의 길이가 0입니다' });
+    return checked;
   }
 
   /** What the document `file` is, by its name and what it has in it (docs/LESSON.md 「문서의 형식」). */
@@ -237,22 +288,22 @@ export class Opened {
   }
 
   /** Finds what every mark is drawn on, telling of the pages and the targets that are not there. */
-  private async placeMarks(shown: Shown, paged: boolean): Promise<void> {
+  private async placeMarks(shown: Shown, paged: boolean, { times, errors, warnings }: Checked): Promise<void> {
     // where each mark was in the scene before
-    const last = new Map<Step, { rects: Rect[]; from: Rect[] | null }>();
+    const last = new Map<Act, { rects: Rect[]; from: Rect[] | null }>();
     const blocked = new Set<string>();
     // each picture not read, by the first scene it shows in, or null for none
     const lost = new Map<string, string | null>();
-    for (const [i, { scene, marks }] of this.times.entries()) {
+    for (const [i, { scene, marks }] of times.entries()) {
       // told of already
       if (paged && !scene.page) continue;
-      const wrong = (message: string) => void this.errors.push({ scene: scene.id, message });
+      const wrong = (message: string) => void errors.push({ scene: scene.id, message });
       const page = scene.page || null;
       for (const url of shown.blocked?.(scene) ?? []) {
         if (blocked.has(url)) continue;
         blocked.add(url);
         // a document that scrolls is all there from its first scene on
-        this.warnings.push({ scene: paged ? scene.id : null, message: `인터넷의 파일은 쓰지 않습니다. 강의 폴더에 넣고 상대 경로로 적으세요: ${url}` });
+        warnings.push({ scene: paged ? scene.id : null, message: `인터넷의 파일은 쓰지 않습니다. 강의 폴더에 넣고 상대 경로로 적으세요: ${url}` });
       }
       try {
         await shown.check(scene);
@@ -267,7 +318,7 @@ export class Opened {
       await shown.found?.(scene).catch((error) => {
         scrolled = false;
         // it stays that of the scenes after, which say nothing of it
-        if (scene.show !== this.times[i - 1]?.scene.show) wrong(said(error));
+        if (scene.show !== times[i - 1]?.scene.show) wrong(said(error));
       });
       const at = async (target: Target) => {
         const { held, area } = await find(shown.places(scene), target, page);
@@ -275,6 +326,8 @@ export class Opened {
       };
       const [width, height] = shown.size(scene);
       for (const mark of marks) {
+        // a stroke says itself where it is
+        if (mark.step.do === 'ink') continue;
         const { target, from } = mark.step;
         const own = scene.steps.includes(mark.step);
         try {
@@ -292,7 +345,7 @@ export class Opened {
       }
     }
     for (const [name, scene] of lost) {
-      this.errors.push({ scene, message: `그림이 없거나, 문서가 있는 폴더 밖에 있거나, 읽을 수 없는 형식입니다: ${name}${scene ? '' : ' (이 그림이 보이는 장면은 없습니다)'}` });
+      errors.push({ scene, message: `그림이 없거나, 문서가 있는 폴더 밖에 있거나, 읽을 수 없는 형식입니다: ${name}${scene ? '' : ' (이 그림이 보이는 장면은 없습니다)'}` });
     }
   }
 }

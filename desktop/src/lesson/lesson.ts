@@ -5,6 +5,7 @@
 import { around, type Shape } from '../ink/marks.ts';
 import { check, colorOf, durationOf, isColor, isCount, isNumber, keyOf, PAUSE, type Step, type Target } from '../ink/steps.ts';
 import type { Rect } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
+import { checkStroke, NOT_STROKE, STROKE, type Stroke } from './stroke.ts';
 
 /** Something wrong, and the scene it is in, by its id or its number. */
 export type Fault = { scene: string | null; message: string };
@@ -31,15 +32,17 @@ export type Scene = {
   /** Whether its voice says something else than `text`, by what audio_text says it was made of. */
   stale: boolean;
   captions: Caption[] | null;
-  steps: Step[];
+  steps: Act[];
   keep_marks: boolean;
   lead_ms: number;
   tail_ms: number;
 };
+/** What is drawn or erased in a scene. */
+export type Act = Step | Stroke;
 export type Lesson = { title: string; document: string; video: Video; scenes: Scene[] };
 
-/** A mark of a lecture: from `begin` to `end` in milliseconds of the whole, once `rects` are found. */
-export type Mark = { step: Step; at: number; shape: Shape; color: string; seed: number; begin: number; duration: number; end: number; rects: Rect[]; from: Rect | null };
+/** A mark of a lecture: from `begin` to `end` in milliseconds of the whole, once `rects` are found; a stroke needs none. */
+export type Mark = { step: Act; at: number; shape: Shape | 'ink'; color: string; seed: number; begin: number; duration: number; end: number; rects: Rect[]; from: Rect | null };
 /** A scene in its time: where it starts and its voice does, in milliseconds of the whole, and the marks on it, those kept from the one before first. One that asks waits for the answer from `asked` on, and shows it from `told` on. */
 export type Timed = { scene: Scene; start: number; length: number; voice: number; voice_ms: number; asked: number; told: number; marks: Mark[] };
 export type Chapter = { scene: string; start_ms: number; title: string };
@@ -55,7 +58,7 @@ const SCENE = ['id', 'page', 'click', 'show', 'audio', 'duration_ms', 'text', 'c
 const QUIZ = ['question', 'choices', 'answer', 'explain', 'think_ms', 'answer_ms'];
 /** What a scene that asks does not use. */
 const UNASKED = ['steps', 'show', 'keep_marks'];
-const STEP = ['do', 'id', 'page', 'target', 'from', 'start_ms', 'duration_ms', 'color', 'ids'];
+const STEP = ['do', 'id', 'page', 'target', 'from', 'start_ms', 'duration_ms', 'color', 'ids', ...STROKE];
 /** What says where a scene is in each kind of document; the others are not used there. */
 const PLACE = { pages: ['page'], slides: ['page', 'click'], flow: ['show'] };
 const KINDS = { pages: 'PDF', slides: 'Slidev', flow: 'md, ipynb, html' };
@@ -182,7 +185,11 @@ export function read(value: unknown, kind: Kind = 'pages'): { lesson: Lesson | n
         return [];
       }
       known(step, STEP, `${where}의 `);
-      for (const name of ['target', 'from']) {
+      const written = step.do === 'ink';
+      for (const name of written ? NOT_STROKE : STROKE) {
+        if (step[name] !== undefined) warnings.push({ scene, message: `${where}: ${written ? `ink에서는 ${name}을 쓰지 않습니다` : `${name}${name === 'pen' ? '은' : '는'} ink에서만 씁니다`}` });
+      }
+      for (const name of written ? [] : NOT_STROKE) {
         const aim = step[name];
         if (isFields(aim)) known(aim, TARGET, `${where} ${name}의 `);
         else if (aim !== undefined) {
@@ -193,8 +200,10 @@ export function read(value: unknown, kind: Kind = 'pages'): { lesson: Lesson | n
       if (step.page !== undefined && !paged) warnings.push({ scene, message: `${where}의 page는 ${KINDS[kind]} 강의에서 쓰지 않습니다` });
       else if (step.page !== undefined && step.page !== fields.page) wrong(`${where}: 장면의 쪽(${fields.page})과 다른 쪽(${step.page})에는 그리지 않습니다`);
       try {
-        check(step as Step);
-        return [step as Step];
+        if (written && !paged) throw new Error('ink는 쪽이 있는 문서(PDF, Slidev)에서만 씁니다');
+        if (written) checkStroke(step);
+        else check(step as Step);
+        return [step as Act];
       } catch (error) {
         wrong(`${where}: ${(error as Error).message}`);
         return [];
@@ -250,11 +259,13 @@ export function timesOf(scenes: Scene[], voices: number[]): { times: Timed[]; wa
     let last = voice_ms;
     const moves = scene.steps.map((step, at) => {
       const begin = step.start_ms ?? next;
-      const duration = durationOf(step);
+      const duration = step.do === 'ink' ? step.duration_ms : durationOf(step);
       next = begin + duration + PAUSE;
       last = Math.max(last, begin + duration);
       if (voice_ms && begin >= voice_ms) late(`${at + 1}번째 판서가 음성(${Math.round(voice_ms)}ms)보다 늦게 시작합니다`);
-      return { step, at, begin: voice + begin, duration };
+      // one with no time at all was there before the scene
+      const there = step.do === 'ink' && !begin && !duration;
+      return { step, at, begin: there ? start : voice + begin, duration };
     });
     scene.captions?.forEach(({ start_ms }, n) => {
       if (voice_ms && start_ms >= voice_ms) late(`${n + 1}번째 자막이 음성(${Math.round(voice_ms)}ms)보다 늦게 시작합니다`);
@@ -264,14 +275,16 @@ export function timesOf(scenes: Scene[], voices: number[]): { times: Timed[]; wa
     if (before?.scene.quiz) late('앞 장면이 멈춤 문제라 keep_marks를 쓰지 않습니다');
     else if (before && before.scene.page !== scene.page) late('앞 장면과 쪽이 달라 keep_marks를 쓰지 않습니다');
     // of their own, as the scene may show them elsewhere
-    const marks = before?.scene.page === scene.page ? before.marks.filter(({ end }) => end === Infinity).map((mark) => ({ ...mark })) : [];
+    const marks = before?.scene.page === scene.page ? before.marks.filter(({ end }) => end >= start).map((mark) => ({ ...mark, end: Infinity })) : [];
     for (const { step, at, begin, duration } of moves.sort((a, b) => a.begin - b.begin)) {
       if (step.do === 'erase') {
-        const erased = marks.filter((mark) => mark.end === Infinity && (!step.ids || step.ids.includes(mark.step.id ?? '')));
+        const erased = marks.filter((mark) => mark.end > begin && (!step.ids || step.ids.includes(mark.step.id ?? '')));
         for (const id of step.ids ?? []) if (!erased.some((mark) => mark.step.id === id)) late(`${at + 1}번째 판서: 지울 판서 「${id}」이(가) 그때 없습니다`);
         for (const mark of erased) mark.end = begin;
       } else {
-        marks.push({ step, at, shape: step.do, color: colorOf(step), seed: keyOf(step, scene.page).seed, begin, duration, end: Infinity, rects: [], from: null });
+        const written = step.do === 'ink';
+        const end = written && step.end_ms !== undefined ? voice + step.end_ms : Infinity;
+        marks.push({ step, at, shape: step.do, color: written ? step.color : colorOf(step), seed: written ? 0 : keyOf(step, scene.page).seed, begin, duration, end, rects: [], from: null });
       }
     }
     const { think_ms, answer_ms } = scene.quiz ?? { think_ms: 0, answer_ms: 0 };
