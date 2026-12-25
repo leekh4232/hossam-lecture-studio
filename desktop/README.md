@@ -67,7 +67,7 @@
 
 ![지원 환경과 받을 파일: Windows setup.exe와 포터블 zip, macOS dmg](docs/readme/platforms.svg)
 
-- 아직 받을 수 있는 설치 파일이 없음. 첫 판을 내면 [릴리스](https://github.com/leekh4232/hossam-lecture-studio/releases)에 `desktop-v`로 시작하는 태그로 올림
+- 아직 받을 수 있는 설치 파일이 없음. 첫 판을 내면 [릴리스](https://github.com/leekh4232/hossam-lecture-studio/releases?q=desktop-v)에 `desktop-v`로 시작하는 태그로 올림
 - 받을 파일 셋: macOS `.dmg`, Windows 설치 `setup.exe`, Windows 포터블 `.zip`
 - 누구나 로그인 없이 무료로 받음
 - Apple 공증과 Windows 코드 서명을 하지 않아 처음 열 때 운영체제 경고가 나옴. 푸는 법은 [`docs/DISTRIBUTION.md`의 「처음 열 때 운영체제 경고」](docs/DISTRIBUTION.md#처음-열-때-운영체제-경고)
