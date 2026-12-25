@@ -173,11 +173,11 @@ mod tests {
     use super::*;
 
     /// Saves over the lecture at `path` as it was `stamp`.
-    fn over(path: &Path, stamp: &str, text: &str) -> Saved {
+    fn over(path: &Path, stamp: &str, text: &str) -> Outcome {
         save(path, None, stamp, text, false).unwrap()
     }
 
-    fn stamp(saved: Saved) -> String {
+    fn stamp(saved: Outcome) -> String {
         match saved {
             Outcome::Saved(stamp) => stamp,
             other => panic!("{other:?}"),
