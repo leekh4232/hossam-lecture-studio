@@ -50,11 +50,21 @@ const LOOK: Duration = Duration::from_millis(16);
 /// What the page runs first.
 const SCRIPT: &str = concat!(include_str!("../places.js"), include_str!("stage.js"));
 
-/// WebView2 without the web: all but `localhost`, by which the pages come, goes
-/// by a proxy that is not there, and WebRTC only by it. The first argument is
-/// that of the app's other windows (wry).
+/// WebView2 for the lecture at `url`, without the web: all but where its pages
+/// come from goes by a proxy that is not there, and WebRTC only by it. That is
+/// `localhost` for a page of a server, and the app's own two hosts for a md,
+/// which nothing else keeps from the servers of this computer. The arguments
+/// are those of all windows of a folder, so each has its own. The first
+/// argument is that of the app's other windows (wry).
 #[cfg(windows)]
-const ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>;localhost;*.localhost --webrtc-ip-handling-policy=disable_non_proxied_udp";
+fn without_web(url: &Url) -> (&'static str, String) {
+    let (folder, pages) = if url.host_str() == Some("localhost") {
+        ("lesson-web", "localhost;*.localhost")
+    } else {
+        ("lesson-web-md", "tauri.localhost:80;ipc.localhost:80")
+    };
+    (folder, format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>;{pages} --webrtc-ip-handling-policy=disable_non_proxied_udp"))
+}
 
 /// The folders whose lectures the user let run their code, until the app ends.
 static ALLOWED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
@@ -220,9 +230,12 @@ fn draw(
         .initialization_script_for_all_frames(include_str!("bare.js"))
         .initialization_script(SCRIPT);
     #[cfg(windows)]
-    let window = window
-        .data_directory(app.state::<Store>().root().join("lesson-web"))
-        .additional_browser_args(ARGS);
+    let window = {
+        let (web, args) = without_web(&url);
+        window
+            .data_directory(app.state::<Store>().root().join(web))
+            .additional_browser_args(&args)
+    };
     // WebView2 draws no page of a hidden window: there it is out of the screen instead
     let window = if cfg!(windows) {
         window.position(-20_000.0, -20_000.0)
@@ -251,7 +264,7 @@ fn origin_of(url: &Url) -> (String, Option<String>, Option<u16>) {
 /// Turns off in the window's web view what reaches the web past a page's
 /// policy: WebRTC, connecting ahead, service workers, the microphone. WebKit
 /// has them as switches of its own, not in its public API; one that lacks a
-/// switch is not used. WebView2 has its arguments (`ARGS`).
+/// switch is not used. WebView2 has its arguments (`without_web`).
 #[cfg(target_os = "macos")]
 fn fence(window: &WebviewWindow) -> Result<(), String> {
     use objc2::rc::Retained;

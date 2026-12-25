@@ -7,6 +7,7 @@ import type { PageSize, Rect } from '../../upstream/pdf-viewer/src/shared/protoc
 import { PdfWorker } from '../../upstream/pdf-viewer/src/viewer/worker-client.ts';
 import { PX_PER_PT } from '../../upstream/pdf-viewer/src/viewer/geometry.ts';
 import { find, partOf, type Places, type Target } from '../ink/steps.ts';
+import { plainPath } from '../md/paths.ts';
 import { looksSlidev } from '../slidev/kind.ts';
 import { ASKS, runsWith } from '../slidev/leave.ts';
 import { chaptersOf, framesOf, placed, read, timesOf, totalOf, viewOf, type Act, type Chapter, type Fault, type Kind, type Lesson, type Scene, type Timed, type Video } from './lesson.ts';
@@ -23,7 +24,7 @@ const said = (error: unknown) => (error instanceof Error ? error.message : Strin
 
 /** What the user is told before letting the code of the lecture at `path` run. */
 export const runsText = (path: string) =>
-  `이 강의의 문서는 Slidev md입니다. 열면 ${runsWith('강의에')}\n\n${isPacked(path) ? `묶음: ${path}\n허락은 이번 한 번만 적용합니다.` : `폴더: ${path.replace(/[\\/][^\\/]*$/, '')}\n허락은 앱을 끌 때까지 이 폴더에만 적용합니다. 그동안 바뀐 파일도 묻지 않고 실행합니다.`}`;
+  `이 강의의 문서는 Slidev md입니다. 열면 ${runsWith('강의에')}\n\n${isPacked(path) ? `묶음: ${plainPath(path)}\n허락은 이번 한 번만 적용합니다.` : `폴더: ${plainPath(path).replace(/[\\/][^\\/]*$/, '')}\n허락은 앱을 끌 때까지 이 폴더에만 적용합니다. 그동안 바뀐 파일도 묻지 않고 실행합니다.`}`;
 const isPacked = (path: string) => /\.lecture$/i.test(path);
 const asksText = (path: string) =>
   `Slidev md 강의는 강의에 든 코드를 실행하므로 사용자가 허락해야 합니다. AI 연결로는 허락할 수 없습니다. ${isPacked(path) ? '묶음(.lecture)은 열 때마다 허락을 받으므로, 폴더로 푼 강의나 빌드한 html을 쓰세요' : '앱에서 이 강의를 열어 「허락하고 열기」를 누른 뒤 다시 하거나, 빌드한 html을 쓰세요'}`;

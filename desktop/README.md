@@ -42,7 +42,7 @@
 - 멈춤 문제: 재생하면 음성 뒤에 멈춰 답을 기다리고, 영상에서는 남은 시간 뒤에 정답을 보임
 - 화면을 녹화하지 않고 한 장씩 그려, 만드는 동안 다른 일을 해도 영상에 나타나지 않음
 - 문서는 PDF, Slidev(md, 빌드한 html), html, md, ipynb. Slidev md에는 Node와 Slidev가 필요함
-- Windows는 빌드만 확인함
+- Windows 11에서 만든 영상의 길이·장 수·자막이 macOS와 같음(ARM 가상 컴퓨터에서 x64판으로 확인). 글꼴이 달라 글자 모양은 조금 다름
 - 여는 법과 AI 도구: [`docs/FEATURES.md`](docs/FEATURES.md) 「강의 파일」, 파일 형식: [`docs/LESSON.md`](../docs/LESSON.md)
 
 ## 화면 방송
