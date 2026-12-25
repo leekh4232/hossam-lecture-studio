@@ -22,11 +22,11 @@
   #at { flex: 1; min-width: 80px; }
   #scenes { max-width: 200px; }
   #time { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  #wait, #failed { position: fixed; inset: var(--hv-bar-h, 52px) 0 0 0; padding: 40px; overflow: auto; background: #fff; color: #1d1d1f;
+  #wait, #asks, #failed { position: fixed; inset: var(--hv-bar-h, 52px) 0 0 0; padding: 40px; overflow: auto; background: #fff; color: #1d1d1f;
     font: 14px/1.6 system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
-  #failed h1 { margin: 0 0 8px; font-size: 18px; }
-  #failed li { white-space: pre-wrap; }
-  #failed button { height: 32px; padding: 0 14px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; font: inherit; }
+  :is(#asks, #failed) h1 { margin: 0 0 8px; font-size: 18px; }
+  #asks p, #failed li { max-width: 720px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  :is(#asks, #failed) button { height: 32px; padding: 0 14px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; font: inherit; }
   [hidden] { display: none !important; }
 </style>
 <script type="module" src="lesson.js"></script>
@@ -47,6 +47,7 @@
   </div>
 </div>
 <div id="wait" role="status">강의 파일을 검사하는 중입니다…</div>
+<div id="asks" hidden><h1>강의에 든 코드를 실행할까요?</h1><p></p><button type="button">허락하고 열기</button></div>
 <div id="failed" hidden><h1>강의 파일에 문제가 있습니다</h1><p>모두 고친 뒤 다시 검사하세요.</p><ul></ul><button type="button">다시 검사</button></div>
 </body>
 </html>

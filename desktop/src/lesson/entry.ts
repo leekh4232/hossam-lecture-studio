@@ -11,7 +11,7 @@ import { Zoom } from '../ink/zoom.ts';
 import { takeDrops } from '../platform/drop.ts';
 import { shell } from '../platform/shell.ts';
 import { faultLine, sceneAt } from './lesson.ts';
-import { Opened } from './load.ts';
+import { Opened, runsText } from './load.ts';
 import { Picture } from './picture.ts';
 import { Player } from './player.ts';
 
@@ -178,6 +178,19 @@ opened = await Opened.at(path);
 const name = opened.lesson?.title || path.split(/[\\/]/).at(-1)!;
 document.title = name;
 $('wait').hidden = true;
+if (opened.asks) {
+  // only the user's own click lets it, not the AI that opened it, which is told now
+  shell.report(window, { name, failed: false, dirty: false });
+  settled(opened);
+  bar.title(name, '강의 파일 · 실행 허락 전');
+  $('asks').querySelector('p')!.textContent = runsText(path);
+  $('asks').hidden = false;
+  await new Promise((resolve) => $('asks').querySelector('button')!.addEventListener('click', resolve, { once: true }));
+  $('asks').hidden = true;
+  $('wait').hidden = false;
+  opened = await Opened.at(path, true);
+  $('wait').hidden = true;
+}
 if (opened.errors.length) {
   $('failed').hidden = false;
   $('failed').querySelector('ul')!.append(...opened.errors.map((fault) => Object.assign(document.createElement('li'), { textContent: faultLine(fault) })));

@@ -291,12 +291,14 @@ fn tail(lines: &Mutex<Vec<String>>) -> String {
 /// stop it by its id while it starts.
 #[tauri::command]
 pub async fn slidev_start(app: AppHandle, path: PathBuf, id: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || start(&app, &path, id))
+    tauri::async_runtime::spawn_blocking(move || start(&app, &path, id, false))
         .await
         .map_err(|e| e.to_string())?
 }
 
-pub fn start(app: &AppHandle, path: &Path, id: String) -> Result<String, String> {
+/// The server of a tab's deck, or of a `lecture`'s (lesson/stage.rs), whose
+/// pages are kept from the web and whose own Slidev no other deck is run with.
+pub fn start(app: &AppHandle, path: &Path, id: String, lecture: bool) -> Result<String, String> {
     let store = app.state::<Store>();
     app.state::<Picked>().check(&store, path)?;
     let file = path.canonicalize().map_err(|e| e.to_string())?;
@@ -305,7 +307,7 @@ pub fn start(app: &AppHandle, path: &Path, id: String) -> Result<String, String>
     let (Some(node), Some(cli)) = (found.node, found.cli) else {
         return Err("missing: Node.js 또는 Slidev".into());
     };
-    if !cli.starts_with(store.root()) {
+    if !lecture && !cli.starts_with(store.root()) {
         let _ = store.put_app("slidevCli", cli.display().to_string().into());
     }
     // a tab starting its deck again lets go of the server it had
@@ -325,6 +327,12 @@ pub fn start(app: &AppHandle, path: &Path, id: String) -> Result<String, String>
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if lecture {
+        let csp = crate::html::csp_offline();
+        // Vite tells the page of changes by a WebSocket
+        let own = format!("connect-src 'self' ws://localhost:{port}");
+        command.env("HV_CSP", csp.replace("connect-src 'self'", &own));
+    }
     // its own process group, so it ends with whatever it started
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);

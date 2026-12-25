@@ -7,9 +7,9 @@
 // Nothing here waits by a timer: the web view slows those of a window out of
 // sight to one in half a second and more, and not the answers of the app.
 import { invoke } from '@tauri-apps/api/core';
-import { message } from '@tauri-apps/plugin-dialog';
+import { ask, message } from '@tauri-apps/plugin-dialog';
 import { captionsOf, faultLine, sceneAt, srtOf } from '../lesson/lesson.ts';
-import { Opened, RATE } from '../lesson/load.ts';
+import { Opened, RATE, runsText } from '../lesson/load.ts';
 import { Picture } from '../lesson/picture.ts';
 import { fitting } from './record.ts';
 
@@ -36,8 +36,11 @@ let cancelled = false;
 
 export const makingLesson = () => busy;
 
+/** A lecture whose code the user has not let run. */
+class Asks extends Error {}
 /** What is wrong with a lecture, as an error, or for none nothing. */
-function refuse({ errors }: Opened): void {
+function refuse({ errors, asks }: Opened): void {
+  if (asks) throw new Asks(errors.map(faultLine).join('\n'));
   if (errors.length) throw new Error(`강의 파일에 오류가 ${errors.length}건 있습니다. 모두 고친 뒤 다시 하세요.\n${errors.map(faultLine).join('\n')}`);
 }
 
@@ -121,14 +124,14 @@ async function make(opened: Opened, captions: boolean): Promise<void> {
   }
 }
 
-/** Checks the lecture at `path` and starts its video, which goes on by itself; throws with what is wrong with it. */
-async function begin(path: string, captions: boolean): Promise<Opened> {
+/** Checks the lecture at `path` and starts its video, which goes on by itself, `allowed` when the user just let its code run; throws with what is wrong with it. */
+async function begin(path: string, captions: boolean, allowed = false): Promise<Opened> {
   if (busy) throw new Error('이미 영상을 만들고 있습니다. 끝나거나 취소한 뒤 다시 하세요');
   busy = true;
   cancelled = false;
   let opened: Opened | undefined;
   try {
-    opened = await Opened.at(path);
+    opened = await Opened.at(path, allowed);
     refuse(opened);
   } catch (error) {
     opened?.close();
@@ -147,7 +150,11 @@ export function cancelLesson(): void {
 export async function makeLesson(path: string): Promise<void> {
   const captions = await askHow();
   if (captions === null) return;
-  await begin(path, captions).catch((error) => message(String(error instanceof Error ? error.message : error), { title: '영상 만들기', kind: 'error' }));
+  const asked = async (error: unknown) => {
+    if (!(error instanceof Asks)) throw error;
+    if (await ask(runsText(path), { title: '강의의 코드 실행', kind: 'warning', okLabel: '허락하고 만들기', cancelLabel: '취소' })) await begin(path, captions, true);
+  };
+  await begin(path, captions).catch(asked).catch((error) => message(String(error instanceof Error ? error.message : error), { title: '영상 만들기', kind: 'error' }));
 }
 
 async function askHow(): Promise<boolean | null> {

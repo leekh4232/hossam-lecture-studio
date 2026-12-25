@@ -889,6 +889,11 @@ object-src 'none';
 - 그리는 방법: PDF 쪽(mupdf 작업자의 `ImageBitmap`)과 판서를 캔버스에 바로 그리고 RGBA로 Rust에 넘김. 창 없는 WKWebView에서 잰 값은 그리기와 꺼내기 3.6ms, 넘기기 2.3ms, 웹뷰 스냅샷은 12ms 이상(1920×1080 한 장)
 - PDF가 아닌 문서: `lesson_stage`(`src-tauri/src/lesson/stage.rs`)가 숨은 창 `lesson-stage`에 문서를 열고, 장면마다의 화면을 PNG와 판서 대상의 상자로 돌려줌. 그 뒤는 PDF와 같은 길
   - html과 빌드한 덱은 `http://localhost:<빈 포트>/`의 일회용 서버로 엶. 앱의 스킴으로 열면 Tauri가 앱의 페이지로 보아 명령이 열림. 서버는 강의 폴더 안의 파일만 줌
+  - 인터넷 막기: 문서에 `https`를 뺀 CSP(`html::csp_offline`)를 붙임. CSP가 막지 못하는 WebRTC, 미리 연결, 서비스 워커는 엔진에서 끔
+    - macOS: `stage.rs`의 `fence`가 WebKit의 공개되지 않은 설정을 끔. 끌 설정이 없으면 문서를 열지 않음. 빈 화면으로 창을 만들어 설정을 끈 뒤에 문서로 옮김
+    - Windows: 없는 프록시로 보내는 실행 옵션(`ARGS`)과 `Connection-Allowlist` 머리말. 옵션이 앱 창과 달라 자료 폴더를 따로 둠. WebView2에서는 돌려 보지 않음
+    - 화면 옮기기는 자기 출처만 받고, 새 창과 내려받기는 거부함. 저장 자료는 매번 새것(`incognito`)
+  - Slidev md의 코드 실행 허락: `stage.rs`의 `may_run`이 Node를 켜기 직전에 판정하고, 허락이 없으면 `asks:run`을 돌려줌. 허락은 재생 탭의 단추와 「영상 만들기」의 확인 창만 넘기고 MCP 도구는 넘기지 않음. 강의 폴더에서 찾은 Slidev의 경로는 기억하지 않음
   - 숨은 창은 `requestAnimationFrame`이 멈추고 타이머가 느림. `stage.js`가 가로채, Rust가 16ms마다 부를 때 실행함
   - 다 그려졌는지는 글꼴, 그림, Mermaid, 보이는 슬라이드 하나, 300ms 동안 변화 없음으로 봄. 끊이지 않고 바뀌는 문서는 5초 뒤에 찍음
   - Slidev의 쪽과 클릭은 `#app`의 `$$slidev-context`의 `nav`로 옮김. 개발 서버와 빌드한 덱에 모두 있음
