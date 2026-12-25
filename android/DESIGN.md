@@ -347,7 +347,7 @@
 ## 다음에 할 일
 
 1. 새 이름의 앱을 태블릿에서 써 보기. 볼 목록은 [`docs/TABLET-CHECK.md`](docs/TABLET-CHECK.md)
-2. 서명 키를 정하고 첫 릴리스 `android-v0.1.0` 내기. 차례는 [`README.md`](README.md) 「릴리스」
+2. 첫 릴리스 `android-v0.1.0` 내기. 차례는 [`README.md`](README.md) 「릴리스」
 3. 강의 파일을 태블릿에서 재생하고 영상으로 만들어 보기. 볼 것은 [`docs/TABLET-CHECK.md`](docs/TABLET-CHECK.md) 「강의 파일」
 
 ## 알려진 한계

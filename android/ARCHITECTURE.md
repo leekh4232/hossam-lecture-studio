@@ -200,6 +200,7 @@
   - 검사할 때 장면마다의 화면을 한 번씩 그림으로 뽑아 `cache/lesson`에 두고, 재생과 영상이 그 그림을 씀. 웹뷰는 검사가 끝나면 바로 놓음
   - 웹뷰는 앱에만 보이는 가상 화면(`VirtualDisplay`와 `Presentation`)에 둠. 긴 변이 1280 CSS px이고 화소는 영상 크기라, 기기의 화면 크기, 방향, 꺼짐과 상관이 없음. 앱에 하나씩만 돌아 강의 여럿을 함께 열면 차례로 검사함
   - 문서에 묻고 옮기는 스크립트는 PC판의 `places.js`와 `stage.js`를 고치지 않고 옮긴 것. 고칠 때는 PC판을 먼저 고치고 다시 옮김
+  - 스크롤 막대: 웹뷰의 막대는 끔. html이 스스로 폭을 정한 막대(`::-webkit-scrollbar`)도 자리를 차지하지 않게, PC판의 `bare.js`를 모든 틀에서 문서보다 먼저 돌림(`addDocumentStartJavaScript`)
   - 그림을 뽑는 때: 스크립트가 화면이 멎었다고 답하고, 웹뷰가 그 모습을 실제로 내보낸 뒤(`postVisualStateCallback`, `registerFrameCommitCallback`)에 `PixelCopy`로 읽음
   - 화면 녹화는 이 가상 화면의 창을 문서를 덮은 창으로 세지 않음(`RecordStage`)
 - 남이 만든 html 강의: 보통 html 문서와 같은 울타리(「웹뷰의 외부 연결 막기」)를 씀. 다른 점은 아래와 같음
@@ -321,10 +322,10 @@
 ### 빌드 종류
 
 - `debug`: 디버그 서명, 앱 ID 뒤 `.debug`. 엔진 로그 켬
-- `release`: R8 줄이기 켬. MuPDF 자바 클래스는 JNI가 이름으로 찾으므로 `-keep class com.artifex.mupdf.fitz.** { *; }`를 둠. fitz 1.28.5 AAR에는 자체 규칙(`proguard.txt`)이 없어서(확인함) `engine/pdf/consumer-rules.pro`에 넣음. 릴리스 빌드로 맞는지는 확인 필요
+- `release`: R8 줄이기 켬. MuPDF 자바 클래스는 JNI가 이름으로 찾으므로 `-keep class com.artifex.mupdf.fitz.** { *; }`를 둠. fitz 1.28.5 AAR에는 자체 규칙(`proguard.txt`)이 없어서(확인함) `engine/pdf/consumer-rules.pro`에 넣음. 서명한 릴리스 빌드에서 PDF 보기, 판서 저장, 강의 영상이 되는 것을 봄(에뮬레이터, 2026-12-25)
   - 이름은 바꾸지 않음(`-dontobfuscate`). 소스가 공개이고, 화면 상태에 클래스 이름으로 저장한 enum이 다음 판에서도 읽힘
   - Room, kotlinx.serialization, Ink는 라이브러리의 자체 규칙을 씀. `@JavascriptInterface`는 AGP의 기본 규칙이 남김. 서비스와 리시버는 매니페스트에서 AGP가 규칙을 만듦
-- 서명 키는 저장소에 넣지 않음. `~/.hossam-viewer-android/`의 `release.p12`와 `signing.properties`를 읽어 서명하고, 없으면 서명 없이 빌드함(GitHub Actions). 옛 앱의 폴더이며, 새 앱에 어떤 키를 쓸지는 정하지 않음. 키를 잃으면 설치된 앱을 업데이트할 수 없음
+- 서명 키는 저장소에 넣지 않음. `~/.hossam-lecture-studio-android/`의 `release.p12`와 `signing.properties`를 읽어 서명하고, 없으면 서명 없이 빌드함(GitHub Actions). 이 앱만의 키이며 옛 앱의 키와 다름(2026-12-25에 만듦). 키를 잃으면 설치된 앱을 업데이트할 수 없음
 - 판 번호: `versionName`은 숫자 셋(`0.2.0`)이고 릴리스 태그는 앞에 `android-v`를 붙임(`android-v0.2.0`). `versionCode`는 1에서 시작해 APK를 밖에 내줄 때마다 1씩 올리고, 줄이거나 다시 쓰지 않음. 둘 가운데 하나라도 올리지 않으면 앱이 새 판으로 받지 않음
 - 릴리스에는 정식 서명한 APK를 하나만 올림. 둘 이상이면 앱이 어느 것을 받을지 몰라 받지 않음
 
@@ -728,6 +729,7 @@ interface Compressible { suspend fun writeSmaller(to: OutputTarget, progress: (L
 - 판서 층은 Ink의 `InProgressStrokesView`(View)를 `AndroidView`로 쪽 판 위에 겹쳐 씀. 입력을 앱이 직접 골라 넘겨야(S펜만, 옆 단추, 취소 표시) 해서 MotionEvent를 그대로 받는 View 쪽을 고름
   - 확인함: Ink 1.0.0 안정판에 `ink-authoring-compose`도 있음. 이 Compose 부품이 입력 거르기를 앱에 맡기는지는 확인 필요. 맡긴다면 Compose 부품으로 바꿀 수 있음
   - 확인함: Ink는 저지연 앞 버퍼 그리기(`graphics-core`)를 씀. 손을 대지 않아도 펜 지연이 줄어듦
+  - 크기 바꾸기: 판서 층의 크기가 바뀌면 Ink 1.0.0이 그리던 버퍼를 바로 닫음. 화면 녹화를 멈출 때처럼 화면이 한꺼번에 다시 짜이는 동안 닫으면 안드로이드의 그리기 스레드가 죽어 앱이 꺼짐(에뮬레이터, 안드로이드 17에서 md 녹화 4번 중 4번). 그래서 `InkLayer`가 층의 크기가 0.5초 동안 그대로일 때만 저지연 화면을 맞춤(고친 뒤 9번 모두 정상). Ink를 올릴 때 다시 확인할 것
 - 획 하나의 길
 
 ```
@@ -1489,9 +1491,9 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
   - 해시 방식 Slidev가 `/3#/3` 주소에서 그 쪽으로 시작하는지, 404 답이 문서가 된 틀
   - 판서가 있는 블록이 쪽 경계에 걸릴 때의 쪽 나눔, 내보낸 그림의 선명도
 - 녹화: 실제 소리, 긴 변 1920 영상, 소리와 화면이 어긋나는 정도, 기기마다 코덱이 받는 크기, 오래 녹화할 때의 발열
-- 강의 파일: 태블릿의 웹뷰로 그린 화면(그리는 시간, 메모리), 검사와 화면 녹화가 겹칠 때, 안드로이드 10~14의 가상 화면, 실제로 들리는 소리와 그림의 어긋남, 태블릿의 압축기가 그림을 받는 방식과 걸리는 시간, 안드로이드 14 이하의 서비스, 안드로이드 15부터 있는 하루 시간 제한에 닿았을 때, 안드로이드 10의 자막 저장 자리
+- 강의 파일: 태블릿의 웹뷰로 그린 화면(그리는 시간, 메모리), 안드로이드 10~14의 가상 화면, 실제로 들리는 소리와 그림의 어긋남, 태블릿의 압축기가 그림을 받는 방식과 걸리는 시간, 안드로이드 14 이하의 서비스, 안드로이드 15부터 있는 하루 시간 제한에 닿았을 때, 안드로이드 10의 자막 저장 자리
 - 탭: 앱이 죽은 뒤 되살리기, 탭 10개의 메모리
-- 새 판 확인과 설치: 릴리스가 아직 없어 받기와 설치를 보지 못함. 서명한 릴리스 빌드(R8)도 새 이름으로는 만들지 않음
+- 새 판 확인과 설치: 릴리스가 아직 없어 받기와 설치를 보지 못함
 - 불편한 점 보내기: 실제 GitHub 로그인과 새 저장소의 이슈 등록, Android Keystore, 브라우저에 오래 다녀올 때 시스템이 앱의 연결을 막는지
 - Material 3 adaptive, Lifecycle, DataStore의 최소 SDK(29보다 높지는 않을 것임, 추정), 플레이 콘솔에서 휴대폰을 빼는 방법
 

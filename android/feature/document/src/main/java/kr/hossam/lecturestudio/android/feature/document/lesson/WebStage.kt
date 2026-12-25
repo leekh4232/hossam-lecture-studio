@@ -20,6 +20,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -247,7 +248,12 @@ private class WebStageScreen(
 
     init {
         view.fenceIn()
-        if (page is SitePage) view.keepSiteApart(this)
+        if (page is SitePage) {
+            view.keepSiteApart(this)
+            // html은 막대의 폭을 스스로 정할 수 있음. 모든 틀에서 문서보다 먼저 돎
+            val bare = app.assets.open("web/bare.js").use { it.readBytes().decodeToString() }
+            WebViewCompat.addDocumentStartJavaScript(view, bare, setOf("*"))
+        }
         view.isVerticalScrollBarEnabled = false
         view.isHorizontalScrollBarEnabled = false
         view.setBackgroundColor(Color.WHITE)

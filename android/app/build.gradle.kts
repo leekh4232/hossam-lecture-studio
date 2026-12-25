@@ -6,7 +6,7 @@ plugins {
 }
 
 // 정식 서명. 키와 암호는 저장소 밖에 두고, 이 파일이 없는 곳(GitHub Actions 등)에서는 서명 없이 빌드함
-val signingFile = File(System.getProperty("user.home"), ".hossam-viewer-android/signing.properties")
+val signingFile = File(System.getProperty("user.home"), ".hossam-lecture-studio-android/signing.properties")
 
 android {
     namespace = "kr.hossam.lecturestudio.android"

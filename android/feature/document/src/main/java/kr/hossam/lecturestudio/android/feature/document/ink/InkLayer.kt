@@ -6,6 +6,7 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
 import androidx.ink.authoring.ExperimentalCustomShapeWorkflowApi
 import androidx.ink.authoring.InProgressShapesCompletedListener
 import androidx.ink.authoring.InProgressStrokeId
@@ -78,6 +79,37 @@ internal class InkLayer(
         }
     }
 
+    // 저지연 화면의 크기. 이 층의 크기가 바뀌면 잠시 뒤에 따라감
+    private var wetSize: IntSize? = null
+    private val fitWet: Runnable =
+        Runnable {
+            if (live != null) return@Runnable fitWetLater()
+            wetSize = null
+            requestLayout()
+        }
+
+    private fun fitWetLater() {
+        removeCallbacks(fitWet)
+        postDelayed(fitWet, SETTLE_MS)
+    }
+
+    /**
+     * 크기가 바뀌면 Ink(1.0.0)가 그리던 버퍼를 바로 닫음. 화면 녹화를 끝낼 때처럼 화면이 한꺼번에 다시 짜이는 동안 닫으면
+     * 안드로이드의 그리기 스레드가 죽어 앱이 꺼지므로, 자리가 잡힌 뒤에 맞춤
+     */
+    override fun onMeasure(
+        widthMeasureSpec: Int,
+        heightMeasureSpec: Int,
+    ) {
+        val size = IntSize(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
+        setMeasuredDimension(size.width, size.height)
+        val fitted = wetSize ?: size.also { wetSize = it }
+        if (fitted == size) removeCallbacks(fitWet) else fitWetLater()
+        val width = MeasureSpec.makeMeasureSpec(fitted.width, MeasureSpec.EXACTLY)
+        val height = MeasureSpec.makeMeasureSpec(fitted.height, MeasureSpec.EXACTLY)
+        for (i in 0 until childCount) getChildAt(i).measure(width, height)
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         // 첫 획이 늦지 않게 미리 준비함
@@ -90,6 +122,7 @@ internal class InkLayer(
 
     override fun onDetachedFromWindow() {
         stop()
+        removeCallbacks(fitWet)
         super.onDetachedFromWindow()
     }
 
@@ -281,6 +314,9 @@ internal class InkLayer(
     }
 
     private companion object {
+        /** 층의 크기가 이만큼 그대로이면 자리가 잡힌 것으로 봄 */
+        const val SETTLE_MS = 500L
+
         /** 긋는 손이 떨리는 폭. 이보다 작은 움직임은 다듬음 */
         const val JITTER_DP = 1.5f
 
