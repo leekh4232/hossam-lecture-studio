@@ -199,8 +199,8 @@ private fun StringBuilder.write(
 /** 시각은 정수 ms로 적음 */
 fun msOf(ms: Double) = JsonPrimitive(floor(ms + 0.5).toLong())
 
-/** 쪽에 견준 자리는 소수 넷째 자리까지 적음 */
-fun placeOf(part: Double): JsonPrimitive {
+/** 쪽에 견준 자리와 굵기는 소수 넷째 자리까지 적음 */
+fun decimalOf(part: Double): JsonPrimitive {
     val rounded = floor(part * PLACES + 0.5) / PLACES
     return if (rounded % 1 == 0.0) JsonPrimitive(rounded.toLong()) else JsonPrimitive(jsNumber(rounded).toBigDecimal())
 }
@@ -218,7 +218,7 @@ fun areaOf(
     val top = down(box.top)
     val least = 1.0 / PLACES
     return JsonArray(
-        listOf(left, top, maxOf(least, across(box.right) - left), maxOf(least, down(box.bottom) - top)).map(::placeOf),
+        listOf(left, top, maxOf(least, across(box.right) - left), maxOf(least, down(box.bottom) - top)).map(::decimalOf),
     )
 }
 
@@ -238,7 +238,7 @@ fun movedInk(
     val y = shift(dy, 1)
     val moved =
         points.map { point ->
-            JsonArray(listOf(placeOf(point[0].numberOrNull()!! + x), placeOf(point[1].numberOrNull()!! + y)) + point.drop(2))
+            JsonArray(listOf(decimalOf(point[0].numberOrNull()!! + x), decimalOf(point[1].numberOrNull()!! + y)) + point.drop(2))
         }
     return step.with("points", JsonArray(moved))
 }

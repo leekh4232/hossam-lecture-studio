@@ -105,7 +105,7 @@ class LessonDraftTest {
     fun `places are written to the fourth digit`() {
         val whole = Box(0.0, 0.0, 300.0, 100.0)
         assertEquals("[0.3333,0,0.6667,1]", areaOf(Box(100.0, -5.0, 400.0, 100.0), whole).toString())
-        assertEquals("0.0001", placeOf(0.00012).toString())
+        assertEquals("0.0001", decimalOf(0.00012).toString())
         assertEquals("""{"a":2}""", JsonObject(mapOf("a" to JsonPrimitive(1))).with("a", msOf(1.5)).line())
     }
 

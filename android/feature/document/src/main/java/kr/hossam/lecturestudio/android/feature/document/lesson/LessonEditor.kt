@@ -18,6 +18,7 @@ import kr.hossam.lecturestudio.android.core.model.lesson.PlaceFinder
 import kr.hossam.lecturestudio.android.core.model.lesson.Shape
 import kr.hossam.lecturestudio.android.core.model.lesson.Spot
 import kr.hossam.lecturestudio.android.core.model.lesson.TimedScene
+import kr.hossam.lecturestudio.android.core.model.lesson.decimalOf
 import kr.hossam.lecturestudio.android.core.model.lesson.movedInk
 import kr.hossam.lecturestudio.android.core.model.lesson.msOf
 import kr.hossam.lecturestudio.android.core.model.lesson.said
@@ -247,7 +248,7 @@ internal class LessonEditor(
 
     private fun sinceVoice() = (screen.now - (timed?.voice ?: 0.0)).coerceAtLeast(0.0)
 
-    fun setInkWidth(width: Double) = setStep { it.with("width", JsonPrimitive(width)) }
+    fun setInkWidth(width: Double) = setStep { it.with("width", decimalOf(width)) }
 
     fun removeStep() {
         val step = step ?: return
