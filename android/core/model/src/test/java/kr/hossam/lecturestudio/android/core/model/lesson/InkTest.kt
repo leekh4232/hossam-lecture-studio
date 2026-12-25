@@ -102,6 +102,14 @@ class InkTest {
     }
 
     @Test
+    fun `a stroke there from the start goes as the voice starts, even when the erase is written before it`() {
+        val steps = """{"do":"erase","start_ms":0},""" + ink(0, 0, points = "[[0,0,0]]")
+        val mark = timesOf(read(steps).lesson!!.scenes, listOf(1000.0)).scenes[0].marks.single()
+        assertEquals(0.0, mark.begin, 0.0)
+        assertEquals(100.0, mark.end, 0.0)
+    }
+
+    @Test
     fun `a mark erased just as its scene ends is not kept`() {
         val steps =
             listOf(

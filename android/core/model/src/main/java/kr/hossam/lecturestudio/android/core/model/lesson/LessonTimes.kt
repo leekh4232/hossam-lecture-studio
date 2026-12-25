@@ -199,8 +199,10 @@ private fun timeOf(
     // 장면이 끝나는 바로 그 순간에 지운 것은 남지 않음. 따로 더한 두 시각은 끝자리가 다를 수 있음
     val stays = kept?.marks?.filter { it.end > start + 1e-6 && kept.scene.page == scene.page }.orEmpty()
     val marks = stays.mapTo(mutableListOf()) { it.copy() }
-    for (move in moves.sortedBy { it.begin }) {
-        val begin = if (move.step.isThere) start else voice + move.begin
+    // 이미 있는 획은 음성보다 먼저 보이므로, 뒤에 적었어도 0에 지우는 동작보다 앞섬
+    val startOf = { move: Move -> if (move.step.isThere) start else voice + move.begin }
+    for (move in moves.sortedBy(startOf)) {
+        val begin = startOf(move)
         val shape = move.step.shape
         if (shape == null) {
             erase(marks, move, begin, warn)
