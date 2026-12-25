@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { askedAt, captionsOf, chapterLines, chaptersOf, drawnAt, faultLine, framesOf, read, sceneAt, srtOf, timesOf, totalOf, viewOf, type Kind, type Lesson } from '../src/lesson/lesson.ts';
+import { strokeAt, type Stroke } from '../src/lesson/stroke.ts';
 import { asLame } from '../src/lesson/mp3.ts';
 
 const area = [0.1, 0.1, 0.2, 0.2];
@@ -201,4 +202,56 @@ test('the note of an mp3 by ffmpeg is read as one by LAME, and nothing else is t
   const read = (bytes: Buffer) => Buffer.from(asLame(new Uint8Array(bytes).buffer));
   for (const name of ['Lavc', 'Lavf']) for (const note of ['Info', 'Xing']) assert.deepEqual(read(file(name, note)), file('LAME', note));
   for (const other of [file('LAME'), file('Lavc', 'RIFF'), Buffer.from('Lavc'), Buffer.alloc(0)]) assert.deepEqual(read(other), other);
+});
+
+const ink = { do: 'ink', pen: 'pen', color: '#ff3b30', width: 3, start_ms: 100, duration_ms: 200, points: [[0.1, 0.2, 0], [0.3, 0.2, 100], [0.3, 0.6, 200]] };
+
+test('every fault of a stroke is told, and what it does not use', () => {
+  const told = (more: object, kind?: Kind) => {
+    const { errors, warnings } = read(lesson([{ id: 'a', page: 1, duration_ms: 1000, steps: [{ ...ink, ...more }] }]), kind);
+    return [errors, warnings].map((faults) => faults.map(({ message }) => message.replace('1번째 판서: ', '')));
+  };
+  assert.deepEqual(told({}, 'slides'), [[], []]);
+  assert.deepEqual(told({}, 'flow')[0], ['ink는 쪽이 있는 문서(PDF, Slidev)에서만 씁니다']);
+  const points = 'points는 [가로, 세로, 밀리초]를 하나 이상 적은 목록이어야 합니다';
+  const times = 'points의 시각은 0 이상이고 줄지 않으며 duration_ms를 넘지 않아야 합니다';
+  const end = 'end_ms는 start_ms보다 크고 start_ms + duration_ms보다 작지 않아야 합니다';
+  const wrong: [object, string][] = [
+    [{ start_ms: undefined }, 'start_ms는 0 이상의 수(밀리초)여야 합니다'],
+    [{ duration_ms: -1 }, 'duration_ms는 0 이상의 수(밀리초)여야 합니다'],
+    [{ color: undefined }, 'color는 "#ff3b30"처럼 적어야 합니다'],
+    [{ id: '' }, 'id는 글자여야 합니다'],
+    [{ pen: 'marker' }, 'pen은 pen이나 highlighter여야 합니다'],
+    [{ width: 0 }, 'width는 0보다 크고 100 이하인 수여야 합니다'],
+    [{ width: 100.1 }, 'width는 0보다 크고 100 이하인 수여야 합니다'],
+    [{ end_ms: 299 }, end],
+    [{ start_ms: 0, duration_ms: 0, end_ms: 0, points: [[0, 0, 0]] }, end],
+    [{ points: [] }, points],
+    [{ points: [[0, 0]] }, points],
+    [{ points: [[0, null, 0]] }, points],
+    [{ points: [[0, 0, 5], [0, 0, 4]] }, times],
+    [{ points: [[0, 0, 201]] }, times],
+    [{ points: [[-0.1, 0, 0], [1.1, 0, 0]] }, 'points가 모두 쪽 밖에 있습니다'],
+  ];
+  for (const [more, message] of wrong) assert.deepEqual(told(more), [[message], []]);
+  assert.deepEqual(told({ target: 3, from: {} }), [[], ['ink에서는 target을 쓰지 않습니다', 'ink에서는 from을 쓰지 않습니다']]);
+  const box = { do: 'box', target: { area }, pen: 'pen', width: 1, points: [], end_ms: 1 };
+  assert.deepEqual(read(lesson([{ id: 'a', page: 1, duration_ms: 1, steps: [box] }])).warnings.map(({ message }) => message), ['pen은', 'width는', 'points는', 'end_ms는'].map((name) => `1번째 판서: ${name} ink에서만 씁니다`));
+});
+
+test('a stroke is drawn as it was written, and goes when it was erased', () => {
+  const scene = { page: 1, duration_ms: 1000, lead_ms: 100, tail_ms: 0 };
+  const { scenes } = good([
+    { id: 'a', ...scene, steps: [{ ...ink, id: 'x' }, { ...ink, id: 'y', start_ms: 0, duration_ms: 0, points: [[0.5, 0.5, 0]] }, { ...ink, id: 'z', end_ms: 400 }, { ...ink, id: 'w', end_ms: 900 }, { do: 'erase', ids: ['w'], start_ms: 500 }] },
+    { id: 'b', ...scene, keep_marks: true, steps: [{ do: 'erase', ids: ['z'], start_ms: 0 }] },
+  ]);
+  const { times, warnings } = timesOf(scenes, [1000, 1000]);
+  const shown = (t: number) => times[sceneAt(times, t)].marks.filter((mark) => drawnAt(mark, t) !== null).map(({ step }) => step.id);
+  assert.deepEqual([0, 200, 499, 500, 600, 1099, 1100].map(shown), [['y'], ['y', 'x', 'z', 'w'], ['y', 'x', 'z', 'w'], ['y', 'x', 'w'], ['y', 'x'], ['y', 'x'], ['y', 'x']]);
+  assert.equal(drawnAt(times[1].marks[1], 1100), 1);
+  assert.deepEqual(warnings.map(faultLine), ['[b] 1번째 판서: 지울 판서 「z」이(가) 그때 없습니다']);
+  assert.deepEqual(strokeAt(ink as Stroke, 0, [100, 50]), [[10, 10]]);
+  assert.deepEqual(strokeAt(ink as Stroke, 150, [100, 50]), [[10, 10], [30, 10], [30, 20]]);
+  assert.equal(strokeAt(ink as Stroke, 9999, [100, 50]).length, 3);
+  assert.deepEqual(strokeAt({ ...ink, points: [[0, 0, 10]] } as Stroke, 5, [100, 50]), []);
 });

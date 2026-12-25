@@ -6,48 +6,66 @@ import { invoke } from '@tauri-apps/api/core';
 import type { Rect } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
 import { find, type Place, type Places, type Target } from '../ink/steps.ts';
 import { viewOf, type Scene, type Timed, type Video } from './lesson.ts';
-import type { Lost, Shown, Sheet } from './load.ts';
+import type { Lost, Shown, Sheet, Word } from './load.ts';
 
 type Told = { around: string; rects: Rect[] }[];
 /** What stage.js says of a view: where the document is in the window, its own pixel in the window's, and the places sought. */
-type Drawn = { error?: undefined; box: Rect; unit: number; shown: Told | null; places: Told[] };
+type Drawn = { error?: undefined; box: Rect; unit: number; shown: Told | null; places: Told[]; words: [text: string, rects: Rect[]][] };
 /** With the web addresses the page was kept from, and the pictures it could not read. */
 type Said = ({ error: string } | Drawn) & { blocked?: string[]; lost?: Lost[] };
 type View = { said: Said; picture: Blob; sought: string[] };
+type Wanted = { scene: Scene; sought: string[] };
 
 /** What a target is looked for by: its text, or the pictures; null for a part of the page. */
 const soughtOf = ({ text, picture }: Target): string | null => (typeof text === 'string' ? JSON.stringify({ text }) : picture !== undefined ? '{}' : null);
 const placesOf = (told: Told): Place<Rect[]>[] => told.map(({ around, rects }) => ({ around, hold: () => rects }));
 
 export class Staged implements Shown {
-  private readonly views: Map<string, View>;
+  private readonly views = new Map<string, View>();
+  private readonly path: string;
+  private readonly document: string;
+  private readonly slides: boolean;
+  private readonly video: Video;
+  private readonly allowed: boolean;
 
-  private constructor(views: Map<string, View>) {
-    this.views = views;
+  /** `document` of the lecture at `path`, `allowed` when the user just let its code run. */
+  constructor(path: string, document: string, kind: 'slides' | 'flow', video: Video, allowed: boolean) {
+    this.path = path;
+    this.document = document;
+    this.slides = kind === 'slides';
+    this.video = video;
+    this.allowed = allowed;
   }
 
-  /** Has the app draw `document` of the lecture at `path` as each scene of `times` shows it, `allowed` when the user just let its code run. */
-  static async open(path: string, document: string, kind: 'slides' | 'flow', video: Video, times: Timed[], allowed: boolean): Promise<Staged> {
-    const slides = kind === 'slides';
+  async want(times: Timed[]): Promise<void> {
     const wanted = new Map<string, { scene: Scene; sought: Set<string> }>();
     for (const { scene, marks } of times) {
       // one whose page was not said right is told of already
-      if (slides && !scene.page) continue;
+      if (this.slides && !scene.page) continue;
       const key = viewOf(scene);
       const view = wanted.get(key) ?? { scene, sought: new Set() };
       wanted.set(key, view);
-      for (const { step } of marks) for (const target of [step.target, step.from]) view.sought.add((target && soughtOf(target)) ?? '');
+      for (const { step } of marks) for (const target of step.do === 'ink' ? [] : [step.target, step.from]) view.sought.add((target && soughtOf(target)) ?? '');
       view.sought.delete('');
     }
-    const all = [...wanted].map(([key, { scene, sought }]) => ({ key, scene, sought: [...sought] }));
+    const missing = [...wanted].flatMap(([key, { scene, sought }]) => {
+      const had = this.views.get(key)?.sought;
+      const rest = [...sought].filter((each) => !had?.includes(each));
+      return had && !rest.length ? [] : [{ scene, sought: [...(had ?? []), ...rest] }];
+    });
+    if (missing.length) await this.draw(missing);
+  }
+
+  /** Has the app draw what each scene of `all` shows, and say where all that is sought in it is. */
+  private async draw(all: Wanted[]): Promise<void> {
     const bytes = await invoke<ArrayBuffer>('lesson_stage', {
-      path,
-      document,
-      slidev: slides,
-      allowed,
-      width: video.width,
-      height: video.height,
-      views: all.map(({ scene: { page, click, show }, sought }) => ({ slides, page, click, show, seek: sought.map((each) => JSON.parse(each)) })),
+      path: this.path,
+      document: this.document,
+      slidev: this.slides,
+      allowed: this.allowed,
+      width: this.video.width,
+      height: this.video.height,
+      views: all.map(({ scene: { page, click, show }, sought }) => ({ slides: this.slides, page, click, show, seek: sought.map((each) => JSON.parse(each)) })),
     });
     let at = 0;
     const next = () => {
@@ -55,7 +73,13 @@ export class Staged implements Shown {
       at += 4 + length;
       return new Uint8Array(bytes, at - length, length);
     };
-    return new Staged(new Map(all.map(({ key, sought }) => [key, { said: JSON.parse(new TextDecoder().decode(next())), picture: new Blob([next()], { type: 'image/png' }), sought }])));
+    for (const { scene, sought } of all) {
+      const said: Said = JSON.parse(new TextDecoder().decode(next()));
+      const picture = new Blob([next()], { type: 'image/png' });
+      const before = this.views.get(viewOf(scene));
+      // drawn once more for another mark on it, it is the picture it was, kept from the same addresses
+      this.views.set(viewOf(scene), before ? { said: { ...said, blocked: before.said.blocked }, picture: before.picture, sought } : { said, picture, sought });
+    }
   }
 
   async check(scene: Scene): Promise<void> {
@@ -73,9 +97,16 @@ export class Staged implements Shown {
   }
 
   places(scene: Scene): Places<Rect[]> {
-    const { said, sought } = this.views.get(viewOf(scene))!;
-    const { box, places } = said as Drawn;
-    const of = async (each: object) => placesOf(places[sought.indexOf(JSON.stringify(each))] ?? []);
+    const key = viewOf(scene);
+    const { box } = this.views.get(key)!.said as Drawn;
+    const of = async (each: object) => {
+      const wanted = JSON.stringify(each);
+      const { sought: had } = this.views.get(key)!;
+      if (!had.includes(wanted)) await this.draw([{ scene, sought: [...had, wanted] }]);
+      const { said, sought } = this.views.get(key)!;
+      if (said.error !== undefined) throw new Error(said.error);
+      return placesOf(said.places[sought.indexOf(wanted)]);
+    };
     return { texts: (text) => of({ text }), pictures: () => of({}), whole: () => [[0, 0, box[2], box[3]]] };
   }
 
@@ -90,6 +121,10 @@ export class Staged implements Shown {
   size(scene: Scene): [number, number] {
     const { box } = this.views.get(viewOf(scene))!.said as Drawn;
     return [box[2], box[3]];
+  }
+
+  async words(scene: Scene): Promise<Word[]> {
+    return (this.views.get(viewOf(scene))!.said as Drawn).words.map(([text, rects]) => ({ text, rects }));
   }
 
   async sheet(scene: Scene): Promise<Sheet> {

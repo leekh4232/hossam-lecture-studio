@@ -75,6 +75,23 @@
     return flat;
   };
 
+  /** A range for each text node the letters at `places` run over. */
+  const rangesOf = (places) => {
+    const ranges = [];
+    for (const place of places) {
+      if (!place) continue;
+      const [node, offset] = place;
+      let range = ranges.at(-1);
+      if (range?.startContainer !== node) {
+        range = document.createRange();
+        range.setStart(node, offset);
+        ranges.push(range);
+      }
+      range.setEnd(node, offset + 1);
+    }
+    return ranges;
+  };
+
   /** Every place of `text` in `root`, in order, each as a range for each text node it runs over. */
   const texts = (root, text) => {
     const wanted = text.replace(/[\u200b\u00ad]/g, '').replace(/\s+/g, ' ').trim();
@@ -83,18 +100,7 @@
     const found = [];
     for (let i = all.text.indexOf(wanted); i >= 0; i = all.text.indexOf(wanted, i + wanted.length)) {
       const end = i + wanted.length;
-      const ranges = [];
-      for (const place of all.at.slice(i, end)) {
-        if (!place) continue;
-        const [node, offset] = place;
-        let range = ranges.at(-1);
-        if (range?.startContainer !== node) {
-          range = document.createRange();
-          range.setStart(node, offset);
-          ranges.push(range);
-        }
-        range.setEnd(node, offset + 1);
-      }
+      const ranges = rangesOf(all.at.slice(i, end));
       found.push({ around: `${all.text.slice(Math.max(0, i - AROUND), i)}[${wanted}]${all.text.slice(end, end + AROUND)}`, ranges });
     }
     return found;
@@ -152,6 +158,15 @@
     boxes: (root, sought, scale) => {
       flat = null;
       return find(root, sought, scale).map((place) => ({ around: place.around, rects: rectsOf(place), element: place.el ?? place.ranges[0].startContainer.parentElement }));
+    },
+
+    /** The words `root` shows of its text within `view`, in the order they are read, with their boxes. */
+    words: (root, view) => {
+      const { text, at } = flatten(root);
+      return [...text.matchAll(/\S+/g)].flatMap(({ 0: word, index }) => {
+        const rects = lines(rangesOf(at.slice(index, index + word.length)));
+        return rects.some(([left, top, right, bottom]) => right > view[0] && bottom > view[1] && left < view[2] && top < view[3]) ? [[word, rects]] : [];
+      });
     },
 
     /** Follows the `sought.nth` of those places, found again when the page made its text anew. */

@@ -173,7 +173,8 @@
     const [left, top] = [Math.ceil(x0), Math.ceil(y0)];
     const [width, height] = [Math.floor(x1) - left, Math.floor(y1) - top];
     const of = (sought) => places.boxes(root, sought, unit);
-    const told = (sought) => of(sought).map(({ around, rects }) => ({ around, rects: rects.map(([x0, y0, x1, y1]) => [x0 - left, y0 - top, x1 - left, y1 - top]) }));
+    const within = (rects) => rects.map(([x0, y0, x1, y1]) => [x0 - left, y0 - top, x1 - left, y1 - top]);
+    const told = (sought) => of(sought).map(({ around, rects }) => ({ around, rects: within(rects) }));
     let shown = null;
     if (show) {
       const found = () => of(show.text === undefined ? {} : { text: show.text });
@@ -185,7 +186,7 @@
         await drawn();
       }
     }
-    return { box: [left, top, width, height], scroll: [scrollX, scrollY], unit, shown, places: seek.map(told), lost: lostNow() };
+    return { box: [left, top, width, height], scroll: [scrollX, scrollY], unit, shown, places: seek.map(told), words: places.words(root, [x0, y0, x1, y1]).map(([word, rects]) => [word, within(rects)]), lost: lostNow() };
   };
 
   window.__hvStage = {

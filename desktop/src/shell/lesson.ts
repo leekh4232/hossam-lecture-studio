@@ -249,7 +249,8 @@ export async function answerLesson({ what, path, scene, captions, making }: Less
   }
   if (what === 'make') {
     const opened = await begin(path!, captions === true);
-    return { making: true, ...summaryOf(opened), note: 'lesson_status로 진행률과 끝난 파일의 경로를 봅니다' };
+    const unsaved = all().some((each) => each.unsaved() === opened.path);
+    return { making: true, ...summaryOf(opened), note: `lesson_status로 진행률과 끝난 파일의 경로를 봅니다${unsaved ? '. 사용자가 앱에서 편집하고 저장하지 않은 내용은 이 영상에 들어가지 않습니다' : ''}` };
   }
   if (what === 'check') {
     const opened = await Opened.at(path!);

@@ -4,10 +4,33 @@
 // video draw with this alone.
 import { pathData } from '../export/layout.ts';
 import { PENS } from '../ink/ink.ts';
+import type { Shape } from '../ink/marks.ts';
 import { linesAt } from '../ink/steps.ts';
 import { askedAt, captionsOf, drawnAt, sceneAt, viewOf, type Caption, type Scene } from './lesson.ts';
 import type { Opened, Sheet } from './load.ts';
+import { strokeAt, type Stroke } from './stroke.ts';
 import { drawQuiz, FONT, wrap, type Asked } from './quiz.ts';
+
+/** Draws `stroke` as it is `ms` after it began, no further than its page. */
+function drawStroke(context: CanvasRenderingContext2D, stroke: Stroke, ms: number, page: [number, number], unit: number): void {
+  const points = strokeAt(stroke, ms, page);
+  if (!points.length) return;
+  context.save();
+  context.beginPath();
+  context.rect(0, 0, ...page);
+  context.clip();
+  context.globalAlpha = stroke.pen === 'highlighter' ? PENS.marker.opacity : 1;
+  context.strokeStyle = context.fillStyle = stroke.color;
+  context.lineCap = 'round';
+  context.lineWidth = stroke.width * unit;
+  if (points.length > 1) context.stroke(new Path2D(pathData(points)));
+  else {
+    context.beginPath();
+    context.arc(...points[0], context.lineWidth / 2, 0, 2 * Math.PI);
+    context.fill();
+  }
+  context.restore();
+}
 
 export class Picture {
   /** Whether the subtitles are drawn over the page. */
@@ -15,7 +38,7 @@ export class Picture {
   /** In the player, which waits for the user, the choice picked of the question shown, from 1, or null; a video counts the time left instead. */
   picked: number | null | undefined;
   private readonly opened: Opened;
-  private readonly said: Caption[];
+  private said: Caption[];
   private sheet: Sheet | null = null;
   /** What of the document the sheet is. */
   private view = '';
@@ -24,6 +47,20 @@ export class Picture {
     this.opened = opened;
     this.captions = captions;
     this.said = captionsOf(opened.times);
+  }
+
+  /** Takes the lecture as it was checked anew. */
+  renew(): void {
+    this.said = captionsOf(this.opened.times);
+  }
+
+  /** Where the page shown is on the picture, by its scale, and its size and a CSS pixel in its own units; null before one is. */
+  get frame(): { left: number; top: number; scale: number; unit: number; size: [number, number] } | null {
+    if (!this.sheet) return null;
+    const { width, height } = this.opened.lesson!.video;
+    const { picture, scale, unit } = this.sheet;
+    // on whole pixels, so that its letters stay as sharp as they were drawn
+    return { left: Math.round((width - picture.width) / 2), top: Math.round((height - picture.height) / 2), scale, unit, size: [picture.width / scale, picture.height / scale] };
   }
 
   /** Whether what is shown of the document at `t` is at hand. */
@@ -64,13 +101,12 @@ export class Picture {
   private drawPage(context: CanvasRenderingContext2D, t: number): void {
     const { video } = this.opened.lesson!;
     const { times } = this.opened;
-    const { picture, scale, unit } = this.sheet!;
+    const { picture } = this.sheet!;
+    const { left, top, scale, unit, size } = this.frame!;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.globalAlpha = 1;
     context.fillStyle = video.background;
     context.fillRect(0, 0, video.width, video.height);
-    // on whole pixels, so that its letters stay as sharp as they were drawn
-    const [left, top] = [Math.round((video.width - picture.width) / 2), Math.round((video.height - picture.height) / 2)];
     context.drawImage(picture, left, top);
 
     context.setTransform(scale, 0, 0, scale, left, top);
@@ -78,11 +114,17 @@ export class Picture {
     for (const mark of times[sceneAt(times, t)].marks) {
       const drawn = drawnAt(mark, t);
       if (drawn === null) continue;
+      if (mark.step.do === 'ink') {
+        drawStroke(context, mark.step, t - mark.begin, size, unit);
+        continue;
+      }
+      // one whose place is not found, while it is edited
+      if (!mark.rects.length) continue;
       const marker = mark.shape === 'highlight';
       context.strokeStyle = mark.color;
       context.globalAlpha = marker ? PENS.marker.opacity : 1;
       context.lineCap = marker ? 'butt' : 'round';
-      for (const { points, width } of linesAt(mark.shape, mark.rects, mark.from, unit, mark.seed, drawn)) {
+      for (const { points, width } of linesAt(mark.step.do as Shape, mark.rects, mark.from, unit, mark.seed, drawn)) {
         context.lineWidth = width;
         context.stroke(new Path2D(pathData(points)));
       }

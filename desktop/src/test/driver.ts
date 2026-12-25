@@ -64,7 +64,7 @@ type Step =
   | { do: 'theme'; dark: boolean }
   | { do: 'look'; look: Look; folded?: boolean }
   | { do: 'press'; on: string; settings?: boolean }
-  | { do: 'lesson'; press?: string; at?: number; key?: string; after?: number }
+  | { do: 'lesson'; press?: string; at?: number; key?: string; menu?: string; type?: [string, string]; drag?: { from: [number, number]; to: [number, number]; corner?: number; alt?: boolean }; after?: number }
   | { do: 'pen-down'; up?: boolean }
   | { do: 'drag'; from: [number, number]; to: number }
   | { do: 'size'; width: number; height: number }
@@ -651,7 +651,7 @@ async function run(step: Step): Promise<Entry> {
       return { shown: button.checkVisibility(), ...(step.settings ? {} : toolsNow()) };
     }
     case 'lesson': {
-      // the player of a lecture: a button pressed, a key, or a time gone to, and what it shows a while after
+      // the player of a lecture: a button pressed, a key, a time gone to, a field of the editor typed in, or a drag over the picture in fractions of it, and what it shows a while after
       const doc = view().document;
       const text = (id: string) => (byId(id).checkVisibility() ? byId(id).textContent!.trim() : null);
       if (step.press) (await until(() => doc.querySelector<HTMLElement>(step.press!), 5_000)).click();
@@ -661,8 +661,35 @@ async function run(step: Step): Promise<Entry> {
         slider.value = String(step.at);
         for (const type of ['input', 'change']) slider.dispatchEvent(new Event(type));
       }
+      if (step.menu) view().viewerMenu![step.menu]!();
+      if (step.type) {
+        const field = await until(() => doc.querySelector<HTMLInputElement>(`#panel [data-key="${step.type![0]}"]`), 5_000);
+        field.focus();
+        field.value = step.type[1];
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        if (field.matches('select, [type=color]')) field.dispatchEvent(new Event('change'));
+        else field.dispatchEvent(new (view().FocusEvent)('focusout'));
+      }
+      if (step.drag) {
+        const { from, to, corner, alt: altKey } = step.drag;
+        const layer = byId('marks');
+        const { left, top, width, height } = layer.getBoundingClientRect();
+        const capture = view().Element.prototype.setPointerCapture;
+        view().Element.prototype.setPointerCapture = () => {};
+        const on = corner === undefined ? layer : layer.querySelector(`[data-corner="${corner}"]`)!;
+        for (const [type, [x, y]] of [['pointerdown', from], ['pointermove', to], ['pointerup', to]] as const) {
+          (type === 'pointerdown' ? on : layer).dispatchEvent(new (view().PointerEvent)(type, { bubbles: true, cancelable: true, pointerId: 9, button: 0, altKey, clientX: left + width * x, clientY: top + height * y }));
+        }
+        view().Element.prototype.setPointerCapture = capture;
+      }
       await sleep(step.after ?? 300);
-      return { scene: (byId('scenes') as HTMLSelectElement).selectedIndex, time: text('time'), at: Number((byId('at') as HTMLInputElement).value), play: text('play'), quiz: text('quiz'), choices: byId('choices').children.length, asking: view().hvLesson!.asking() };
+      const editing = byId('panel').checkVisibility() && {
+        said: doc.querySelector('#panel [role=status]')!.textContent,
+        errors: [...doc.querySelectorAll('#panel .errors li')].map((each) => each.textContent),
+        marks: [...doc.querySelectorAll('#panel ol button')].map((each) => (each.ariaPressed === 'true' ? '* ' : '') + each.textContent),
+        frame: doc.querySelectorAll('#marks .frame').length,
+      };
+      return { editing, asked: doc.querySelector('dialog h3')?.textContent, dirty: window.hvShell!.tabs().find(({ shown }) => shown)?.dirty, scene: (byId('scenes') as HTMLSelectElement).selectedIndex, time: text('time'), at: Number((byId('at') as HTMLInputElement).value), play: text('play'), quiz: text('quiz'), choices: byId('choices').children.length, asking: view().hvLesson!.asking() };
     }
     case 'pen-down': {
       // the pointer down on the document and held, or let go
