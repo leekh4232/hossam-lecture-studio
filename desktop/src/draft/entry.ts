@@ -5,13 +5,15 @@
 // moment, as the AI writes them itself.
 import { invoke } from '@tauri-apps/api/core';
 import { message } from '@tauri-apps/plugin-dialog';
+import { readApp } from '../platform/app-settings.ts';
 import { takeDrops } from '../platform/drop.ts';
+import { followMcp } from '../platform/mcp-switch.ts';
 import { shell } from '../platform/shell.ts';
 import { Board } from '../lesson/board.ts';
-import { choose } from '../lesson/edits.ts';
+import { choose, make } from '../lesson/edits.ts';
 import { runsText } from '../lesson/load.ts';
 import { Picture } from '../lesson/picture.ts';
-import { minutesOf } from './draft.ts';
+import { minutesOf, STAGES } from './draft.ts';
 import { OpenedDraft } from './load.ts';
 import { Review } from './review.ts';
 
@@ -48,8 +50,8 @@ async function draw(at: number, t?: number): Promise<void> {
   const drawn = await show().then(() => true, () => false);
   if (run !== drawing) return;
   $('sheet').hidden = !drawn;
-  $('none').hidden = drawn;
-  $('none').textContent = opened?.draft?.scenes.length ? '이 장면의 화면을 보여 줄 수 없습니다. 오류를 먼저 고치세요.' : '아직 대본이 없습니다. AI가 초안을 쓰면 여기에 장면이 나타납니다.';
+  $('start').hidden = opened!.stage !== '기획';
+  $('none').hidden = drawn || !$('start').hidden;
 }
 
 /** Draws again the marks that start as sentence `n` of scene `at` is said, and then the others. */
@@ -84,6 +86,9 @@ function tell(): void {
   const { draft, errors, warnings, changes, approved, standing } = opened!;
   const { unsure, notes } = left();
   $('summary').textContent = [`장면 ${draft!.scenes.length}개`, `약 ${minutesOf(draft!.about_ms)}`, `확인할 문장 ${unsure}개`, notes && `부탁 ${notes}건`, errors.length && `오류 ${errors.length}건`, warnings.length && `경고 ${warnings.length}건`].filter(Boolean).join(' · ');
+  const { stage } = opened!;
+  $('stages').replaceChildren(...STAGES.map((textContent) => make('li', { textContent, ariaCurrent: textContent === stage ? 'step' : null })));
+  $('copy').hidden = stage !== '대본 쓰는 중';
   const whole = opened!.faultsOf(null);
   $('faults').hidden = !whole.errors.length && !whole.warnings.length && !standing.wrong;
   const [wrong, warned] = $('faults').querySelectorAll('ul');
@@ -114,12 +119,14 @@ changedOnly.addEventListener('change', () => {
   review!.render();
 });
 
-$('approve').addEventListener('click', async () => {
+/** Whether what is in the file is what shows, saved once the user says so: `why` that is needed. */
+async function saved(why: string): Promise<boolean> {
   // what is typed is taken by the press itself, and then checked
-  if (review!.dirty) {
-    const answer = await choose('저장하지 않은 편집이 있습니다', '승인은 저장된 초안에 합니다. 먼저 저장하세요.', ['저장', '취소']);
-    if (answer || !(await review!.save())) return;
-  }
+  return !review!.dirty || (!(await choose('저장하지 않은 편집이 있습니다', `${why} 먼저 저장하세요.`, ['저장', '취소'])) && review!.save());
+}
+
+$('approve').addEventListener('click', async () => {
+  if (!(await saved('승인은 저장된 초안에 합니다.'))) return;
   if ($<HTMLButtonElement>('approve').disabled) return;
   const { draft, standing, stamp } = opened!;
   const { unsure, notes } = left();
@@ -139,6 +146,38 @@ $('approve').addEventListener('click', async () => {
     void message(String(error), { title: '승인하지 못했습니다', kind: 'error' });
   }
 });
+
+// ---------- the AI ----------
+
+/** What the user sends their AI, to have the draft written or put right. */
+const letter = (writes: boolean) => `Hossam Lecture Studio의 ${writes ? 'draft_guide 도구로 쓰는 방법을 읽고, 이 강의 초안에 슬라이드와 대본을 써 주세요' : 'draft_status와 draft_check 도구로 남은 부탁과 오류를 보고, 이 강의 초안을 고쳐 주세요'}.\n${path}`;
+const start = $('start');
+start.querySelector('pre')!.textContent = letter(true);
+async function copy(button: HTMLButtonElement, text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    return void message(text, { title: '복사하지 못했습니다. 이 글을 AI에게 보내세요', kind: 'warning' });
+  }
+  const label = button.textContent;
+  Object.assign(button, { textContent: '복사했습니다', disabled: true });
+  setTimeout(() => Object.assign(button, { textContent: label, disabled: false }), 1500);
+}
+const first = start.querySelector<HTMLButtonElement>('[value=copy]')!;
+first.addEventListener('click', () => void copy(first, letter(true)));
+$('copy').addEventListener('click', async () => {
+  if (await saved('AI는 저장된 초안을 읽습니다.')) await copy($<HTMLButtonElement>('copy'), letter(false));
+});
+start.querySelector('[value=settings]')!.addEventListener('click', () => shell.openSettings());
+/** Shows whether an AI can reach the draft. */
+let served = false;
+const reach = async () => void (start.querySelector<HTMLElement>('.off')!.hidden = served && (await readApp()).mcpLesson);
+followMcp(({ on }) => {
+  served = on;
+  void reach();
+});
+// told by the window's page once 환경 설정 closes
+document.addEventListener('visibilitychange', () => void reach());
 
 // ---------- the files ----------
 
@@ -202,9 +241,25 @@ function show(was?: string): void {
   review.reread(was);
 }
 
+/** Has the user let the code of its document run when it has any: only their own click does. */
+async function allowed(): Promise<void> {
+  if (!opened!.asks) return;
+  const name = opened!.lesson?.title || '강의 초안';
+  shell.report(window, { name, failed: false, dirty: false });
+  board.bar.title(name, '강의 초안 · 실행 허락 전');
+  $('wait').hidden = $('stage').hidden = $('failed').hidden = true;
+  $('asks').querySelector('p')!.textContent = runsText(path);
+  $('asks').hidden = false;
+  await new Promise((resolve) => $('asks').querySelector('button')!.addEventListener('click', resolve, { once: true }));
+  $('asks').hidden = true;
+  $('wait').hidden = false;
+  await read(true);
+}
+
 async function reread(): Promise<void> {
   const was = review ? opened?.draft?.scenes[review.scene]?.id : undefined;
   await read();
+  await allowed();
   show(was);
 }
 
@@ -259,20 +314,9 @@ addEventListener('pagehide', () => opened?.close());
 shell.ready(window);
 
 await read();
-if (opened!.asks) {
-  // only the user's own click lets it, not the AI that opened it, which is told now
-  const name = opened!.lesson?.title || '강의 초안';
-  shell.report(window, { name, failed: false, dirty: false });
-  settled(opened!);
-  board.bar.title(name, '강의 초안 · 실행 허락 전');
-  $('wait').hidden = true;
-  $('asks').querySelector('p')!.textContent = runsText(path);
-  $('asks').hidden = false;
-  await new Promise((resolve) => $('asks').querySelector('button')!.addEventListener('click', resolve, { once: true }));
-  $('asks').hidden = true;
-  $('wait').hidden = false;
-  await read(true);
-}
+// the AI that opened it is told now, and does not wait for the user
+if (opened!.asks) settled(opened!);
+await allowed();
 show();
 settled(opened!);
 looking();

@@ -224,6 +224,9 @@ export type Beside = { folder: string; files: number; bytes: number };
 
 const sizeOf = (bytes: number) => (bytes < 1 << 20 ? `${Math.ceil(bytes / 1024)}KB` : `${(bytes / (1 << 20)).toFixed(1)}MB`);
 
+/** What the user is told of what is copied with a document. */
+export const copies = ({ folder, files, bytes }: Beside) => `「${folder}」 폴더의 파일 ${files.toLocaleString()}개(${sizeOf(bytes)})를 강의 폴더에 복사합니다. 강의를 남에게 주면 이 파일들도 함께 갑니다.`;
+
 /**
  * Asks for the microphone of a class to keep as a lecture (class.ts), the one
  * of 설정 「녹화」 first, saying what is kept, and shows how loud it comes in;
@@ -241,7 +244,7 @@ export async function pickMicrophone(settings: RecordSettings, beside: Beside | 
     <div class="acts"><button type="button" class="btn main" value="start">수업 시작</button><button type="button" class="btn" value="cancel">취소</button></div>`;
   const copied = dialog.querySelector<HTMLElement>('.beside')!;
   copied.hidden = !beside;
-  if (beside) copied.textContent = `「${beside.folder}」 폴더의 파일 ${beside.files.toLocaleString()}개(${sizeOf(beside.bytes)})를 강의 폴더에 복사합니다. 강의를 남에게 주면 이 파일들도 함께 갑니다.`;
+  if (beside) copied.textContent = copies(beside);
   const select = dialog.querySelector('select')!;
   select.append(new Option('시스템 기본 마이크', ''), ...mics.map(({ id, name }) => new Option(name, id)));
   select.value = settings.micId;

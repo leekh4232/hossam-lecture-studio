@@ -42,7 +42,7 @@ export class OpenedDraft extends Opened {
     return this.changes !== null && !this.changes.whole.length && !this.changes.scenes.size;
   }
 
-  get stage(): string {
+  get stage(): ReturnType<typeof stageOf> {
     return stageOf(this.draft!, this.errors, this.approved, this.standing.voiced);
   }
 

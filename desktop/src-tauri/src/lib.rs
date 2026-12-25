@@ -148,6 +148,7 @@ macro_rules! commands {
             lesson::save::lesson_stamp,
             lesson::save::lesson_save,
             lesson::stage::lesson_stage,
+            lesson::begin::draft_begin,
             lesson::approve::draft_standing,
             lesson::approve::draft_approve,
             lesson::approve::draft_glance,

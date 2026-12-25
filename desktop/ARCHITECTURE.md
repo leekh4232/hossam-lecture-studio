@@ -897,6 +897,7 @@ object-src 'none';
   - 승인은 `src-tauri/src/lesson/approve.rs`가 앱 자료 폴더의 `approvals/<초안 경로의 SHA-256>.json`에 적음. 승인한 `draft.json`의 글, 문서 파일들의 SHA-256, 승인한 때가 듦. `draft_approve`는 화면이 보인 내용과 디스크의 내용이 다르면 적지 않음
   - 무엇이 바뀌었는지는 `src/draft/approval.ts`의 `changesSince`가 아는 필드만 견주어 계산함. 필드의 차례, 부탁, 모르는 필드로는 승인이 풀리지 않음
   - 초안의 글은 `textContent`와 입력 칸의 값으로만 넣고 html로 해석하지 않음
+  - 「강의 만들기」의 창은 `src/shell/begin.ts`, 폴더와 빈 초안은 `src-tauri/src/lesson/begin.rs`. 폴더 만들기와 문서 복사는 수업 저장의 `class.rs` `make_folder`를 함께 씀
   - 도구의 답은 `src/shell/draft.ts`, 작성 방법은 `src-tauri/src/draft-guide.md`(빌드할 때 앱에 넣음). 앱의 초안 도구는 파일을 쓰지 않음
 - PDF가 아닌 문서: `lesson_stage`(`src-tauri/src/lesson/stage.rs`)가 숨은 창 `lesson-stage`에 문서를 열고, 장면마다의 화면을 PNG와 판서 대상의 상자로 돌려줌. 그 뒤는 PDF와 같은 길
   - html과 빌드한 덱은 `http://localhost:<빈 포트>/`의 일회용 서버로 엶. 앱의 스킴으로 열면 Tauri가 앱의 페이지로 보아 명령이 열림. 서버는 강의 폴더 안의 파일만 줌

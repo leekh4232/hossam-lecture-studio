@@ -14,9 +14,9 @@ import { Clock, lessonOf, notesOf, type Head, type Note } from '../class/score.t
 import type { ClassView, Telling } from './api.ts';
 import { fitting, pickMicrophone, tellPermission, type Beside } from './record.ts';
 
-const APP = 'Hossam Lecture Studio';
+export const APP = 'Hossam Lecture Studio';
 /** How much of a path on Windows is left for what is around a lecture's folder and in it. */
-const AROUND = ' '.repeat(160);
+export const AROUND = ' '.repeat(160);
 
 /** The document shown, as main.ts has it: its viewer, its name and the file of a deck. */
 export type Shown = { frame: Window; name: string; path: string | null };
@@ -70,7 +70,7 @@ async function start({ frame, name, path }: Shown, view: ClassView): Promise<voi
   let beside: Beside | null = null;
   if (path && !/\.pdf$/i.test(path)) {
     try {
-      beside = await invoke<Beside | null>('class_deck', { path });
+      beside = await invoke<Beside | null>('class_deck', { path, slides: true });
     } catch (error) {
       return void (await fail('수업 저장을 시작하지 못했습니다.', error));
     }
