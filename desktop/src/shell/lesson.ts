@@ -216,7 +216,7 @@ function summaryOf(opened: Opened): Record<string, unknown> {
     total_ms: whole(total),
     errors,
     warnings,
-    scenes: times.map(({ scene, start, length, voice, voice_ms }) => ({ id: scene.id, page: scene.page, start_ms: whole(start), voice_ms: whole(voice), voice_length_ms: whole(voice_ms), length_ms: whole(length) })),
+    scenes: times.map(({ scene, start, length, voice, voice_ms }) => ({ id: scene.id, page: scene.page || undefined, click: scene.click || undefined, start_ms: whole(start), voice_ms: whole(voice), voice_length_ms: whole(voice_ms), length_ms: whole(length) })),
   };
 }
 

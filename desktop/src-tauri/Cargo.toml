@@ -78,6 +78,10 @@ windows-core = "0.62.2"
 windows = { version = "0.62.2", features = [
     "Win32_System_Com",
     "Win32_UI_Shell",
+    # the Slidev servers that end with the app (src/slidev.rs)
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
     # the recording (src/record/win.rs): Windows.Graphics.Capture, Media Foundation and WASAPI
     "Foundation",
     "Graphics",

@@ -310,7 +310,8 @@ object-src 'none';
 - 빈 포트는 3030부터 1씩 올려 찾음(Open with Slidev `openWithSlidev.port` 기본값 3030과 같음, 확인 `open-with-slidev/README.md`)
 - 주소가 응답할 때까지 기다린 뒤 Slidev 창에 그 주소를 엶. 기다리는 동안 「준비 중」을 보여 줌
 - 대괄호가 든 경로(`[01] 아이티윌` 같은 폴더)는 Open with Slidev가 `glob-fix.js`를 미리 불러 피함(확인, `launch.js`). PC판도 같은 처리가 필요함
-- 창을 닫거나 앱을 끝내면 프로세스 묶음을 끝냄(Windows는 작업 개체, macOS는 프로세스 그룹)
+- 창을 닫거나 앱을 끝내면 프로세스 묶음을 끝냄(Windows는 `taskkill /T`, macOS는 프로세스 그룹)
+- 앱이 갑자기 죽었을 때: Windows는 작업 개체(`KILL_ON_JOB_CLOSE`)가 앱과 함께 끝냄. macOS는 다음에 켤 때 `slidev.rs`의 `end_left`가 `ps`에서 이 앱의 훅으로 띄웠고 부모가 launchd인 것만 끝냄
 
 ### 설치
 
@@ -885,6 +886,13 @@ object-src 'none';
 
 - 시각 계산은 `src/lesson/lesson.ts` 한 곳. 재생(`player.ts`)과 영상(`src/shell/lesson.ts`)이 같은 `Picture.draw(t)`로 그림
 - 그리는 방법: PDF 쪽(mupdf 작업자의 `ImageBitmap`)과 판서를 캔버스에 바로 그리고 RGBA로 Rust에 넘김. 창 없는 WKWebView에서 잰 값은 그리기와 꺼내기 3.6ms, 넘기기 2.3ms, 웹뷰 스냅샷은 12ms 이상(1920×1080 한 장)
+- PDF가 아닌 문서: `lesson_stage`(`src-tauri/src/lesson/stage.rs`)가 숨은 창 `lesson-stage`에 문서를 열고, 장면마다의 화면을 PNG와 판서 대상의 상자로 돌려줌. 그 뒤는 PDF와 같은 길
+  - html과 빌드한 덱은 `http://localhost:<빈 포트>/`의 일회용 서버로 엶. 앱의 스킴으로 열면 Tauri가 앱의 페이지로 보아 명령이 열림. 서버는 강의 폴더 안의 파일만 줌
+  - 숨은 창은 `requestAnimationFrame`이 멈추고 타이머가 느림. `stage.js`가 가로채, Rust가 16ms마다 부를 때 실행함
+  - 다 그려졌는지는 글꼴, 그림, Mermaid, 보이는 슬라이드 하나, 300ms 동안 변화 없음으로 봄. 끊이지 않고 바뀌는 문서는 5초 뒤에 찍음
+  - Slidev의 쪽과 클릭은 `#app`의 `$$slidev-context`의 `nav`로 옮김. 개발 서버와 빌드한 덱에 모두 있음
+  - 그림: macOS는 `takeSnapshot`, Windows는 DevTools `Page.captureScreenshot`(화면 밖에 둔 창). Windows 쪽은 돌려 보지 않음
+  - 뽑는 동안 1초마다 앱 창을 깨움. 가려진 창이 몇 초 조용하면 WebKit이 재워 명령의 답을 받지 못함
 - 영상 만들기는 타이머와 `requestAnimationFrame`을 쓰지 않음. 가려진 웹뷰에서 `setTimeout`이 0.5초 가까이로 느려지는 것을 잼. 앱 명령의 답을 기다리는 것만으로 이어짐
 - 0.5초씩 소리를 먼저, 그림을 다음에 넘김. 화면이 앞 장과 같으면(`Picture.keyAt`) 그리지 않고 장 수만 넘김(`lesson_make_again`)
 - Rust `src-tauri/src/lesson/mod.rs`: 스레드 하나가 RGBA를 NV12로 바꿔 압축기에 넣음. 줄은 4개까지라 압축기가 밀리면 창 화면이 기다림

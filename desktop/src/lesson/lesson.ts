@@ -3,17 +3,23 @@
 // scene, mark and caption comes, and its subtitles. The player and the video
 // both go by the times worked out here, so that they show the same.
 import { around, type Shape } from '../ink/marks.ts';
-import { check, colorOf, durationOf, isColor, isCount, isNumber, keyOf, PAUSE, type Step } from '../ink/steps.ts';
+import { check, colorOf, durationOf, isColor, isCount, isNumber, keyOf, PAUSE, type Step, type Target } from '../ink/steps.ts';
 import type { Rect } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
 
 /** Something wrong, and the scene it is in, by its id or its number. */
 export type Fault = { scene: string | null; message: string };
 export type Caption = { start_ms: number; end_ms: number; text: string };
 export type Video = { width: number; height: number; fps: number; background: string };
+/** How a document shows: by its pages, by the slides of a deck and their clicks, or as one page that scrolls. */
+export type Kind = 'pages' | 'slides' | 'flow';
 export type Scene = {
   id: string;
-  /** 0 where it was not said right, which is a fault already told. */
+  /** 0 where the document has none, or it was not said right, which is a fault already told. */
   page: number;
+  /** How many clicks of the slide are shown. */
+  click: number;
+  /** What a document that scrolls is scrolled to, of this scene or the last one before that says it; null for its top. */
+  show: Target | null;
   audio: string | null;
   duration_ms: number;
   text: string;
@@ -39,13 +45,16 @@ const TOP = ['format', 'version', 'title', 'document', 'video', 'scenes'];
 const VIDEO = ['width', 'height', 'fps', 'background'];
 const SCENE = ['id', 'page', 'click', 'show', 'audio', 'duration_ms', 'text', 'captions', 'steps', 'keep_marks', 'lead_ms', 'tail_ms'];
 const STEP = ['do', 'id', 'page', 'target', 'from', 'start_ms', 'duration_ms', 'color', 'ids'];
+/** What says where a scene is in each kind of document; the others are not used there. */
+const PLACE = { pages: ['page'], slides: ['page', 'click'], flow: ['show'] };
+const KINDS = { pages: 'PDF', slides: 'Slidev', flow: 'md, ipynb, html' };
 const TARGET = ['text', 'nth', 'picture', 'area'];
 const CAPTION = ['start_ms', 'end_ms', 'text'];
 /** The longest and shortest side of a video, what the systems' H.264 takes. */
 const SIDES = [128, 4096];
 
-/** What `value`, a lesson.json, says, and everything wrong with it; null when it has no scenes to look at. */
-export function read(value: unknown): { lesson: Lesson | null; errors: Fault[]; warnings: Fault[] } {
+/** What `value`, the lesson.json of a document of `kind`, says, and everything wrong with it; null when it has no scenes to look at. */
+export function read(value: unknown, kind: Kind = 'pages'): { lesson: Lesson | null; errors: Fault[]; warnings: Fault[] } {
   const errors: Fault[] = [];
   const warnings: Fault[] = [];
   let scene: string | null = null;
@@ -92,6 +101,7 @@ export function read(value: unknown): { lesson: Lesson | null; errors: Fault[]; 
     return done(null);
   }
   const ids = new Set<string>();
+  let shown: Target | null = null;
   const scenes = value.scenes.map((each: unknown, i): Scene => {
     scene = `${i + 1}번째 장면`;
     if (!isFields(each)) wrong('장면은 { }로 적어야 합니다');
@@ -103,8 +113,13 @@ export function read(value: unknown): { lesson: Lesson | null; errors: Fault[]; 
       ids.add(scene);
     }
     known(fields, SCENE);
-    if (!isCount(fields.page)) wrong('page(쪽 번호)를 1 이상의 정수로 적어야 합니다');
-    for (const name of ['click', 'show']) if (fields[name] !== undefined) warnings.push({ scene, message: `${name}은(는) PDF 강의에서 쓰지 않습니다` });
+    const paged = kind !== 'flow';
+    if (paged && !isCount(fields.page)) wrong('page(쪽 번호)를 1 이상의 정수로 적어야 합니다');
+    for (const name of ['page', 'click', 'show']) if (fields[name] !== undefined && !PLACE[kind].includes(name)) warnings.push({ scene, message: `${name}은(는) ${KINDS[kind]} 강의에서 쓰지 않습니다` });
+    if (!paged) {
+      shown = take(fields, 'show', (show): show is Target | null => isFields(show), shown, '{ }로 적은 대상이');
+      if (isFields(fields.show)) known(fields.show, TARGET, 'show의 ');
+    }
     if (fields.audio !== undefined && !isText(fields.audio)) wrong('audio는 음성 파일의 경로여야 합니다');
     if (fields.audio === undefined && fields.duration_ms === undefined) wrong('audio나 duration_ms 가운데 하나가 있어야 합니다');
     if (fields.audio !== undefined && fields.duration_ms !== undefined) warnings.push({ scene, message: 'audio가 있어 duration_ms는 쓰지 않습니다' });
@@ -123,7 +138,8 @@ export function read(value: unknown): { lesson: Lesson | null; errors: Fault[]; 
           return [];
         }
       }
-      if (step.page !== undefined && step.page !== fields.page) wrong(`${where}: 장면의 쪽(${fields.page})과 다른 쪽(${step.page})에는 그리지 않습니다`);
+      if (step.page !== undefined && !paged) warnings.push({ scene, message: `${where}의 page는 ${KINDS[kind]} 강의에서 쓰지 않습니다` });
+      else if (step.page !== undefined && step.page !== fields.page) wrong(`${where}: 장면의 쪽(${fields.page})과 다른 쪽(${step.page})에는 그리지 않습니다`);
       try {
         check(step as Step);
         return [step as Step];
@@ -141,7 +157,9 @@ export function read(value: unknown): { lesson: Lesson | null; errors: Fault[]; 
     const ms = '0 이상의 수(밀리초)';
     return {
       id: scene,
-      page: isCount(fields.page) ? fields.page : 0,
+      page: paged && isCount(fields.page) ? fields.page : 0,
+      click: kind === 'slides' ? take(fields, 'click', (click): click is number => click === 0 || isCount(click), 0, '0 이상의 정수') : 0,
+      show: shown,
       audio: isText(fields.audio) ? fields.audio : null,
       duration_ms: take(fields, 'duration_ms', isTime, 0, ms),
       text: take(fields, 'text', (text): text is string => typeof text === 'string', '', '글자'),
@@ -184,7 +202,8 @@ export function timesOf(scenes: Scene[], voices: number[]): { times: Timed[]; wa
 
     const before = scene.keep_marks ? times[i - 1] : undefined;
     if (before && before.scene.page !== scene.page) late('앞 장면과 쪽이 달라 keep_marks를 쓰지 않습니다');
-    const marks = before?.scene.page === scene.page ? before.marks.filter(({ end }) => end === Infinity) : [];
+    // of their own, as the scene may show them elsewhere
+    const marks = before?.scene.page === scene.page ? before.marks.filter(({ end }) => end === Infinity).map((mark) => ({ ...mark })) : [];
     for (const { step, at, begin, duration } of moves.sort((a, b) => a.begin - b.begin)) {
       if (step.do === 'erase') {
         const erased = marks.filter((mark) => mark.end === Infinity && (!step.ids || step.ids.includes(mark.step.id ?? '')));
@@ -211,6 +230,9 @@ export function sceneAt(times: Timed[], t: number): number {
   while (at > 0 && times[at].start > t) at--;
   return at;
 }
+
+/** What of the document a scene shows: the same words for the same picture. */
+export const viewOf = ({ page, click, show }: Scene): string => JSON.stringify([page, click, show]);
 
 /** How far a mark is drawn at `t`: 0 to 1, or null while it is not there. */
 export const drawnAt = ({ begin, duration, end }: Mark, t: number): number | null => (t < begin || t >= end ? null : duration ? Math.min(1, (t - begin) / duration) : 1);

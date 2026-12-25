@@ -65,6 +65,7 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         WindowEvent::Destroyed => {
             record::info::close(window.app_handle());
             broadcast::close_windows(window.app_handle());
+            lesson::stage::close(window.app_handle());
             feedback::close(window.app_handle());
             *window.state::<docs::Tabs>().now.lock().unwrap() = Default::default();
             menu::forget(window.app_handle(), window.label());
@@ -142,6 +143,7 @@ macro_rules! commands {
             record::rec_meter_stop,
             record::rec_levels,
             lesson::lesson_read,
+            lesson::stage::lesson_stage,
             lesson::lesson_folder,
             lesson::lesson_make_begin,
             lesson::lesson_make_sound,
@@ -208,6 +210,9 @@ pub fn run() {
                 &app.package_info().version.to_string(),
                 menu::browse,
             ));
+            lesson::stage::tidy(store.root());
+            #[cfg(unix)]
+            slidev::end_left(store.root());
             app.manage(store);
             // the portable program where it cannot write its data: said, and the app ends
             // before the web view would put its data elsewhere (DESIGN 「배포」)

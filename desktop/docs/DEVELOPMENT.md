@@ -22,7 +22,9 @@
   - `src-tauri/src/places.js`: 화면의 글과 그림 찾기. md 화면과 html·Slidev 페이지가 함께 씀
 - 강의 파일이 지나는 길. 형식은 저장소 루트의 [`docs/LESSON.md`](../../docs/LESSON.md)
   - `src/lesson/lesson.ts`: `lesson.json` 검사, 장면·판서·자막의 시각 계산, SRT. 화면과 떨어진 순수한 계산이라 `test/lesson.test.ts`로 시험함
-  - `src/lesson/load.ts`: 문서와 음성을 읽고 강의 전체를 검사함
+  - `src/lesson/load.ts`: 문서와 음성을 읽고 강의 전체를 검사함. PDF의 쪽은 여기서, 나머지 문서의 화면은 `src/lesson/stage.ts`로 받음
+  - `src-tauri/src/lesson/stage.rs`, `stage.js`: 숨은 창에 문서를 열어 장면마다의 화면을 PNG로 뽑고 판서 대상의 자리를 잼
+  - `src/md/lesson.ts`: 그 창이 여는 md·ipynb 화면
   - `src/lesson/picture.ts`: 어느 시각의 화면 한 장을 그림. 재생과 영상이 함께 씀
   - `src/lesson/player.ts`, `entry.ts`, `lesson.html`: 재생 탭
   - `src/shell/lesson.ts`: 영상 만들기의 차례와 진행 판, MCP `lesson_*`의 답
