@@ -293,7 +293,7 @@
 - `release`: R8 줄이기 켬. MuPDF 자바 클래스는 JNI가 이름으로 찾으므로 `-keep class com.artifex.mupdf.fitz.** { *; }`를 둠. fitz 1.28.5 AAR에는 자체 규칙(`proguard.txt`)이 없어서(확인함) `engine/pdf/consumer-rules.pro`에 넣음. 릴리스 빌드로 맞는지는 확인 필요
   - 이름은 바꾸지 않음(`-dontobfuscate`). 소스가 공개이고, 화면 상태에 클래스 이름으로 저장한 enum이 다음 판에서도 읽힘
   - Room, kotlinx.serialization, Ink는 라이브러리의 자체 규칙을 씀. `@JavascriptInterface`는 AGP의 기본 규칙이 남김. 서비스와 리시버는 매니페스트에서 AGP가 규칙을 만듦
-- 서명 키는 저장소에 넣지 않음. `~/.hossam-lecture-studio-android/`의 `release.p12`와 `signing.properties`를 읽어 서명하고, 없으면 서명 없이 빌드함(GitHub Actions). 키를 잃으면 설치된 앱을 업데이트할 수 없음
+- 서명 키는 저장소에 넣지 않음. `~/.hossam-viewer-android/`의 `release.p12`와 `signing.properties`를 읽어 서명하고, 없으면 서명 없이 빌드함(GitHub Actions). 옛 앱의 폴더이며, 새 앱에 어떤 키를 쓸지는 정하지 않음. 키를 잃으면 설치된 앱을 업데이트할 수 없음
 - 판 번호: `versionName`은 숫자 셋(`0.2.0`)이고 릴리스 태그는 앞에 `android-v`를 붙임(`android-v0.2.0`). `versionCode`는 1에서 시작해 APK를 밖에 내줄 때마다 1씩 올리고, 줄이거나 다시 쓰지 않음. 둘 가운데 하나라도 올리지 않으면 앱이 새 판으로 받지 않음
 - 릴리스에는 정식 서명한 APK를 하나만 올림. 둘 이상이면 앱이 어느 것을 받을지 몰라 받지 않음
 
@@ -1432,7 +1432,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 
 ## 확인하지 못한 것
 
-- 새 이름의 앱(0.1.0)은 아직 켜 보지 않음. 자동 빌드의 형식 검사, lint, 단위 시험, 디버그 빌드만 거침
+- 새 이름의 앱(0.1.0)은 에뮬레이터에서만 켜 봄(본 것은 `README.md` 「확인한 것과 확인하지 못한 것」). 실제 태블릿에서는 켜 보지 않음
 - 엔진과 파일
   - 증분 저장 두 번째부터 맞게 덧붙는지, 명령 기록 다시 실행이 같은 객체 번호를 내는지
   - 파이프로 오는 설명자(클라우드 문서 제공자 일부)에서 자리를 정해 읽기(`pread`)가 되는지. 안 되면 `Lost`로 나옴
@@ -1443,7 +1443,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 - 다른 PDF 앱: 한글 글 상자, 줄인 글꼴, 펜 종류의 외형, 암호를 걸고 푼 파일이 pypdf와 macOS Quartz 밖에서도 읽히는지
 - 웹뷰 문서
   - 웹뷰가 메시지 통로를 맨 위 화면에만 넘기는지. 틀 안 문서에 `window.native`가 없고 부모 화면을 읽지 못하는 것까지만 앞서 확인함
-  - 해시 방식 Slidev가 `/3#/3` 주소에서 그 쪽으로 시작하는지, 404 답이 문서가 된 틀, 낡은 웹뷰의 안내 화면
+  - 해시 방식 Slidev가 `/3#/3` 주소에서 그 쪽으로 시작하는지, 404 답이 문서가 된 틀
   - 판서가 있는 블록이 쪽 경계에 걸릴 때의 쪽 나눔, 내보낸 그림의 선명도
 - 녹화: 실제 소리, 긴 변 1920 영상, 소리와 화면이 어긋나는 정도, 기기마다 코덱이 받는 크기, 오래 녹화할 때의 발열
 - 탭: 앱이 죽은 뒤 되살리기, 탭 10개의 메모리

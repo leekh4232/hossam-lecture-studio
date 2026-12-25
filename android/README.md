@@ -31,8 +31,10 @@
 
 ## 확인한 것과 확인하지 못한 것
 
-- 확인한 것: GitHub Actions의 형식 검사, lint, 단위 시험, 디버그 빌드
-- 확인하지 못한 것: 새 이름의 앱을 에뮬레이터나 태블릿에서 켜 보지 않음. 서명한 릴리스 빌드도 아직 만들지 않음
+- 자동 빌드로 확인한 것: 형식 검사, lint, 단위 시험, 디버그 빌드
+- 에뮬레이터(안드로이드 17, 2560×1600)에서 확인한 것(2026-12-25, 디버그 빌드): 새 이름과 패키지로 설치와 실행, PDF 판서의 저장과 다시 열기, md·ipynb·html 열기, 화면 모양 세 가지, PDF·md·html 녹화가 `Movies/Hossam Lecture Studio`에 저장되는 것
+  - html은 시스템 웹뷰 145에서 업데이트 안내가 나오고, 웹뷰 162에서 열리며 판서가 스크롤을 따라감
+- 확인하지 못한 것: 실제 태블릿과 S펜, 녹화의 실제 소리, 서명한 릴리스 빌드
 - 태블릿에서 볼 목록: [`docs/TABLET-CHECK.md`](docs/TABLET-CHECK.md)
 
 ## 문서
@@ -68,14 +70,14 @@
 - 디버그 APK: `./gradlew assembleDebug`. 결과는 `app/build/outputs/apk/debug/app-debug.apk`
 - 단위 시험(JVM): `./gradlew test`
 - 디버그 앱의 앱 ID는 `kr.hossam.lecturestudio.android.debug`. 릴리스 앱과 따로 설치되고, 새 판을 받아 설치하지 못함
-- 릴리스 APK: `./gradlew assembleRelease`. `~/.hossam-lecture-studio-android/signing.properties`(`storeFile`, `storePassword`, `keyAlias`, `keyPassword`)가 있으면 정식 서명한 `app/build/outputs/apk/release/app-release.apk`, 없으면 서명 없는 `app-release-unsigned.apk`
+- 릴리스 APK: `./gradlew assembleRelease`. `~/.hossam-viewer-android/signing.properties`(`storeFile`, `storePassword`, `keyAlias`, `keyPassword`)가 있으면 정식 서명한 `app/build/outputs/apk/release/app-release.apk`, 없으면 서명 없는 `app-release-unsigned.apk`
 - Windows는 `gradlew.bat assembleDebug`
 - 자동 빌드: 저장소 루트의 `.github/workflows/android.yml`. `android/`나 그 파일이 바뀐 main push와 Pull Request에서만 돌고, 디버그 APK를 아티팩트 `hossam-lecture-studio-android-debug-apk`로 올림
 
 ### 릴리스
 
 - PC판과 릴리스를 함께 쓰므로 태그를 판마다 나눔. Android판은 `android-v0.1.0` 꼴이고, 앱은 이 꼴의 정식 릴리스만 새 판으로 읽음
-- 새 앱의 서명 키는 아직 없음. 첫 릴리스 전에 주인이 정함. 키를 잃으면 설치된 앱을 업데이트할 수 없음
+- 빌드 설정은 옛 앱의 서명 폴더 `~/.hossam-viewer-android/`를 가리킴. 새 앱에 어떤 키를 쓸지는 첫 릴리스 전에 주인이 정함. 키를 잃으면 설치된 앱을 업데이트할 수 없음
 
 1. `app/build.gradle.kts`의 `versionName`과 `versionCode`를 함께 올림
 2. 정식 서명한 릴리스 APK를 `hossam-lecture-studio-android-0.1.0.apk` 꼴의 이름으로 만듦
