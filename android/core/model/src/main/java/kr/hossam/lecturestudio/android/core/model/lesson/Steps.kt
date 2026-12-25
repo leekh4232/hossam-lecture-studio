@@ -107,8 +107,11 @@ interface PlaceFinder {
 
     suspend fun pictures(): List<FoundPlace>
 
-    /** 쪽 전체 */
+    /** 쪽이나 화면 전체 */
     val whole: Box
+
+    /** 폭에 따라 글이 다시 흐르는 문서인지. 전체에 견준 자리(`area`만)로는 가리키지 못함 */
+    val flows: Boolean get() = false
 }
 
 private const val MOST_LISTED = 10
@@ -143,6 +146,11 @@ internal suspend fun PlaceFinder.find(target: JsonObject): List<Box> {
     }
     val held = if (picture != null) pick(pictures(), picture, "그림", "picture") else listOf(whole)
     if (area == null) return if (picture != null) held else throw LessonException("target에 text, picture, area 가운데 하나가 필요합니다")
+    if (picture == null && flows) {
+        throw LessonException(
+            "이 형식은 창 폭에 따라 글이 다시 흘러 area만으로는 자리가 맞지 않습니다. text로 가리키거나, 그림이면 picture와 area를 함께 적으세요",
+        )
+    }
     val box = held[0]
     val (x, y, w, h) = area
     val left = box.left + box.width * x

@@ -1,5 +1,6 @@
 package kr.hossam.lecturestudio.android.core.ui
 
+import android.view.Display
 import android.view.inspector.WindowInspector
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -42,7 +43,10 @@ class RecordStage {
     private val covers = AtomicInteger()
 
     /** 문서 말고 다른 것이 문서 자리에 보일 수 있는지. 메뉴와 창은 화면에 나오기 전에 창 목록에 먼저 들어감 */
-    val covered get() = area == null || covers.get() > 0 || WindowInspector.getGlobalWindowViews().size != 1
+    val covered get() = area == null || covers.get() > 0 || windows() != 1
+
+    /** 강의의 문서를 그리려고 앱 안에만 둔 화면의 창은 보이지 않으므로 세지 않음 */
+    private fun windows() = WindowInspector.getGlobalWindowViews().count { (it.display?.flags ?: 0) and Display.FLAG_PRIVATE == 0 }
 
     /** 지금 문서의 비율로 시작함. 문서가 없으면 거짓 */
     fun start(): Boolean {

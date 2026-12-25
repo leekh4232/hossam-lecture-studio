@@ -31,12 +31,25 @@ class LessonMark internal constructor(
             else -> 1.0
         }
 
-    /** 가리키는 자리를 찾아 둠. 찾지 못하면 던짐 */
-    suspend fun place(finder: PlaceFinder) {
-        boxes = finder.find(step.target!!)
-        if (boxes.none { it.overlaps(finder.whole) }) throw LessonException("대상이 쪽 밖에 있습니다")
+    /** 가리키는 자리를 찾아 둠. 찾지 못하면 던짐. [outside]는 화면 밖에 있을 때의 까닭이고, null이면 밖이어도 됨 */
+    suspend fun place(
+        finder: PlaceFinder,
+        outside: String?,
+    ) {
+        val found = finder.find(step.target!!)
+        if (outside != null && found.none { it.overlaps(finder.whole) }) throw LessonException(outside)
         from = if (shape == Shape.ARROW) step.from?.let { around(finder.find(it)) } else null
+        boxes = found
     }
+
+    /** 앞 장면의 [mark]가 있던 자리에 둠 */
+    fun stay(mark: LessonMark) {
+        boxes = mark.boxes
+        from = mark.from
+    }
+
+    /** 다음 장면이 이어받을 사본. 장면마다 보이는 자리가 다를 수 있음 */
+    internal fun copy() = LessonMark(step, at, shape, seed, begin, duration)
 }
 
 /** 때를 정한 장면. [start]에 시작하고 음성은 [voice]에 시작함. [marks]는 이어받은 것부터 */
@@ -130,7 +143,14 @@ private fun timeOf(
     }
     val kept = before?.takeIf { scene.keepMarks }
     if (kept != null && kept.scene.page != scene.page) warn("앞 장면과 쪽이 달라 keep_marks를 쓰지 않습니다")
-    val marks = if (kept?.scene?.page == scene.page) kept.marks.filterTo(mutableListOf()) { it.isLeft } else mutableListOf()
+    val marks =
+        if (kept?.scene?.page ==
+            scene.page
+        ) {
+            kept.marks.filter { it.isLeft }.mapTo(mutableListOf()) { it.copy() }
+        } else {
+            mutableListOf()
+        }
     for (move in moves.sortedBy { it.begin }) {
         val begin = voice + move.begin
         val shape = move.step.shape

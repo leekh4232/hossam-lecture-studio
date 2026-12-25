@@ -1,34 +1,28 @@
 package kr.hossam.lecturestudio.android.engine.lesson
 
-import android.graphics.Bitmap
-import android.graphics.Color
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kr.hossam.lecturestudio.android.core.data.files.DocumentFiles
-import kr.hossam.lecturestudio.android.core.model.IntRect
 import kr.hossam.lecturestudio.android.core.model.lesson.Fault
 import kr.hossam.lecturestudio.android.core.model.lesson.Lesson
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonException
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonFiles
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonKind
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonMark
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonTimes
-import kr.hossam.lecturestudio.android.core.model.lesson.PlaceFinder
-import kr.hossam.lecturestudio.android.core.model.lesson.TimedScene
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonView
+import kr.hossam.lecturestudio.android.core.model.lesson.StagedView
+import kr.hossam.lecturestudio.android.core.model.lesson.Step
 import kr.hossam.lecturestudio.android.core.model.lesson.framesOf
 import kr.hossam.lecturestudio.android.core.model.lesson.open
 import kr.hossam.lecturestudio.android.core.model.lesson.parseLesson
 import kr.hossam.lecturestudio.android.core.model.lesson.timesOf
 import kr.hossam.lecturestudio.android.engine.api.DocumentEngine
-import kr.hossam.lecturestudio.android.engine.api.OpenDocument
-import kr.hossam.lecturestudio.android.engine.api.OpenResult
-import kr.hossam.lecturestudio.android.engine.api.OpenSource
 import java.io.File
 import java.io.IOException
 import java.io.Reader
@@ -38,6 +32,7 @@ import java.util.UUID
 class LessonOpener(
     private val files: DocumentFiles,
     private val engine: DocumentEngine,
+    private val stage: LessonStage,
     private val work: File,
 ) {
     /** 앱이 꺼져 남은 파일을 지움. 아무 강의도 열기 전에 부름 */
@@ -62,10 +57,10 @@ class LessonOpener(
                     try {
                         files.lesson(uri, folder, File(own, "copy")) ?: return@withContext
                     } catch (e: LessonException) {
-                        opened = OpenedLesson(null, engine, own).apply { fail(e) }
+                        opened = OpenedLesson(null, engine, stage, own).apply { fail(e) }
                         return@withContext
                     }
-                opened = OpenedLesson(source, engine, own).apply { check() }
+                opened = OpenedLesson(source, engine, stage, own).apply { check() }
             }
         } catch (e: CancellationException) {
             opened?.close()
@@ -77,16 +72,11 @@ class LessonOpener(
     }
 }
 
-/** 영상의 크기에 맞춰 그린 쪽. [scale]은 1pt의 px */
-internal class Sheet(
-    val picture: Bitmap,
-    val scale: Double,
-)
-
-/** 연 강의 파일. 쪽 그림과 음성은 쓸 때 하나씩 만들어 몇 개만 들고 있음(PC판 desktop/src/lesson/load.ts를 옮김) */
+/** 연 강의 파일. 화면 그림과 음성은 쓸 때 하나씩 만들어 몇 개만 들고 있음(PC판 desktop/src/lesson/load.ts를 옮김) */
 class OpenedLesson internal constructor(
     private val files: LessonFiles?,
     private val engine: DocumentEngine,
+    private val stage: LessonStage,
     private val work: File,
 ) : AutoCloseable {
     /** 볼 장면이 없을 만큼 잘못됐으면 null */
@@ -104,16 +94,14 @@ class OpenedLesson internal constructor(
     /** 영상의 장 수 */
     val frames get() = framesOf(times.total, lesson!!.video.fps)
 
-    private var document: OpenDocument? = null
-    private val renderer by lazy { document!!.renderer() }
+    private var shown: Shown? = null
     private val voices = Kept<Int, Voice>(AutoCloseable::close) { decode(it) }
-    private val sheets = Kept<Int, Sheet>({}) { draw(it) }
+    private val sheets = Kept<LessonView, Sheet>({}) { shown!!.sheet(it) }
 
     /** [scene]번째 장면의 음성. 음성이 없는 장면이면 null */
     internal suspend fun voice(scene: Int): Voice? = if (lesson!!.scenes[scene].audio == null) null else voices.get(scene)
 
-    /** [page]쪽(1부터) */
-    internal suspend fun sheet(page: Int): Sheet = sheets.get(page)
+    internal suspend fun sheet(view: LessonView): Sheet = sheets.get(view)
 
     internal fun fail(error: Exception) {
         mutableErrors += Fault(null, error.message ?: error.toString())
@@ -122,7 +110,7 @@ class OpenedLesson internal constructor(
     internal suspend fun check() {
         try {
             val text = files!!.open(LessonFiles.LESSON).use { it.readBytes().decodeToString() }
-            // 문서를 읽지 못하는 까닭은 [openDocument]가 알림
+            // 문서를 읽지 못하는 까닭은 [show]가 알림
             val read = parseLesson(text) { runCatching { kindOf(it) }.getOrDefault(LessonKind.PAGES) }
             mutableErrors += read.errors
             mutableWarnings += read.warnings
@@ -136,19 +124,33 @@ class OpenedLesson internal constructor(
     }
 
     private suspend fun check(lesson: Lesson) {
-        if (lesson.document.isNotEmpty()) {
-            try {
-                openDocument(lesson.document)
-            } catch (e: LessonException) {
-                fail(LessonException("document: ${e.message}"))
-            } catch (e: IOException) {
-                fail(LessonException("document: ${e.message}"))
-            }
-        }
+        // 문서의 문제는 음성의 문제보다 앞에 알림
+        val first = mutableErrors.size
         times = timesOf(lesson.scenes, lesson.scenes.indices.map { lengthOf(lesson, it) })
         mutableWarnings += times.warnings
-        document?.let { document -> times.scenes.forEach { place(it, document) } }
+        if (lesson.document.isNotEmpty()) {
+            try {
+                shown = show(lesson)
+            } catch (e: LessonException) {
+                mutableErrors.add(first, Fault(null, "document: ${e.message}"))
+            } catch (e: IOException) {
+                mutableErrors.add(first, Fault(null, "document: ${e.message}"))
+            }
+        }
+        shown?.let { placeMarks(it) }
         if (errors.isEmpty() && times.total <= 0) mutableErrors += Fault(null, "강의의 길이가 0입니다")
+    }
+
+    /** 문서를 엶. PDF가 아니면 장면마다의 화면을 모두 그려 둠 */
+    private suspend fun show(lesson: Lesson): Shown {
+        val name = lesson.document
+        val kind = kindOf(name)
+        return when {
+            kind == LessonKind.PAGES -> openPages(engine, copy(name, "document.pdf"), name, lesson.video)
+            kind == LessonKind.SLIDES && !LessonKind.isHtml(name) ->
+                throw LessonException("Android판은 Slidev md($name)를 지원하지 않습니다. Slidev로 빌드한 html을 쓰세요")
+            else -> stage(stage, StageDocument(name, kind, files!!, lesson.video), times.scenes, work)
+        }
     }
 
     private fun kindOf(name: String) = LessonKind.of(name) { files!!.open(name).reader().use(::startOf) }
@@ -163,23 +165,6 @@ class OpenedLesson internal constructor(
             text.appendRange(part, 0, count)
         }
         return text.toString()
-    }
-
-    private suspend fun openDocument(name: String) {
-        if (kindOf(name) != LessonKind.PAGES) {
-            throw LessonException("Android판은 아직 PDF 강의만 됩니다($name). Slidev html, html, md, ipynb 강의는 지원하지 않습니다")
-        }
-        val copy = copy(name, "document.pdf")
-        val result =
-            ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY).use { engine.open(OpenSource(it), password = null) {} }
-        val opened =
-            when (result) {
-                is OpenResult.Opened -> result.document
-                OpenResult.NeedsPassword -> throw LessonException("암호가 걸린 PDF는 쓰지 못합니다($name)")
-                is OpenResult.Failed -> throw LessonException("PDF를 읽지 못했습니다($name)")
-            }
-        document = opened
-        opened.sizesKnown.first { it >= opened.pageCount }
     }
 
     /** [scene]번째 장면의 음성 길이(ms) */
@@ -202,23 +187,38 @@ class OpenedLesson internal constructor(
         return 0.0
     }
 
-    /** 장면의 판서가 가리키는 자리를 찾음 */
-    private suspend fun place(
-        timed: TimedScene,
-        document: OpenDocument,
-    ) {
-        val scene = timed.scene
-        if (scene.page == 0) return
-        if (scene.page > document.pageCount) {
-            mutableErrors += Fault(scene.id, "${scene.page}쪽이 없습니다. 문서는 ${document.pageCount}쪽까지 있습니다")
-            return
-        }
-        val finder: PlaceFinder = document.finder(scene.page - 1)
-        for (mark in timed.ownMarks) {
+    /** 판서가 가리키는 자리를 장면마다 찾음 */
+    private suspend fun placeMarks(shown: Shown) {
+        // 동작마다 앞 장면에서 있던 자리
+        val last = mutableMapOf<Step, LessonMark>()
+        for (timed in times.scenes) {
+            val scene = timed.scene
+            val wrong = { message: String? -> mutableErrors += Fault(scene.id, message.orEmpty()) }
+            // 쪽을 잘못 적은 것은 이미 알렸음
+            if (shown.hasPages && scene.page == 0) continue
+            val finder =
+                try {
+                    shown.finder(scene.view)
+                } catch (e: LessonException) {
+                    wrong(e.message)
+                    continue
+                }
+            var scrolled = true
             try {
-                mark.place(finder)
+                (finder as? StagedView)?.requireShown()
             } catch (e: LessonException) {
-                mutableErrors += Fault(scene.id, "${mark.at + 1}번째 판서: ${e.message}")
+                scrolled = false
+                if (scene.saysShow) wrong(e.message)
+            }
+            val own = timed.ownMarks
+            for (mark in timed.marks) {
+                try {
+                    mark.place(finder, shown.outside.takeIf { mark in own && scrolled })
+                } catch (e: LessonException) {
+                    // 이어받은 판서가 가리키는 것이 보이지 않으면 있던 자리에 둠
+                    if (mark in own) wrong("${mark.at + 1}번째 판서: ${e.message}") else last[mark.step]?.let(mark::stay)
+                }
+                last[mark.step] = mark
             }
         }
     }
@@ -243,23 +243,10 @@ class OpenedLesson internal constructor(
         return target
     }
 
-    private suspend fun draw(page: Int): Sheet {
-        val video = lesson!!.video
-        val size = document!!.pageSize(page - 1)
-        val scale = minOf(video.width / size.width.toDouble(), video.height / size.height.toDouble())
-        val width = (size.width * scale).toInt().coerceAtLeast(1)
-        val height = (size.height * scale).toInt().coerceAtLeast(1)
-        val picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        picture.eraseColor(Color.WHITE)
-        val error = renderer.render(page - 1, scale.toFloat(), IntRect(0, 0, width, height), picture, annots = true, keep = false)
-        if (error != null) throw IOException("${page}쪽을 그리지 못했습니다")
-        return Sheet(picture, scale)
-    }
-
     /** 다 쓴 뒤에 부름. 쪽을 그리거나 음성을 읽는 중이면 안 됨 */
     override fun close() {
         voices.clear()
-        document?.close()
+        shown?.close()
         files?.close()
         work.deleteRecursively()
     }

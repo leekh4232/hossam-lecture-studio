@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonView
 import kr.hossam.lecturestudio.android.core.model.lesson.PEN_UNIT
 import kr.hossam.lecturestudio.android.core.model.lesson.PenLine
 import kr.hossam.lecturestudio.android.core.model.lesson.Shape
@@ -24,12 +25,17 @@ class LessonPicture(
     private val video = opened.lesson!!.video
     private var sheet: Sheet? = null
 
-    /** 준비된 쪽(1부터). 아직 없으면 0 */
-    var page = 0
-        private set
+    /** 준비된 화면이 문서에서 보는 곳. 아직 없으면 null */
+    private var view: LessonView? = null
 
-    /** 그 쪽의 1pt가 영상에서 차지하는 px */
-    val scale get() = sheet?.scale ?: 1.0
+    // 장면이 보는 곳. 앞 장면과 같으면 하나로 셈
+    private val views = times.scenes.map { it.scene.view }.distinct()
+
+    /** 준비된 화면의 차례. 아직 없으면 -1 */
+    val screen get() = views.indexOf(view)
+
+    /** 그 화면을 100%로 볼 때의 1pt가 영상에서 차지하는 px */
+    val pxPerPt get() = sheet?.run { scale * unit / PEN_UNIT } ?: 1.0
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val letters =
         Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
@@ -39,26 +45,26 @@ class LessonPicture(
             color = Color.WHITE
         }
 
-    /** [t]에 보일 쪽이 준비됐는지 */
-    fun has(t: Double) = page == pageAt(t)
+    /** [t]에 보일 화면이 준비됐는지 */
+    fun has(t: Double) = view == viewAt(t)
 
-    /** [t]에 보일 쪽을 준비함 */
+    /** [t]에 보일 화면을 준비함 */
     suspend fun ready(t: Double) {
-        val next = pageAt(t)
-        if (next == page) return
+        val next = viewAt(t)
+        if (next == view) return
         sheet = opened.sheet(next)
-        page = next
+        view = next
     }
 
-    /** [t] 다음 장면의 쪽을 미리 그려 둠 */
+    /** [t] 다음 장면의 화면을 미리 읽어 둠 */
     suspend fun prepareAfter(t: Double) {
-        times.scenes.getOrNull(times.sceneAt(t) + 1)?.let { opened.sheet(it.scene.page) }
+        times.scenes.getOrNull(times.sceneAt(t) + 1)?.let { opened.sheet(it.scene.view) }
     }
 
     /** [t]에 보이는 것. 같으면 그림도 같음 */
     fun keyAt(t: Double): Any {
         val scene = times.scenes[times.sceneAt(t)]
-        return listOf(scene.scene.page, scene.marks.mapNotNull { mark -> mark.drawnAt(t)?.let { mark to it } }, captionAt(t))
+        return listOf(scene.scene.view, scene.marks.mapNotNull { mark -> mark.drawnAt(t)?.let { mark to it } }, captionAt(t))
     }
 
     /** [canvas]에 [t]를 그림. [ready]를 먼저 불러야 함 */
@@ -86,7 +92,7 @@ class LessonPicture(
             paint.color = OPAQUE or mark.step.color
             paint.alpha = if (isMarker) MARKER_ALPHA else 255
             paint.strokeCap = if (isMarker) Paint.Cap.BUTT else Paint.Cap.ROUND
-            linesAt(mark.shape, mark.boxes, mark.from, PEN_UNIT, mark.seed, drawn).forEach { canvas.draw(it) }
+            linesAt(mark.shape, mark.boxes, mark.from, sheet.unit, mark.seed, drawn).forEach { canvas.draw(it) }
         }
         canvas.restore()
         captionAt(t)?.let { drawCaption(canvas, it) }
@@ -101,7 +107,7 @@ class LessonPicture(
         drawPath(path, paint)
     }
 
-    private fun pageAt(t: Double) = times.scenes[times.sceneAt(t)].scene.page
+    private fun viewAt(t: Double) = times.scenes[times.sceneAt(t)].scene.view
 
     private fun captionAt(t: Double): String? = if (captions) times.captions.find { t >= it.startMs && t < it.endMs }?.text else null
 

@@ -32,11 +32,11 @@ let settling = false; // 문서에 든 그림을 기다리는 중
 
 // ---------- 문서 ----------
 
-// 다 그렸으면 true, 열 수 없으면 까닭을 돌려줌. 그리다 실패하면 앱은 null을 받음
-function show(kind, text, at) {
+// 다 그렸으면 true, 열 수 없으면 까닭을 돌려줌. 그리다 실패하면 앱은 null을 받음. 강의이면 beside가 문서 옆의 주소
+function show(kind, text, at, beside) {
   const content = RENDERERS[kind](text);
   if (typeof content === 'string') return content;
-  content.querySelectorAll('img').forEach(holdImage);
+  content.querySelectorAll('img').forEach((img) => holdImage(img, beside));
   doc.replaceChildren(content);
   blocks = doc.querySelectorAll(`.jp-MarkdownCell .markdown-body > *, ${ink.CELL_BLOCKS}`);
   ink.swap();
@@ -63,14 +63,20 @@ async function settle() {
 
 const level = (heading) => Number(heading.tagName[1]);
 
-// 문서에 든 그림만 보임. 나머지는 읽을 수 없으므로 대체 글로 바꿈
-function holdImage(img) {
+// 문서에 든 그림과 강의에 든 그림만 보임. 나머지는 읽을 수 없으므로 대체 글로 바꿈
+function holdImage(img, beside) {
   // 보일 때까지 미루면 settle이 끝나지 않고 PDF에서 빠짐
   img.removeAttribute('loading');
-  if (/^data:/i.test(img.getAttribute('src') ?? '')) return;
+  const src = img.getAttribute('src') ?? '';
+  if (/^data:/i.test(src)) return;
+  const url = beside && src && URL.canParse(src, beside) ? new URL(src, beside) : null;
+  if (url?.href.startsWith(`${location.origin}/lecture/`)) {
+    img.src = url.href;
+    return;
+  }
   const text = document.createElement('span');
   text.className = 'v-no-image';
-  text.textContent = `그림: ${img.alt || img.getAttribute('src') || '이름 없음'}`;
+  text.textContent = `그림: ${img.alt || src || '이름 없음'}`;
   img.replaceWith(text);
 }
 

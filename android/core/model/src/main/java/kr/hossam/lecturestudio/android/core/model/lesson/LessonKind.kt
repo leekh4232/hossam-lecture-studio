@@ -22,6 +22,8 @@ enum class LessonKind(
                 RegexOption.MULTILINE,
             )
 
+        fun isHtml(name: String) = name.substringAfterLast('.', "").lowercase() in setOf("html", "htm")
+
         /** 문서 [name]의 형식(docs/LESSON.md 「문서의 형식」). 이름만으로 모르면 [text]로 앞부분을 읽음. 쓰지 않는 확장자면 던짐 */
         fun of(
             name: String,

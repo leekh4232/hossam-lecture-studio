@@ -1,0 +1,108 @@
+package kr.hossam.lecturestudio.android.core.model.lesson
+
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+
+// PDF가 아닌 문서의 화면 스크립트(stage.js)와 주고받는 말(PC판 desktop/src/lesson/stage.ts를 옮김)
+
+/** 웹 화면에 시킬 일: [view]를 보이고 [seek]의 글과 그림이 어디 있는지 답함 */
+class StageJob internal constructor(
+    val view: LessonView,
+    private val seek: Set<JsonObject>,
+) {
+    fun toJson(slides: Boolean): String =
+        buildJsonObject {
+            put("slides", slides)
+            put("page", view.page)
+            put("click", view.click)
+            put("show", view.show ?: JsonNull)
+            putJsonArray("seek") { seek.forEach(::add) }
+        }.toString()
+
+    /** 화면이 돌려준 답. 문서의 스크립트가 꾸몄을 수 있으므로 모양을 다시 봄. 보이지 못했으면 까닭을 던짐 */
+    fun read(said: String): StagedView {
+        val answer =
+            try {
+                Json.parseToJsonElement(said) as? JsonObject
+            } catch (_: SerializationException) {
+                null
+            }
+        answer?.get("error")?.text()?.let { throw LessonException(it) }
+        val box = answer?.get("box")?.box()?.takeIf { it.width >= 1 && it.height >= 1 }
+        val unit = answer?.get("unit")?.numberOrNull()?.takeIf { it.isFinite() && it > 0 }
+        val places = (answer?.get("places") as? JsonArray)?.map(::placesOf)
+        if (box == null || unit == null || places?.size != seek.size) throw LessonException("화면의 답을 읽지 못했습니다")
+        return StagedView(view, box, unit, (answer["shown"] as? JsonArray)?.let(::placesOf), seek.zip(places).toMap())
+    }
+}
+
+/** 장면들이 보이는 곳마다 할 일 하나. 이어받은 판서도 그 장면에서 다시 찾음 */
+fun jobsOf(scenes: List<TimedScene>): List<StageJob> =
+    scenes
+        .groupBy({ it.scene.view }, { it.marks })
+        .map { (view, marks) ->
+            val targets = marks.flatten().flatMap { listOfNotNull(it.step.target, it.step.from) }
+            StageJob(view, targets.mapNotNullTo(LinkedHashSet(), ::soughtOf))
+        }
+
+private val PICTURES = JsonObject(emptyMap())
+
+private fun textOf(needle: String) = JsonObject(mapOf("text" to JsonPrimitive(needle)))
+
+/** 대상을 찾는 말. 화면의 한 부분만 가리키면 null */
+private fun soughtOf(target: JsonObject): JsonObject? = target["text"]?.text()?.let(::textOf) ?: PICTURES.takeIf { "picture" in target }
+
+/** 다 그린 화면. 자리는 문서의 왼쪽 위에서 잰 CSS px */
+class StagedView internal constructor(
+    private val view: LessonView,
+    /** 웹 화면에서 문서(슬라이드나 화면 전체)가 차지한 자리(CSS px) */
+    val box: Box,
+    /** 문서 자신의 1px이 화면에서 차지하는 CSS px */
+    val unit: Double,
+    private val shown: List<FoundPlace>?,
+    private val places: Map<JsonObject, List<FoundPlace>>,
+) : PlaceFinder {
+    override val whole = Box(0.0, 0.0, box.width, box.height)
+    override val flows get() = view.page == 0
+
+    override suspend fun texts(needle: String) = places[textOf(needle)].orEmpty()
+
+    override suspend fun pictures() = places[PICTURES].orEmpty()
+
+    /** 스크롤해 보일 대상을 찾지 못했으면 까닭을 던짐 */
+    suspend fun requireShown() {
+        val found = shown ?: return
+        val finder =
+            object : PlaceFinder by this {
+                override suspend fun texts(needle: String) = found
+
+                override suspend fun pictures() = found
+            }
+        try {
+            finder.find(view.show ?: return)
+        } catch (e: LessonException) {
+            throw LessonException("show: ${e.message}")
+        }
+    }
+}
+
+private fun placesOf(told: JsonElement): List<FoundPlace> =
+    (told as? JsonArray).orEmpty().mapNotNull {
+        val place = it as? JsonObject
+        val rects = (place?.get("rects") as? JsonArray)?.map { rect -> rect.numbers() ?: return@mapNotNull null }
+        FoundPlace(place?.get("around")?.text().orEmpty(), rects?.map { (x0, y0, x1, y1) -> Box(x0, y0, x1, y1) } ?: return@mapNotNull null)
+    }
+
+/** 왼쪽, 위, 너비, 높이로 적힌 상자 */
+private fun JsonElement.box(): Box? = numbers()?.let { (x, y, w, h) -> Box(x, y, x + w, y + h) }
+
+private fun JsonElement.numbers(): List<Double>? =
+    (this as? JsonArray)?.mapNotNull { it.numberOrNull()?.takeIf(Double::isFinite) }?.takeIf { it.size == 4 }

@@ -22,6 +22,7 @@ import kr.hossam.lecturestudio.android.engine.api.DocumentEngine
 import kr.hossam.lecturestudio.android.engine.lesson.LessonOpener
 import kr.hossam.lecturestudio.android.engine.lesson.VideoMaker
 import kr.hossam.lecturestudio.android.engine.pdf.PdfEngine
+import kr.hossam.lecturestudio.android.feature.document.lesson.WebStage
 import kr.hossam.lecturestudio.android.feature.document.output.Captures
 import kr.hossam.lecturestudio.android.feature.document.output.WorkFiles
 import kr.hossam.lecturestudio.android.feature.document.save.DocumentSaver
@@ -49,7 +50,7 @@ class AppContainer(
     val saver = DocumentSaver(files, stores.pendingSaves, engine)
     val workFiles = WorkFiles(File(context.cacheDir, "work"))
     val recorder = ScreenRecorder(context)
-    val lessons = LessonOpener(files, engine, File(context.cacheDir, "lesson"))
+    val lessons = LessonOpener(files, engine, WebStage(context, settings), File(context.cacheDir, "lesson"))
     val videoMaker = VideoMaker(context, lessons, CoroutineScope(SupervisorJob() + Dispatchers.Default))
     val updater = Updater(context, settings) { recorder.state.value.busy || videoMaker.busy }
 

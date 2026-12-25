@@ -1,6 +1,5 @@
 package kr.hossam.lecturestudio.android.feature.document.web
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.MutableContextWrapper
 import android.graphics.Color
@@ -10,16 +9,13 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.print.PrintAttributes
 import android.print.printTo
-import android.view.View
 import android.view.ViewGroup
-import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebMessage
 import android.webkit.WebMessagePort
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
-import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.getValue
@@ -36,7 +32,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
-import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
@@ -144,8 +139,7 @@ internal class WebPage(
     fun close() {
         (view.parent as? ViewGroup)?.removeView(view)
         view.destroy()
-        openSites -= this
-        if (site != null) clearStorage()
+        if (site != null) forgetSite(this)
     }
 
     // ---------- 문서 ----------
@@ -299,43 +293,22 @@ internal class WebPage(
     }
 
     // md와 ipynb의 스크립트는 정리와 CSP가 막음. html의 스크립트는 출처가 다른 틀 안에서만 돎
-    @SuppressLint("SetJavaScriptEnabled")
     private fun newView() =
         WebView(context).apply {
-            fenceServiceWorkers()
-            settings.javaScriptEnabled = true
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.blockNetworkLoads = true
-            settings.setGeolocationEnabled(false)
-            // 글자 크기는 앱에서 정함. 기기의 글자 크기까지 곱해지지 않게 함
-            settings.textZoom = 100
-            settings.setSupportZoom(false)
+            fenceIn()
             // 화면을 다 읽기 전에 어두운 테마에서 흰 판이 번쩍이지 않게 함
             setBackgroundColor(Color.TRANSPARENT)
-            // 기기의 자동 완성 서비스에 문서의 입력 칸을 넘기지 않음. 구글에 묻는 것은 fenceBrowser가 막음
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             webViewClient = Client()
             setFindListener { current, count, done -> if (done) listener.onFound(current, count) }
             if (site == null) {
                 addJavascriptInterface(Bridge(), "native")
             } else {
                 // 다리를 붙이면 틀 안의 문서도 부를 수 있으므로 메시지 통로(connect)를 씀
-                clearStorage()
-                openSites += this@WebPage
-                CookieManager.getInstance().setAcceptCookie(false)
-                // 저장이 막히면 멈추는 문서가 많음
-                settings.domStorageEnabled = true
-                settings.defaultTextEncodingName = "utf-8"
+                keepSiteApart(this@WebPage)
             }
             val screen = if (site == null) "page.html" else "html.html"
             fenceBrowser(app.mainExecutor) { loadUrl("$ORIGIN/$screen") }
         }
-
-    /** 앱 전체의 것을 비우므로 다른 탭에 html이 열려 있으면 두었다가 마지막 것을 닫을 때 비움. 그동안에도 출처가 달라 서로 읽지 못함 */
-    private fun clearStorage() {
-        if ((openSites - this).isEmpty()) WebStorage.getInstance().deleteAllData()
-    }
 
     /** 맨 위 화면(html.js)에만 메시지 통로를 넘김 */
     private fun connect(view: WebView) {
@@ -383,14 +356,7 @@ internal class WebPage(
             // 문서에 든 그림. 밖에서 읽지 않음
             if (request.url.scheme == "data") return null
             if (site?.owns(request) == true) return site.answer(request)
-            val url = request.url.toString()
-            val type = TYPES[url.substringAfterLast('.')]
-            if (!url.startsWith("$ORIGIN/") || type == null) return missing(request)
-            return try {
-                WebResourceResponse(type, "utf-8", 200, "OK", headers, app.assets.open("web" + url.removePrefix(ORIGIN)))
-            } catch (_: IOException) {
-                missing(request)
-            }
+            return app.assets.answer(request, headers)
         }
 
         override fun onPageFinished(
@@ -465,18 +431,6 @@ internal class WebPage(
     }
 
     private companion object {
-        /** 앱 자산을 보여 주는 주소. 구글이 이 쓰임으로 비워 둔 이름이라 실제 사이트와 겹치지 않음 */
-        const val ORIGIN = "https://appassets.androidplatform.net"
-
-        /** 열려 있는 html 문서 */
-        val openSites = mutableSetOf<WebPage>()
-        val TYPES = mapOf("html" to "text/html", "js" to "text/javascript", "css" to "text/css")
-
-        /** 스크립트와 스타일은 앱 자산만, 그림은 문서에 든 것만 받음. 스타일 속성은 md의 형광펜 색에 씀 */
-        const val POLICY =
-            "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src data:; " +
-                "base-uri 'none'; form-action 'none'"
-
         /** 종이 여백(CSS px). Hossam MD Viewer와 같은 0.5인치 */
         const val MARGIN = 48f
         const val A4_RATIO = 297f / 210f
