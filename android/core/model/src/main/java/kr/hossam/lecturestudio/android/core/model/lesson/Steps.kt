@@ -25,13 +25,19 @@ class Step internal constructor(
     private val said: String?,
     /** 지울 판서의 id. null이면 모두 */
     internal val ids: List<JsonElement>?,
+    /** 손으로 쓴 획. [shape]가 [Shape.INK]일 때만 있음 */
+    val ink: InkStroke? = null,
 ) {
+    /** 음성보다 먼저, 장면이 시작할 때부터 있는 획인지 */
+    internal val isThere get() = ink != null && startMs == 0.0 && durationMs == 0.0
+
     /** 0xRRGGBB */
     val color: Int get() = said?.drop(1)?.toInt(16) ?: if (shape == Shape.HIGHLIGHT) YELLOW else RED
 
     /** 그리는 데 걸리는 시간(ms). 적지 않은 형광펜과 밑줄은 글자 수에 맞춤 */
     val duration: Double
         get() {
+            if (ink != null) return durationMs!!
             val takes = TAKES[shape ?: return 0.0]!!
             val letters = (target?.get("text") as? JsonPrimitive)?.takeIf { it.isString }?.content?.length ?: 0
             val along = (shape == Shape.HIGHLIGHT || shape == Shape.UNDERLINE) && letters > 0
@@ -58,21 +64,23 @@ class Step internal constructor(
             val shape = Shape.entries.find { it.said == act }
             if (shape == null && act != ERASE) wrong("do는 ${Shape.entries.joinToString { it.said }}, erase 중 하나여야 합니다")
             for (name in listOf("start_ms", "duration_ms")) {
-                if (fields[name]?.isTime() == false) wrong("${name}는 0 이상의 수(밀리초)여야 합니다")
+                if (fields[name]?.isTime() == false || (shape == Shape.INK && name !in fields)) wrong("${name}는 0 이상의 수(밀리초)여야 합니다")
             }
-            if (fields["color"]?.isColor() == false) wrong("color는 \"#ff3b30\"처럼 적어야 합니다")
+            if (fields["color"]?.isColor() == false || (shape == Shape.INK && "color" !in fields)) wrong("color는 \"#ff3b30\"처럼 적어야 합니다")
             if (fields["id"]?.let { it.text().isNullOrEmpty() } == true) wrong("id는 글자여야 합니다")
             if (fields["ids"]?.let { it !is JsonArray } == true) wrong("ids는 id의 목록이어야 합니다")
-            if (shape != null && fields["target"] == null) wrong("target이 필요합니다")
+            val ink = if (shape == Shape.INK) InkStroke.of(fields) else null
+            if (shape != null && ink == null && fields["target"] == null) wrong("target이 필요합니다")
             return Step(
                 shape,
                 fields["id"]?.text(),
-                fields["target"] as? JsonObject,
-                fields["from"] as? JsonObject,
+                if (ink == null) fields["target"] as? JsonObject else null,
+                if (ink == null) fields["from"] as? JsonObject else null,
                 fields["start_ms"]?.numberOrNull(),
                 fields["duration_ms"]?.numberOrNull(),
                 fields["color"]?.text(),
                 fields["ids"] as? JsonArray,
+                ink,
             )
         }
 

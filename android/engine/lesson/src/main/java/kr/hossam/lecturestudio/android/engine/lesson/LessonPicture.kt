@@ -6,11 +6,11 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import androidx.core.graphics.withSave
 import kr.hossam.lecturestudio.android.core.model.lesson.PEN_UNIT
 import kr.hossam.lecturestudio.android.core.model.lesson.PenLine
 import kr.hossam.lecturestudio.android.core.model.lesson.Shape
 import kr.hossam.lecturestudio.android.core.model.lesson.TimedScene
-import kr.hossam.lecturestudio.android.core.model.lesson.linesAt
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -104,12 +104,15 @@ class LessonPicture(
         paint.style = Paint.Style.STROKE
         paint.strokeJoin = Paint.Join.ROUND
         for (mark in scene.marks) {
-            val drawn = mark.drawnAt(t) ?: continue
             val isMarker = mark.shape == Shape.HIGHLIGHT
             paint.color = OPAQUE or mark.step.color
-            paint.alpha = if (isMarker) MARKER_ALPHA else 255
+            paint.alpha = if (isMarker || mark.step.ink?.isMarker == true) MARKER_ALPHA else 255
             paint.strokeCap = if (isMarker) Paint.Cap.BUTT else Paint.Cap.ROUND
-            linesAt(mark.shape, mark.boxes, mark.from, sheet.unit, mark.seed, drawn).forEach { canvas.draw(it) }
+            canvas.withSave {
+                // 쪽 밖으로 나간 획은 보이지 않음
+                if (mark.step.ink != null) clipRect(0f, 0f, short(mark.boxes[0].width), short(mark.boxes[0].height))
+                mark.linesAt(t, sheet.unit).forEach { draw(it) }
+            }
         }
         canvas.restore()
         captionAt(t)?.let { drawCaption(canvas, it) }

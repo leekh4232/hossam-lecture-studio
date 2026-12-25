@@ -18,6 +18,9 @@ interface LessonFiles : Closeable {
         /** 강의 폴더와 `.lecture`의 맨 위에 있는 파일 */
         const val LESSON = "lesson.json"
 
+        /** 장면 편집으로 처음 저장할 때 남기는 원래 [LESSON] */
+        const val BEFORE = "lesson.before-edit.json"
+
         /** `.lecture`를 푼 크기와 파일 하나의 상한 */
         const val MOST_BYTES = 2L shl 30
 

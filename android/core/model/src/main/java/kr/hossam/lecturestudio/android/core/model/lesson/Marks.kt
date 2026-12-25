@@ -33,7 +33,7 @@ data class Box(
     internal fun grown(by: Double) = Box(left - by, top - by, right + by, bottom + by)
 }
 
-enum class Shape { HIGHLIGHT, UNDERLINE, CIRCLE, BOX, ARROW }
+enum class Shape { HIGHLIGHT, UNDERLINE, CIRCLE, BOX, ARROW, INK }
 
 /** 펜의 선 하나와 그 굵기 */
 data class PenLine(
@@ -173,6 +173,7 @@ fun linesOf(
             listOf(PenLine(sides.flatMap { (i, side) -> straight(side.first, side.second, sway, seed + i * 0.37) }, width))
         }
         Shape.ARROW -> arrow(box, from, unit, seed).map { PenLine(it, width) }
+        Shape.INK -> error("ink has its own points")
     }
 }
 

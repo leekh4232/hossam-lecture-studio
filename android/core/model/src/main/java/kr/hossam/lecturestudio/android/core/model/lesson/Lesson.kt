@@ -345,7 +345,14 @@ private class LessonReader(
             return null
         }
         known(step, STEP, "${where}의 ")
-        for (name in listOf("target", "from")) {
+        val isInk = step["do"]?.text() == Shape.INK.said
+        val unused = if (isInk) AIMS.map { it to "ink에서는 ${it}을 쓰지 않습니다" } else INK.map { (name, told) -> name to "$told ink에서만 씁니다" }
+        for ((name, why) in unused) if (name in step) warn("$where: $why")
+        if (isInk && kind == LessonKind.FLOW) {
+            wrong("$where: ink는 쪽이 있는 문서(PDF, Slidev)에서만 씁니다")
+            return null
+        }
+        for (name in if (isInk) emptyList() else AIMS) {
             val aim = step[name] ?: continue
             if (aim !is JsonObject) {
                 wrong("$where: ${name}은 { }로 적어야 합니다")
@@ -395,7 +402,11 @@ private class LessonReader(
         const val THINK = 10_000.0
         const val ANSWER = 5000.0
         val PLACES = listOf("page", "click", "show")
-        val STEP = setOf("do", "id", "page", "target", "from", "start_ms", "duration_ms", "color", "ids")
+
+        /** 손으로 쓴 판서만 쓰는 필드와, 알릴 때 부르는 말 */
+        val INK = mapOf("pen" to "pen은", "width" to "width는", "points" to "points는", "end_ms" to "end_ms는")
+        val STEP = setOf("do", "id", "page", "target", "from", "start_ms", "duration_ms", "color", "ids") + INK.keys
+        val AIMS = listOf("target", "from")
         val TARGET = setOf("text", "nth", "picture", "area")
         val CAPTION = setOf("start_ms", "end_ms", "text")
     }
