@@ -46,6 +46,20 @@ class LessonMark internal constructor(
         return listOfNotNull(ink.lineAt(boxes[0], unit, duration * drawn))
     }
 
+    /** 다 그린 판서를 [boxes]와 [from]에 옮긴 선. 장면 편집에서 끄는 동안의 모습 */
+    fun linesIn(
+        boxes: List<Box>,
+        from: Box?,
+        unit: Double,
+    ): List<PenLine> = step.ink?.let { listOfNotNull(it.lineAt(boxes[0], unit, duration)) } ?: linesOf(shape, boxes, from, unit, seed)
+
+    /** 판서가 놓인 네모. 자리를 찾지 못했으면 null */
+    val frame: Box? get() = if (boxes.isEmpty()) null else frameIn(boxes)
+
+    /** 판서를 [boxes]에 옮겼을 때의 네모. 획이면 점을 모두 두른 것 */
+    fun frameIn(boxes: List<Box>): Box =
+        if (step.ink == null) around(boxes) else around(linesIn(boxes, null, 1.0).flatMap { it.points }.map { Box(it.x, it.y, it.x, it.y) })
+
     /** 가리키는 자리를 찾아 둠. 찾지 못하면 던짐. [outside]는 화면 밖에 있을 때의 까닭이고, null이면 밖이어도 됨 */
     suspend fun place(
         finder: PlaceFinder,
@@ -87,6 +101,9 @@ class TimedScene(
 
     /** 멈춤 문제의 정답을 보이기 시작하는 때 */
     val answered get() = asked + (scene.quiz?.thinkMs ?: 0.0)
+
+    /** 동작마다 시작하는 때. 음성이 시작한 뒤로 */
+    val begins get() = movesOf(scene.steps).map { it.begin }
 
     /** 앞 장면에서 이어받지 않은 판서 */
     val ownMarks get() = marks.filter { it.step in scene.steps }
@@ -152,6 +169,12 @@ private class Move(
     val end get() = begin + step.duration
 }
 
+/** 때를 적지 않은 동작은 앞 동작이 끝나고 잠깐 뒤에 옴 */
+private fun movesOf(steps: List<Step>): List<Move> {
+    var next = 0.0
+    return steps.mapIndexed { at, step -> Move(step, at, step.startMs ?: next).also { next = it.end + Step.PAUSE } }
+}
+
 private fun timeOf(
     scene: LessonScene,
     start: Double,
@@ -162,15 +185,8 @@ private fun timeOf(
     val voice = start + scene.leadMs
     val isLate = { ms: Double -> voiceMs > 0 && ms >= voiceMs }
     val length = floor(voiceMs + 0.5).toLong()
-    // 때를 적지 않은 동작은 앞 동작이 끝나고 잠깐 뒤에 옴
-    var next = 0.0
-    val moves =
-        scene.steps.mapIndexed { at, step ->
-            val move = Move(step, at, step.startMs ?: next)
-            next = move.end + Step.PAUSE
-            if (isLate(move.begin)) warn("${at + 1}번째 판서가 음성(${length}ms)보다 늦게 시작합니다")
-            move
-        }
+    val moves = movesOf(scene.steps)
+    for (move in moves) if (isLate(move.begin)) warn("${move.at + 1}번째 판서가 음성(${length}ms)보다 늦게 시작합니다")
     scene.captions?.forEachIndexed { n, it ->
         if (isLate(it.startMs)) warn("${n + 1}번째 자막이 음성(${length}ms)보다 늦게 시작합니다")
     }

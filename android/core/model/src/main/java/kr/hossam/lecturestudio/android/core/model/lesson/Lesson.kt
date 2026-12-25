@@ -72,6 +72,8 @@ class LessonScene internal constructor(
     val chapter: String?,
     /** 있으면 문서 대신 문제를 보임 */
     val quiz: Quiz?,
+    /** 음성을 만든 뒤에 대본을 고쳤는지 */
+    val needsVoice: Boolean,
 ) {
     val page get() = view.page
 }
@@ -251,7 +253,7 @@ private class LessonReader(
         val captions = list(fields, "captions")?.mapIndexedNotNull { n, it -> captionOf("${n + 1}번째 자막", it) }
         val text = take(fields, "text", "", "글자", { it.text() != null }) { it.text()!! }
         val chapter = chapterOf(fields)
-        checkVoice(fields["audio_text"], text, audio)
+        val needsVoice = saysOther(fields["audio_text"], text, audio)
         return LessonScene(
             id = scene!!,
             view = view,
@@ -268,22 +270,22 @@ private class LessonReader(
             tailMs = time(fields, "tail_ms", 600.0),
             chapter = chapter,
             quiz = quiz,
+            needsVoice = needsVoice,
         )
     }
 
     /** 음성을 만든 뒤에 대본을 고쳤는지 봄. [said]는 음성을 만들 때의 대본 */
-    private fun checkVoice(
+    private fun saysOther(
         said: JsonElement?,
         text: String,
         audio: String?,
-    ) {
-        if (said == null) return
+    ): Boolean {
+        if (said == null) return false
         val before = said.text()
-        if (before == null) {
-            wrong("audio_text는 글자여야 합니다")
-        } else if (audio != null && before.jsTrim() != text.jsTrim()) {
-            warn("대본이 음성과 다릅니다. 음성을 다시 만들고 audio_text를 새 대본으로 고치세요")
-        }
+        if (before == null) wrong("audio_text는 글자여야 합니다")
+        val differs = before != null && audio != null && before.jsTrim() != text.jsTrim()
+        if (differs) warn("대본이 음성과 다릅니다. 음성을 다시 만들고 audio_text를 새 대본으로 고치세요")
+        return differs
     }
 
     private fun chapterOf(fields: JsonObject): String? {

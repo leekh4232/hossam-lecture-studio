@@ -88,7 +88,8 @@ class Step internal constructor(
     }
 }
 
-internal val Shape.said get() = name.lowercase()
+/** 파일의 `do`에 적는 이름 */
+val Shape.said get() = name.lowercase()
 
 /** 글자로 적힌 값 */
 internal fun JsonElement.text(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -114,6 +115,9 @@ interface PlaceFinder {
     suspend fun texts(needle: String): List<FoundPlace>
 
     suspend fun pictures(): List<FoundPlace>
+
+    /** 보이는 낱말을 읽는 차례로 모두. 장면 편집에서 놓은 자리의 글을 정할 때만 씀 */
+    suspend fun words(): List<Glyph> = emptyList()
 
     /** 쪽이나 화면 전체 */
     val whole: Box

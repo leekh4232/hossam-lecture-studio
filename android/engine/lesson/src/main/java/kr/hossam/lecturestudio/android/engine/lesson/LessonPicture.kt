@@ -6,13 +6,31 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
-import androidx.core.graphics.withSave
+import kr.hossam.lecturestudio.android.core.model.lesson.Box
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonMark
 import kr.hossam.lecturestudio.android.core.model.lesson.PEN_UNIT
 import kr.hossam.lecturestudio.android.core.model.lesson.PenLine
 import kr.hossam.lecturestudio.android.core.model.lesson.Shape
 import kr.hossam.lecturestudio.android.core.model.lesson.TimedScene
 import kotlin.math.ceil
 import kotlin.math.floor
+
+/** 문서가 영상에 놓인 자리(px). [scale]은 문서의 1이 차지하는 px이고, [whole]은 문서에서 보이는 네모 */
+class Spread(
+    val left: Float,
+    val top: Float,
+    val scale: Double,
+    /** 문서를 100%로 볼 때 화면 점 하나의 크기 */
+    val unit: Double,
+    val whole: Box,
+)
+
+/** 장면 편집에서 쥔 [mark]를 옮겨 놓은 자리 */
+class Held(
+    val mark: LessonMark,
+    val boxes: List<Box>,
+    val from: Box?,
+)
 
 /**
  * 강의의 한 시각에 보이는 것: 바탕과 쪽, 그때까지 그려진 판서, 켰으면 자막(PC판 desktop/src/lesson/picture.ts를 옮김).
@@ -22,6 +40,8 @@ class LessonPicture(
     private val opened: OpenedLesson,
     /** 자막을 쪽 위에 그릴지 */
     var captions: Boolean,
+    /** 고치기 전의 강의의 그림. 화면의 차례를 이어 셈 */
+    before: LessonPicture? = null,
 ) {
     /** 앱의 재생인지. 멈춤 문제에서 답을 기다리므로 남은 시간을 보이지 않음 */
     var asks = false
@@ -36,10 +56,13 @@ class LessonPicture(
     private var shown: Any? = null
 
     // 문서에서 보는 곳이 같은 장면은 화면 하나로 세고, 멈춤 문제는 저마다 하나임
-    private val screens = times.scenes.map(::screenOf).distinct()
+    private val screens: List<Any> = (before?.screens.orEmpty() + times.scenes.map(::screenOf)).distinct()
 
     /** 준비된 화면의 차례. 아직 없으면 -1 */
     val screen get() = screens.indexOf(shown)
+
+    /** 준비된 화면에 문서가 놓인 자리. 문서를 보이지 않으면 null */
+    val spread get() = sheet?.let(::spreadOf)
 
     /** 그 화면을 100%로 볼 때의 1pt가 영상에서 차지하는 px */
     val pxPerPt get() = sheet?.run { scale * unit / PEN_UNIT } ?: (maxOf(video.width, video.height) / LONG / PEN_UNIT)
@@ -78,10 +101,21 @@ class LessonPicture(
         return listOf(screenOf(scene), asking, scene.marks.mapNotNull { mark -> mark.drawnAt(t)?.let { mark to it } }, captionAt(t))
     }
 
-    /** [canvas]에 [t]를 그림. [ready]를 먼저 불러야 함 */
+    // 글자가 흐려지지 않게 px에 맞춰 놓음
+    private fun spreadOf(sheet: Sheet) =
+        Spread(
+            left = round((video.width - sheet.picture.width) / 2.0).toFloat(),
+            top = round((video.height - sheet.picture.height) / 2.0).toFloat(),
+            scale = sheet.scale,
+            unit = sheet.unit,
+            whole = Box(0.0, 0.0, sheet.picture.width / sheet.scale, sheet.picture.height / sheet.scale),
+        )
+
+    /** [canvas]에 [t]를 그림. [ready]를 먼저 불러야 함. [held]는 때와 상관없이 다 그려 보임 */
     fun draw(
         canvas: Canvas,
         t: Double,
+        held: Held? = null,
     ) {
         val scene = sceneAt(t)
         if (scene.scene.quiz != null) {
@@ -93,13 +127,11 @@ class LessonPicture(
         paint.style = Paint.Style.FILL
         paint.color = OPAQUE or video.background
         canvas.drawRect(0f, 0f, video.width.toFloat(), video.height.toFloat(), paint)
-        // 글자가 흐려지지 않게 px에 맞춰 놓음
-        val left = round((video.width - sheet.picture.width) / 2.0).toFloat()
-        val top = round((video.height - sheet.picture.height) / 2.0).toFloat()
+        val spread = spreadOf(sheet)
         paint.color = Color.BLACK
-        canvas.drawBitmap(sheet.picture, left, top, paint)
+        canvas.drawBitmap(sheet.picture, spread.left, spread.top, paint)
         canvas.save()
-        canvas.translate(left, top)
+        canvas.translate(spread.left, spread.top)
         canvas.scale(sheet.scale.toFloat(), sheet.scale.toFloat())
         paint.style = Paint.Style.STROKE
         paint.strokeJoin = Paint.Join.ROUND
@@ -108,11 +140,12 @@ class LessonPicture(
             paint.color = OPAQUE or mark.step.color
             paint.alpha = if (isMarker || mark.step.ink?.isMarker == true) MARKER_ALPHA else 255
             paint.strokeCap = if (isMarker) Paint.Cap.BUTT else Paint.Cap.ROUND
-            canvas.withSave {
-                // 쪽 밖으로 나간 획은 보이지 않음
-                if (mark.step.ink != null) clipRect(0f, 0f, short(mark.boxes[0].width), short(mark.boxes[0].height))
-                mark.linesAt(t, sheet.unit).forEach { draw(it) }
-            }
+            canvas.save()
+            // 쪽 밖으로 나간 획은 보이지 않음
+            if (mark.step.ink != null) canvas.clipRect(0f, 0f, short(mark.boxes[0].width), short(mark.boxes[0].height))
+            val lines = if (mark == held?.mark) mark.linesIn(held.boxes, held.from, sheet.unit) else mark.linesAt(t, sheet.unit)
+            lines.forEach { canvas.draw(it) }
+            canvas.restore()
         }
         canvas.restore()
         captionAt(t)?.let { drawCaption(canvas, it) }
@@ -132,7 +165,7 @@ class LessonPicture(
 
     private fun sceneAt(t: Double) = times.scenes[times.sceneAt(t)]
 
-    private fun screenOf(timed: TimedScene): Any = if (timed.scene.quiz != null) timed.scene else timed.scene.view
+    private fun screenOf(timed: TimedScene): Any = if (timed.scene.quiz != null) timed.scene.id else timed.scene.view
 
     private fun quizOf(timed: TimedScene) = opened.quiz(timed.scene)
 

@@ -93,8 +93,10 @@ internal fun TabContent(
                         container.files,
                         container.recent,
                         container.lessons,
+                        container.lessonSaving,
                         container.videoMaker,
                         container.settings,
+                        openUris,
                         container.closeScope,
                     )
                 }

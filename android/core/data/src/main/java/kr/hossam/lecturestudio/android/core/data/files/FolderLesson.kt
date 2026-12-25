@@ -16,5 +16,8 @@ internal class FolderLesson(
         return folder.open(path) ?: throw LessonException("파일이 없습니다: $name")
     }
 
+    /** 폴더에 든 파일의 경로 모두. 읽지 못했으면 [java.io.IOException] */
+    fun list(): List<List<String>> = folder.list()
+
     override fun close() = Unit
 }

@@ -19,6 +19,7 @@ import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.nio.channels.FileChannel
 
 /**
@@ -201,6 +202,9 @@ class DocumentFiles(
             false
         }
     }
+
+    /** 막 만든 빈 파일 [uri]에 쓰는 흐름. 쓸 수 없으면 null */
+    internal fun writer(uri: Uri): OutputStream? = openDescriptor(uri, "w")?.let { ParcelFileDescriptor.AutoCloseOutputStream(it) }
 
     /** [uri] 파일의 앞 [keep]바이트 뒤를 [content]로 바꾸고 디스크에 내림. 다 썼으면 참 */
     fun write(

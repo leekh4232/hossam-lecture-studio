@@ -17,8 +17,10 @@ import kr.hossam.lecturestudio.android.core.model.lesson.LessonMark
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonScene
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonTimes
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonView
+import kr.hossam.lecturestudio.android.core.model.lesson.PlaceFinder
 import kr.hossam.lecturestudio.android.core.model.lesson.StagedView
 import kr.hossam.lecturestudio.android.core.model.lesson.Step
+import kr.hossam.lecturestudio.android.core.model.lesson.TimedScene
 import kr.hossam.lecturestudio.android.core.model.lesson.chapterWarnings
 import kr.hossam.lecturestudio.android.core.model.lesson.chaptersOf
 import kr.hossam.lecturestudio.android.core.model.lesson.framesOf
@@ -60,10 +62,10 @@ class LessonOpener(
                     try {
                         files.lesson(uri, folder, File(own, "copy")) ?: return@withContext
                     } catch (e: LessonException) {
-                        opened = OpenedLesson(null, engine, stage, own).apply { fail(e) }
+                        opened = OpenedLesson(LessonSource(null, engine, stage, own)).apply { fail(e) }
                         return@withContext
                     }
-                opened = OpenedLesson(source, engine, stage, own).apply { check() }
+                opened = OpenedLesson(LessonSource(source, engine, stage, own)).apply { check() }
             }
         } catch (e: CancellationException) {
             opened?.close()
@@ -77,11 +79,12 @@ class LessonOpener(
 
 /** 연 강의 파일. 화면 그림과 음성은 쓸 때 하나씩 만들어 몇 개만 들고 있음(PC판 desktop/src/lesson/load.ts를 옮김) */
 class OpenedLesson internal constructor(
-    private val files: LessonFiles?,
-    private val engine: DocumentEngine,
-    private val stage: LessonStage,
-    private val work: File,
+    private val source: LessonSource,
 ) : AutoCloseable {
+    /** 검사한 lesson.json의 글 */
+    var text = ""
+        private set
+
     /** 볼 장면이 없을 만큼 잘못됐으면 null */
     var lesson: Lesson? = null
         private set
@@ -97,12 +100,8 @@ class OpenedLesson internal constructor(
     /** 영상의 장 수 */
     val frames get() = framesOf(times.total, lesson!!.video.fps)
 
-    private var shown: Shown? = null
-    private val voices = Kept<Int, Voice>(AutoCloseable::close) { decode(it) }
-    private val sheets = Kept<LessonView, Sheet>({}) { shown!!.sheet(it) }
-
     /** [scene]번째 장면의 음성. 음성이 없는 장면이면 null */
-    internal suspend fun voice(scene: Int): Voice? = if (lesson!!.scenes[scene].audio == null) null else voices.get(scene)
+    internal suspend fun voice(scene: Int): Voice? = lesson!!.scenes[scene].audio?.let { source.voices.get(it) }
 
     private val quizzes = mutableMapOf<LessonScene, QuizSheet>()
 
@@ -112,7 +111,19 @@ class OpenedLesson internal constructor(
     /** 유튜브 설명란에 붙일 챕터. 하나도 없으면 비었음 */
     val chapters by lazy { chaptersOf(lesson!!.title, times) }
 
-    internal suspend fun sheet(view: LessonView): Sheet = sheets.get(view)
+    internal suspend fun sheet(view: LessonView): Sheet = source.sheets.get(view)
+
+    /** 쪽이 없는 문서인지 */
+    val flows get() = source.shown?.hasPages == false
+
+    /** 문서와 음성은 그대로 두고 lesson.json만 [text]로 바꾼 강의. 문서와 음성을 함께 쓰므로 둘 가운데 하나만 닫음 */
+    suspend fun revised(text: String): OpenedLesson = OpenedLesson(source).also { withContext(Dispatchers.IO) { it.check(text) } }
+
+    /** [view]에서 글과 그림을 찾는 동안 [work]를 함. 볼 수 없는 화면이면 까닭을 던짐 */
+    suspend fun <T> look(
+        view: LessonView,
+        work: suspend (PlaceFinder) -> T,
+    ): T = source.shown!!.look(view, work)
 
     internal fun fail(error: Exception) {
         mutableErrors += Fault(null, error.message ?: error.toString())
@@ -120,9 +131,19 @@ class OpenedLesson internal constructor(
 
     internal suspend fun check() {
         try {
-            val text = files!!.open(LessonFiles.LESSON).use { it.readBytes().decodeToString() }
-            // 문서를 읽지 못하는 까닭은 [show]가 알림
-            val read = parseLesson(text) { runCatching { kindOf(it) }.getOrDefault(LessonKind.PAGES) }
+            check(source.files!!.open(LessonFiles.LESSON).use { it.readBytes().decodeToString() })
+        } catch (e: LessonException) {
+            fail(e)
+        } catch (e: IOException) {
+            fail(e)
+        }
+    }
+
+    private suspend fun check(text: String) {
+        this.text = text
+        try {
+            // 문서를 읽지 못하는 까닭은 [LessonSource.show]가 알림
+            val read = parseLesson(text) { runCatching { source.kindOf(it) }.getOrDefault(LessonKind.PAGES) }
             mutableErrors += read.errors
             mutableWarnings += read.warnings
             lesson = read.lesson
@@ -146,41 +167,15 @@ class OpenedLesson internal constructor(
         }
         if (lesson.document.isNotEmpty()) {
             try {
-                shown = show(lesson)
+                source.show(lesson, times.scenes)
             } catch (e: LessonException) {
                 mutableErrors.add(first, Fault(null, "document: ${e.message}"))
             } catch (e: IOException) {
                 mutableErrors.add(first, Fault(null, "document: ${e.message}"))
             }
         }
-        shown?.let { placeMarks(it) }
+        source.shown?.let { placeMarks(it) }
         if (errors.isEmpty() && times.total <= 0) mutableErrors += Fault(null, "강의의 길이가 0입니다")
-    }
-
-    /** 문서를 엶. PDF가 아니면 장면마다의 화면을 모두 그려 둠 */
-    private suspend fun show(lesson: Lesson): Shown {
-        val name = lesson.document
-        val kind = kindOf(name)
-        return when {
-            kind == LessonKind.PAGES -> openPages(engine, copy(name, "document.pdf"), name, lesson.video)
-            kind == LessonKind.SLIDES && !LessonKind.isHtml(name) ->
-                throw LessonException("Android판은 Slidev md($name)를 지원하지 않습니다. Slidev로 빌드한 html을 쓰세요")
-            else -> stage(stage, StageDocument(name, kind, files!!, lesson.video), times.scenes, work)
-        }
-    }
-
-    private fun kindOf(name: String) = LessonKind.of(name) { files!!.open(name).reader().use(::startOf) }
-
-    /** 형식을 알아볼 만큼의 앞부분. 큰 파일이 메모리를 채우지 않게 함 */
-    private fun startOf(file: Reader): String {
-        val text = StringBuilder()
-        val part = CharArray(DEFAULT_BUFFER_SIZE)
-        while (text.length < LOOKED) {
-            val count = file.read(part)
-            if (count < 0) break
-            text.appendRange(part, 0, count)
-        }
-        return text.toString()
     }
 
     /** [scene]번째 장면의 음성 길이(ms) */
@@ -191,7 +186,7 @@ class OpenedLesson internal constructor(
         val said = lesson.scenes[scene]
         val audio = said.audio ?: return said.durationMs
         try {
-            return voices.get(scene).frames * 1000.0 / RATE
+            return source.lengthOf(audio)
         } catch (e: LessonException) {
             mutableErrors += Fault(said.id, "음성: ${e.message}")
         } catch (e: CancellationException) {
@@ -255,13 +250,77 @@ class OpenedLesson internal constructor(
         }
     }
 
-    private suspend fun decode(scene: Int): Voice =
+    /** 다 쓴 뒤에 부름. 쪽을 그리거나 음성을 읽는 중이면 안 됨 */
+    override fun close() = source.close()
+}
+
+/** 강의에 든 문서와 음성. 장면을 고치는 동안 바뀌지 않으므로 고친 강의가 함께 씀 */
+internal class LessonSource(
+    val files: LessonFiles?,
+    private val engine: DocumentEngine,
+    private val stage: LessonStage,
+    private val work: File,
+) : AutoCloseable {
+    var shown: Shown? = null
+        private set
+    val sheets = Kept<LessonView, Sheet>({}) { shown!!.sheet(it) }
+
+    /** 음성 파일의 이름마다 푼 것 */
+    val voices = Kept<String, Voice>(AutoCloseable::close) { decode(it) }
+    private val lengths = mutableMapOf<String, Double>()
+    private val kinds = mutableMapOf<String, LessonKind>()
+    private var decoded = 0
+
+    /** 음성 [audio]의 길이(ms) */
+    suspend fun lengthOf(audio: String): Double = lengths[audio] ?: (voices.get(audio).frames * 1000.0 / RATE).also { lengths[audio] = it }
+
+    /** 문서를 열고 [scenes]의 화면을 그려 둠 */
+    suspend fun show(
+        lesson: Lesson,
+        scenes: List<TimedScene>,
+    ) {
+        val name = lesson.document
+        if (shown == null) {
+            val kind = kindOf(name)
+            shown =
+                when {
+                    kind == LessonKind.PAGES -> openPages(engine, copy(name, "document.pdf"), name, lesson.video)
+                    kind == LessonKind.SLIDES && !LessonKind.isHtml(name) ->
+                        throw LessonException("Android판은 Slidev md($name)를 지원하지 않습니다. Slidev로 빌드한 html을 쓰세요")
+                    else -> Staged(stage, StageDocument(name, kind, files!!, lesson.video), work)
+                }
+        }
+        try {
+            shown!!.prepare(scenes)
+        } catch (e: LessonException) {
+            // 그리지 못한 화면에서는 판서를 찾지 않음
+            shown!!.close()
+            shown = null
+            throw e
+        }
+    }
+
+    fun kindOf(name: String) = kinds.getOrPut(name) { LessonKind.of(name) { files!!.open(name).reader().use(::startOf) } }
+
+    /** 형식을 알아볼 만큼의 앞부분. 큰 파일이 메모리를 채우지 않게 함 */
+    private fun startOf(file: Reader): String {
+        val text = StringBuilder()
+        val part = CharArray(DEFAULT_BUFFER_SIZE)
+        while (text.length < LOOKED) {
+            val count = file.read(part)
+            if (count < 0) break
+            text.appendRange(part, 0, count)
+        }
+        return text.toString()
+    }
+
+    private suspend fun decode(audio: String): Voice =
         withContext(Dispatchers.IO) {
-            val source = copy(lesson!!.scenes[scene].audio!!, "voice")
+            val copied = copy(audio, "voice")
             try {
-                decodeVoice(source, File(work, "voice-$scene.pcm")) { ensureActive() }
+                decodeVoice(copied, File(work, "voice-${decoded++}.pcm")) { ensureActive() }
             } finally {
-                source.delete()
+                copied.delete()
             }
         }
 
@@ -275,7 +334,6 @@ class OpenedLesson internal constructor(
         return target
     }
 
-    /** 다 쓴 뒤에 부름. 쪽을 그리거나 음성을 읽는 중이면 안 됨 */
     override fun close() {
         voices.clear()
         shown?.close()
@@ -289,7 +347,7 @@ class OpenedLesson internal constructor(
 }
 
 /** 마지막에 쓴 몇 개만 들고 있음. 보이는 것과 다음 것, 앞의 것까지면 됨 */
-private class Kept<K, V : Any>(
+internal class Kept<K, V : Any>(
     private val drop: (V) -> Unit,
     private val load: suspend (K) -> V,
 ) {

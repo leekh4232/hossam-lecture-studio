@@ -18,7 +18,7 @@ class LessonDraft private constructor(
 
     private val scenes get() = root["scenes"] as JsonArray
 
-    private fun scene(at: Int) = scenes[at] as JsonObject
+    fun scene(at: Int) = scenes[at] as JsonObject
 
     private fun steps(at: Int) = (scene(at)["steps"] as? JsonArray).orEmpty()
 
