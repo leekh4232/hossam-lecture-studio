@@ -4,12 +4,14 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
-import kr.hossam.lecturestudio.android.core.model.lesson.LessonView
 import kr.hossam.lecturestudio.android.core.model.lesson.PEN_UNIT
 import kr.hossam.lecturestudio.android.core.model.lesson.PenLine
 import kr.hossam.lecturestudio.android.core.model.lesson.Shape
+import kr.hossam.lecturestudio.android.core.model.lesson.TimedScene
 import kr.hossam.lecturestudio.android.core.model.lesson.linesAt
+import kotlin.math.ceil
 import kotlin.math.floor
 
 /**
@@ -21,21 +23,26 @@ class LessonPicture(
     /** 자막을 쪽 위에 그릴지 */
     var captions: Boolean,
 ) {
+    /** 앱의 재생인지. 멈춤 문제에서 답을 기다리므로 남은 시간을 보이지 않음 */
+    var asks = false
+
+    /** 앱에서 고른 보기(1부터) */
+    var picked: Int? = null
     private val times = opened.times
     private val video = opened.lesson!!.video
     private var sheet: Sheet? = null
 
-    /** 준비된 화면이 문서에서 보는 곳. 아직 없으면 null */
-    private var view: LessonView? = null
+    /** 준비된 화면. 아직 없으면 null */
+    private var shown: Any? = null
 
-    // 장면이 보는 곳. 앞 장면과 같으면 하나로 셈
-    private val views = times.scenes.map { it.scene.view }.distinct()
+    // 문서에서 보는 곳이 같은 장면은 화면 하나로 세고, 멈춤 문제는 저마다 하나임
+    private val screens = times.scenes.map(::screenOf).distinct()
 
     /** 준비된 화면의 차례. 아직 없으면 -1 */
-    val screen get() = views.indexOf(view)
+    val screen get() = screens.indexOf(shown)
 
     /** 그 화면을 100%로 볼 때의 1pt가 영상에서 차지하는 px */
-    val pxPerPt get() = sheet?.run { scale * unit / PEN_UNIT } ?: 1.0
+    val pxPerPt get() = sheet?.run { scale * unit / PEN_UNIT } ?: (maxOf(video.width, video.height) / LONG / PEN_UNIT)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val letters =
         Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
@@ -46,25 +53,29 @@ class LessonPicture(
         }
 
     /** [t]에 보일 화면이 준비됐는지 */
-    fun has(t: Double) = view == viewAt(t)
+    fun has(t: Double) = shown == screenOf(sceneAt(t))
 
     /** [t]에 보일 화면을 준비함 */
     suspend fun ready(t: Double) {
-        val next = viewAt(t)
-        if (next == view) return
-        sheet = opened.sheet(next)
-        view = next
+        val next = sceneAt(t)
+        if (has(t)) return
+        sheet = if (next.scene.quiz == null) opened.sheet(next.scene.view) else null
+        shown = screenOf(next)
     }
 
     /** [t] 다음 장면의 화면을 미리 읽어 둠 */
     suspend fun prepareAfter(t: Double) {
-        times.scenes.getOrNull(times.sceneAt(t) + 1)?.let { opened.sheet(it.scene.view) }
+        times.scenes
+            .getOrNull(times.sceneAt(t) + 1)
+            ?.takeIf { it.scene.quiz == null }
+            ?.let { opened.sheet(it.scene.view) }
     }
 
     /** [t]에 보이는 것. 같으면 그림도 같음 */
     fun keyAt(t: Double): Any {
-        val scene = times.scenes[times.sceneAt(t)]
-        return listOf(scene.scene.view, scene.marks.mapNotNull { mark -> mark.drawnAt(t)?.let { mark to it } }, captionAt(t))
+        val scene = sceneAt(t)
+        val asking = scene.scene.quiz?.let { Triple(leftAt(scene, t), t >= scene.answered, picked) }
+        return listOf(screenOf(scene), asking, scene.marks.mapNotNull { mark -> mark.drawnAt(t)?.let { mark to it } }, captionAt(t))
     }
 
     /** [canvas]에 [t]를 그림. [ready]를 먼저 불러야 함 */
@@ -72,6 +83,12 @@ class LessonPicture(
         canvas: Canvas,
         t: Double,
     ) {
+        val scene = sceneAt(t)
+        if (scene.scene.quiz != null) {
+            quizOf(scene).draw(canvas, leftAt(scene, t), t >= scene.answered, picked)
+            captionAt(t)?.let { drawCaption(canvas, it) }
+            return
+        }
         val sheet = sheet ?: return
         paint.style = Paint.Style.FILL
         paint.color = OPAQUE or video.background
@@ -86,7 +103,7 @@ class LessonPicture(
         canvas.scale(sheet.scale.toFloat(), sheet.scale.toFloat())
         paint.style = Paint.Style.STROKE
         paint.strokeJoin = Paint.Join.ROUND
-        for (mark in times.scenes[times.sceneAt(t)].marks) {
+        for (mark in scene.marks) {
             val drawn = mark.drawnAt(t) ?: continue
             val isMarker = mark.shape == Shape.HIGHLIGHT
             paint.color = OPAQUE or mark.step.color
@@ -107,7 +124,20 @@ class LessonPicture(
         drawPath(path, paint)
     }
 
-    private fun viewAt(t: Double) = times.scenes[times.sceneAt(t)].scene.view
+    /** [t]에 답을 고를 수 있는 보기의 상자 */
+    fun choicesAt(t: Double): List<RectF> = times.askedAt(t)?.let { quizOf(it).choices }.orEmpty()
+
+    private fun sceneAt(t: Double) = times.scenes[times.sceneAt(t)]
+
+    private fun screenOf(timed: TimedScene): Any = if (timed.scene.quiz != null) timed.scene else timed.scene.view
+
+    private fun quizOf(timed: TimedScene) = opened.quiz(timed.scene)
+
+    /** 영상에서 답을 생각하는 동안의 남은 시간(초) */
+    private fun leftAt(
+        timed: TimedScene,
+        t: Double,
+    ): Int? = if (!asks && t >= timed.asked && t < timed.answered) ceil((timed.answered - t) / 1000 - 1e-9).toInt() else null
 
     private fun captionAt(t: Double): String? = if (captions) times.captions.find { t >= it.startMs && t < it.endMs }?.text else null
 
@@ -151,6 +181,9 @@ class LessonPicture(
 
     private companion object {
         const val OPAQUE = 0xFF shl 24
+
+        /** 문서를 배치하는 화면의 긴 변(CSS px) */
+        const val LONG = 1280.0
 
         /** PC판의 형광펜 투명도 0.35 */
         const val MARKER_ALPHA = 89

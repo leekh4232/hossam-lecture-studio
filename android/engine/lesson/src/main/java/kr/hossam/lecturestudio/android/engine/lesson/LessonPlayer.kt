@@ -59,6 +59,8 @@ class LessonPlayer(
     fun play() {
         if (mutablePlaying.value) return
         if (at >= opened.times.total) at = 0.0
+        // 멈춤 문제의 답을 기다리는 중
+        if (opened.times.askedAt(at) != null) return
         audio.requestAudioFocus(focus)
         start()
     }
@@ -75,7 +77,8 @@ class LessonPlayer(
         val playing = mutablePlaying.value
         if (playing) stop()
         at = t.coerceIn(0.0, opened.times.total)
-        if (playing) start()
+        if (!playing) return
+        if (opened.times.askedAt(at) == null) start() else audio.abandonAudioFocusRequest(focus)
     }
 
     private fun start() {
@@ -88,8 +91,7 @@ class LessonPlayer(
                 val made = Run(from)
                 try {
                     run = made
-                    made.play()
-                    at = made.now()
+                    at = if (made.play()) made.end else made.now()
                 } finally {
                     if (run === made) run = null
                     made.release()
@@ -111,6 +113,8 @@ class LessonPlayer(
     private inner class Run(
         from: Double,
     ) {
+        /** 강의의 끝이나 멈춤 문제의 답을 기다릴 때 */
+        val end = opened.times.nextStop(from)
         private val first = LessonSound.sampleAt(from)
         private val track =
             AudioTrack
@@ -140,24 +144,25 @@ class LessonPlayer(
                 }
             // 두 가지를 오가도 뒤로 가지 않게 함
             last = maxOf(last, heard)
-            return minOf(opened.times.total, (first + last) * 1000.0 / RATE)
+            return minOf(end, (first + last) * 1000.0 / RATE)
         }
 
-        suspend fun play() =
+        /** [end]까지 다 냈으면 참 */
+        suspend fun play(): Boolean =
             withContext(Dispatchers.IO) {
                 val samples = ShortArray(CHUNK * 2)
-                val end = LessonSound.sampleAt(opened.times.total)
+                val last = LessonSound.sampleAt(end)
                 var next = first
                 var scene = -1
                 track.play()
                 // 마지막 소리가 다 나올 때까지 빈 소리를 이어 넣음. 장치가 때를 알려 주지 않아도 끝나게 함
-                while (isActive && next < end + RATE && (next < end || now() < opened.times.total)) {
+                while (isActive && next < last + RATE && (next < last || now() < end)) {
                     try {
                         sound.read(next, samples)
                     } catch (_: IOException) {
                         // 검사한 뒤에 사라진 음성은 소리 없이 지나감
                     }
-                    if (track.write(samples, 0, samples.size) < 0) break
+                    if (track.write(samples, 0, samples.size) < 0) return@withContext false
                     next += CHUNK
                     val at = opened.times.sceneAt(next * 1000.0 / RATE)
                     if (at != scene) {
@@ -165,6 +170,7 @@ class LessonPlayer(
                         launch { sound.prepareAfter(next * 1000.0 / RATE) }
                     }
                 }
+                true
             }
 
         /** 넣어 둔 소리까지 바로 그침. 채우던 스레드도 풀려남 */

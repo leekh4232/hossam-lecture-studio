@@ -61,6 +61,14 @@ class TimedScene(
     val voiceMs: Double,
     val marks: List<LessonMark>,
 ) {
+    val end get() = start + length
+
+    /** 멈춤 문제의 답을 기다리기 시작하는 때 */
+    val asked get() = voice + voiceMs
+
+    /** 멈춤 문제의 정답을 보이기 시작하는 때 */
+    val answered get() = asked + (scene.quiz?.thinkMs ?: 0.0)
+
     /** 앞 장면에서 이어받지 않은 판서 */
     val ownMarks get() = marks.filter { it.step in scene.steps }
 }
@@ -81,10 +89,16 @@ class LessonTimes(
             val said = timed.scene.captions ?: if (text.jsTrim().isEmpty()) emptyList() else listOf(Caption(0.0, timed.voiceMs, text))
             said
                 .map {
-                    val end = minOf(timed.voice + it.endMs, timed.start + timed.length)
+                    val end = minOf(timed.voice + it.endMs, timed.end)
                     Caption(timed.voice + it.startMs, end, it.text.jsTrim())
                 }.filter { it.endMs > it.startMs }
         }
+
+    /** [t]에 답을 기다리는 멈춤 문제의 장면 */
+    fun askedAt(t: Double): TimedScene? = scenes[sceneAt(t)].takeIf { it.scene.quiz != null && t >= it.asked && t < it.answered }
+
+    /** [t] 뒤에 처음으로 답을 기다리는 때. 없으면 끝 */
+    fun nextStop(t: Double): Double = scenes.firstOrNull { it.scene.quiz != null && it.asked > t }?.asked ?: total
 }
 
 /** [total]ms짜리 영상의 장 수. i번째 장은 i / [fps]초의 화면 */
@@ -142,15 +156,13 @@ private fun timeOf(
         if (isLate(it.startMs)) warn("${n + 1}번째 자막이 음성(${length}ms)보다 늦게 시작합니다")
     }
     val kept = before?.takeIf { scene.keepMarks }
-    if (kept != null && kept.scene.page != scene.page) warn("앞 장면과 쪽이 달라 keep_marks를 쓰지 않습니다")
-    val marks =
-        if (kept?.scene?.page ==
-            scene.page
-        ) {
-            kept.marks.filter { it.isLeft }.mapTo(mutableListOf()) { it.copy() }
-        } else {
-            mutableListOf()
-        }
+    if (kept?.scene?.quiz != null) {
+        warn("앞 장면이 멈춤 문제라 keep_marks를 쓰지 않습니다")
+    } else if (kept != null && kept.scene.page != scene.page) {
+        warn("앞 장면과 쪽이 달라 keep_marks를 쓰지 않습니다")
+    }
+    val stays = kept?.marks?.filter { it.isLeft && kept.scene.page == scene.page }.orEmpty()
+    val marks = stays.mapTo(mutableListOf()) { it.copy() }
     for (move in moves.sortedBy { it.begin }) {
         val begin = voice + move.begin
         val shape = move.step.shape
@@ -160,7 +172,7 @@ private fun timeOf(
             marks += LessonMark(move.step, move.at, shape, move.step.seed(scene.page), begin, move.step.duration)
         }
     }
-    val last = moves.fold(voiceMs) { most, it -> maxOf(most, it.end) }
+    val last = moves.fold(voiceMs) { most, it -> maxOf(most, it.end) } + (scene.quiz?.run { thinkMs + answerMs } ?: 0.0)
     return TimedScene(scene, start, scene.leadMs + last + scene.tailMs, voice, voiceMs, marks)
 }
 

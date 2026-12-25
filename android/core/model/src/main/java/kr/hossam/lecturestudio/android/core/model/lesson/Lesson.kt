@@ -43,6 +43,18 @@ data class LessonView(
     internal val show: JsonObject? = null,
 )
 
+/** 멈춤 문제. [answer]는 정답인 보기의 번호(1부터) */
+data class Quiz(
+    val question: String,
+    val choices: List<String>,
+    val answer: Int,
+    val explain: String,
+    /** 영상에서 답을 생각할 시간 */
+    val thinkMs: Double,
+    /** 영상에서 정답과 설명을 보이는 시간 */
+    val answerMs: Double,
+)
+
 class LessonScene internal constructor(
     val id: String,
     val view: LessonView,
@@ -56,6 +68,10 @@ class LessonScene internal constructor(
     val keepMarks: Boolean,
     val leadMs: Double,
     val tailMs: Double,
+    /** 이 장면에서 시작하는 챕터의 제목 */
+    val chapter: String?,
+    /** 있으면 문서 대신 문제를 보임 */
+    val quiz: Quiz?,
 ) {
     val page get() = view.page
 }
@@ -214,31 +230,99 @@ private class LessonReader(
         known(fields, SCENE)
         val page = fields["page"].takeIf { "page" in kind.places }
         if ("page" in kind.places && page?.isCount() != true) wrong("page(쪽 번호)를 1 이상의 정수로 적어야 합니다")
-        for (name in PLACES) if (name in fields && name !in kind.places) warn("${name}은(는) ${kind.said} 강의에서 쓰지 않습니다")
+        val quiz = fields["quiz"]?.let(::quizOf)
+        if (quiz != null) for (name in NOT_IN_QUIZ) if (name in fields) warn("멈춤 문제 장면에서는 ${name}를 쓰지 않습니다")
+        for (name in PLACES) {
+            val told = quiz != null && name in NOT_IN_QUIZ
+            if (name in fields && name !in kind.places && !told) warn("${name}은(는) ${kind.said} 강의에서 쓰지 않습니다")
+        }
         val view =
             LessonView(
                 page = if (page?.isCount() == true) page.numberOrNull()!!.toInt() else 0,
                 click = if (kind == LessonKind.SLIDES) clickOf(fields) else 0,
-                show = if (kind == LessonKind.FLOW) showOf(fields) else null,
+                show = if (kind == LessonKind.FLOW) (if (quiz == null) showOf(fields) else show) else null,
             )
         val audio = fields["audio"].filledText()
         if ("audio" in fields && audio == null) wrong("audio는 음성 파일의 경로여야 합니다")
-        if ("audio" !in fields && "duration_ms" !in fields) wrong("audio나 duration_ms 가운데 하나가 있어야 합니다")
+        if ("audio" !in fields && "duration_ms" !in fields && quiz == null) wrong("audio나 duration_ms 가운데 하나가 있어야 합니다")
         if ("audio" in fields && "duration_ms" in fields) warn("audio가 있어 duration_ms는 쓰지 않습니다")
-        val steps = list(fields, "steps").orEmpty().mapIndexedNotNull { n, it -> stepOf("${n + 1}번째 판서", it, page) }
+        val said = if (quiz == null) list(fields, "steps") else null
+        val steps = said.orEmpty().mapIndexedNotNull { n, it -> stepOf("${n + 1}번째 판서", it, page) }
         val captions = list(fields, "captions")?.mapIndexedNotNull { n, it -> captionOf("${n + 1}번째 자막", it) }
+        val text = take(fields, "text", "", "글자", { it.text() != null }) { it.text()!! }
+        val chapter = chapterOf(fields)
+        checkVoice(fields["audio_text"], text, audio)
         return LessonScene(
             id = scene!!,
             view = view,
-            saysShow = view.show != null && "show" in fields,
+            saysShow = quiz == null && view.show != null && "show" in fields,
             audio = audio,
             durationMs = time(fields, "duration_ms", 0.0),
-            text = take(fields, "text", "", "글자", { it.text() != null }) { it.text()!! },
+            text = text,
             captions = captions,
             steps = steps,
-            keepMarks = take(fields, "keep_marks", false, "true나 false", { it.isFlag() }) { (it as JsonPrimitive).booleanOrNull!! },
+            keepMarks =
+                quiz == null &&
+                    take(fields, "keep_marks", false, "true나 false", { it.isFlag() }) { (it as JsonPrimitive).booleanOrNull!! },
             leadMs = time(fields, "lead_ms", 300.0),
             tailMs = time(fields, "tail_ms", 600.0),
+            chapter = chapter,
+            quiz = quiz,
+        )
+    }
+
+    /** 음성을 만든 뒤에 대본을 고쳤는지 봄. [said]는 음성을 만들 때의 대본 */
+    private fun checkVoice(
+        said: JsonElement?,
+        text: String,
+        audio: String?,
+    ) {
+        if (said == null) return
+        val before = said.text()
+        if (before == null) {
+            wrong("audio_text는 글자여야 합니다")
+        } else if (audio != null && before.jsTrim() != text.jsTrim()) {
+            warn("대본이 음성과 다릅니다. 음성을 다시 만들고 audio_text를 새 대본으로 고치세요")
+        }
+    }
+
+    private fun chapterOf(fields: JsonObject): String? {
+        val said = fields["chapter"] ?: return null
+        val title = said.filledText()?.inOneLine()
+        if (title == null) wrong("chapter는 챕터의 제목이어야 합니다")
+        return title
+    }
+
+    /** 잘못된 것은 알리고 처음 값으로 둠. 오류가 있으면 보이지 않으므로 어느 값이든 됨 */
+    private fun quizOf(said: JsonElement): Quiz {
+        if (said !is JsonObject) wrong("quiz는 { }로 적어야 합니다")
+        val fields = said as? JsonObject ?: return Quiz("", emptyList(), 1, "", THINK, ANSWER)
+        known(fields, QUIZ, "quiz의 ")
+        val question = fields["question"].filledText()
+        if (question == null) wrong("quiz의 question(문제)이 없습니다")
+        val choices = (fields["choices"] as? JsonArray)?.map { it.filledText() }?.takeIf { it.size in 2..MOST_CHOICES && null !in it }
+        if (choices == null) wrong("quiz의 choices(보기)는 비지 않은 글 2~5개여야 합니다")
+        val most = choices?.size ?: MOST_CHOICES
+        val answer = fields["answer"]?.takeIf { it.isCount() && it.numberOrNull()!! <= most }
+        if (answer == null) wrong("quiz의 answer는 1에서 보기의 수 사이의 정수여야 합니다")
+        val explain = fields["explain"]
+        if (explain != null && explain.text() == null) wrong("quiz의 explain은 글자여야 합니다")
+        val time = { name: String, none: Double ->
+            val ms = fields[name]
+            if (ms == null || ms.numberOrNull()?.let { it in 1000.0..120_000.0 } == true) {
+                ms?.numberOrNull() ?: none
+            } else {
+                wrong("quiz의 ${name}는 1000에서 120000 사이의 수(밀리초)여야 합니다")
+                none
+            }
+        }
+        return Quiz(
+            question = question.orEmpty().jsTrim(),
+            choices = choices.orEmpty().map { it!!.jsTrim() },
+            answer = answer?.numberOrNull()?.toInt() ?: 1,
+            explain = explain?.text().orEmpty().jsTrim(),
+            thinkMs = time("think_ms", THINK),
+            answerMs = time("answer_ms", ANSWER),
         )
     }
 
@@ -304,7 +388,12 @@ private class LessonReader(
         val VIDEO = setOf("width", "height", "fps", "background")
         val SCENE =
             setOf("id", "page", "click", "show", "audio", "duration_ms") +
-                setOf("text", "captions", "steps", "keep_marks", "lead_ms", "tail_ms")
+                setOf("text", "captions", "steps", "keep_marks", "lead_ms", "tail_ms", "chapter", "quiz", "audio_text")
+        val QUIZ = setOf("question", "choices", "answer", "explain", "think_ms", "answer_ms")
+        val NOT_IN_QUIZ = listOf("steps", "show", "keep_marks")
+        const val MOST_CHOICES = 5
+        const val THINK = 10_000.0
+        const val ANSWER = 5000.0
         val PLACES = listOf("page", "click", "show")
         val STEP = setOf("do", "id", "page", "target", "from", "start_ms", "duration_ms", "color", "ids")
         val TARGET = setOf("text", "nth", "picture", "area")
@@ -314,6 +403,12 @@ private class LessonReader(
 
 /** 빈칸만이 아닌 글 */
 private fun JsonElement?.filledText(): String? = this?.text()?.takeIf { it.jsTrim().isNotEmpty() }
+
+/** 앞뒤 빈칸을 빼고, 줄바꿈과 이어진 빈칸을 빈칸 하나로 바꾼 글 */
+internal fun String.inOneLine() =
+    map {
+        if (it.isJsSpace()) ' ' else it
+    }.joinToString("").split(' ').filter { it.isNotEmpty() }.joinToString(" ")
 
 private fun JsonElement.isFlag() = this is JsonPrimitive && !isString && booleanOrNull != null
 
