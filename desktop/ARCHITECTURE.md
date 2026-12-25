@@ -902,7 +902,7 @@ object-src 'none';
   - 다 그려졌는지는 글꼴, 그림, Mermaid, 보이는 슬라이드 하나, 300ms 동안 변화 없음으로 봄. 끊이지 않고 바뀌는 문서는 5초 뒤에 찍음
   - Slidev의 쪽과 클릭은 `#app`의 `$$slidev-context`의 `nav`로 옮김. 개발 서버와 빌드한 덱에 모두 있음
   - 그림: macOS는 `takeSnapshot`, Windows는 DevTools `Page.captureScreenshot`(화면 밖에 둔 창). Windows 쪽은 돌려 보지 않음
-  - 뽑는 동안 1초마다 앱 창을 깨움. 가려진 창이 몇 초 조용하면 WebKit이 재워 명령의 답을 받지 못함
+  - 뽑는 동안 1초마다 앱 창을 깨움(`src-tauri/src/awake.rs`). 가려진 창이 몇 초 조용하면 WebKit이 재워 명령의 답을 받지 못함. AI 연결의 물음에 답하는 동안과 수업을 저장하는 동안에도 깨움
 - 영상 만들기는 타이머와 `requestAnimationFrame`을 쓰지 않음. 가려진 웹뷰에서 `setTimeout`이 0.5초 가까이로 느려지는 것을 잼. 앱 명령의 답을 기다리는 것만으로 이어짐
 - 0.5초씩 소리를 먼저, 그림을 다음에 넘김. 화면이 앞 장과 같으면(`Picture.keyAt`) 그리지 않고 장 수만 넘김(`lesson_make_again`)
 - Rust `src-tauri/src/lesson/mod.rs`: 스레드 하나가 RGBA를 NV12로 바꿔 압축기에 넣음. 줄은 4개까지라 압축기가 밀리면 창 화면이 기다림

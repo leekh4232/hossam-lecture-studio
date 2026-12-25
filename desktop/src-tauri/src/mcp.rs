@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::awake::Awake;
 use crate::docs::MAIN;
 use crate::store::Store;
 
@@ -603,6 +604,7 @@ fn ask_within(app: &AppHandle, question: Value, wait: Duration) -> Result<Value,
     mcp.asks.lock().unwrap().insert(id, sent);
     let mut question = question;
     question["id"] = id.into();
+    let _awake = Awake::keep(app);
     let asked = app.emit_to(MAIN, "mcp-ask", question);
     let answer = asked.ok().and_then(|_| got.recv_timeout(wait).ok());
     mcp.asks.lock().unwrap().remove(&id);

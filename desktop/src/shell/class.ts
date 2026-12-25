@@ -183,7 +183,9 @@ async function finish(): Promise<string | null> {
     await invoke('class_drop', { folder: left.folder });
     return null;
   }
-  return invoke<string>('class_finish', { lesson: JSON.stringify(lesson, null, 1), cuts });
+  // a point of a stroke on one line, as a long class has hundreds of thousands
+  const text = JSON.stringify(lesson, null, 1).replace(/\[\n *([^\s",[\]{}]+),\n *([^\s",[\]{}]+),\n *(\d+)\n *\]/g, '[$1, $2, $3]');
+  return invoke<string>('class_finish', { lesson: text, cuts });
 }
 
 /** Says where the lecture is, and opens it when asked. */

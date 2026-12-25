@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Request;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::awake::Awake;
 use crate::docs::MAIN;
 use crate::files::{body, header, replace, Picked};
 use crate::lesson::{LESSON, MOST};
@@ -223,6 +224,8 @@ struct Class {
     ear: Option<Ear>,
     /// Set as the class ends, so its watch ends too.
     over: Arc<AtomicBool>,
+    /// The page hears of a full disk and of its own buttons also behind other windows.
+    _awake: Awake,
 }
 
 /// The class going on, if any.
@@ -524,6 +527,7 @@ pub fn class_go(
         microphone,
         ear: Some(ear),
         over,
+        _awake: Awake::keep(&app),
     });
     crate::menu::refresh(&app);
     Ok(())
@@ -725,6 +729,7 @@ pub fn class_finish(
     let folder = left_in(store.root())
         .filter(|_| !on(&app))
         .ok_or("no class left")?;
+    let _awake = Awake::keep(&app);
     let made = finish(&folder, &lesson, &cuts)
         .map_err(|e| format!("강의로 마무리하지 못했습니다: {e}\n\n{}", folder.display()))?;
     let _ = std::fs::remove_file(store.root().join(LEFT));
