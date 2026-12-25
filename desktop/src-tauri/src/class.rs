@@ -35,7 +35,7 @@ const NOTES: &str = "notes.jsonl";
 /// The folders of the classes not yet made into their lectures, in the app's data folder.
 const LEFT: &str = "class.json";
 /// The folder of a deck's files in the lecture's.
-const DECK: &str = "deck";
+pub const DECK: &str = "deck";
 /// The most a deck's folder may have, which is copied whole.
 const DECK_BYTES: u64 = 500 * 1024 * 1024;
 const DECK_FILES: usize = 5_000;
@@ -300,17 +300,18 @@ pub struct Beside {
     bytes: u64,
 }
 
-/// What the lecture of the deck at `path` copies its folder for, to be shown
-/// before the class starts; none when the deck is one file.
+/// What the lecture of the document at `path` copies its folder for, to be shown
+/// before it is made; none when the document is one file. `slides` is whether an md is a deck.
 #[tauri::command(async)]
 pub fn class_deck(
     app: AppHandle,
     path: PathBuf,
+    slides: bool,
     picked: State<Picked>,
     store: State<Store>,
 ) -> Result<Option<Beside>, String> {
     picked.check(&store, &path)?;
-    if !calls_files(&path)? {
+    if !calls_files(&path, slides)? {
         return Ok(None);
     }
     let (files, bytes) = files_beside(&path, &documents(&app)?.join(FOLDER))?;
@@ -337,40 +338,11 @@ pub fn class_begin(
     if on(&app) {
         return Err("이미 수업을 저장하고 있습니다".into());
     }
-    let top = documents(&app)?.join(FOLDER);
-    // looked at before anything is made
-    let files = match &deck {
-        Some(deck) => {
-            picked.check(&store, deck)?;
-            if calls_files(deck)? {
-                files_beside(deck, &top)?.0
-            } else {
-                vec![deck.file_name().ok_or("no file")?.into()]
-            }
-        }
-        None => Vec::new(),
-    };
-    let why = |e: io::Error| format!("강의 폴더를 만들지 못했습니다: {e}");
-    std::fs::create_dir_all(&top).map_err(why)?;
-    if record::free_space(&top).is_some_and(|free| free < record::DISK_LEFT * 2) {
-        return Err("문서 폴더의 디스크 공간이 1GB보다 적어 수업을 저장할 수 없습니다".into());
+    if let Some(deck) = &deck {
+        picked.check(&store, deck)?;
     }
-    let folder = unused(&top, &title).map_err(why)?;
-    let made = || -> io::Result<()> {
-        std::fs::create_dir(folder.join(PARTS))?;
-        if let Some(beside) = deck.as_deref().and_then(Path::parent) {
-            for file in &files {
-                let to = folder.join(DECK).join(file);
-                std::fs::create_dir_all(to.parent().unwrap_or(&folder))?;
-                std::fs::copy(beside.join(file), to)?;
-            }
-        }
-        Ok(())
-    };
-    if let Err(e) = made() {
-        let _ = remove(&folder);
-        return Err(why(e));
-    }
+    let made = |folder: &Path| std::fs::create_dir(folder.join(PARTS));
+    let folder = make_folder(&documents(&app)?, &title, deck.as_deref(), true, made)?;
     let document = match deck {
         Some(_) => format!("{DECK}/{name}"),
         None => name,
@@ -378,8 +350,48 @@ pub fn class_begin(
     Ok(Begun { folder, document })
 }
 
+/// Makes a new folder for the lecture `title` in `documents`, with the document
+/// at `beside` copied into its `DECK`, with its own folder when it needs that
+/// (`calls_files`), and what `rest` puts there; nothing is left of one that failed.
+pub fn make_folder(
+    documents: &Path,
+    title: &str,
+    beside: Option<&Path>,
+    slides: bool,
+    rest: impl FnOnce(&Path) -> io::Result<()>,
+) -> Result<PathBuf, String> {
+    let top = documents.join(FOLDER);
+    // looked at before anything is made
+    let files = match beside {
+        Some(document) if calls_files(document, slides)? => files_beside(document, &top)?.0,
+        Some(document) => vec![document.file_name().ok_or("no file")?.into()],
+        None => Vec::new(),
+    };
+    let why = |e: io::Error| format!("강의 폴더를 만들지 못했습니다: {e}");
+    std::fs::create_dir_all(&top).map_err(why)?;
+    if record::free_space(&top).is_some_and(|free| free < record::DISK_LEFT * 2) {
+        return Err("문서 폴더의 디스크 공간이 1GB보다 적어 강의를 저장할 수 없습니다".into());
+    }
+    let folder = unused(&top, title).map_err(why)?;
+    let made = || -> io::Result<()> {
+        if let Some(from) = beside.and_then(Path::parent) {
+            for file in &files {
+                let to = folder.join(DECK).join(file);
+                std::fs::create_dir_all(to.parent().unwrap_or(&folder))?;
+                std::fs::copy(from.join(file), to)?;
+            }
+        }
+        rest(&folder)
+    };
+    if let Err(e) = made() {
+        let _ = remove(&folder);
+        return Err(why(e));
+    }
+    Ok(folder)
+}
+
 /// The system's 문서, or the automatic run's own (HV_TEST_DOCUMENTS).
-fn documents(app: &AppHandle) -> Result<PathBuf, String> {
+pub fn documents(app: &AppHandle) -> Result<PathBuf, String> {
     #[cfg(feature = "test-driver")]
     if let Some(folder) = std::env::var_os("HV_TEST_DOCUMENTS") {
         return Ok(folder.into());
@@ -404,16 +416,16 @@ fn unused(top: &Path, title: &str) -> io::Result<PathBuf> {
 }
 
 fn unread(e: io::Error) -> String {
-    format!("덱의 폴더를 읽지 못했습니다: {e}")
+    format!("문서의 폴더를 읽지 못했습니다: {e}")
 }
 
-/// Whether the deck at `deck` is more than its own file: an md, whose server
-/// takes files by their places, or an html that names one of its folder.
-fn calls_files(deck: &Path) -> Result<bool, String> {
-    if deck
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("md"))
-    {
+/// Whether the document at `deck` is more than its own file: an md that is a
+/// deck (`slides`), whose server takes files by their places, or one that names a file of its folder.
+fn calls_files(deck: &Path, slides: bool) -> Result<bool, String> {
+    let is_md = |ext: &std::ffi::OsStr| {
+        ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown")
+    };
+    if slides && deck.extension().is_some_and(is_md) {
         return Ok(true);
     }
     let top = deck.parent().ok_or("no folder")?;
@@ -489,7 +501,7 @@ fn files_beside(deck: &Path, lectures: &Path) -> Result<(Vec<PathBuf>, u64), Str
             }
             if files.len() > DECK_FILES || bytes > DECK_BYTES {
                 return Err(format!(
-                    "덱이 든 폴더를 강의에 통째로 복사하는데, 파일이 {DECK_FILES}개나 500MB를 넘습니다. 덱의 파일만 든 폴더로 옮긴 뒤 다시 하세요"
+                    "문서가 든 폴더를 강의에 통째로 복사하는데, 파일이 {DECK_FILES}개나 500MB를 넘습니다. 문서에 쓰는 파일만 든 폴더로 옮긴 뒤 다시 하세요"
                 ));
             }
         }
@@ -1039,7 +1051,7 @@ mod tests {
             ("<img src='\u{ac00}.png'>", true),
         ] {
             std::fs::write(&deck, page).unwrap();
-            assert_eq!(calls_files(&deck).unwrap(), calls, "{page}");
+            assert_eq!(calls_files(&deck, true).unwrap(), calls, "{page}");
         }
         std::fs::remove_dir_all(folder).unwrap();
     }

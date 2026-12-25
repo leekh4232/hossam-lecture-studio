@@ -15,6 +15,7 @@ import { APP_DEFAULTS, keepApp, readApp, type Look } from '../platform/app-setti
 import { fileUrl } from '../md/paths.ts';
 import { handDrop } from '../platform/drop.ts';
 import { talkToAi } from './ai.ts';
+import { beginLecture } from './begin.ts';
 import { endClass, followClass, keepingClass, toggleClass } from './class.ts';
 import { cancelLesson, makeLesson, makingLesson } from './lesson.ts';
 import { serveMcp } from './mcp.ts';
@@ -326,6 +327,8 @@ const takeAll = (openings: Opening[]) =>
       else await place(baseName(opening.path), (tab) => load(tab, opening), batch);
     }
   });
+/** Opens the lecture or the draft at `path`, which the app made. */
+const openPicked = (path: string) => void takeAll([{ path }]);
 /** Shows the lecture file or the draft at `path` for the app's MCP, read anew when a tab has it already; its tab, once its player started. */
 async function openLesson(path: string): Promise<Tab> {
   const showing = tabs.find((tab) => tab.path === path);
@@ -648,6 +651,7 @@ await Promise.all([
     else if (payload === 'record') void toggleRecording();
     else if (payload === 'pause') void togglePause();
     else if (payload === 'class') void toggleClass();
+    else if (payload === 'begin') beginLecture(openPicked);
     else if (!settingsPanel.hidden) shell.closeSettings();
     else if (shown) viewOf(shown)?.hvMenu?.(payload);
   }),
@@ -663,5 +667,5 @@ const classShown = () => {
   const frame = shown && viewOf(shown);
   return frame && shown?.name && !shown.loading ? { frame, name: shown.name, path: shown.path } : null;
 };
-await Promise.all([followClass(classShown, (path) => void takeAll([{ path }])), followRecording(() => shown?.name?.replace(DOCUMENT, '') ?? null), followBroadcast()]);
+await Promise.all([followClass(classShown, openPicked), followRecording(() => shown?.name?.replace(DOCUMENT, '') ?? null), followBroadcast()]);
 

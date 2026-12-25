@@ -202,8 +202,10 @@ export function readDraft(value: unknown, kind: Kind = 'pages'): { draft: Draft;
   return { draft, lesson, errors: errors.sort(inOrder), warnings: warnings.sort(inOrder) };
 }
 
+/** The stages of a draft, in order. */
+export const STAGES = ['기획', '대본 쓰는 중', '확인할 수 있음', '승인됨', '음성과 영상'] as const;
 /** How far a draft is, as its files and its approval say: one with no faults may still be only half written. */
-export function stageOf({ scenes }: Draft, errors: Fault[], approved: boolean, voiced: boolean): string {
+export function stageOf({ scenes }: Draft, errors: Fault[], approved: boolean, voiced: boolean): (typeof STAGES)[number] {
   if (!scenes.length) return '기획';
   if (errors.length || scenes.some(({ note }) => note)) return '대본 쓰는 중';
   if (!approved) return '확인할 수 있음';

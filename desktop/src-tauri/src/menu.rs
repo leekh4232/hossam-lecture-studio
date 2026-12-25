@@ -194,6 +194,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, Lists)> {
     let file = SubmenuBuilder::new(app, title("파일", 'F'))
         .item(&item(app, "open", "열기…", Some("CmdOrCtrl+O"))?)
         .item(&recent)
+        .item(&item(app, "begin", "강의 만들기…", None)?)
         .separator()
         .item(&item(app, "save", "저장", Some("CmdOrCtrl+S"))?)
         .item(&item(
