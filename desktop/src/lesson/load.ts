@@ -9,6 +9,7 @@ import { PX_PER_PT } from '../../upstream/pdf-viewer/src/viewer/geometry.ts';
 import { find, partOf, type Places, type Step, type Target } from '../ink/steps.ts';
 import { looksSlidev } from '../slidev/kind.ts';
 import { framesOf, placed, read, timesOf, totalOf, viewOf, type Fault, type Kind, type Lesson, type Scene, type Timed, type Video } from './lesson.ts';
+import { asLame } from './mp3.ts';
 import { Staged } from './stage.ts';
 
 /** The sound of a video, and what the player hears. */
@@ -28,8 +29,8 @@ export interface Shown {
   found?(scene: Scene): Promise<void>;
   /** Where things are in what `scene` shows. */
   places(scene: Scene): Places<Rect[]>;
-  /** How large what `scene` shows is, where a mark may be out of it. */
-  size?(scene: Scene): [number, number];
+  /** How large what `scene` shows is: a mark out of it is not seen. */
+  size(scene: Scene): [number, number];
   sheet(scene: Scene): Promise<Sheet>;
   close(): void;
 }
@@ -61,7 +62,7 @@ async function readOf(path: string, file: string): Promise<ArrayBuffer> {
 }
 
 /** Sound of any kind the web view reads, at `RATE`. */
-const decode = (bytes: ArrayBuffer): Promise<AudioBuffer> => new OfflineAudioContext(2, 1, RATE).decodeAudioData(bytes);
+const decode = (bytes: ArrayBuffer): Promise<AudioBuffer> => new OfflineAudioContext(2, 1, RATE).decodeAudioData(asLame(bytes));
 
 class Pdf implements Shown {
   private readonly worker = new PdfWorker();
@@ -99,10 +100,15 @@ class Pdf implements Shown {
     };
   }
 
-  async sheet({ page }: Scene): Promise<Sheet> {
-    const size = this.pages[page - 1];
-    const scale = Math.min(this.video.width / size.width, this.video.height / size.height);
-    return { picture: await this.worker.request('render', this.doc, { page: page - 1, scale }), scale, unit: 1 / PX_PER_PT };
+  size({ page }: Scene): [number, number] {
+    const { width, height } = this.pages[page - 1];
+    return [width, height];
+  }
+
+  async sheet(scene: Scene): Promise<Sheet> {
+    const [width, height] = this.size(scene);
+    const scale = Math.min(this.video.width / width, this.video.height / height);
+    return { picture: await this.worker.request('render', this.doc, { page: scene.page - 1, scale }), scale, unit: 1 / PX_PER_PT };
   }
 
   close(): void {
@@ -227,14 +233,14 @@ export class Opened {
         const { held, area } = await find(shown.places(scene), target, page);
         return partOf(held, area);
       };
-      const size = shown.size?.(scene);
+      const [width, height] = shown.size(scene);
       for (const mark of marks) {
         const { target, from } = mark.step;
         const own = scene.steps.includes(mark.step);
         try {
           const rects = await at(target!);
-          if (own && scrolled && size && !rects.some(([left, top, right, bottom]) => right > 0 && bottom > 0 && left < size[0] && top < size[1])) {
-            throw new Error(page ? '대상이 슬라이드 밖에 있습니다' : '대상이 이 장면의 화면 밖에 있습니다. 장면의 show로 보이게 하세요');
+          if (own && scrolled && !rects.some(([left, top, right, bottom]) => right > 0 && bottom > 0 && left < width && top < height)) {
+            throw new Error(page ? '대상이 쪽 밖에 있습니다' : '대상이 이 장면의 화면 밖에 있습니다. 장면의 show로 보이게 하세요');
           }
           last.set(mark.step, { rects, from: from && mark.shape === 'arrow' ? await at(from) : null });
         } catch (error) {

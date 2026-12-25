@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { captionsOf, drawnAt, faultLine, framesOf, read, sceneAt, srtOf, timesOf, totalOf, viewOf, type Kind, type Lesson } from '../src/lesson/lesson.ts';
+import { asLame } from '../src/lesson/mp3.ts';
 
 const area = [0.1, 0.1, 0.2, 0.2];
 const lesson = (scenes: unknown[], more: object = {}) => ({ format: 'hossam-lecture', version: 1, title: '강의', document: 'a.pdf', scenes, ...more });
@@ -124,4 +125,11 @@ test('the subtitles are in the time of the whole', () => {
     srtOf(captions),
     '1\n00:00:00,300 --> 01:00:00,300\n첫 장면\n\n2\n01:00:01,200 --> 01:00:01,700\n하나\n둘\n\n3\n01:00:01,700 --> 01:00:02,800\n셋\n',
   );
+});
+
+test('the note of an mp3 by ffmpeg is read as one by LAME, and nothing else is touched', () => {
+  const file = (name: string, note = 'Info') => Buffer.from(`ID3\xff\xfb${note}${'\x80'.repeat(116)}${name}63.24\x24\x04`, 'latin1');
+  const read = (bytes: Buffer) => Buffer.from(asLame(new Uint8Array(bytes).buffer));
+  for (const name of ['Lavc', 'Lavf']) for (const note of ['Info', 'Xing']) assert.deepEqual(read(file(name, note)), file('LAME', note));
+  for (const other of [file('LAME'), file('Lavc', 'RIFF'), Buffer.from('Lavc'), Buffer.alloc(0)]) assert.deepEqual(read(other), other);
 });
