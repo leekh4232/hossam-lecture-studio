@@ -221,7 +221,7 @@ drawOn.addEventListener('click', () => {
   setOn(drawOn, !isOn(drawOn));
   void keepApp('mcpDraw', isOn(drawOn));
 });
-const [lessonRow, lessonOn] = switchRow('강의 파일', '켜면 연결한 AI가 이 컴퓨터의 강의 파일을 검사하고 재생하고 영상으로 만듭니다. 영상은 녹화 저장 폴더에만 저장합니다');
+const [lessonRow, lessonOn] = switchRow('강의 파일', '켜면 연결한 AI가 이 컴퓨터의 강의 파일과 초안을 검사하고, 강의를 재생하고 영상으로 만듭니다. 영상은 녹화 저장 폴더에만 저장합니다');
 setOn(lessonOn, app.mcpLesson === true);
 lessonOn.addEventListener('click', () => {
   setOn(lessonOn, !isOn(lessonOn));
