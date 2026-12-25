@@ -37,7 +37,7 @@ const win = getCurrentWebviewWindow();
  */
 type Tab = {
   id: number;
-  /** What its frame shows: the PDF viewer (also the first screen), the md viewer, an HTML apart or a Slidev deck's slides (src/html/), or the player of a lecture file (src/lesson/). */
+  /** What its frame shows: the PDF viewer (also the first screen), the md viewer, an HTML apart or a Slidev deck's slides (src/html/), the player of a lecture file (src/lesson/), or the review of a draft of one (src/draft/). */
   view: View;
   frame: HTMLIFrameElement;
   name: string | null;
@@ -52,7 +52,7 @@ type Tab = {
 };
 /** A document the app hands over, by its file. */
 type Opening = { path: string };
-type View = 'pdf' | 'md' | 'html' | 'slidev' | 'lesson';
+type View = 'pdf' | 'md' | 'html' | 'slidev' | 'lesson' | 'draft';
 
 const frames = document.getElementById('frames')!;
 const tabs: Tab[] = [];
@@ -87,12 +87,12 @@ async function readSettings(): Promise<void> {
 }
 
 /** The kinds of document the app opens, by their names (DESIGN 「범위」, docs.rs KINDS). */
-const DOCUMENT = /\.(pdf|md|markdown|ipynb|html?|lecture)$|^lesson\.json$/i;
+const DOCUMENT = /\.(pdf|md|markdown|ipynb|html?|lecture)$|^(lesson|draft)\.json$/i;
 
 /** How the document at `path` is shown, by its kind (DESIGN 「범위」), a Markdown as its slides once the user chose so. */
 function viewOfPath(path: string): View {
   if (/\.(md|markdown)$/i.test(path)) return slidevDocs.includes(path) ? 'slidev' : 'md';
-  if (/\.(lecture|json)$/i.test(path)) return 'lesson';
+  if (/\.(lecture|json)$/i.test(path)) return /^draft\.json$/i.test(baseName(path)) ? 'draft' : 'lesson';
   return /\.ipynb$/i.test(path) ? 'md' : /\.html?$/i.test(path) ? 'html' : 'pdf';
 }
 
@@ -100,7 +100,7 @@ function viewOfPath(path: string): View {
 function pageOf(view: View, path: string, recent: string): string {
   if (view === 'md') return `md/viewer.html?file=${encodeURIComponent(fileUrl(path))}&path=${encodeURIComponent(path)}`;
   if (view === 'html') return `html.html?path=${encodeURIComponent(path)}`;
-  if (view === 'lesson') return `lesson.html?path=${encodeURIComponent(path)}`;
+  if (view === 'lesson' || view === 'draft') return `${view}.html?path=${encodeURIComponent(path)}`;
   if (view === 'slidev') return `html.html?slidev=${encodeURIComponent(path)}`;
   return `viewer.html?recent=${encodeURIComponent(recent)}`;
 }
@@ -272,7 +272,7 @@ async function openIn(handle: FileSystemFileHandle, batch: Batch): Promise<void>
 
 /** Tells of the files dropped that the app does not open. */
 async function tellUnopened(names: string[]): Promise<void> {
-  await message(`열 수 없는 파일입니다. PDF · md · ipynb · html · 강의 파일(.lecture, lesson.json)을 엽니다.\n\n열지 않은 파일: ${names.join(', ')}`, { title: APP, kind: 'info' });
+  await message(`열 수 없는 파일입니다. PDF · md · ipynb · html · 강의 파일(.lecture, lesson.json)과 초안(draft.json)을 엽니다.\n\n열지 않은 파일: ${names.join(', ')}`, { title: APP, kind: 'info' });
 }
 
 /** Tells which documents did not open as no more tabs could. */
@@ -326,10 +326,10 @@ const takeAll = (openings: Opening[]) =>
       else await place(baseName(opening.path), (tab) => load(tab, opening), batch);
     }
   });
-/** Shows the lecture file at `path` for the app's MCP, read anew when a tab has it already; its tab, once its player started. */
+/** Shows the lecture file or the draft at `path` for the app's MCP, read anew when a tab has it already; its tab, once its player started. */
 async function openLesson(path: string): Promise<Tab> {
   const showing = tabs.find((tab) => tab.path === path);
-  if (showing?.dirty) throw new Error('사용자가 이 강의를 앱에서 편집하고 아직 저장하지 않아 다시 열지 않습니다. 저장하거나 되돌려 달라고 한 뒤 다시 하세요');
+  if (showing?.dirty) throw new Error('사용자가 이 파일을 앱에서 편집하고 아직 저장하지 않아 다시 열지 않습니다. 저장하거나 되돌려 달라고 한 뒤 다시 하세요');
   if (showing) {
     load(showing, { path });
     show(showing);

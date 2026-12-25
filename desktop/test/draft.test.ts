@@ -77,14 +77,16 @@ test('what to look at is warned of', () => {
 });
 
 test('one not written yet needs no document, and says how far it is', () => {
-  const stage = (value: unknown) => {
+  const stage = (value: unknown, approved = false, voiced = false) => {
     const { draft, errors } = readDraft(value);
-    return [errors.length, stageOf(draft, errors)];
+    return [errors.length, stageOf(draft, errors, approved, voiced)];
   };
   assert.deepEqual(stage(draftOf([], { document: undefined })), [0, '기획']);
   assert.deepEqual(stage(draftOf([{ id: 's1', page: 1, say: ['말'] }], { document: undefined })), [1, '대본 쓰는 중']);
   assert.deepEqual(stage(draftOf([{ id: 's1', page: 1, say: ['말'], note: '부탁' }])), [0, '대본 쓰는 중']);
   assert.deepEqual(stage(draftOf([{ id: 's1', page: 1, say: ['말'], note: ' ' }])), [0, '확인할 수 있음']);
+  const written = draftOf([{ id: 's1', page: 1, say: ['말'] }]);
+  assert.deepEqual([stage(written, false, true), stage(written, true), stage(written, true, true)], [[0, '확인할 수 있음'], [0, '승인됨'], [0, '음성과 영상']]);
   has(told(draftOf(undefined)).errors, ['scenes']);
 });
 

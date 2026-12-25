@@ -53,18 +53,18 @@ export const isText = (value: unknown): value is string => typeof value === 'str
 const isTime = (value: unknown): value is number => isNumber(value) && value >= 0;
 
 const TOP = ['format', 'version', 'title', 'document', 'video', 'scenes'];
-const VIDEO = ['width', 'height', 'fps', 'background'];
-const SCENE = ['id', 'page', 'click', 'show', 'audio', 'duration_ms', 'text', 'captions', 'steps', 'keep_marks', 'lead_ms', 'tail_ms', 'chapter', 'quiz', 'audio_text'];
-const QUIZ = ['question', 'choices', 'answer', 'explain', 'think_ms', 'answer_ms'];
+export const VIDEO = ['width', 'height', 'fps', 'background'];
+export const SCENE = ['id', 'page', 'click', 'show', 'audio', 'duration_ms', 'text', 'captions', 'steps', 'keep_marks', 'lead_ms', 'tail_ms', 'chapter', 'quiz', 'audio_text'];
+export const QUIZ = ['question', 'choices', 'answer', 'explain', 'think_ms', 'answer_ms'];
 /** What a scene that asks does not use. */
 const UNASKED = ['steps', 'show', 'keep_marks'];
-const STEP = ['do', 'id', 'page', 'target', 'from', 'start_ms', 'duration_ms', 'color', 'ids', ...STROKE];
+export const STEP = ['do', 'id', 'page', 'target', 'from', 'start_ms', 'duration_ms', 'color', 'ids', ...STROKE];
 /** What a step of a lecture does: `ink` in no other script. */
 const DOES: unknown[] = [...SHAPES, 'ink', 'erase'];
 /** What says where a scene is in each kind of document; the others are not used there. */
 const PLACE = { pages: ['page'], slides: ['page', 'click'], flow: ['show'] };
 const KINDS = { pages: 'PDF', slides: 'Slidev', flow: 'md, ipynb, html' };
-const TARGET = ['text', 'nth', 'picture', 'area'];
+export const TARGET = ['text', 'nth', 'picture', 'area'];
 const CAPTION = ['start_ms', 'end_ms', 'text'];
 /** The longest and shortest side of a video, what the systems' H.264 takes. */
 const SIDES = [128, 4096];

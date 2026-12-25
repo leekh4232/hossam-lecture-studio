@@ -19,10 +19,10 @@ export type Draft = {
 };
 
 const ABOUT = ['topic', 'audience', 'minutes', 'goals', 'request'];
-const SOURCE = ['id', 'title', 'url', 'read'];
-const SENTENCE = ['say', 'text', 'sources', 'unsure'];
+export const SOURCE = ['id', 'title', 'url', 'read'];
+export const SENTENCE = ['say', 'text', 'sources', 'unsure'];
 /** What a scene has only once it has a voice. */
-const VOICED = ['audio', 'text', 'captions', 'audio_text'];
+export const VOICED = ['audio', 'text', 'captions', 'audio_text'];
 const TIMED = ['start_ms', 'end_ms'];
 /** The letters a voice says in a minute, those of a sentence at most, and how far the length may be off. */
 const PER_MINUTE = 370;
@@ -163,7 +163,11 @@ export function readDraft(value: unknown, kind: Kind = 'pages'): { draft: Draft;
   const voiced = (Array.isArray(scenes) ? scenes : []).map((each: unknown, i) => {
     scene = isFields(each) && isText(each.id) ? each.id : `${i + 1}번째 장면`;
     order.push(scene);
-    if (!isFields(each)) return each;
+    if (!isFields(each)) {
+      // in its place, by which the others are found in the file
+      draft.scenes.push({ id: scene, sentences: [], note: null });
+      return each;
+    }
     const { say, note, duration_ms, ...fields } = each;
     if (duration_ms !== undefined) warn('모르는 필드 「duration_ms」은 쓰지 않습니다');
     for (const name of VOICED) {
@@ -198,10 +202,12 @@ export function readDraft(value: unknown, kind: Kind = 'pages'): { draft: Draft;
   return { draft, lesson, errors: errors.sort(inOrder), warnings: warnings.sort(inOrder) };
 }
 
-/** How far a draft is, as its files say: one with no faults may still be only half written. */
-export function stageOf({ scenes }: Draft, errors: Fault[]): string {
+/** How far a draft is, as its files and its approval say: one with no faults may still be only half written. */
+export function stageOf({ scenes }: Draft, errors: Fault[], approved: boolean, voiced: boolean): string {
   if (!scenes.length) return '기획';
-  return errors.length || scenes.some(({ note }) => note) ? '대본 쓰는 중' : '확인할 수 있음';
+  if (errors.length || scenes.some(({ note }) => note)) return '대본 쓰는 중';
+  if (!approved) return '확인할 수 있음';
+  return voiced ? '음성과 영상' : '승인됨';
 }
 
 const areaOf = (rects: Rect[]) => rects.reduce((sum, [left, top, right, bottom]) => sum + Math.max(0, right - left) * Math.max(0, bottom - top), 0);

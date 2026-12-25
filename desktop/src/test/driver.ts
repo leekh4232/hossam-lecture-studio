@@ -700,7 +700,13 @@ async function run(step: Step): Promise<Entry> {
         marks: [...doc.querySelectorAll('#panel ol button')].map((each) => (each.ariaPressed === 'true' ? '* ' : '') + each.textContent),
         frame: doc.querySelectorAll('#marks .frame').length,
       };
-      return { editing, asked: doc.querySelector('dialog h3')?.textContent, dirty: window.hvShell!.tabs().find(({ shown }) => shown)?.dirty, scene: (byId('scenes') as HTMLSelectElement).selectedIndex, time: text('time'), at: Number((byId('at') as HTMLInputElement).value), play: text('play'), quiz: text('quiz'), choices: byId('choices').children.length, asking: view().hvLesson!.asking() };
+      const now = { editing, asked: doc.querySelector('dialog h3')?.textContent, dirty: window.hvShell!.tabs().find(({ shown }) => shown)?.dirty };
+      if (view().hvDraft) {
+        // the review of a draft, by the same steps
+        const rows = [...doc.querySelectorAll('#scenes button')].map((each) => `${each.ariaCurrent === 'true' ? '* ' : ''}${each.querySelector('b')!.textContent} | ${each.querySelector('small')!.textContent}`);
+        return { ...now, rows, summary: text('summary'), standing: text('standing'), faults: text('faults'), outside: text('outside'), failed: text('failed'), none: text('none'), approve: `${text('approve')}${(byId('approve') as HTMLButtonElement).disabled ? ' -' : ''}`, warned: [...doc.querySelectorAll('#panel .warned li')].map((each) => each.textContent), fields: [...doc.querySelectorAll<HTMLTextAreaElement>('#panel textarea')].map(({ value }) => value) };
+      }
+      return { ...now, scene: (byId('scenes') as HTMLSelectElement).selectedIndex, time: text('time'), at: Number((byId('at') as HTMLInputElement).value), play: text('play'), quiz: text('quiz'), choices: byId('choices').children.length, asking: view().hvLesson!.asking() };
     }
     case 'class': {
       // a class kept as a lecture: begun by the menu, a button of its panel, an item of the document's menu, or a tool drawn over the page shown in fractions of it; what the panel shows a while after, and what the user was told

@@ -304,12 +304,16 @@ pub fn hash_file(
     store: State<Store>,
 ) -> Result<String, String> {
     picked.check(&store, &path)?;
+    hash_of(&path).map_err(|e| e.to_string())
+}
+
+/// The SHA-256 of the file at `path` in hex, read a part at a time.
+pub fn hash_of(path: &Path) -> io::Result<String> {
     let mut hashing = Hashing::new(io::sink());
     io::copy(
-        &mut BufReader::with_capacity(COPY_BUFFER, File::open(&path).map_err(|e| e.to_string())?),
+        &mut BufReader::with_capacity(COPY_BUFFER, File::open(path)?),
         &mut hashing,
-    )
-    .map_err(|e| e.to_string())?;
+    )?;
     Ok(hashing.finish().id)
 }
 

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>강의 초안</title>
+<link rel="stylesheet" href="lesson.css">
+<style>
+  /* over the scenes, the slide and the sentences, in place of the player's row below */
+  #controls { border-top: 0; border-bottom: 1px solid #c9c9ce; }
+  #summary { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+  #approve:enabled { background: #1d1d1f; border-color: #1d1d1f; color: #fff; font-weight: 600; }
+  #approve:hover:enabled { background: #3a3a3e; }
+  .told { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; max-height: 30%; overflow: auto; padding: 8px 12px; border-bottom: 1px solid #c9c9ce; background: #fff; line-height: 1.5; }
+  .told ul { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
+  .told ul:empty { display: none; }
+  .told .errors { color: #b42318; }
+  .told label { display: flex; align-items: center; gap: 6px; }
+  .told button { height: 28px; padding: 0 10px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; color: inherit; font: inherit; }
+  #scenes { flex: none; width: 220px; max-width: none; margin: 0; padding: 0; overflow: auto; list-style: none; border-right: 1px solid #c9c9ce; background: #fff; }
+  #scenes button { display: block; width: 100%; padding: 8px 12px; border: 0; border-bottom: 1px solid #e3e3e7; border-left: 4px solid transparent; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; }
+  #scenes button:hover { background: #f6f6f8; }
+  #scenes button[aria-current=true] { background: #ececf0; }
+  #scenes .changed { border-left-color: #0a66d8; }
+  #scenes .wrong { border-left-color: #b42318; }
+  #scenes :is(b, span, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #scenes span { margin-top: 2px; color: #515157; }
+  #scenes small { min-height: 1.4em; margin-top: 2px; font-size: 12px; color: #515157; }
+  #panel { width: 380px; }
+  #panel .warned { margin: 8px 0; padding-left: 18px; color: #8a4b00; overflow-wrap: anywhere; }
+  #panel .picked .row { margin-top: 8px; }
+  #panel .source { overflow-wrap: anywhere; }
+  #panel .source button { display: block; min-height: 0; margin-top: 2px; padding: 0; border: 0; background: none; color: #0a66d8; text-align: left; text-decoration: underline; overflow-wrap: anywhere; }
+  #none { max-width: 480px; padding: 24px; line-height: 1.6; white-space: pre-wrap; }
+</style>
+<script type="module" src="draft.js"></script>
+</head>
+<body>
+<div id="stage" hidden>
+  <div id="controls" role="toolbar" aria-label="대본 확인">
+    <span id="summary" role="status"></span>
+    <button id="approve" type="button">승인…</button>
+  </div>
+  <div id="outside" class="told" role="status" hidden><span>다른 프로그램이 초안이나 문서를 고쳤습니다. 저장하지 않은 편집이 있어 다시 읽지 않았습니다.</span><button type="button">파일 다시 읽기</button></div>
+  <div id="standing" class="told" hidden><span></span><ul></ul><label><input type="checkbox"> 바뀐 장면만 보기</label></div>
+  <div id="faults" class="told" hidden><ul class="errors"></ul><ul class="warned"></ul></div>
+  <div id="body"><ol id="scenes" aria-label="장면"></ol><div id="view"><div id="sheet"><canvas id="picture"></canvas></div><p id="none" hidden></p></div><aside id="panel" aria-label="문장"></aside></div>
+</div>
+<div id="wait" role="status">초안을 검사하는 중입니다…</div>
+<div id="asks" hidden><h1>강의에 든 코드를 실행할까요?</h1><p></p><button type="button">허락하고 열기</button></div>
+<div id="failed" hidden><h1>초안을 읽지 못했습니다</h1><p>파일을 고치면 스스로 다시 읽습니다.</p><ul></ul></div>
+</body>
+</html>

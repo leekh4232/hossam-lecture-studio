@@ -1,0 +1,278 @@
+// The review of a draft in a tab (docs/DRAFT.md 「대본 확인 화면」): its scenes,
+// what each shows with all its marks drawn, and its sentences (review.ts).
+// The user approves it here and nowhere else: by a press of the button and
+// the answer to what it asks. While it shows, the files are looked at every
+// moment, as the AI writes them itself.
+import { invoke } from '@tauri-apps/api/core';
+import { message } from '@tauri-apps/plugin-dialog';
+import { takeDrops } from '../platform/drop.ts';
+import { shell } from '../platform/shell.ts';
+import { Board } from '../lesson/board.ts';
+import { choose } from '../lesson/edits.ts';
+import { runsText } from '../lesson/load.ts';
+import { Picture } from '../lesson/picture.ts';
+import { minutesOf } from './draft.ts';
+import { OpenedDraft } from './load.ts';
+import { Review } from './review.ts';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>('picture');
+const path = new URLSearchParams(location.search).get('path')!;
+/** How often the files are looked at, in milliseconds. */
+const LOOK = 2000;
+/** How long all the marks of a sentence stay before those after it are drawn too, in milliseconds. */
+const STAY = 600;
+
+let opened: OpenedDraft | null = null;
+let picture: Picture | null = null;
+let review: Review | null = null;
+const board = new Board($('view'), $('sheet'), canvas);
+
+// ---------- the slide ----------
+
+/** Which drawing goes on: one asked for before is given up. */
+let drawing = 0;
+
+/** Draws scene `at` as it is at `t`, its end with all it marks when that is not said. */
+async function draw(at: number, t?: number): Promise<void> {
+  const run = ++drawing;
+  const timed = opened?.times[at];
+  const show = async () => {
+    if (!picture || !timed) throw new Error('no scene');
+    const when = t ?? timed.start + timed.length - 1;
+    await picture.ready(when);
+    if (run !== drawing) return;
+    picture.draw(canvas.getContext('2d', { alpha: false })!, when);
+    board.turn(timed.scene.id);
+  };
+  const drawn = await show().then(() => true, () => false);
+  if (run !== drawing) return;
+  $('sheet').hidden = !drawn;
+  $('none').hidden = drawn;
+  $('none').textContent = opened?.draft?.scenes.length ? '이 장면의 화면을 보여 줄 수 없습니다. 오류를 먼저 고치세요.' : '아직 대본이 없습니다. AI가 초안을 쓰면 여기에 장면이 나타납니다.';
+}
+
+/** Draws again the marks that start as sentence `n` of scene `at` is said, and then the others. */
+async function replay(at: number, n: number): Promise<void> {
+  const marks = opened!.marksOf(at, n);
+  if (!marks.length) return draw(at);
+  const first = Math.min(...marks.map(({ begin }) => begin));
+  const last = Math.max(...marks.map(({ begin, duration }) => begin + duration));
+  const began = performance.now();
+  for (let t = first; t < last + STAY; t = first + performance.now() - began) {
+    const shown = draw(at, Math.min(t, last));
+    const run = drawing;
+    await shown;
+    await new Promise(requestAnimationFrame);
+    if (run !== drawing) return;
+  }
+  return draw(at);
+}
+
+// ---------- the draft as a whole ----------
+
+const timeOf = (at: number) => new Date(at).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
+const left = () => {
+  const { scenes } = opened!.draft!;
+  return { unsure: scenes.flatMap(({ sentences }) => sentences).filter(({ unsure }) => unsure).length, notes: scenes.filter(({ note }) => note).length };
+};
+/** Puts `lines` in the list, as text alone. */
+const fill = (list: Element, lines: string[]) => list.replaceChildren(...lines.map((textContent) => Object.assign(document.createElement('li'), { textContent })));
+
+/** Shows what there is to say of the whole draft, and whether it can be approved. */
+function tell(): void {
+  const { draft, errors, warnings, changes, approved, standing } = opened!;
+  const { unsure, notes } = left();
+  $('summary').textContent = [`장면 ${draft!.scenes.length}개`, `약 ${minutesOf(draft!.about_ms)}`, `확인할 문장 ${unsure}개`, notes && `부탁 ${notes}건`, errors.length && `오류 ${errors.length}건`, warnings.length && `경고 ${warnings.length}건`].filter(Boolean).join(' · ');
+  const whole = opened!.faultsOf(null);
+  $('faults').hidden = !whole.errors.length && !whole.warnings.length && !standing.wrong;
+  const [wrong, warned] = $('faults').querySelectorAll('ul');
+  fill(wrong, [...whole.errors, ...(standing.wrong && !whole.errors.length ? [standing.wrong] : [])]);
+  fill(warned, whole.warnings);
+
+  const { approval } = standing;
+  const box = $('standing');
+  box.hidden = !approval;
+  if (approval) {
+    box.querySelector('span')!.textContent = approved ? `${timeOf(approval.at)}에 승인했습니다.` : `${timeOf(approval.at)}에 승인한 뒤 바뀌어 다시 승인해야 합니다. 바뀐 장면 ${changes!.scenes.size}개`;
+    fill(box.querySelector('ul')!, changes!.whole);
+    box.querySelector('label')!.hidden = !changes!.scenes.size;
+    if (!changes!.scenes.size && review?.onlyChanged) only(false);
+  }
+  const approve = $<HTMLButtonElement>('approve');
+  approve.textContent = approved ? '승인됨' : '승인…';
+  approve.disabled = approved || errors.length > 0 || !draft!.scenes.length || !standing.files;
+  approve.title = errors.length ? '오류를 모두 고쳐야 승인할 수 있습니다' : '';
+}
+
+const changedOnly = $('standing').querySelector('input')!;
+function only(on: boolean): void {
+  changedOnly.checked = review!.onlyChanged = on;
+}
+changedOnly.addEventListener('change', () => {
+  only(changedOnly.checked);
+  review!.render();
+});
+
+$('approve').addEventListener('click', async () => {
+  // what is typed is taken by the press itself, and then checked
+  if (review!.dirty) {
+    const answer = await choose('저장하지 않은 편집이 있습니다', '승인은 저장된 초안에 합니다. 먼저 저장하세요.', ['저장', '취소']);
+    if (answer || !(await review!.save())) return;
+  }
+  if ($<HTMLButtonElement>('approve').disabled) return;
+  const { draft, standing, stamp } = opened!;
+  const { unsure, notes } = left();
+  const rest = [unsure && `확인이 필요한 문장이 ${unsure}개`, notes && `답하지 않은 부탁이 ${notes}건`].filter(Boolean).join(', ');
+  const answer = await choose('이 초안을 승인할까요?', `장면 ${draft!.scenes.length}개, 약 ${minutesOf(draft!.about_ms)}입니다. ${rest ? `${rest} 남아 있습니다. ` : ''}승인한 뒤에 대본이나 문서가 바뀌면 다시 확인해야 합니다.`, ['승인', '취소']);
+  if (answer) return;
+  try {
+    if ((await glance()) === seen && (await invoke<boolean>('draft_approve', { path, stamp, files: standing.files }))) {
+      await opened!.stand();
+      tell();
+      review!.render();
+    } else {
+      await reread();
+      await choose('승인하지 않았습니다', '그 사이에 초안이나 문서가 바뀌었습니다. 다시 읽은 내용을 확인한 뒤 승인하세요.', ['확인']);
+    }
+  } catch (error) {
+    void message(String(error), { title: '승인하지 못했습니다', kind: 'error' });
+  }
+});
+
+// ---------- the files ----------
+
+/** The document's files as they were when it was read, by their sizes and times. */
+let seen = '';
+const glance = () => invoke<string>('draft_glance', { path });
+/** Whether the draft is being read. */
+let reading = false;
+
+/** Reads the draft and its document, `allowed` when the user just let its code run. */
+async function read(allowed = false): Promise<void> {
+  reading = true;
+  try {
+    // before they are read, so that one changed meanwhile is seen
+    seen = await glance().catch(() => '');
+    const next = await OpenedDraft.at(path, allowed);
+    opened?.close();
+    opened = next;
+  } finally {
+    reading = false;
+  }
+}
+
+/** Shows the draft as it was read. */
+function show(was?: string): void {
+  const { draft, lesson, errors } = opened!;
+  const name = lesson?.title || path.split(/[\\/]/).at(-2) || '강의 초안';
+  document.title = name;
+  $('wait').hidden = $('asks').hidden = $('outside').hidden = true;
+  $('failed').hidden = draft !== null;
+  $('stage').hidden = !draft;
+  shell.report(window, { name, failed: false, dirty: false });
+  if (!draft) {
+    fill($('failed').querySelector('ul')!, errors.map(({ message }) => message));
+    return board.bar.title(name, '강의 초안 · 읽지 못함');
+  }
+  picture = null;
+  if (lesson) {
+    const { width, height } = lesson.video;
+    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+    picture = new Picture(opened!, false);
+    // with its answer, as the user reads it
+    picture.picked = null;
+  }
+  const host = {
+    get opened() {
+      return opened!;
+    },
+    shown: (at: number) => {
+      tell();
+      void draw(at);
+    },
+    replay: (at: number, n: number) => void replay(at, n),
+    changed: (dirty: boolean) => shell.report(window, { name: document.title, failed: false, dirty }),
+    goTo: () => void reread(),
+  };
+  review ??= new Review(host, $('panel'), $('scenes'));
+  board.bar.title(name, `강의 초안 · 장면 ${draft.scenes.length}개 · 펜 판서는 저장되지 않음`);
+  board.bar.turning();
+  board.fit();
+  review.reread(was);
+}
+
+async function reread(): Promise<void> {
+  const was = review ? opened?.draft?.scenes[review.scene]?.id : undefined;
+  await read();
+  show(was);
+}
+
+/** The files as they were at the last look, which one still being written differs from. */
+let last = '';
+/** Reads the files anew once another program changed them and is done, unless something here is not saved. */
+async function look(): Promise<void> {
+  if (reading || !opened || opened.asks || document.querySelector('dialog[open]')) return;
+  const [stamp, files] = await Promise.all([invoke<string>('lesson_stamp', { path }), glance()]);
+  const now = `${stamp} ${files}`;
+  const same = now === last;
+  last = now;
+  if (reading) return;
+  const changed = stamp !== opened.stamp || files !== seen;
+  if (!changed || !same) return void (changed || ($('outside').hidden = true));
+  if (review?.dirty || review?.typing) $('outside').hidden = false;
+  else await reread();
+}
+const looking = () =>
+  setTimeout(async () => {
+    // one gone for a moment, as another takes its place
+    await look().catch(() => {});
+    looking();
+  }, LOOK);
+$('outside').querySelector('button')!.addEventListener('click', async () => {
+  if (!(await choose('파일을 다시 읽을까요?', '여기서 저장하지 않은 편집이 없어집니다.', ['다시 읽기', '취소']))) await reread();
+});
+
+// ---------- the window's page ----------
+
+takeDrops();
+const step = (by: 1 | -1) => review?.goTo(review.scene + by);
+board.serve(() => review, { prev: () => step(-1), next: () => step(1), page: (n) => review?.goTo(Number(n) - 1) });
+document.addEventListener('keydown', (event) => {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || (event.target as Element).closest('input, textarea, dialog')) return;
+  if (event.key === 'ArrowRight' || event.key === 'PageDown') step(1);
+  else if (event.key === 'ArrowLeft' || event.key === 'PageUp') step(-1);
+  else return;
+  event.preventDefault();
+});
+const textOf = (at: number) => opened!.draft!.scenes[at].sentences.map(({ text }) => text).join('\n');
+// a scene is to the AI what a page is (src/shell/mcp.ts)
+window.hvRead = {
+  where: () => ({ page: review && opened?.draft?.scenes.length ? review.scene + 1 : null, pages: opened?.draft?.scenes.length ?? null, kind: '강의 초안(쪽 번호는 장면 번호)' }),
+  shown: async () => (review && opened?.draft?.scenes.length ? textOf(review.scene) : ''),
+  selected: async () => '',
+  all: async (from = 1, to = Infinity) => (opened?.draft?.scenes ?? []).slice(from - 1, to).map(({ id }, i) => `[${id}] ${textOf(from - 1 + i)}`).join('\n'),
+};
+let settled = (_: OpenedDraft) => {};
+window.hvDraft = new Promise((resolve) => (settled = resolve));
+addEventListener('pagehide', () => opened?.close());
+shell.ready(window);
+
+await read();
+if (opened!.asks) {
+  // only the user's own click lets it, not the AI that opened it, which is told now
+  const name = opened!.lesson?.title || '강의 초안';
+  shell.report(window, { name, failed: false, dirty: false });
+  settled(opened!);
+  board.bar.title(name, '강의 초안 · 실행 허락 전');
+  $('wait').hidden = true;
+  $('asks').querySelector('p')!.textContent = runsText(path);
+  $('asks').hidden = false;
+  await new Promise((resolve) => $('asks').querySelector('button')!.addEventListener('click', resolve, { once: true }));
+  $('asks').hidden = true;
+  $('wait').hidden = false;
+  await read(true);
+}
+show();
+settled(opened!);
+looking();

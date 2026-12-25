@@ -1,17 +1,13 @@
 // The player of a lecture file in a tab (docs/LESSON.md 「재생」): the lecture
 // given as ?path= is checked, and played on a canvas of the video's size by
-// the sound's clock (player.ts), drawn as its video is (picture.ts). Over it
-// the pen of the md and HTML viewers, whose lines stay on their page and are
-// neither saved nor in the video, and the PDF viewer's toolbar.
+// the sound's clock (player.ts), drawn as its video is (picture.ts), with the
+// pen and the toolbar over it (board.ts).
 import { message } from '@tauri-apps/plugin-dialog';
-import { Ink, type Space } from '../ink/ink.ts';
-import { closeDoc, serveMenu } from '../ink/page.ts';
-import { Bar } from '../ink/toolbar.ts';
-import { Zoom } from '../ink/zoom.ts';
 import { takeDrops } from '../platform/drop.ts';
-import { mac } from '../platform/os.ts';
 import { shell } from '../platform/shell.ts';
-import { choose, Editor } from './editor.ts';
+import { Board } from './board.ts';
+import { Editor } from './editor.ts';
+import { choose } from './edits.ts';
 import { faultLine, sceneAt } from './lesson.ts';
 import { Opened, runsText } from './load.ts';
 import { Picture } from './picture.ts';
@@ -19,7 +15,7 @@ import { Player } from './player.ts';
 import { boxesOf } from './quiz.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const [view, sheet, canvas] = [$('view'), $('sheet'), $<HTMLCanvasElement>('picture')];
+const canvas = $<HTMLCanvasElement>('picture');
 const [play, scenes, slider, captions] = [$<HTMLButtonElement>('play'), $<HTMLSelectElement>('scenes'), $<HTMLInputElement>('at'), $('captions')];
 const path = new URLSearchParams(location.search).get('path')!;
 
@@ -28,33 +24,7 @@ let picture: Picture | null = null;
 let player: Player | null = null;
 let editor: Editor | null = null;
 
-// ---------- the pen ----------
-
-/** The page shown, or the place of a document without pages, which a line is kept on, in the video's pixels. */
-let page = '';
-const space: Space = {
-  anchor: () => page,
-  place: (at) => {
-    const scale = canvas.width ? sheet.clientWidth / canvas.width : 1;
-    return at === page ? { x: 0, y: 0, sx: scale, sy: scale, w: scale } : null;
-  },
-};
-const zoom = new Zoom(fit, view);
-const ink = new Ink(sheet, space);
-const bar = new Bar(ink, zoom, { frame: true });
-
-/** The picture as large as its place holds it, times the zoom. */
-function fit(): void {
-  if (!opened?.lesson) return;
-  const { width, height } = opened.lesson.video;
-  // scroll bars only for a larger picture: once there, they would keep themselves there by the room they take
-  view.style.overflow = zoom.level > 1 ? 'auto' : 'hidden';
-  const scale = Math.min(view.offsetWidth / width, view.offsetHeight / height) * zoom.level;
-  sheet.style.width = `${Math.floor(width * scale)}px`;
-  sheet.style.height = `${Math.floor(height * scale)}px`;
-  ink.draw();
-}
-new ResizeObserver(fit).observe(view);
+const board = new Board($('view'), $('sheet'), canvas);
 
 // ---------- what shows ----------
 
@@ -75,11 +45,7 @@ function show(): void {
     if (key !== drawn) picture.draw(canvas.getContext('2d', { alpha: false })!, t);
     drawn = key;
     const { scene } = opened.times[at];
-    const on = JSON.stringify(scene.quiz ? scene.id : [scene.page, scene.show]);
-    if (page !== on) {
-      page = on;
-      ink.draw();
-    }
+    board.turn(JSON.stringify(scene.quiz ? scene.id : [scene.page, scene.show]));
   } else void picture.ready(t).then(show, tell);
   play.disabled = player.asking !== null;
   play.textContent = player.playing ? '일시 정지' : '재생';
@@ -219,13 +185,6 @@ $('warnings').addEventListener('click', () => void message(opened!.warnings.map(
 $('failed').querySelector('button')!.addEventListener('click', () => location.reload());
 
 document.addEventListener('keydown', (event) => {
-  // Windows keeps these from the menu
-  const menu = !mac && event.ctrlKey && !event.altKey && !event.defaultPrevented ? { s: 'save', z: event.shiftKey ? 'redo' : 'undo', y: 'redo' }[event.key.toLowerCase()] : undefined;
-  if (menu) {
-    event.preventDefault();
-    window.viewerMenu![menu]();
-    return;
-  }
   const typed = (event.target as Element).closest('input, select, textarea, dialog');
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || typed) return;
   if (editor?.key(event.key)) return event.preventDefault();
@@ -241,20 +200,7 @@ document.addEventListener('keydown', (event) => {
 // ---------- the window's page ----------
 
 takeDrops();
-/** 실행 취소 of the typing in a field, of the editor, or of the pen. */
-const undo = (redo: boolean) => () => {
-  if ((document.activeElement as HTMLElement | null)?.matches('input:not([type=range]), textarea')) document.execCommand(redo ? 'redo' : 'undo');
-  else if (editor?.on) editor.undo(redo);
-  else if (redo) ink.redo();
-  else ink.undo();
-};
-/** 문서 닫기, asking about what is not saved first. */
-const close = async () => (!editor || (await editor.leave())) && closeDoc();
-serveMenu(ink, zoom, bar, { prev: () => step(-1), next: () => step(1), page: (n) => goTo(Number(n) - 1), undo: undo(false), redo: undo(true), save: () => editor?.save(), close });
-window.viewerClose = close;
-window.viewerLeave = async (asking) => {
-  return !editor || (await editor.leave(asking)) ? async () => {} : null;
-};
+board.serve(() => editor, { prev: () => step(-1), next: () => step(1), page: (n) => goTo(Number(n) - 1) });
 // a scene is to the AI what a page is (src/shell/mcp.ts)
 window.hvRead = {
   where: () => ({ page: opened && player ? sceneAt(opened.times, player.now) + 1 : null, pages: opened?.times.length ?? null, kind: '강의 파일(쪽 번호는 장면 번호)' }),
@@ -293,7 +239,7 @@ if (opened.asks) {
   // only the user's own click lets it, not the AI that opened it, which is told now
   shell.report(window, { name, failed: false, dirty: false });
   settled(opened);
-  bar.title(name, '강의 파일 · 실행 허락 전');
+  board.bar.title(name, '강의 파일 · 실행 허락 전');
   $('asks').querySelector('p')!.textContent = runsText(path);
   $('asks').hidden = false;
   await new Promise((resolve) => $('asks').querySelector('button')!.addEventListener('click', resolve, { once: true }));
@@ -305,7 +251,7 @@ if (opened.asks) {
 if (opened.errors.length) {
   $('failed').hidden = false;
   $('failed').querySelector('ul')!.append(...opened.errors.map((fault) => Object.assign(document.createElement('li'), { textContent: faultLine(fault) })));
-  bar.title(name, `강의 파일 · 오류 ${opened.errors.length}건`);
+  board.bar.title(name, `강의 파일 · 오류 ${opened.errors.length}건`);
 } else {
   const { times, lesson } = opened;
   Object.assign(canvas, { width: lesson!.video.width, height: lesson!.video.height });
@@ -341,9 +287,9 @@ if (opened.errors.length) {
   );
   list();
   $('stage').hidden = false;
-  bar.title(name, `강의 파일 · 장면 ${times.length}개 · 판서는 저장되지 않음`);
-  bar.turning();
-  fit();
+  board.bar.title(name, `강의 파일 · 장면 ${times.length}개 · 판서는 저장되지 않음`);
+  board.bar.turning();
+  board.fit();
   show();
 }
 shell.report(window, { name, failed: false, dirty: false });

@@ -32,7 +32,7 @@ function kindOf(tab: McpTab): string {
   const told = readOf(tab)?.where().kind;
   if (told) return told;
   if (tab.view === 'slidev') return 'Slidev 슬라이드 (md)';
-  return tab.view === 'pdf' ? 'PDF' : tab.view === 'html' ? 'HTML' : tab.view === 'lesson' ? '강의 파일' : /\.ipynb$/i.test(tab.path ?? '') ? 'Jupyter 노트북' : 'Markdown';
+  return tab.view === 'pdf' ? 'PDF' : tab.view === 'html' ? 'HTML' : tab.view === 'lesson' ? '강의 파일' : tab.view === 'draft' ? '강의 초안' : /\.ipynb$/i.test(tab.path ?? '') ? 'Jupyter 노트북' : 'Markdown';
 }
 
 /** A tab's file, and the page it shows of how many. */
@@ -48,7 +48,7 @@ function pagesOf(text: string | null | undefined): [number, number] | [] {
 }
 
 async function answerTo(ask: Ask | LessonAsk | DraftAsk, tabs: McpTab[], shown: McpTab | null, open: (path: string) => Promise<McpTab>): Promise<unknown> {
-  if (ask.ask === 'draft') return answerDraft(ask);
+  if (ask.ask === 'draft') return answerDraft(ask, async (path) => (await open(path)).frame.contentWindow!.hvDraft!);
   if (ask.ask === 'lesson') {
     const lessonOf = (tab: McpTab) => (tab.frame.contentWindow as Window | null)?.hvLesson;
     return answerLesson(ask, async (path) => lessonOf(await open(path))!, () => tabs.flatMap((tab) => lessonOf(tab) ?? []));
@@ -127,7 +127,7 @@ async function turn(tab: McpTab, read: Read, ask: Ask, index: number): Promise<u
   return { ...infoOf(tab, index, true), from: page, moved, ...(moved ? {} : { note }) };
 }
 
-/** Answers the app's MCP server about the tabs `tabs()`, of which `shown()` is shown; `open` shows a lecture file in one, started. */
+/** Answers the app's MCP server about the tabs `tabs()`, of which `shown()` is shown; `open` shows a lecture file or a draft in one, started. */
 export function serveMcp(tabs: () => McpTab[], shown: () => McpTab | null, open: (path: string) => Promise<McpTab>): void {
   void getCurrentWebviewWindow().listen<(Ask | LessonAsk | DraftAsk) & { id: number }>('mcp-ask', ({ payload }) => {
     void answerTo(payload, tabs(), shown(), open)
