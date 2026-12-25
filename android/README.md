@@ -39,7 +39,8 @@
   - 강의 파일: 재생, 장면 옮기기, 자막, 멈춘 동안의 판서, 검사의 오류와 경고, 영상 만들기와 취소. 만든 영상 둘은 PC판의 영상과 견주어 음성이 시작하는 때가 원본과 0.1ms 안에서 맞고 자막 파일이 같음. 홈으로 나가고 화면을 꺼도 이어짐
   - Slidev html, html, md, ipynb 강의: 직접 만든 강의 일곱 개의 영상을 PC판과 견주어 길이, 장 수, 자막 파일이 같고 판서가 정한 글과 그림 위에 있음. 글꼴이 달라 줄바꿈은 다를 수 있음([`docs/LESSON.md`](../docs/LESSON.md) 「알려진 한계」)
   - 남이 만든 html 강의: 인터넷, 기기의 다른 파일, 앱의 기능에 닿으려는 시험 문서가 모두 막힘
-- 확인하지 못한 것: 실제 태블릿과 S펜, 녹화와 강의의 실제 소리, 태블릿의 압축기로 만든 강의 영상, 서명한 릴리스 빌드
+  - 정식 서명한 릴리스 빌드(R8): PDF, Slidev, html, md, ipynb 강의의 검사와 영상 만들기, Slidev 강의의 재생, PDF 판서의 저장과 다시 열기, 앱이 꺼진 뒤 판서 되살리기, md 녹화. 강의를 검사하는 동안에도 녹화가 이어짐
+- 확인하지 못한 것: 실제 태블릿과 S펜, 녹화와 강의의 실제 소리, 태블릿의 압축기로 만든 강의 영상, 새 판 받기와 설치
 - 태블릿에서 볼 목록: [`docs/TABLET-CHECK.md`](docs/TABLET-CHECK.md)
 
 ## 문서
@@ -76,14 +77,14 @@
 - 디버그 APK: `./gradlew assembleDebug`. 결과는 `app/build/outputs/apk/debug/app-debug.apk`
 - 단위 시험(JVM): `./gradlew test`
 - 디버그 앱의 앱 ID는 `kr.hossam.lecturestudio.android.debug`. 릴리스 앱과 따로 설치되고, 새 판을 받아 설치하지 못함
-- 릴리스 APK: `./gradlew assembleRelease`. `~/.hossam-viewer-android/signing.properties`(`storeFile`, `storePassword`, `keyAlias`, `keyPassword`)가 있으면 정식 서명한 `app/build/outputs/apk/release/app-release.apk`, 없으면 서명 없는 `app-release-unsigned.apk`
+- 릴리스 APK: `./gradlew assembleRelease`. `~/.hossam-lecture-studio-android/signing.properties`(`storeFile`, `storePassword`, `keyAlias`, `keyPassword`)가 있으면 정식 서명한 `app/build/outputs/apk/release/app-release.apk`, 없으면 서명 없는 `app-release-unsigned.apk`
 - Windows는 `gradlew.bat assembleDebug`
 - 자동 빌드: 저장소 루트의 `.github/workflows/android.yml`. `android/`나 그 파일이 바뀐 main push와 Pull Request에서만 돌고, 디버그 APK를 아티팩트 `hossam-lecture-studio-android-debug-apk`로 올림
 
 ### 릴리스
 
 - PC판과 릴리스를 함께 쓰므로 태그를 판마다 나눔. Android판은 `android-v0.1.0` 꼴이고, 앱은 이 꼴의 정식 릴리스만 새 판으로 읽음
-- 빌드 설정은 옛 앱의 서명 폴더 `~/.hossam-viewer-android/`를 가리킴. 새 앱에 어떤 키를 쓸지는 첫 릴리스 전에 주인이 정함. 키를 잃으면 설치된 앱을 업데이트할 수 없음
+- 서명 키는 이 앱만의 것이며 `~/.hossam-lecture-studio-android/`에 있음(2026-12-25에 만듦). 저장소와 GitHub에 올리지 않으므로 릴리스 APK는 키가 있는 컴퓨터에서 만듦. 키를 잃으면 설치된 앱을 업데이트할 수 없으므로 폴더를 따로 백업해 두어야 함
 
 1. `app/build.gradle.kts`의 `versionName`과 `versionCode`를 함께 올림
 2. 정식 서명한 릴리스 APK를 `hossam-lecture-studio-android-0.1.0.apk` 꼴의 이름으로 만듦
