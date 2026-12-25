@@ -4,17 +4,41 @@
 // video draw with this alone.
 import { pathData } from '../export/layout.ts';
 import { PENS } from '../ink/ink.ts';
+import type { Shape } from '../ink/marks.ts';
 import { linesAt } from '../ink/steps.ts';
-import { captionsOf, drawnAt, sceneAt, viewOf, type Caption, type Scene } from './lesson.ts';
+import { askedAt, captionsOf, drawnAt, sceneAt, viewOf, type Caption, type Scene } from './lesson.ts';
 import type { Opened, Sheet } from './load.ts';
+import { strokeAt, type Stroke } from './stroke.ts';
+import { drawQuiz, FONT, wrap, type Asked } from './quiz.ts';
 
-const FONT = 'system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+/** Draws `stroke` as it is `ms` after it began, no further than its page. */
+function drawStroke(context: CanvasRenderingContext2D, stroke: Stroke, ms: number, page: [number, number], unit: number): void {
+  const points = strokeAt(stroke, ms, page);
+  if (!points.length) return;
+  context.save();
+  context.beginPath();
+  context.rect(0, 0, ...page);
+  context.clip();
+  context.globalAlpha = stroke.pen === 'highlighter' ? PENS.marker.opacity : 1;
+  context.strokeStyle = context.fillStyle = stroke.color;
+  context.lineCap = 'round';
+  context.lineWidth = stroke.width * unit;
+  if (points.length > 1) context.stroke(new Path2D(pathData(points)));
+  else {
+    context.beginPath();
+    context.arc(...points[0], context.lineWidth / 2, 0, 2 * Math.PI);
+    context.fill();
+  }
+  context.restore();
+}
 
 export class Picture {
   /** Whether the subtitles are drawn over the page. */
   captions: boolean;
+  /** In the player, which waits for the user, the choice picked of the question shown, from 1, or null; a video counts the time left instead. */
+  picked: number | null | undefined;
   private readonly opened: Opened;
-  private readonly said: Caption[];
+  private said: Caption[];
   private sheet: Sheet | null = null;
   /** What of the document the sheet is. */
   private view = '';
@@ -25,18 +49,32 @@ export class Picture {
     this.said = captionsOf(opened.times);
   }
 
+  /** Takes the lecture as it was checked anew. */
+  renew(): void {
+    this.said = captionsOf(this.opened.times);
+  }
+
+  /** Where the page shown is on the picture, by its scale, and its size and a CSS pixel in its own units; null before one is. */
+  get frame(): { left: number; top: number; scale: number; unit: number; size: [number, number] } | null {
+    if (!this.sheet) return null;
+    const { width, height } = this.opened.lesson!.video;
+    const { picture, scale, unit } = this.sheet;
+    // on whole pixels, so that its letters stay as sharp as they were drawn
+    return { left: Math.round((width - picture.width) / 2), top: Math.round((height - picture.height) / 2), scale, unit, size: [picture.width / scale, picture.height / scale] };
+  }
+
   /** Whether what is shown of the document at `t` is at hand. */
   has(t: number): boolean {
-    return this.view === viewOf(this.sceneOf(t));
+    const scene = this.sceneOf(t);
+    return !!scene.quiz || this.view === viewOf(scene);
   }
 
   /** Has what is shown of the document at `t` at hand, and the next of it on its way. */
   async ready(t: number): Promise<void> {
     const scene = this.sceneOf(t);
-    const view = viewOf(scene);
-    if (view === this.view) return;
+    if (this.has(t)) return;
     this.sheet = await this.opened.sheet(scene);
-    this.view = view;
+    this.view = viewOf(scene);
     const { times } = this.opened;
     const next = times[sceneAt(times, t) + 1];
     // one that fails is told of as its own time comes
@@ -47,20 +85,28 @@ export class Picture {
   keyAt(t: number): string {
     const { times } = this.opened;
     const at = sceneAt(times, t);
+    if (times[at].scene.quiz) return JSON.stringify([at, this.quizAt(t), this.captionAt(t)]);
     return JSON.stringify([viewOf(times[at].scene), times[at].marks.map((mark) => [mark.begin, mark.at, drawnAt(mark, t)]).filter(([, , drawn]) => drawn !== null), this.captionAt(t)]);
   }
 
   /** Draws `t` on `context`, of the video's size; `ready` for it came first. */
   draw(context: CanvasRenderingContext2D, t: number): void {
+    const { quiz } = this.sceneOf(t);
+    if (quiz) drawQuiz(context, quiz, this.quizAt(t));
+    else this.drawPage(context, t);
+    const caption = this.captionAt(t);
+    if (caption) this.drawCaption(context, caption);
+  }
+
+  private drawPage(context: CanvasRenderingContext2D, t: number): void {
     const { video } = this.opened.lesson!;
     const { times } = this.opened;
-    const { picture, scale, unit } = this.sheet!;
+    const { picture } = this.sheet!;
+    const { left, top, scale, unit, size } = this.frame!;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.globalAlpha = 1;
     context.fillStyle = video.background;
     context.fillRect(0, 0, video.width, video.height);
-    // on whole pixels, so that its letters stay as sharp as they were drawn
-    const [left, top] = [Math.round((video.width - picture.width) / 2), Math.round((video.height - picture.height) / 2)];
     context.drawImage(picture, left, top);
 
     context.setTransform(scale, 0, 0, scale, left, top);
@@ -68,17 +114,28 @@ export class Picture {
     for (const mark of times[sceneAt(times, t)].marks) {
       const drawn = drawnAt(mark, t);
       if (drawn === null) continue;
+      if (mark.step.do === 'ink') {
+        drawStroke(context, mark.step, t - mark.begin, size, unit);
+        continue;
+      }
+      // one whose place is not found, while it is edited
+      if (!mark.rects.length) continue;
       const marker = mark.shape === 'highlight';
       context.strokeStyle = mark.color;
       context.globalAlpha = marker ? PENS.marker.opacity : 1;
       context.lineCap = marker ? 'butt' : 'round';
-      for (const { points, width } of linesAt(mark.shape, mark.rects, mark.from, unit, mark.seed, drawn)) {
+      for (const { points, width } of linesAt(mark.step.do as Shape, mark.rects, mark.from, unit, mark.seed, drawn)) {
         context.lineWidth = width;
         context.stroke(new Path2D(pathData(points)));
       }
     }
-    const caption = this.captionAt(t);
-    if (caption) this.drawCaption(context, caption);
+  }
+
+  private quizAt(t: number): Asked {
+    const { times } = this.opened;
+    const at = askedAt(times[sceneAt(times, t)], t);
+    if (this.picked !== undefined) return { answer: at === 'answer', picked: this.picked };
+    return { answer: at === 'answer', left: typeof at === 'number' ? at : undefined };
   }
 
   private sceneOf(t: number): Scene {
@@ -100,18 +157,7 @@ export class Picture {
     context.font = `600 ${size}px ${FONT}`;
     context.textAlign = 'center';
     context.textBaseline = 'middle';
-    const lines: string[] = [];
-    for (const paragraph of text.split('\n')) {
-      let kept = '';
-      for (const word of paragraph.split(/(?<=\s)/)) {
-        if (kept && context.measureText(kept + word).width > width * 0.84) {
-          lines.push(kept.trim());
-          kept = '';
-        }
-        kept += word;
-      }
-      lines.push(kept.trim());
-    }
+    const lines = wrap(context, text, width * 0.84);
     const wide = Math.max(...lines.map((each) => context.measureText(each).width)) + size * 1.2;
     const high = lines.length * line + size * 0.5;
     const top = height * 0.95 - high;

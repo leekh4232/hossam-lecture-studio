@@ -240,6 +240,8 @@ export type Calls = {
   pageImages: { args: { page: number }; result: Rect[] };
   /** PC판: every place of `needle` on page `page`, also where it runs over lines, which the AI draws on. */
   textPlaces: { args: { page: number; needle: string }; result: TextPlace[] };
+  /** PC판: the words of page `page` in the order they are read, a line's end ending one, which a lecture's editor puts its marks on. */
+  words: { args: { page: number }; result: { text: string; rects: Rect[] }[] };
   /** The changes of the pages are refused when the document's permissions do not allow assembling. */
   assemble: { args: { edit: PageEdit }; result: Edited };
   insert: { args: { at: number; data: ArrayBuffer; password: string }; result: Inserted };

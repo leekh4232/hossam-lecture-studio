@@ -25,6 +25,7 @@ use crate::files::{body, Picked};
 use crate::record::{self, convert, mp4, quality};
 use crate::store::Store;
 
+pub mod save;
 pub mod stage;
 
 #[cfg(target_os = "macos")]
@@ -264,11 +265,19 @@ struct Job {
 #[derive(Default)]
 pub struct Maker(Mutex<Option<Job>>);
 
-/// Where a video made and its subtitles are.
+/// Where a video made, its subtitles and its chapters are.
 #[derive(Serialize)]
 pub struct Made {
     video: PathBuf,
     subtitles: Option<PathBuf>,
+    chapters: Option<PathBuf>,
+}
+
+/// What is saved beside a video, where it has any.
+#[derive(Default)]
+struct Beside {
+    srt: Option<String>,
+    chapters: Option<String>,
 }
 
 /// Writes the pieces as they come; an error for a file given up before its end.
@@ -325,14 +334,14 @@ impl Job {
         }
     }
 
-    /// Closes the file and gives it and its subtitles names none has.
-    fn end(self, srt: Option<String>) -> Result<Made, String> {
+    /// Closes the file and gives it and what is beside it names none has.
+    fn end(self, beside: Beside) -> Result<Made, String> {
         if self.pieces.send(Piece::End).is_err() {
             return Err(self.over());
         }
         let done = self.thread.join();
         done.unwrap_or_else(|_| Err("영상 만들기가 멈췄습니다".into()))?;
-        let made = name_it(&self.part, &self.folder, &self.name, srt);
+        let made = name_it(&self.part, &self.folder, &self.name, beside);
         if made.is_err() {
             let _ = std::fs::remove_file(&self.part);
         }
@@ -340,28 +349,38 @@ impl Job {
     }
 }
 
-fn name_it(part: &Path, folder: &Path, name: &str, srt: Option<String>) -> Result<Made, String> {
+fn name_it(part: &Path, folder: &Path, name: &str, beside: Beside) -> Result<Made, String> {
     if let Err(e) = mp4::fast_start(part) {
         eprintln!("cannot move the index of {}: {e}", part.display());
     }
-    let video = record::unused(folder, name, &["srt"]);
-    let subtitles = srt.map(|text| (video.with_extension("srt"), text));
-    if let Some((path, text)) = &subtitles {
-        File::create_new(path)
-            .and_then(|mut file| file.write_all(text.as_bytes()))
-            .map_err(|e| {
-                let _ = std::fs::remove_file(path);
-                format!("자막 파일을 저장하지 못했습니다: {e}")
-            })?;
-    }
-    let subtitles = subtitles.map(|(path, _)| path);
-    crate::files::rename(part, &video).map_err(|e| {
-        if let Some(path) = &subtitles {
+    let video = record::unused(folder, name, &["srt", "chapters.txt"]);
+    let mut saved = Vec::new();
+    let mut save = |what: &str, ext: &str, text: Option<String>| {
+        let Some(text) = text else { return Ok(None) };
+        let path = video.with_extension(ext);
+        let mut file = File::create_new(&path)
+            .map_err(|e| format!("{what} 파일을 저장하지 못했습니다: {e}"))?;
+        saved.push(path.clone());
+        file.write_all(text.as_bytes())
+            .map_err(|e| format!("{what} 파일을 저장하지 못했습니다: {e}"))?;
+        Ok(Some(path))
+    };
+    let made = save("자막", "srt", beside.srt).and_then(|subtitles| {
+        let chapters = save("챕터", "chapters.txt", beside.chapters)?;
+        crate::files::rename(part, &video)
+            .map_err(|e| format!("영상 파일에 이름을 붙이지 못했습니다: {e}"))?;
+        Ok(Made {
+            video: video.clone(),
+            subtitles,
+            chapters,
+        })
+    });
+    if made.is_err() {
+        for path in saved {
             let _ = std::fs::remove_file(path);
         }
-        format!("영상 파일에 이름을 붙이지 못했습니다: {e}")
-    })?;
-    Ok(Made { video, subtitles })
+    }
+    made
 }
 
 /// Takes away what an app cut off while it made a video left in `folder`.
@@ -468,11 +487,16 @@ pub fn lesson_make_again(maker: State<Maker>, times: u32) -> Result<(), String> 
     hand(&maker, Piece::Again(times))
 }
 
-/// Ends the video, with `srt` as its subtitles beside it.
+/// Ends the video, with `srt` as its subtitles and `chapters` for YouTube beside it.
 #[tauri::command(async)]
-pub fn lesson_make_end(maker: State<Maker>, srt: Option<String>) -> Result<Made, String> {
+pub fn lesson_make_end(
+    maker: State<Maker>,
+    srt: Option<String>,
+    chapters: Option<String>,
+) -> Result<Made, String> {
     let job = maker.0.lock().unwrap().take();
-    job.ok_or("만들고 있는 영상이 없습니다")?.end(srt)
+    job.ok_or("만들고 있는 영상이 없습니다")?
+        .end(Beside { srt, chapters })
 }
 
 /// Gives up the video being made, if any, leaving nothing of it.
@@ -496,11 +520,11 @@ pub fn cancel_on_exit(app: &AppHandle) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// An empty folder of its own for a test.
-    fn empty(name: &str) -> PathBuf {
+    pub fn empty(name: &str) -> PathBuf {
         let folder = std::env::temp_dir().join(format!("hv-lesson-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
@@ -560,7 +584,7 @@ mod tests {
     }
 
     /// A .lecture of `files`, by what `add` does more.
-    fn pack(path: &Path, files: &[(&str, &str)], link: Option<&str>) {
+    pub fn pack(path: &Path, files: &[(&str, &str)], link: Option<&str>) {
         use zip::write::SimpleFileOptions;
         let mut zip = zip::ZipWriter::new(File::create(path).unwrap());
         for (name, text) in files {
@@ -595,7 +619,7 @@ mod tests {
     }
 
     /// The names in `folder`, in order.
-    fn names(folder: &Path) -> Vec<String> {
+    pub fn names(folder: &Path) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(folder)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -628,12 +652,25 @@ mod tests {
         job(&folder, 1).over();
         assert!(names(&folder).is_empty());
 
-        let made = job(&folder, 2).end(Some("1\n".into())).unwrap();
+        let made = job(&folder, 2)
+            .end(Beside {
+                srt: Some("1\n".into()),
+                chapters: Some("00:00 a\n".into()),
+            })
+            .unwrap();
         assert!(std::fs::metadata(&made.video).unwrap().len() > 1000);
-        // the subtitles alone take a name too
+        // what is beside one alone takes a name too
         std::fs::write(folder.join("강의 (2).srt"), "").unwrap();
-        job(&folder, 1).end(None).unwrap();
-        let mut all = ["강의.mp4", "강의.srt", "강의 (2).srt", "강의 (3).mp4"];
+        std::fs::write(folder.join("강의 (3).chapters.txt"), "").unwrap();
+        job(&folder, 1).end(Beside::default()).unwrap();
+        let mut all = [
+            "강의.mp4",
+            "강의.srt",
+            "강의.chapters.txt",
+            "강의 (2).srt",
+            "강의 (3).chapters.txt",
+            "강의 (4).mp4",
+        ];
         all.sort();
         assert_eq!(names(&folder), all);
         std::fs::remove_dir_all(folder).unwrap();

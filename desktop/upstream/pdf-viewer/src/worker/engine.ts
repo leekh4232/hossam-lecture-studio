@@ -514,6 +514,18 @@ export function pageText(index: number): string {
   return (plain[index] ??= text(index).asText());
 }
 
+/** PC판: the words of page `index` in the order they are read, a line's end ending one, which a lecture's editor puts its marks on. */
+export function words(index: number): { text: string; rects: Rect[] }[] {
+  return lines(text(index)).flatMap((line) => {
+    const found: Glyph[][] = [[]];
+    for (const glyph of line) {
+      if (/\s/.test(glyph.c)) found.push([]);
+      else found.at(-1)!.push(glyph);
+    }
+    return found.filter((word) => word.length).map((word) => ({ text: word.map(({ c }) => c).join(''), rects: [relative(index, bounds(word.map(({ quad }) => quad)))] }));
+  });
+}
+
 /** PC판: where the pictures of page `index` are, whose text the app's MCP reads. */
 export function pageImages(index: number): Rect[] {
   const found: Rect[] = [];
