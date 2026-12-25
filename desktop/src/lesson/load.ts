@@ -10,8 +10,9 @@ import { find, partOf, type Places, type Step, type Target } from '../ink/steps.
 import { plainPath } from '../md/paths.ts';
 import { looksSlidev } from '../slidev/kind.ts';
 import { ASKS, runsWith } from '../slidev/leave.ts';
-import { framesOf, placed, read, timesOf, totalOf, viewOf, type Fault, type Kind, type Lesson, type Scene, type Timed, type Video } from './lesson.ts';
+import { chaptersOf, framesOf, placed, read, timesOf, totalOf, viewOf, type Chapter, type Fault, type Kind, type Lesson, type Scene, type Timed, type Video } from './lesson.ts';
 import { asLame } from './mp3.ts';
+import { fits } from './quiz.ts';
 import { Staged } from './stage.ts';
 
 /** The sound of a video, and what the player hears. */
@@ -136,6 +137,7 @@ export class Opened {
   lesson: Lesson | null = null;
   times: Timed[] = [];
   total = 0;
+  chapters: Chapter[] = [];
   errors: Fault[] = [];
   warnings: Fault[] = [];
   /** Whether it waits for the user to let its code run. */
@@ -207,7 +209,11 @@ export class Opened {
     const timed = timesOf(lesson.scenes, voices);
     this.times = timed.times;
     this.total = totalOf(timed.times);
-    warnings.push(...timed.warnings);
+    const { chapters, warnings: short } = chaptersOf(timed.times, lesson.title);
+    this.chapters = chapters;
+    warnings.push(...timed.warnings, ...short);
+    const { width, height } = lesson.video;
+    for (const { id, quiz } of lesson.scenes) if (quiz && !fits(quiz, width, height)) warnings.push({ scene: id, message: '문제가 길어 화면에 다 들어가지 않습니다' });
     if (found && found.kind !== 'pages') {
       const refused = (error: unknown) => {
         this.asks = said(error) === ASKS;
@@ -255,6 +261,8 @@ export class Opened {
         wrong(said(error));
         continue;
       }
+      // nothing of the document shows
+      if (scene.quiz) continue;
       for (const { name, seen } of shown.lost?.(scene) ?? []) lost.set(name, lost.get(name) ?? (seen ? scene.id : null));
       let scrolled = true;
       await shown.found?.(scene).catch((error) => {

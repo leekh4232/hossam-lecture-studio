@@ -8,7 +8,7 @@
 // sight to one in half a second and more, and not the answers of the app.
 import { invoke } from '@tauri-apps/api/core';
 import { ask, message } from '@tauri-apps/plugin-dialog';
-import { captionsOf, faultLine, sceneAt, srtOf } from '../lesson/lesson.ts';
+import { captionsOf, chapterLines, faultLine, sceneAt, srtOf } from '../lesson/lesson.ts';
 import { Opened, RATE, runsText } from '../lesson/load.ts';
 import { Picture } from '../lesson/picture.ts';
 import { fitting } from './record.ts';
@@ -26,6 +26,8 @@ type Status = {
   scenes_left?: number;
   video?: string;
   subtitles?: string | null;
+  /** The list of chapters for YouTube. */
+  chapters?: string | null;
   error?: string;
   took_ms?: number;
 };
@@ -62,7 +64,7 @@ async function soundOf(opened: Opened, from: number, to: number): Promise<Float3
 }
 
 /** Draws every frame of `opened` and hands them over with the sound, half a second at a time. */
-async function write(opened: Opened, captions: boolean): Promise<{ video: string; subtitles: string | null }> {
+async function write(opened: Opened, captions: boolean): Promise<Pick<Status, 'video' | 'subtitles' | 'chapters'>> {
   const { video, title } = opened.lesson!;
   const { width, height, fps } = video;
   const { frames, times } = opened;
@@ -103,7 +105,7 @@ async function write(opened: Opened, captions: boolean): Promise<{ video: string
     tell({ progress: next / frames, scene: times[at].scene.id, scenes_left: times.length - 1 - at });
   }
   const srt = srtOf(captionsOf(times));
-  return invoke('lesson_make_end', { srt: srt || null });
+  return invoke('lesson_make_end', { srt: srt || null, chapters: chapterLines(opened.chapters, opened.total) || null });
 }
 
 /** Makes the video of `opened`, which it lets go of at the end. */
@@ -214,7 +216,7 @@ type Playing = NonNullable<Window['hvLesson']>;
 export type LessonAsk = { ask: 'lesson'; what: 'check' | 'play' | 'stop' | 'make' | 'status'; path?: string; scene?: string | number | null; captions?: boolean | null; making?: boolean | null };
 
 function summaryOf(opened: Opened): Record<string, unknown> {
-  const { lesson, times, total, errors, warnings, path } = opened;
+  const { lesson, times, total, chapters, errors, warnings, path } = opened;
   const whole = (ms: number) => Math.round(ms);
   return {
     ok: !errors.length,
@@ -223,7 +225,9 @@ function summaryOf(opened: Opened): Record<string, unknown> {
     total_ms: whole(total),
     errors,
     warnings,
-    scenes: times.map(({ scene, start, length, voice, voice_ms }) => ({ id: scene.id, page: scene.page || undefined, click: scene.click || undefined, start_ms: whole(start), voice_ms: whole(voice), voice_length_ms: whole(voice_ms), length_ms: whole(length) })),
+    chapters: chapters.map((chapter) => ({ ...chapter, start_ms: whole(chapter.start_ms) })),
+    voices_to_remake: times.filter(({ scene }) => scene.stale).map(({ scene }) => scene.id),
+    scenes: times.map(({ scene, start, length, voice, voice_ms }) => ({ id: scene.id, page: scene.page || undefined, click: scene.click || undefined, quiz: scene.quiz ? true : undefined, start_ms: whole(start), voice_ms: whole(voice), voice_length_ms: whole(voice_ms), length_ms: whole(length) })),
   };
 }
 
@@ -237,7 +241,7 @@ function sceneOf({ times }: Opened, asked: string | number | null | undefined): 
 
 /** Answers the app's MCP: `show` opens the lecture at a path in a tab, anew, and `all` are the players there are. */
 export async function answerLesson({ what, path, scene, captions, making }: LessonAsk, show: (path: string) => Promise<Playing>, all: () => Playing[]): Promise<unknown> {
-  if (what === 'status') return { ...status, busy };
+  if (what === 'status') return { ...status, busy, waiting_for_answer: all().flatMap((each) => each.asking() ?? []) };
   if (what === 'stop') {
     const stopped = all().flatMap((each) => each.pause() ?? []);
     if (making && busy) cancelLesson();

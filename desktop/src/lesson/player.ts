@@ -2,7 +2,7 @@
 // time, by which the page, the marks and the subtitles go. Each scene's voice
 // is given to the system for its exact time ahead, the next one as the one
 // before ends, so that a tab out of sight goes on without a gap.
-import { sceneAt } from './lesson.ts';
+import { sceneAt, type Timed } from './lesson.ts';
 import { RATE, type Opened } from './load.ts';
 
 /** What the sound takes to begin, in seconds, so that none of the first is cut. */
@@ -12,12 +12,16 @@ export class Player {
   playing = false;
   /** Called as it stops by itself, at the end. */
   onEnd = () => {};
+  /** Called as it stops at a question, to wait for the user. */
+  onAsk = () => {};
   private readonly opened: Opened;
   private readonly context = new AudioContext({ sampleRate: RATE });
   /** Where it stands while it does not play, in milliseconds. */
   private at = 0;
   /** The sound's time of the lecture's start while it plays, in seconds; null until the voice is ready. */
   private zero: number | null = null;
+  /** Where it stops by itself while it plays: at the next question, or the end. */
+  private until = Infinity;
   /** What is given to the system to play. */
   private sources: AudioScheduledSourceNode[] = [];
   /** Which play this is: what an earlier one waited for comes too late. */
@@ -30,20 +34,29 @@ export class Player {
   /** The time it shows, in milliseconds of the whole. */
   get now(): number {
     if (this.zero === null) return this.at;
-    return Math.min(this.opened.total, Math.max(this.at, (this.context.currentTime - this.zero) * 1000));
+    return Math.min(this.until, Math.max(this.at, (this.context.currentTime - this.zero) * 1000));
+  }
+
+  /** The scene whose question it stands at, for the user to answer or go on from; null while there is none. */
+  get asking(): number | null {
+    const { times, total } = this.opened;
+    const at = sceneAt(times, this.now);
+    return times[at].scene.quiz && !this.playing && this.at >= times[at].asked && this.at < times[at].told ? at : null;
   }
 
   async play(): Promise<void> {
-    if (this.playing) return;
-    if (this.at >= this.opened.total) this.at = 0;
+    if (this.playing || this.asking !== null) return;
+    const { times, total } = this.opened;
+    if (this.at >= total) this.at = 0;
     this.playing = true;
     const run = ++this.run;
-    const scene = sceneAt(this.opened.times, this.at);
+    const scene = sceneAt(times, this.at);
+    this.until = times.find((timed) => this.asks(timed))?.asked ?? total;
     await Promise.all([this.context.resume(), this.opened.voice(scene).catch(() => null)]);
     if (run !== this.run) return;
     this.zero = this.context.currentTime + BEGIN - this.at / 1000;
     void this.give(scene, run);
-    void this.give(scene + 1, run);
+    if (!this.asks(times[scene])) void this.give(scene + 1, run);
   }
 
   pause(): void {
@@ -59,6 +72,11 @@ export class Player {
     this.stop();
     this.at = Math.min(this.opened.total, Math.max(0, t));
     if (playing) void this.play();
+  }
+
+  /** Whether it is to stop at the question of `timed`, not begun past it. */
+  private asks({ scene, asked }: Timed): boolean {
+    return scene.quiz !== null && this.at < asked;
   }
 
   private stop(): void {
@@ -89,15 +107,18 @@ export class Player {
       if (gone < voice.duration) this.begin(source, () => source.start(Math.max(now, at(timed.voice)), gone));
     }
     // silence as long as the scene, whose end is heard of also while the page is out of sight
-    const end = at(timed.start + timed.length);
+    const asks = this.asks(timed);
+    const end = at(asks ? timed.asked : timed.start + timed.length);
     const mark = new ConstantSourceNode(context, { offset: 0 });
     this.begin(mark, () => mark.start(now));
     mark.stop(Math.max(now, end));
     mark.onended = () => {
-      if (i + 1 < this.opened.times.length) return void this.give(i + 2, run);
-      this.at = this.opened.total;
+      const next = this.opened.times[i + 1];
+      if (next && !asks) return void (this.asks(next) || this.give(i + 2, run));
+      this.at = this.until;
       this.stop();
-      this.onEnd();
+      if (asks) this.onAsk();
+      else this.onEnd();
     };
   }
 

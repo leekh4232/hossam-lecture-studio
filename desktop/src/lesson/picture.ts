@@ -5,14 +5,15 @@
 import { pathData } from '../export/layout.ts';
 import { PENS } from '../ink/ink.ts';
 import { linesAt } from '../ink/steps.ts';
-import { captionsOf, drawnAt, sceneAt, viewOf, type Caption, type Scene } from './lesson.ts';
+import { askedAt, captionsOf, drawnAt, sceneAt, viewOf, type Caption, type Scene } from './lesson.ts';
 import type { Opened, Sheet } from './load.ts';
-
-const FONT = 'system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+import { drawQuiz, FONT, wrap, type Asked } from './quiz.ts';
 
 export class Picture {
   /** Whether the subtitles are drawn over the page. */
   captions: boolean;
+  /** In the player, which waits for the user, the choice picked of the question shown, from 1, or null; a video counts the time left instead. */
+  picked: number | null | undefined;
   private readonly opened: Opened;
   private readonly said: Caption[];
   private sheet: Sheet | null = null;
@@ -27,16 +28,16 @@ export class Picture {
 
   /** Whether what is shown of the document at `t` is at hand. */
   has(t: number): boolean {
-    return this.view === viewOf(this.sceneOf(t));
+    const scene = this.sceneOf(t);
+    return !!scene.quiz || this.view === viewOf(scene);
   }
 
   /** Has what is shown of the document at `t` at hand, and the next of it on its way. */
   async ready(t: number): Promise<void> {
     const scene = this.sceneOf(t);
-    const view = viewOf(scene);
-    if (view === this.view) return;
+    if (this.has(t)) return;
     this.sheet = await this.opened.sheet(scene);
-    this.view = view;
+    this.view = viewOf(scene);
     const { times } = this.opened;
     const next = times[sceneAt(times, t) + 1];
     // one that fails is told of as its own time comes
@@ -47,11 +48,20 @@ export class Picture {
   keyAt(t: number): string {
     const { times } = this.opened;
     const at = sceneAt(times, t);
+    if (times[at].scene.quiz) return JSON.stringify([at, this.quizAt(t), this.captionAt(t)]);
     return JSON.stringify([viewOf(times[at].scene), times[at].marks.map((mark) => [mark.begin, mark.at, drawnAt(mark, t)]).filter(([, , drawn]) => drawn !== null), this.captionAt(t)]);
   }
 
   /** Draws `t` on `context`, of the video's size; `ready` for it came first. */
   draw(context: CanvasRenderingContext2D, t: number): void {
+    const { quiz } = this.sceneOf(t);
+    if (quiz) drawQuiz(context, quiz, this.quizAt(t));
+    else this.drawPage(context, t);
+    const caption = this.captionAt(t);
+    if (caption) this.drawCaption(context, caption);
+  }
+
+  private drawPage(context: CanvasRenderingContext2D, t: number): void {
     const { video } = this.opened.lesson!;
     const { times } = this.opened;
     const { picture, scale, unit } = this.sheet!;
@@ -77,8 +87,13 @@ export class Picture {
         context.stroke(new Path2D(pathData(points)));
       }
     }
-    const caption = this.captionAt(t);
-    if (caption) this.drawCaption(context, caption);
+  }
+
+  private quizAt(t: number): Asked {
+    const { times } = this.opened;
+    const at = askedAt(times[sceneAt(times, t)], t);
+    if (this.picked !== undefined) return { answer: at === 'answer', picked: this.picked };
+    return { answer: at === 'answer', left: typeof at === 'number' ? at : undefined };
   }
 
   private sceneOf(t: number): Scene {
@@ -100,18 +115,7 @@ export class Picture {
     context.font = `600 ${size}px ${FONT}`;
     context.textAlign = 'center';
     context.textBaseline = 'middle';
-    const lines: string[] = [];
-    for (const paragraph of text.split('\n')) {
-      let kept = '';
-      for (const word of paragraph.split(/(?<=\s)/)) {
-        if (kept && context.measureText(kept + word).width > width * 0.84) {
-          lines.push(kept.trim());
-          kept = '';
-        }
-        kept += word;
-      }
-      lines.push(kept.trim());
-    }
+    const lines = wrap(context, text, width * 0.84);
     const wide = Math.max(...lines.map((each) => context.measureText(each).width)) + size * 1.2;
     const high = lines.length * line + size * 0.5;
     const top = height * 0.95 - high;
