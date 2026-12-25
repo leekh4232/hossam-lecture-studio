@@ -41,6 +41,7 @@ import {
   type Security,
   type SelectMode,
   type Selection,
+  type TextPlace,
   type Unsaved,
   type Appended,
 } from '../shared/protocol.ts';
@@ -523,6 +524,47 @@ export function pageImages(index: number): Rect[] {
     page.destroy();
   }
   return found;
+}
+
+/**
+ * PC판: every place of `needle` on page `index`, in order, which the AI draws
+ * on. Unlike find() it goes on over the end of a line, minds the case and
+ * takes any run of spaces as one; where that finds none, the spaces do not
+ * count at all, as a line can end in the middle of a word.
+ */
+export function textPlaces(index: number, needle: string): TextPlace[] {
+  const all = lines(text(index));
+  const places = (spaces: boolean): TextPlace[] => {
+    const letters: { c: string; quad: mupdf.Quad | null; line: number }[] = [];
+    const add = (c: string, quad: mupdf.Quad | null, line: number) => {
+      if (/\s/.test(c)) {
+        if (!spaces || !letters.length || letters.at(-1)!.c === ' ') return;
+        [c, quad] = [' ', null];
+      }
+      letters.push({ c, quad, line });
+    };
+    all.forEach((line, i) => {
+      // a joined letter (ﬁ) counts as the letters it stands for
+      for (const glyph of line) for (const c of glyph.c.normalize('NFKC').split('')) add(c, glyph.quad, i);
+      add(' ', null, i);
+    });
+    const joined = letters.map(({ c }) => c).join('');
+    const wanted = needle.normalize('NFKC').replace(/\s+/g, spaces ? ' ' : '').trim();
+    const found: TextPlace[] = [];
+    if (!wanted) return found;
+    for (let at = joined.indexOf(wanted); at >= 0; at = joined.indexOf(wanted, at + wanted.length)) {
+      const end = at + wanted.length;
+      const byLine = new Map<number, mupdf.Quad[]>();
+      for (const { quad, line } of letters.slice(at, end)) if (quad) byLine.set(line, [...(byLine.get(line) ?? []), quad]);
+      found.push({
+        rects: [...byLine.values()].map((quads) => relative(index, bounds(quads))),
+        around: `${joined.slice(Math.max(0, at - BEFORE), at)}[${wanted}]${joined.slice(end, end + AFTER)}`,
+      });
+    }
+    return found;
+  };
+  const found = places(true);
+  return found.length ? found : places(false);
 }
 
 /** Whether page `index` has text to select and mark, unlike a page scanned as a picture. */

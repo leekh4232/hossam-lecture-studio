@@ -3,9 +3,12 @@
 // (src/html/entry.ts) where the page scrolled and how big it is, so the pen's
 // lines follow it, the slide a deck shows, a right click on the page and a
 // file dragged over it; hands it the app's keys; takes its wheel while the
-// pen is on, and 이전 쪽 / 다음 쪽 for a deck. By postMessage only: the page has
-// nothing of the app.
+// pen is on, and 이전 쪽 / 다음 쪽 for a deck; and finds and follows what the AI
+// draws on (places.js, put in front of this one). By postMessage only: the
+// page has nothing of the app.
 (() => {
+  const places = window.__hvPlaces;
+  delete window.__hvPlaces;
   if (parent === window) return;
   const up = (message) => parent.postMessage({ hv: true, ...message }, '*');
   const keyOf = (e) => ({ code: e.code, key: e.key, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey });
@@ -25,9 +28,10 @@
   addEventListener('load', scrolled);
   addEventListener('DOMContentLoaded', () => new ResizeObserver(scrolled).observe(document.documentElement));
 
+  const slideEl = () => (slides() && document.getElementById('slide-content')) || null;
   /** Where a deck shows its slide, in the page's pixels, and the slide's own size, as the pen's lines are kept by slide (DESIGN 「Slidev 판서 모으기」). */
   const slideBox = () => {
-    const el = slides() && document.getElementById('slide-content');
+    const el = slideEl();
     if (!el) return null;
     const r = el.getBoundingClientRect();
     return { box: [r.left + scrollX, r.top + scrollY, r.width, r.height], size: [el.offsetWidth, el.offsetHeight] };
@@ -158,6 +162,43 @@
     return { shown: lines.join('\n'), selected: String(getSelection()), all: document.body?.innerText ?? '', title: document.title, box: slideBox(), pictures };
   };
 
+  // What the AI draws on (src/ink/drawing.ts): the places of a text or the
+  // pictures, in a deck those of its slide; and those it drew on, by the ids
+  // the tab's page gave them, told again whenever one moved.
+  const drawnOn = () => slideEl() || document.body;
+  /** How much larger than its own size a deck shows its slide. */
+  const scale = () => {
+    const at = slideBox();
+    return at ? at.box[2] / at.size[0] : 1;
+  };
+  const followed = new Map();
+  let following = 0;
+  const follow = () => {
+    const moved = [];
+    for (const [id, one] of followed) {
+      const rects = one.held.rects()?.map(([x0, y0, x1, y1]) => [x0 + scrollX, y0 + scrollY, x1 + scrollX, y1 + scrollY]) ?? null;
+      const said = JSON.stringify(rects);
+      if (said !== one.said) moved.push({ id, rects });
+      one.said = said;
+    }
+    if (moved.length) up({ kind: 'places', scale: scale(), moved });
+    following = followed.size ? requestAnimationFrame(follow) : 0;
+  };
+  const hold = ({ id, sought }) => {
+    followed.set(id, { held: places.hold(drawnOn, sought, scale), said: '' });
+    if (!following) follow();
+  };
+  /** Scrolls to what the AI draws on when it does not show: from `from` to `to` pixels below its top. A deck's slide does not scroll. */
+  const reveal = ({ id, from, to }) => {
+    const held = followed.get(id)?.held;
+    const top = () => held?.rects()?.[0][1];
+    if (slides() || top() === undefined) return;
+    const away = () => top() + from < 0 || top() + to > innerHeight;
+    // what scrolls in the page first, then the page to the part drawn on
+    if (away()) held.element()?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    if (away()) scrollBy({ top: top() + (from + to - innerHeight) / 2, behavior: 'instant' });
+  };
+
   addEventListener('message', (e) => {
     // a turn asked by another page than the tab's is not taken; the check reads that it came
     if (e.source !== parent && e.data?.hv === 'go') up({ kind: 'went', how: 'refused', href: e.source === top ? 'from the window' : 'from another page' });
@@ -172,6 +213,10 @@
       }
     }
     else if (e.data?.hv === 'read') up({ kind: 'read', id: e.data.id, ...read() });
+    else if (e.data?.hv === 'seek') up({ kind: 'sought', id: e.data.id, places: places.list(drawnOn(), e.data.sought, scale(), [0, 0, innerWidth, innerHeight]) });
+    else if (e.data?.hv === 'hold') hold(e.data);
+    else if (e.data?.hv === 'drop') followed.delete(e.data.id);
+    else if (e.data?.hv === 'reveal') reveal(e.data);
   });
   up({ kind: 'hello', ipc: typeof window.__TAURI_INTERNALS__ !== 'undefined' || typeof window.__TAURI__ !== 'undefined' });
 })();

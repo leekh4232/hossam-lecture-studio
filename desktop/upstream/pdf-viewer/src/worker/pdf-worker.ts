@@ -31,6 +31,7 @@ const handlers: { [K in CallName]: Handler<K> } = {
   hasText: ({ page }) => engine.hasText(page),
   pageText: ({ page }) => engine.pageText(page),
   pageImages: ({ page }) => engine.pageImages(page),
+  textPlaces: ({ page, needle }) => engine.textPlaces(page, needle),
   assemble: ({ edit }) => engine.assemble(edit),
   insert: ({ at, data, password }) => engine.insert(at, data, password),
   extract: ({ pages }) => engine.extract(pages),

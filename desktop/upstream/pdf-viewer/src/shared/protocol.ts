@@ -19,6 +19,9 @@ export function allows(denied: readonly Permission[], feature: Permission): bool
   return feature === 'form' ? !denied.includes('annotate') || !denied.includes('form') : !denied.includes(feature);
 }
 
+/** PC판: one place of a text on a page: its boxes, one a line, and the text with a little of what is around it. */
+export type TextPlace = { rects: Rect[]; around: string };
+
 /** An open document: its pages and what its permissions allow. */
 export type Opened = { ok: true; pages: PageSize[]; access: Access };
 /**
@@ -235,6 +238,8 @@ export type Calls = {
   pageText: { args: { page: number }; result: string };
   /** PC판: where page `page`'s pictures are, whose text the app's MCP reads. */
   pageImages: { args: { page: number }; result: Rect[] };
+  /** PC판: every place of `needle` on page `page`, also where it runs over lines, which the AI draws on. */
+  textPlaces: { args: { page: number; needle: string }; result: TextPlace[] };
   /** The changes of the pages are refused when the document's permissions do not allow assembling. */
   assemble: { args: { edit: PageEdit }; result: Edited };
   insert: { args: { at: number; data: ArrayBuffer; password: string }; result: Inserted };

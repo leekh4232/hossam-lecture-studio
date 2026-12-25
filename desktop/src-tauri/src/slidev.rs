@@ -30,7 +30,6 @@ const NODE_VERSION: &str = "v26.15.1";
 const SLIDEV_PACKAGE: &str = include_str!("../slidev-runtime/package.json");
 const SLIDEV_LOCK: &str = include_str!("../slidev-runtime/package-lock.json");
 const HOOK: &str = include_str!("slidev-hook.cjs");
-const BRIDGE: &str = include_str!("html-bridge.js");
 /// The first port tried, as Open with Slidev's `openWithSlidev.port`.
 const FIRST_PORT: u16 = 3030;
 /// How long a server may take to answer: the first run of a deck has Vite pre-bundle its dependencies.
@@ -271,7 +270,7 @@ fn answers(port: u16) -> bool {
 /// The hook the server is started with: the bridge, then slidev-hook.cjs.
 fn hook_file(data: &Path) -> Result<PathBuf, String> {
     let file = data.join("slidev-hook.cjs");
-    let bridge = serde_json::to_string(BRIDGE).map_err(|e| e.to_string())?;
+    let bridge = serde_json::to_string(crate::html::BRIDGE).map_err(|e| e.to_string())?;
     let text = format!("const HV_BRIDGE = {bridge};\n{HOOK}");
     if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
         std::fs::create_dir_all(data).map_err(|e| e.to_string())?;

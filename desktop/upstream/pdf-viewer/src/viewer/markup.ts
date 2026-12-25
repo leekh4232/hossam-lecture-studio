@@ -556,10 +556,13 @@ export class Markup {
    * PC판 판서 지우기: every line on page `page` drawn with the pen and the
    * marker freely (Ink annotations one may change), not the highlights, as one
    * stroke of the eraser over the whole page, so one undo brings them back.
-   * Says so when the page has none.
+   * Says so when the page has none, unless `quiet`.
    */
-  async clearPage(page: number): Promise<void> {
-    if (!this.annots.get(page)?.some((annot) => annot.kind === 'Ink' && annot.editable)) return showToast('이 쪽에는 지울 판서가 없습니다.');
+  async clearPage(page: number, quiet = false): Promise<void> {
+    if (!this.annots.get(page)?.some((annot) => annot.kind === 'Ink' && annot.editable)) {
+      if (!quiet) showToast('이 쪽에는 지울 판서가 없습니다.');
+      return;
+    }
     await this.change({ op: 'erase', page, path: [[0, 0], [1, 1]], radius: 1e9, part: false, drawn: true });
   }
 

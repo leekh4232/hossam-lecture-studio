@@ -6,7 +6,8 @@
 //! window's page tells of its tabs (src/shell/mcp.ts), the Markdown files open
 //! in them, a picture of the window's web view and the text in the pictures
 //! of the page shown (ocr.rs); one turns the page of the tab shown, as the
-//! user does. None writes, draws or opens anything.
+//! user does. Three have the AI draw over it, on the screen only, once
+//! 환경 설정 has that on too (src/ink/drawing.ts). None writes or opens anything.
 //!
 //! Streamable HTTP without sessions or streams: each POST to `/mcp` is one
 //! JSON-RPC message and its answer. The same program run with `--mcp-stdio`
@@ -38,6 +39,8 @@ const LIMIT: usize = 20_000;
 const READ_IN_PICTURES: &str = "picture_text는 문서에 그림으로 들어간 글자(코드 화면 그림 등)를 운영체제 글자 인식으로 읽은 글입니다. 기호·들여쓰기가 틀릴 수 있으니, 정확히 봐야 하면 viewer_picture로 그림을 직접 보세요.";
 /// What the bridge says when it reaches no server.
 const OFF: &str = "Hossam Viewer for Desktop이 켜져 있지 않거나 환경 설정의 「AI 연결(MCP)」이 꺼져 있습니다. 앱을 켜고 설정에서 켠 뒤 다시 부르세요.";
+/// What the drawing tools say while 환경 설정 has them off.
+const DRAW_OFF: &str = "AI 판서가 꺼져 있어 그리지 않았습니다. Hossam Viewer for Desktop의 환경 설정 「창과 탭」에서 「AI 판서」를 켜야 합니다. 사용자에게 켜 달라고 하세요.";
 const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// The server while it runs, and the questions to the window's page waiting for their answers.
@@ -276,7 +279,7 @@ fn answer(message: &Value, call: impl Fn(&str, &Value) -> Value) -> Option<Value
                 "protocolVersion": VERSIONS.iter().find(|v| **v == asked).unwrap_or(&VERSIONS[0]),
                 "capabilities": { "tools": { "listChanged": false } },
                 "serverInfo": { "name": "hossam-viewer", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Hossam Viewer for Desktop에 열린 문서를 읽고, 보이는 탭의 쪽을 넘깁니다. 문서를 고치거나 저장하지는 않습니다. 사용자가 지금 보는 쪽이나 화면을 물으면 viewer_now를 먼저 부르세요. viewer_go는 사용자가 쪽을 넘기라고 할 때만 부르세요.",
+                "instructions": "Hossam Viewer for Desktop에 열린 문서를 읽고, 보이는 탭의 쪽을 넘깁니다. 문서를 고치거나 저장하지는 않습니다. 사용자가 지금 보는 쪽이나 화면을 물으면 viewer_now를 먼저 부르세요. viewer_go는 사용자가 쪽을 넘기라고 할 때만 부르세요. viewer_draw는 사용자가 화면에 판서하거나 표시하며 설명하라고 할 때 부르고, 판서는 화면에만 보입니다.",
             })
         }
         "ping" => json!({}),
@@ -292,18 +295,62 @@ fn answer(message: &Value, call: impl Fn(&str, &Value) -> Value) -> Option<Value
 
 fn tools() -> Value {
     let read_only = json!({ "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false });
-    let tool = |name: &str, title: &str, description: &str, properties: Value| {
-        json!({ "name": name, "title": title, "description": description, "annotations": read_only,
+    // what changes the screen: the page turned as the user's would, and the AI's drawing
+    let changes = json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false });
+    let noted = |hints: &Value, name: &str, title: &str, description: &str, properties: Value| {
+        json!({ "name": name, "title": title, "description": description, "annotations": hints,
                 "inputSchema": { "type": "object", "properties": properties, "additionalProperties": false } })
     };
-    let mut go = tool("viewer_go", "쪽 넘기기",
+    let tool = |name: &str, title: &str, description: &str, properties: Value| {
+        noted(&read_only, name, title, description, properties)
+    };
+    let changing = |name: &str, title: &str, description: &str, properties: Value| {
+        noted(&changes, name, title, description, properties)
+    };
+    // what a step of viewer_draw points at (src/ink/drawing.ts Target)
+    let target = |description: &str| {
+        json!({ "type": "object", "description": description, "additionalProperties": false, "properties": {
+            "text": { "type": "string", "description": "화면에 보이는 글 그대로. 대소문자를 구분하고, 이어진 공백과 줄바꿈은 공백 하나로 봄" },
+            "nth": { "type": "integer", "minimum": 1, "description": "그 글이 여럿일 때 쪽(쪽이 없으면 문서)에서 몇 번째인지. 여럿인데 없으면 자리 목록을 돌려줌" },
+            "picture": { "type": "integer", "minimum": 0, "description": "쪽(쪽이 없으면 문서)에서 몇 번째 그림인지. 모르면 0을 적어 목록을 받음" },
+            "area": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 4, "maxItems": 4, "description": "[왼쪽, 위, 너비, 높이]를 0~1 비율로. picture가 있으면 그 그림 안, 없으면 PDF 쪽이나 Slidev 슬라이드 안. md·ipynb·일반 html은 picture와 함께만 씀" }
+        } })
+    };
+    let go = changing("viewer_go", "쪽 넘기기",
         "보이는 탭의 쪽을 사람이 넘기듯 넘깁니다. 화면이 실제로 바뀌고, Slidev는 쪽이 바뀔 때 판서가 지워집니다. to는 next(다음), prev(이전), first(처음), last(끝)이고, page를 주면 그 쪽으로 갑니다. PDF는 쪽을, Slidev(md, 빌드한 html)는 슬라이드를 넘깁니다. 빌드한 Slidev html은 다음·이전만 되고, 쪽이 없는 md·ipynb·일반 html은 넘기지 않습니다. 넘긴 뒤의 쪽 번호와 전체 쪽 수를 돌려주며, 더 갈 쪽이 없으면 moved가 false입니다.",
         json!({
             "to": { "type": "string", "enum": ["next", "prev", "first", "last"], "description": "넘길 곳. page를 주면 쓰지 않음" },
             "page": { "type": "integer", "minimum": 1, "description": "갈 쪽(슬라이드) 번호" }
         }));
-    // the one tool that changes the screen: the page turns as the user's would
-    go["annotations"] = json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false });
+    let step = json!({
+        "type": "object",
+        "properties": {
+            "do": { "type": "string", "enum": ["highlight", "underline", "circle", "box", "arrow", "erase"], "description": "형광펜, 밑줄, 동그라미, 네모, 화살표(target을 가리킴), 지우기(ids, 없으면 그때까지 AI가 그린 것 전부)" },
+            "target": target("그릴 대상. erase가 아니면 필요"),
+            "from": target("화살표가 시작하는 대상. 없으면 대상의 아래 옆에서 시작"),
+            "start_ms": { "type": "number", "minimum": 0, "description": "재생 시작부터 이 동작까지의 밀리초. 없으면 앞 동작이 끝나고 300ms 뒤" },
+            "duration_ms": { "type": "number", "minimum": 0, "description": "그리는 데 걸리는 밀리초. 없으면 모양과 글 길이에 맞춤(0.4~2.5초)" },
+            "id": { "type": "string", "description": "나중에 이것만 지울 때 쓸 이름. 없으면 앱이 붙여 돌려줌" },
+            "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "색. 기본은 형광펜 #fff200, 나머지 #ff3b30" },
+            "page": { "type": "integer", "minimum": 1, "description": "이 동작만 다른 쪽일 때(PDF)" },
+            "ids": { "type": "array", "items": { "type": "string" }, "description": "erase가 지울 id" }
+        },
+        "required": ["do"],
+        "additionalProperties": false
+    });
+    let mut draw = changing("viewer_draw", "판서 그리기",
+        "보이는 문서 위에 형광펜, 밑줄, 동그라미, 네모, 화살표를 사람이 쓰듯 차례로 그립니다. 화면에만 보이고 파일에는 저장하지 않습니다. steps의 대상을 모두 찾은 뒤에 재생을 시작하고 바로 답합니다. 하나라도 못 찾으면 아무것도 그리지 않고 까닭을 돌려줍니다. 대상은 화면에 보이는 글 그대로(viewer_now 참고) text로 가리키고, 글이 없는 그림 위는 picture나 area로 가리킵니다. 대상이 화면 밖이면 그 자리로 스크롤합니다. PDF와 Slidev는 page가 꼭 필요하며, Slidev는 지금 보이는 슬라이드에만 그립니다. 같은 자료를 다시 보내면 전에 그린 것을 지우고 처음부터 똑같이 재생합니다. 예: {\"page\":3,\"steps\":[{\"do\":\"highlight\",\"target\":{\"text\":\"표준편차\"}},{\"do\":\"arrow\",\"target\":{\"area\":[0.5,0.4,0.2,0.1]},\"start_ms\":2000,\"duration_ms\":600}]}",
+        json!({
+            "page": { "type": "integer", "minimum": 1, "description": "모든 동작의 쪽(슬라이드) 번호. 쪽이 없는 md·ipynb·html은 적지 않음" },
+            "steps": { "type": "array", "minItems": 1, "maxItems": 200, "description": "그릴 동작을 순서대로", "items": step }
+        }));
+    draw["inputSchema"]["required"] = json!(["steps"]);
+    let erase = changing("viewer_erase", "판서 지우기",
+        "보이는 문서에서 AI가 viewer_draw로 그린 판서를 바로 지웁니다. ids를 주면 그것만, 없으면 AI가 그린 것을 모두 지우고 재생도 멈춥니다. 사람이 그린 판서는 지우지 못합니다.",
+        json!({ "ids": { "type": "array", "items": { "type": "string" }, "description": "지울 판서의 id. 없으면 전부" } }));
+    let stop = changing("viewer_draw_stop", "판서 재생 멈추기",
+        "재생 중인 판서를 그 자리에서 멈춥니다. 그때까지 그린 것은 남고 아직 그리지 않은 동작은 취소됩니다. 이어서 재생하지는 못하며, 다시 보려면 같은 자료로 viewer_draw를 부릅니다.",
+        json!({}));
     json!([
         tool("viewer_now", "지금 화면",
             "사용자가 지금 보는 쪽이나 이 화면에 대해 물으면 이 도구를 먼저 부릅니다. 보이는 탭의 파일 정보(이름, 경로, 형식), 지금 쪽(슬라이드) 번호와 전체 쪽 수, 화면에 보이는 부분의 글, 선택한 글을 한 번에 돌려줍니다. 화면에 보이는 그림 속 글자(코드 화면 그림 등)는 운영체제 글자 인식으로 읽어 picture_text로 함께 줍니다. picture가 true면 판서까지 보이는 화면 그림(PNG)도 줍니다.",
@@ -322,6 +369,9 @@ fn tools() -> Value {
             json!({})),
         tool("viewer_tabs", "열린 탭", "열린 탭마다 번호, 파일 이름, 경로, 형식, 보이는지, 지금 쪽과 전체 쪽 수를 돌려줍니다.", json!({})),
         go,
+        draw,
+        erase,
+        stop,
     ])
 }
 
@@ -363,6 +413,17 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Value {
                 app,
                 json!({ "ask": "go", "to": args.get("to"), "page": args.get("page") }),
             )?)),
+            "viewer_draw" | "viewer_erase" | "viewer_draw_stop"
+                if app.state::<Store>().app("mcpDraw") != Some(true.into()) =>
+            {
+                Err(DRAW_OFF.into())
+            }
+            "viewer_draw" => Ok(done(ask(app, json!({ "ask": "draw", "script": args }))?)),
+            "viewer_erase" => Ok(done(ask(
+                app,
+                json!({ "ask": "erase", "ids": args.get("ids") }),
+            )?)),
+            "viewer_draw_stop" => Ok(done(ask(app, json!({ "ask": "stop" }))?)),
             _ => Err(format!("모르는 도구: {name}")),
         }
     };
@@ -559,18 +620,24 @@ mod tests {
     }
 
     #[test]
-    fn only_turning_the_page_changes_the_screen() {
+    fn only_turning_the_page_and_drawing_change_the_screen() {
         let listed = answer(
             &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
             |_, _| json!({}),
         )
         .unwrap();
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 6);
+        assert_eq!(tools.len(), 9);
+        let changing = [
+            "viewer_go",
+            "viewer_draw",
+            "viewer_erase",
+            "viewer_draw_stop",
+        ];
         assert!(tools
             .iter()
             .all(|tool| (tool["annotations"]["readOnlyHint"] == true)
-                != (tool["name"] == "viewer_go")));
+                != changing.contains(&tool["name"].as_str().unwrap())));
     }
 
     #[test]

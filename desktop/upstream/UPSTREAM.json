@@ -151,6 +151,10 @@
       {
         "file": "src/worker/engine.ts, src/shared/ink.ts, src/shared/protocol.ts, src/viewer/markup.ts",
         "why": "PC판 지우개(주인 지시 2026-12-25): 글자 강조(Highlight)도 지움. 획 전체는 통째로, 지나간 부분은 닿은 글자만 뺌(글자가 없으면 2pt 조각). 판서 지우기(clearPage)는 erase의 drawn으로 글자 강조를 남김"
+      },
+      {
+        "file": "src/viewer/main.ts, src/viewer/markup.ts, src/worker/engine.ts, src/worker/pdf-worker.ts, src/shared/protocol.ts",
+        "why": "PC판 AI 판서(주인 지시 2026-12-25): AI가 그릴 자리를 찾게 쪽 화면과 작업자를 window.hvPages로 앱 코드(src/pdf/board.ts)에 줌. 쪽에서 글이 있는 자리를 모두 줄마다의 상자로 돌려주는 요청 textPlaces. 판서 지우기(C)는 AI 판서도 함께 지우고, 지운 것이 AI 판서뿐이면 「지울 판서가 없습니다」를 띄우지 않음(clearPage의 quiet)"
       }
     ],
     "swapped": "src/shared/db.ts: 빌드가 src/platform/db.ts로 바꿔 끼움(scripts/build.mjs, 앱 데이터 폴더 저장소)",

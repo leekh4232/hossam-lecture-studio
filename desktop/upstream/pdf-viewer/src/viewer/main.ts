@@ -928,9 +928,10 @@ document.addEventListener('keydown', (event) => {
   event.preventDefault();
 });
 
-/** PC판 판서 지우기: the lines of the page shown, when the document allows changing them. */
+/** PC판 판서 지우기: what the AI drew, then the lines of the page shown, when the document allows changing them. */
 function clearPage(): void {
-  if (docOpen && view.hasPages && allowsMode('markup')) void markup.clearPage(view.page);
+  const drawn = window.hvDraw?.clear() ?? false;
+  if (docOpen && view.hasPages && (drawn ? permissions.allows('annotate') : allowsMode('markup'))) void markup.clearPage(view.page, drawn);
 }
 
 /** Picks a tool of the 메모·펜 mode, turning the mode on, when the document allows it; when it does not, says why. */
@@ -1180,6 +1181,9 @@ window.hvRead = {
     return found.flat();
   },
 };
+
+// PC판: what the AI draws takes its places from the pages shown (src/pdf/board.ts)
+window.hvPages = { view, worker };
 
 // ---------- start ----------
 

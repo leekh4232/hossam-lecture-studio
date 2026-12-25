@@ -3,14 +3,16 @@
 // its text on screen, selected, or whole, and where its pictures are on
 // screen, as its viewer tells (window.hvRead). A Markdown's whole text is its
 // file, which the app reads itself. One question turns the page of the tab
-// shown, as its menu items do; nothing here changes a document.
+// shown, as its menu items do, and others have the AI draw over it
+// (src/ink/drawing.ts); nothing here changes a document.
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-import type { Picture, Read } from './api.ts';
+import type { Script } from '../ink/drawing.ts';
+import type { Draw, Picture, Read } from './api.ts';
 
 /** A tab as this needs it: its viewer, its frame, and the file it shows. */
 export type McpTab = { view: string; frame: HTMLIFrameElement; name: string | null; path: string | null };
-type Ask = { id: number; ask: 'now' | 'read' | 'selection' | 'tabs' | 'go'; tab?: number | null; pages?: string | null; to?: string | null; page?: number | null; pictures?: boolean };
+type Ask = { id: number; ask: 'now' | 'read' | 'selection' | 'tabs' | 'go' | 'draw' | 'erase' | 'stop'; tab?: number | null; pages?: string | null; to?: string | null; page?: number | null; pictures?: boolean; script?: Script; ids?: string[] | null };
 
 /** The pictures read at most, and the smallest that can hold a line of text, in pixels. */
 const MOST_PICTURES = 8;
@@ -20,6 +22,7 @@ const LOWEST = 20;
 const TURN_WAIT = 2000;
 
 const readOf = (tab: McpTab): Read | undefined => (tab.frame.contentWindow as Window | null)?.hvRead;
+const drawOf = (tab: McpTab): Draw | undefined => (tab.frame.contentWindow as Window | null)?.hvDraw;
 
 /** What a tab's document is, in words. */
 function kindOf(tab: McpTab): string {
@@ -43,10 +46,20 @@ function pagesOf(text: string | null | undefined): [number, number] | [] {
 
 async function answerTo(ask: Ask, tabs: McpTab[], shown: McpTab | null): Promise<unknown> {
   if (ask.ask === 'tabs') return { tabs: tabs.map((tab, i) => infoOf(tab, i, tab === shown)) };
+  if (ask.ask === 'stop') {
+    // in every tab: a script goes on in one the user left
+    const stopped = tabs.flatMap((tab) => drawOf(tab)?.stop() ?? []);
+    return { drawn: stopped.flatMap(({ drawn }) => drawn), cancelled: stopped.flatMap(({ cancelled }) => cancelled) };
+  }
   const tab = ask.tab ? tabs[ask.tab - 1] : shown;
   if (!tab?.path) throw new Error(ask.tab ? `${ask.tab}번 탭이 없습니다` : '보이는 문서가 없습니다');
   const read = readOf(tab);
   if (!read) throw new Error('문서가 아직 열리는 중입니다');
+  if (ask.ask === 'draw' || ask.ask === 'erase') {
+    const draw = drawOf(tab);
+    if (!draw) throw new Error('판서할 화면이 아직 준비되지 않았습니다');
+    return ask.ask === 'draw' ? draw.play(ask.script!) : draw.erase(ask.ids ?? undefined);
+  }
   if (ask.ask === 'selection') return { selected: await read.selected() };
   const index = tabs.indexOf(tab);
   if (ask.ask === 'go') return turn(tab, read, ask, index);

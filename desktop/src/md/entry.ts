@@ -7,6 +7,8 @@
 import './chrome.ts';
 import { started } from './start.ts';
 import '../../upstream/md-viewer/extension/viewer.js';
+import '../../src-tauri/src/places.js';
+import { Drawing, type Place } from '../ink/drawing.ts';
 import { Ink } from '../ink/ink.ts';
 import { serveMenu } from '../ink/page.ts';
 import { Bar, menuHead, menuItem, menuRule } from '../ink/toolbar.ts';
@@ -15,6 +17,7 @@ import { takeDrops } from '../platform/drop.ts';
 import { shell } from '../platform/shell.ts';
 import { looksSlidev } from '../slidev/kind.ts';
 import { mdSpace, type Block } from './blocks.ts';
+import type { Rect } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
 import { exportButton, exportPdf } from '../platform/export.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -45,6 +48,39 @@ const zoom = new Zoom((level, was) => {
 }, viewer);
 
 const ink = new Ink(viewer, space);
+
+// What the AI draws, on the text itself: it follows the text as it flows
+// again. A page wide area is refused, as the text under it would move.
+const { list, hold } = window.__hvPlaces!;
+const drawn = new Drawing({
+  anyPage: false,
+  texts: async (text) => placesOf({ text }),
+  pictures: async () => placesOf({}),
+});
+ink.drawing = window.hvDraw = drawn;
+function placesOf(sought: { text?: string }): Place[] {
+  const { left, top, right, bottom } = viewer.getBoundingClientRect();
+  return list(doc, sought, zoom.level, [left, top, right, bottom]).map((place, i) => ({
+    ...place,
+    hold: () => {
+      const held = hold(() => doc, { ...sought, nth: i + 1 }, () => zoom.level);
+      return {
+        layer: () => ink.under,
+        // on the layer, which scrolls with the document
+        rects() {
+          const host = viewer.getBoundingClientRect();
+          const [x, y] = [viewer.scrollLeft - host.left, viewer.scrollTop - host.top];
+          return held.rects()?.map(([x0, y0, x1, y1]): Rect => [x0 + x, y0 + y, x1 + x, y1 + y]) ?? null;
+        },
+        unit: () => zoom.level,
+        reveal([, y0, , y1]) {
+          const { scrollTop, clientHeight } = viewer;
+          if (y0 < scrollTop || y1 > scrollTop + clientHeight) viewer.scrollTop = (y0 + y1 - clientHeight) / 2;
+        },
+      };
+    },
+  }));
+}
 
 // ---------- the toolbar ----------
 
@@ -130,6 +166,8 @@ function redraw(): void {
 new ResizeObserver(redraw).observe(doc);
 new MutationObserver(redraw).observe(doc, { childList: true });
 addEventListener('resize', redraw);
+// a code block or a table scrolled in itself takes what the AI drew on it along
+viewer.addEventListener('scroll', (event) => event.target !== viewer && redraw(), { capture: true, passive: true });
 
 function toast(text: string): void {
   const el = $('v-toast');
