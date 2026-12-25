@@ -1,11 +1,13 @@
 // Preloaded into the Slidev server the app starts (`node --require`, slidev.rs),
-// which writes `const HV_BRIDGE = "…";` in front of this file. Four changes to
+// which writes `const HV_BRIDGE = "…";` in front of this file. Five changes to
 // how Slidev runs, none to the deck:
 // - every HTML page the server sends gets the app's bridge first in its head
 //   (html-bridge.js), so the tab's page hears the slide shown, the keys and
 //   the right click by postMessage, as it does for an HTML file (html.rs);
 // - the pages of a lecture's deck are kept from the web by the policy in HV_CSP
 //   (docs/LESSON.md 「인터넷과 코드」);
+// - every answer says whose server it is (HV_SLIDEV_ID), as another program may
+//   have taken the port before it;
 // - one Vite cache per server, named after its port (HV_SLIDEV_PORT), so two
 //   decks open at once do not overwrite each other's pre-bundled files;
 // - folders with square brackets ("[01] course") still find the deck's
@@ -29,6 +31,7 @@ function withBridge(page) {
 // the headers can still change
 const end = http.ServerResponse.prototype.end;
 http.ServerResponse.prototype.end = function (chunk, ...rest) {
+  if (!this.headersSent && process.env.HV_SLIDEV_ID) this.setHeader('HV-Server', process.env.HV_SLIDEV_ID);
   const kind = String(this.getHeader('content-type') ?? '');
   if (chunk && !this.headersSent && kind.includes('text/html') && (typeof chunk === 'string' || Buffer.isBuffer(chunk))) {
     chunk = withBridge(String(chunk));

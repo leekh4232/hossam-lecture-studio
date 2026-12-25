@@ -308,6 +308,7 @@ object-src 'none';
 ### 띄우기
 
 - `node <@slidev/cli>/bin/slidev.mjs <md 상대 경로> --port <빈 포트>`를 프로젝트 루트에서 띄움. `--open`은 넘기지 않음
+- 포트는 고르고 서버를 띄워 목록에 넣을 때까지 잠그고 고름. 띄운 덱의 포트는 건너뜀. 그 사이 다른 프로그램이 가져가 Slidev가 `already in use`로 끝나면 다음 포트로 다시 띄움. 답한 서버가 이 덱의 것인지는 훅이 붙인 `HV-Server` 머리말로 확인해, 다른 프로그램의 페이지를 열지 않음
 - 빈 포트는 3030부터 1씩 올려 찾음(Open with Slidev `openWithSlidev.port` 기본값 3030과 같음, 확인 `open-with-slidev/README.md`)
 - 주소가 응답할 때까지 기다린 뒤 Slidev 창에 그 주소를 엶. 기다리는 동안 「준비 중」을 보여 줌
 - 대괄호가 든 경로(`[01] 아이티윌` 같은 폴더)는 Open with Slidev가 `glob-fix.js`를 미리 불러 피함(확인, `launch.js`). PC판도 같은 처리가 필요함
@@ -896,6 +897,7 @@ object-src 'none';
     - 화면 옮기기는 자기 출처만 받고, 새 창과 내려받기는 거부함. 저장 자료는 매번 새것(`incognito`)
   - Slidev md의 코드 실행 허락: `stage.rs`의 `may_run`이 Node를 켜기 직전에 판정하고, 허락이 없으면 `asks:run`을 돌려줌. 허락은 재생 탭의 단추와 「영상 만들기」의 확인 창만 넘기고 MCP 도구는 넘기지 않음. 일반 탭의 허락(`slidevFolders`)은 보지 않음
   - md·ipynb의 읽지 못한 그림: `src/md/lesson.ts`가 읽기에 실패한 주소를 `hvLost`에 모으고, `stage.js`가 그 그림은 기다리지 않고 장면마다 보이는지와 함께 돌려줌. `load.ts`가 처음 보이는 장면의 오류로 적음
+  - 스크롤 막대는 `bare.js`가 모든 틀에서 없앰. 페이지의 스크립트가 폭을 재기 전에 넣음
   - 숨은 창은 `requestAnimationFrame`이 멈추고 타이머가 느림. `stage.js`가 가로채, Rust가 16ms마다 부를 때 실행함
   - 다 그려졌는지는 글꼴, 그림, Mermaid, 보이는 슬라이드 하나, 300ms 동안 변화 없음으로 봄. 끊이지 않고 바뀌는 문서는 5초 뒤에 찍음
   - Slidev의 쪽과 클릭은 `#app`의 `$$slidev-context`의 `nav`로 옮김. 개발 서버와 빌드한 덱에 모두 있음
