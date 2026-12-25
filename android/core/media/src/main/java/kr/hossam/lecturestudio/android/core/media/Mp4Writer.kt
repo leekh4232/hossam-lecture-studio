@@ -1,4 +1,4 @@
-package kr.hossam.lecturestudio.android.feature.record
+package kr.hossam.lecturestudio.android.core.media
 
 import android.media.MediaCodec
 import android.media.MediaCodec.BufferInfo
@@ -8,7 +8,7 @@ import java.io.FileDescriptor
 import java.nio.ByteBuffer
 
 /** MP4 하나. 트랙이 [trackCount]개 모일 때까지 온 것은 두었다가 한꺼번에 씀 */
-internal class Mp4Writer(
+class Mp4Writer(
     file: FileDescriptor,
     private val trackCount: Int,
 ) {
@@ -85,8 +85,8 @@ internal class Mp4Writer(
     }
 }
 
-/** 코덱 하나에서 나온 것을 [writer]로 옮김. [timeOf]는 코덱의 시각을 영상의 시각으로 바꿈 */
-internal class Encoder(
+/** 코덱 하나에서 나온 것을 [writer]로 옮김. [timeOf]는 코덱의 시각을 영상의 시각으로 바꾸고, 0보다 작으면 그것을 버림 */
+class Encoder(
     val codec: MediaCodec,
     private val writer: Mp4Writer,
     private val timeOf: (Long) -> Long = { it },
@@ -110,7 +110,10 @@ internal class Encoder(
                 // 코덱 설정은 트랙의 형식에 이미 들어 있음
                 val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
                 val data = codec.getOutputBuffer(at)
-                if (data != null && info.size > 0 && !config) writer.write(track, data, info, timeOf(info.presentationTimeUs))
+                if (data != null && info.size > 0 && !config) {
+                    val time = timeOf(info.presentationTimeUs)
+                    if (time >= 0) writer.write(track, data, info, time)
+                }
                 ended = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                 codec.releaseOutputBuffer(at, false)
             }

@@ -24,6 +24,7 @@
     <string name="s1_lost_not_kept">다시 열려면 파일 열기로 고르세요</string>
     <string name="s1_remove">목록에서 빼기</string>
     <string name="s1_removed">%1$d개를 목록에서 뺐습니다</string>
+    <string name="s1_card_lesson">강의 파일 · 장면 %1$d · %2$s</string>
     <string name="s1_card_menu">%1$s 메뉴</string>
     <string name="s1_open">열기</string>
     <string name="s1_pick">선택</string>
@@ -54,7 +55,7 @@
     <string name="s24_open">열기</string>
     <string name="s25_title">파일을 열 수 없습니다</string>
     <string name="s25_lost">파일이 다른 곳으로 옮겨졌거나 지워졌습니다.\n파일 관리자에서 다시 골라 주세요.</string>
-    <string name="s25_not_pdf">PDF, 마크다운(.md), 노트북(.ipynb), HTML 파일이 아닙니다.\n파일 관리자에서 다시 골라 주세요.</string>
+    <string name="s25_not_pdf">PDF, 마크다운(.md), 노트북(.ipynb), HTML, 강의 파일(.lecture)이 아닙니다.\n파일 관리자에서 다시 골라 주세요.</string>
     <string name="s25_broken">파일이 깨져 있어 고쳐서도 열지 못했습니다.\n파일 관리자에서 다시 골라 주세요.</string>
     <string name="s25_old_notebook">옛 형식(nbformat 3 이하)의 노트북이라 열 수 없습니다.\nJupyter에서 열어 다시 저장한 뒤 골라 주세요.</string>
     <string name="s25_not_notebook">노트북의 JSON이 깨졌거나 노트북(.ipynb) 파일이 아닙니다.\n파일 관리자에서 다시 골라 주세요.</string>
@@ -627,4 +628,37 @@
     <string name="note_result_dated">만들 쪽: %1$s %2$s %3$s, %4$s</string>
     <string name="note_name">파일 이름</string>
     <string name="note_failed">노트를 만들지 못했습니다</string>
+    <!-- 강의 파일의 재생과 영상 만들기 -->
+    <string name="lesson_play">재생</string>
+    <string name="lesson_pause">일시 정지</string>
+    <string name="lesson_previous">앞 장면</string>
+    <string name="lesson_next">다음 장면</string>
+    <string name="lesson_scenes">장면 고르기</string>
+    <string name="lesson_place">강의의 자리</string>
+    <string name="lesson_show_failed">강의를 보여 주지 못했습니다</string>
+    <string name="lesson_captions">자막</string>
+    <string name="lesson_warnings">경고 %1$d건</string>
+    <string name="lesson_warnings_title">강의 파일의 경고</string>
+    <string name="lesson_checking">강의 파일을 검사하고 있습니다</string>
+    <string name="lesson_faults">강의 파일에 문제가 있습니다</string>
+    <string name="lesson_faults_note">%1$d건을 모두 고친 뒤 다시 검사하세요. 고치기 전에는 재생하거나 영상을 만들 수 없습니다.</string>
+    <string name="lesson_check_again">다시 검사</string>
+    <string name="lesson_folder">강의 폴더를 골라 주세요</string>
+    <string name="lesson_folder_note">lesson.json만으로는 문서와 음성을 읽을 수 없습니다. lesson.json이 든 폴더를 고르면 엽니다.</string>
+    <string name="lesson_folder_pick">폴더 고르기</string>
+    <string name="lesson_note">강의 파일 · 장면 %1$d개 · 판서는 저장되지 않음</string>
+    <string name="lesson_make">영상 만들기</string>
+    <string name="make_title">강의 영상 만들기</string>
+    <string name="make_what">화면을 녹화하지 않고 강의를 한 장씩 그려 MP4로 만듭니다. 다른 앱을 쓰거나 화면을 꺼도 이어서 만듭니다.</string>
+    <string name="make_captions">자막을 영상 안에 넣기</string>
+    <string name="make_captions_note">끄면 같은 이름의 SRT 파일로만 저장합니다</string>
+    <string name="make_begin">만들기</string>
+    <string name="make_busy">다른 영상을 만들고 있습니다. 끝난 뒤에 다시 하세요.</string>
+    <string name="make_running">영상 만드는 중</string>
+    <string name="make_checking">강의 파일을 검사하고 있습니다</string>
+    <string name="make_progress">%1$s · %2$d%% · 남은 장면 %3$d개</string>
+    <string name="make_done">영상을 저장했습니다</string>
+    <string name="make_failed">영상을 만들지 못했습니다</string>
+    <string name="make_cancelled">영상 만들기를 취소했습니다</string>
+    <string name="make_timeout">안드로이드가 하루에 허락하는 시간을 넘어 멈췄습니다</string>
 </resources>

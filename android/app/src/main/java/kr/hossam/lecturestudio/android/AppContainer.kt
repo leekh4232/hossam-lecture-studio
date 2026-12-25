@@ -15,9 +15,12 @@ import kr.hossam.lecturestudio.android.core.data.files.DocumentFiles
 import kr.hossam.lecturestudio.android.core.data.files.SharedStorage
 import kr.hossam.lecturestudio.android.core.data.recent.Thumbnails
 import kr.hossam.lecturestudio.android.core.data.settings.AppSettings
+import kr.hossam.lecturestudio.android.core.media.MovieFile
 import kr.hossam.lecturestudio.android.core.model.NotePage
 import kr.hossam.lecturestudio.android.core.ui.KOREAN_FONT
 import kr.hossam.lecturestudio.android.engine.api.DocumentEngine
+import kr.hossam.lecturestudio.android.engine.lesson.LessonOpener
+import kr.hossam.lecturestudio.android.engine.lesson.VideoMaker
 import kr.hossam.lecturestudio.android.engine.pdf.PdfEngine
 import kr.hossam.lecturestudio.android.feature.document.output.Captures
 import kr.hossam.lecturestudio.android.feature.document.output.WorkFiles
@@ -46,7 +49,9 @@ class AppContainer(
     val saver = DocumentSaver(files, stores.pendingSaves, engine)
     val workFiles = WorkFiles(File(context.cacheDir, "work"))
     val recorder = ScreenRecorder(context)
-    val updater = Updater(context, settings) { recorder.state.value.busy }
+    val lessons = LessonOpener(files, engine, File(context.cacheDir, "lesson"))
+    val videoMaker = VideoMaker(context, lessons, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    val updater = Updater(context, settings) { recorder.state.value.busy || videoMaker.busy }
 
     /** 화면을 처음 열 때 만듦. 그 전에는 쓴 글과 로그인 정보를 읽지 않음 */
     val feedback by lazy { Feedback.create(context) }
@@ -78,8 +83,12 @@ class AppContainer(
     init {
         // 문서 화면이 새 파일을 만들거나 새 판을 받기 전에 끝나야 하므로 여기서 바로 지움
         workFiles.clean()
+        lessons.clean()
         updater.clean()
-        closeScope.launch { captures.clean() }
+        closeScope.launch {
+            captures.clean()
+            MovieFile.tidy(context.contentResolver)
+        }
     }
 }
 

@@ -55,6 +55,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:ui"))
     implementation(project(":core:data"))
+    implementation(project(":core:media"))
     implementation(project(":engine:api"))
     implementation(project(":engine:pdf"))
     implementation(project(":feature:home"))

@@ -11,6 +11,8 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.channels.Channel
 import kr.hossam.lecturestudio.android.core.ui.HossamTheme
+import kr.hossam.lecturestudio.android.core.ui.LocalRecordStage
+import kr.hossam.lecturestudio.android.feature.document.lesson.MakePanel
 import kr.hossam.lecturestudio.android.feature.record.RecordHost
 import kr.hossam.lecturestudio.android.feature.update.UpdateDialogs
 
@@ -32,6 +34,8 @@ class MainActivity : ComponentActivity() {
             HossamTheme(look ?: return@setContent) {
                 RecordHost(container.recorder, container.settings) { record, item ->
                     AppNavigation(container, incoming, record, item)
+                    // 녹화하는 문서를 덮지 않음
+                    if (LocalRecordStage.current.ratio == null) MakePanel(container.videoMaker)
                 }
                 UpdateDialogs(container.updater)
             }

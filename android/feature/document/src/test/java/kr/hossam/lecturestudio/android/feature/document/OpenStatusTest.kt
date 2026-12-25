@@ -32,6 +32,8 @@ class OpenStatusTest {
         override val annotator: Annotator get() = error("not used")
         override val textSelector: TextSelector get() = error("not used")
 
+        override fun finder(page: Int) = error("not used")
+
         override suspend fun outline() = emptyList<OutlineItem>()
 
         override suspend fun links(page: Int) = emptyList<PageLink>()

@@ -19,6 +19,8 @@ import kr.hossam.lecturestudio.android.feature.document.DocumentHost
 import kr.hossam.lecturestudio.android.feature.document.DocumentScreen
 import kr.hossam.lecturestudio.android.feature.document.DocumentViewModel
 import kr.hossam.lecturestudio.android.feature.document.TabDocument
+import kr.hossam.lecturestudio.android.feature.document.lesson.LessonScreen
+import kr.hossam.lecturestudio.android.feature.document.lesson.LessonViewModel
 import kr.hossam.lecturestudio.android.feature.document.web.WebDocumentScreen
 import kr.hossam.lecturestudio.android.feature.document.web.WebDocumentViewModel
 
@@ -81,6 +83,23 @@ internal fun TabContent(
                 }
             tab.Follow(document, tabs)
             WebDocumentScreen(document, host)
+        }
+        DocumentKind.LESSON -> {
+            val document =
+                viewModel(tab) {
+                    LessonViewModel(
+                        context,
+                        uri,
+                        container.files,
+                        container.recent,
+                        container.lessons,
+                        container.videoMaker,
+                        container.settings,
+                        container.closeScope,
+                    )
+                }
+            tab.Follow(document, tabs)
+            LessonScreen(document, host)
         }
     }
 }

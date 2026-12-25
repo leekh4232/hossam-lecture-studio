@@ -1,5 +1,7 @@
 package kr.hossam.lecturestudio.android.feature.record
 
+import kr.hossam.lecturestudio.android.core.media.NAME_BYTES
+import kr.hossam.lecturestudio.android.core.media.safeName
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -29,23 +31,8 @@ internal fun videoName(
     title: String,
 ): String {
     val front = time.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH;mm;ss")) + "ㅣ"
-    val name = StringBuilder()
-    var bytes = front.toByteArray().size
-    // 두 칸을 쓰는 글자의 가운데를 자르지 않게 코드 포인트로 셈
-    for (code in title.codePoints().toArray()) {
-        val letter = if (code < 0x20 || code == 0x7F || BANNED.any { it.code == code }) "_" else String(Character.toChars(code))
-        bytes += letter.toByteArray().size
-        if (bytes > NAME_BYTES) break
-        name.append(letter)
-    }
-    return front + name
+    return front + safeName(title, NAME_BYTES - front.toByteArray().size)
 }
-
-/** 저장소가 파일 이름에 받지 않는 글자 */
-private const val BANNED = "\"*/:<>?\\|"
-
-/** 파일 이름은 255바이트까지임. 확장자와 번호, 다 쓸 때까지 시스템이 앞에 붙이는 「.pending-…-」의 자리를 뺌 */
-private const val NAME_BYTES = 220
 
 /** 「03:07」, 한 시간이 넘으면 「1:03:07」 */
 internal fun timeText(seconds: Long): String {
