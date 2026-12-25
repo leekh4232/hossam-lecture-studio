@@ -24,7 +24,7 @@ use serde_json::Value;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use super::{file_beside, is_packed, unpack, within, LESSON};
+use super::{file_beside, is_packed, unpack, LESSON};
 use crate::files::Picked;
 use crate::store::Store;
 use crate::{docs, html, mcp, slidev};
@@ -372,7 +372,7 @@ fn give(mut stream: &TcpStream, port: u16, folder: &Path, file: &Path) {
     // no other name for this computer, by which a web page could read it
     let ours = request.headers.get("host") == Some(&format!("localhost:{port}"));
     let found = (ours && request.method == "GET")
-        .then(|| asked(folder, file, &request.path))
+        .then(|| html::asked(folder, file, &request.path))
         .flatten()
         .and_then(|file| Some((std::fs::read(&file).ok()?, html::kind_of(&file))));
     let (status, kind, bytes) = match found {
@@ -389,31 +389,6 @@ fn give(mut stream: &TcpStream, port: u16, folder: &Path, file: &Path) {
         .and_then(|()| stream.write_all(&bytes));
 }
 
-/// The file at `url` of the lecture in `folder` whose document `file` is at the
-/// top: beside the document, else in the lecture. A deck built for a folder of
-/// a web server asks for its files with that folder's name in front, which is
-/// let go; and a page of the deck itself is the document again.
-fn asked(folder: &Path, file: &Path, url: &str) -> Option<PathBuf> {
-    let path = url.split(['?', '#']).next()?;
-    let path = percent_encoding::percent_decode_str(path)
-        .decode_utf8()
-        .ok()?;
-    let mut rest = path.trim_start_matches('/');
-    let page = !rest.rsplit('/').next()?.contains('.');
-    while !rest.is_empty() {
-        let name = within(rest.trim_end_matches('/')).ok()?;
-        for from in [file.parent()?, folder] {
-            let found = from.join(&name).canonicalize().ok();
-            if let Some(found) = found.filter(|found| found.starts_with(folder) && found.is_file())
-            {
-                return Some(found);
-            }
-        }
-        rest = rest.split_once('/').map_or("", |(_, rest)| rest);
-    }
-    page.then(|| file.to_path_buf())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -426,42 +401,6 @@ mod tests {
         assert!(1278.26 * wide >= 1920.0 && 720.0 * wide < 1083.0);
         assert_eq!(fit([960.0, 720.0], video), 1.5);
         assert_eq!(fit([1280.0, 720.0], (1080, 1920)), 0.84375);
-    }
-
-    #[test]
-    fn gives_the_files_of_the_lecture_alone() {
-        let top = std::env::temp_dir().join(format!("hv-stage-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&top);
-        let folder = top.join("lecture");
-        std::fs::create_dir_all(folder.join("deck/assets")).unwrap();
-        let top = top.canonicalize().unwrap();
-        let folder = top.join("lecture");
-        for name in [
-            "../secret.txt",
-            "deck/index.html",
-            "deck/assets/a b.js",
-            "pic.png",
-        ] {
-            std::fs::write(folder.join(name), "x").unwrap();
-        }
-        let file = folder.join("deck/index.html");
-        let at = |url: &str| asked(&folder, &file, url);
-        for url in ["/", "/3?clicks=2", "/repo/3", "/index.html"] {
-            assert_eq!(at(url).as_ref(), Some(&file), "{url}");
-        }
-        for url in ["/assets/a%20b.js?v=1", "/repo/assets/a%20b.js"] {
-            assert_eq!(at(url), Some(folder.join("deck/assets/a b.js")), "{url}");
-        }
-        assert_eq!(at("/pic.png"), Some(folder.join("pic.png")));
-        for url in [
-            "/none.js",
-            "/../secret.txt",
-            "/%2e%2e/secret.txt",
-            "/a/../../secret.txt",
-        ] {
-            assert_eq!(at(url), None, "{url}");
-        }
-        std::fs::remove_dir_all(top).unwrap();
     }
 
     #[test]
