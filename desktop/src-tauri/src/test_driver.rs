@@ -8,6 +8,13 @@ use std::path::PathBuf;
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
+/// Whether this run stays out of sight (HV_TEST_HIDDEN): no window on the
+/// screen, no Dock icon and never in front, so that whoever uses the computer
+/// is not disturbed. The web view works on, but draws no frames by itself.
+pub fn hidden() -> bool {
+    std::env::var_os("HV_TEST_HIDDEN").is_some()
+}
+
 #[tauri::command]
 pub fn test_plan() -> Option<String> {
     std::fs::read_to_string(std::env::var_os("HV_TEST_PLAN")?).ok()

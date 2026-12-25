@@ -20,6 +20,14 @@
   - `src/ink/marks.ts`: 모양과 자라나는 획의 계산. 흔들림은 자료에서 뽑은 씨앗으로 정해 같은 자료가 같은 모양이 됨
   - 자리 찾기(`Board`): PDF는 `src/pdf/board.ts`, md·ipynb는 `src/md/entry.ts`, html·Slidev는 `src/html/entry.ts`와 `html-bridge.js`
   - `src-tauri/src/places.js`: 화면의 글과 그림 찾기. md 화면과 html·Slidev 페이지가 함께 씀
+- 강의 파일이 지나는 길. 형식은 저장소 루트의 [`docs/LESSON.md`](../../docs/LESSON.md)
+  - `src/lesson/lesson.ts`: `lesson.json` 검사, 장면·판서·자막의 시각 계산, SRT. 화면과 떨어진 순수한 계산이라 `test/lesson.test.ts`로 시험함
+  - `src/lesson/load.ts`: 문서와 음성을 읽고 강의 전체를 검사함
+  - `src/lesson/picture.ts`: 어느 시각의 화면 한 장을 그림. 재생과 영상이 함께 씀
+  - `src/lesson/player.ts`, `entry.ts`, `lesson.html`: 재생 탭
+  - `src/shell/lesson.ts`: 영상 만들기의 차례와 진행 판, MCP `lesson_*`의 답
+  - `src-tauri/src/lesson/`: 강의 폴더·묶음 안의 파일만 읽기, 운영체제 압축기로 MP4 쓰기(macOS `swift/Lesson.swift`, Windows `win.rs`)
+- 창을 띄우지 않는 시험: `--features test-driver`로 만든 앱을 `HV_TEST_HIDDEN=1`로 켬. 창·Dock 아이콘 없이 돌고 앞으로 나오지 않음. 숨은 웹뷰는 화면 갱신(`requestAnimationFrame`)이 멈추고 타이머가 느려짐
 - `scripts/build.mjs`: 프런트엔드를 esbuild로 묶음
 - `../.github/workflows/desktop.yml`: 두 운영체제 자동 빌드
 - `DESIGN.md`, `ARCHITECTURE.md`: 설계 문서

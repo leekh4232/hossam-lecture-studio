@@ -185,14 +185,20 @@ mcpOn.addEventListener('click', () => void setMcp(!isOn(mcpOn)).then(showMcp));
 followMcp(showMcp);
 const mcpHead = Object.assign(document.createElement('div'), { className: 'group-h', textContent: 'AI 연결(MCP)' });
 const mcpGroup = Object.assign(document.createElement('div'), { className: 'group' });
-// what the AI may draw, asked at each call (mcp.rs)
+// what the AI may draw, and do with lecture files, asked at each call (mcp.rs)
 const [drawRow, drawOn] = switchRow('AI 판서', '켜면 연결한 AI가 보이는 문서 위에 판서를 그리고 지웁니다. 화면에만 보이고 파일에 저장하지 않습니다');
 setOn(drawOn, app.mcpDraw === true);
 drawOn.addEventListener('click', () => {
   setOn(drawOn, !isOn(drawOn));
   void keepApp('mcpDraw', isOn(drawOn));
 });
-mcpGroup.append(mcpRow, drawRow);
+const [lessonRow, lessonOn] = switchRow('강의 파일', '켜면 연결한 AI가 이 컴퓨터의 강의 파일을 검사하고 재생하고 영상으로 만듭니다. 영상은 녹화 저장 폴더에만 저장합니다');
+setOn(lessonOn, app.mcpLesson === true);
+lessonOn.addEventListener('click', () => {
+  setOn(lessonOn, !isOn(lessonOn));
+  void keepApp('mcpLesson', isOn(lessonOn));
+});
+mcpGroup.append(mcpRow, drawRow, lessonRow);
 section.append(mcpHead, mcpGroup, mcpInfo);
 
 // ---------- 녹화 ----------

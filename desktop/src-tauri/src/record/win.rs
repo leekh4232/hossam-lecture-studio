@@ -183,10 +183,11 @@ fn sound(
 
 // ---------- the picture and the file ----------
 
-/// The file being written: the Sink Writer and its two streams.
-struct Writer {
-    sink: IMFSinkWriter,
-    video: u32,
+/// The file being written, a recording's or a lecture's (src/lesson/win.rs):
+/// the Sink Writer and its two streams.
+pub struct Writer {
+    pub sink: IMFSinkWriter,
+    pub video: u32,
     audio: u32,
 }
 
@@ -198,15 +199,16 @@ impl Writer {
     /// as it finalizes, and a recording failed there with 「액세스가
     /// 거부되었습니다」, its samples written and no index. mp4::fast_start
     /// moves the index to the front afterwards, leaving the file as it was
-    /// should that fail.
-    unsafe fn new(config: &Config) -> windows::core::Result<Self> {
+    /// should that fail. `live` has it take what comes at once, never
+    /// waiting for the encoder.
+    pub unsafe fn new(config: &Config, live: bool) -> windows::core::Result<Self> {
         unsafe {
             let mut attributes = None;
             MFCreateAttributes(&mut attributes, 3)?;
             let attributes: IMFAttributes = attributes.unwrap();
             attributes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
             attributes.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4)?;
-            attributes.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1)?;
+            attributes.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, live as u32)?;
             let path = wide(&config.path.display().to_string());
             let sink = MFCreateSinkWriterFromURL(PCWSTR(path.as_ptr()), None, &attributes)?;
 
@@ -252,7 +254,7 @@ impl Writer {
         }
     }
 
-    unsafe fn write(
+    pub unsafe fn write(
         &self,
         stream: u32,
         data: &[u8],
@@ -266,7 +268,7 @@ impl Writer {
     }
 
     /// The mix from frame `pos`, stereo interleaved, as 16-bit samples.
-    unsafe fn sound(&self, mixed: Option<(i64, Vec<f32>)>) -> windows::core::Result<()> {
+    pub unsafe fn sound(&self, mixed: Option<(i64, Vec<f32>)>) -> windows::core::Result<()> {
         let Some((pos, samples)) = mixed else {
             return Ok(());
         };
@@ -504,7 +506,7 @@ fn record(
         let _ = grabber.join();
         return Err(fail(why));
     }
-    let writer = match unsafe { Writer::new(&config) } {
+    let writer = match unsafe { Writer::new(&config, true) } {
         Ok(writer) => writer,
         Err(e) => {
             stop.store(true, Ordering::Relaxed);

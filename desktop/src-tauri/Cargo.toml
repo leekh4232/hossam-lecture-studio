@@ -29,6 +29,8 @@ getrandom = "0.3.4"
 toml_edit = "0.25.22"
 # the microphone's noise taken out in a recording (src/record/mixer.rs), RNNoise in Rust, BSD-3-Clause
 nnnoiseless = { version = "0.5.2", default-features = false }
+# a lecture file packed as a .lecture (src/lesson/mod.rs); the version the updater already brings
+zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # the screen broadcast (src/broadcast/, docs/broadcast/CRATES.md): WebRTC to the
 # viewers' browsers (str0m, below by system for its DTLS and SRTP), the viewer page
 # and its signalling on the HTTP the app's crates already have, and the QR of the

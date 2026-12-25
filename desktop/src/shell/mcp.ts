@@ -4,11 +4,13 @@
 // screen, as its viewer tells (window.hvRead). A Markdown's whole text is its
 // file, which the app reads itself. One question turns the page of the tab
 // shown, as its menu items do, and others have the AI draw over it
-// (src/ink/drawing.ts); nothing here changes a document.
+// (src/ink/drawing.ts); nothing here changes a document. Those about a
+// lecture file are answered in lesson.ts.
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import type { Script } from '../ink/drawing.ts';
 import type { Draw, Picture, Read } from './api.ts';
+import { answerLesson, type LessonAsk } from './lesson.ts';
 
 /** A tab as this needs it: its viewer, its frame, and the file it shows. */
 export type McpTab = { view: string; frame: HTMLIFrameElement; name: string | null; path: string | null };
@@ -29,7 +31,7 @@ function kindOf(tab: McpTab): string {
   const told = readOf(tab)?.where().kind;
   if (told) return told;
   if (tab.view === 'slidev') return 'Slidev 슬라이드 (md)';
-  return tab.view === 'pdf' ? 'PDF' : tab.view === 'html' ? 'HTML' : /\.ipynb$/i.test(tab.path ?? '') ? 'Jupyter 노트북' : 'Markdown';
+  return tab.view === 'pdf' ? 'PDF' : tab.view === 'html' ? 'HTML' : tab.view === 'lesson' ? '강의 파일' : /\.ipynb$/i.test(tab.path ?? '') ? 'Jupyter 노트북' : 'Markdown';
 }
 
 /** A tab's file, and the page it shows of how many. */
@@ -44,7 +46,11 @@ function pagesOf(text: string | null | undefined): [number, number] | [] {
   return found ? [Number(found[1]), Number(found[2] ?? found[1])] : [];
 }
 
-async function answerTo(ask: Ask, tabs: McpTab[], shown: McpTab | null): Promise<unknown> {
+async function answerTo(ask: Ask | LessonAsk, tabs: McpTab[], shown: McpTab | null, open: (path: string) => Promise<McpTab>): Promise<unknown> {
+  if (ask.ask === 'lesson') {
+    const lessonOf = (tab: McpTab) => (tab.frame.contentWindow as Window | null)?.hvLesson;
+    return answerLesson(ask, async (path) => lessonOf(await open(path))!, () => tabs.flatMap((tab) => lessonOf(tab) ?? []));
+  }
   if (ask.ask === 'tabs') return { tabs: tabs.map((tab, i) => infoOf(tab, i, tab === shown)) };
   if (ask.ask === 'stop') {
     // in every tab: a script goes on in one the user left
@@ -119,10 +125,10 @@ async function turn(tab: McpTab, read: Read, ask: Ask, index: number): Promise<u
   return { ...infoOf(tab, index, true), from: page, moved, ...(moved ? {} : { note }) };
 }
 
-/** Answers the app's MCP server about the tabs `tabs()`, of which `shown()` is shown. */
-export function serveMcp(tabs: () => McpTab[], shown: () => McpTab | null): void {
-  void getCurrentWebviewWindow().listen<Ask>('mcp-ask', ({ payload }) => {
-    void answerTo(payload, tabs(), shown())
+/** Answers the app's MCP server about the tabs `tabs()`, of which `shown()` is shown; `open` shows a lecture file in one, started. */
+export function serveMcp(tabs: () => McpTab[], shown: () => McpTab | null, open: (path: string) => Promise<McpTab>): void {
+  void getCurrentWebviewWindow().listen<(Ask | LessonAsk) & { id: number }>('mcp-ask', ({ payload }) => {
+    void answerTo(payload, tabs(), shown(), open)
       .catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }))
       .then((answer) => invoke('mcp_answer', { id: payload.id, answer }));
   });

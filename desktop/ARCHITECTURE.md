@@ -880,3 +880,17 @@ object-src 'none';
   - macOS: 그림마다 `snapshot::png`를 배율 2로 찍고 `swift/Ocr.swift`의 `hv_ocr`(Vision)에 PNG를 넘김. 녹화의 `Recorder.swift`와 한 정적 라이브러리로 묶고(`build.rs`) `json`·`hv_rec_free`를 함께 씀. 프레임워크 `Vision`·`ImageIO`를 더 링크함
   - Windows: 웹뷰 전체 PNG를 `SHCreateMemStream` → `CreateRandomAccessStreamOverStream` → `BitmapDecoder`로 풀고, 그림마다 `BitmapTransform`의 `Bounds`로 잘라 `OcrEngine.RecognizeAsync`. `windows` 크레이트 기능 `Globalization`·`Graphics_Imaging`·`Media_Ocr`·`Storage_Streams`를 더함(새 크레이트 없음)
   - 글자 조각(Vision은 줄 조각, Windows는 낱말)을 `lay_out`이 줄로 묶고 들여쓰기·간격을 공백으로 되살림
+
+### 강의 파일
+
+- 시각 계산은 `src/lesson/lesson.ts` 한 곳. 재생(`player.ts`)과 영상(`src/shell/lesson.ts`)이 같은 `Picture.draw(t)`로 그림
+- 그리는 방법: PDF 쪽(mupdf 작업자의 `ImageBitmap`)과 판서를 캔버스에 바로 그리고 RGBA로 Rust에 넘김. 창 없는 WKWebView에서 잰 값은 그리기와 꺼내기 3.6ms, 넘기기 2.3ms, 웹뷰 스냅샷은 12ms 이상(1920×1080 한 장)
+- 영상 만들기는 타이머와 `requestAnimationFrame`을 쓰지 않음. 가려진 웹뷰에서 `setTimeout`이 0.5초 가까이로 느려지는 것을 잼. 앱 명령의 답을 기다리는 것만으로 이어짐
+- 0.5초씩 소리를 먼저, 그림을 다음에 넘김. 화면이 앞 장과 같으면(`Picture.keyAt`) 그리지 않고 장 수만 넘김(`lesson_make_again`)
+- Rust `src-tauri/src/lesson/mod.rs`: 스레드 하나가 RGBA를 NV12로 바꿔 압축기에 넣음. 줄은 4개까지라 압축기가 밀리면 창 화면이 기다림
+  - macOS `swift/Lesson.swift`: AVAssetWriter. 소리와 그림의 대기열을 따로 두고 받을 준비가 된 쪽부터 넣음. 한 줄로 차례대로 넣으면 서로를 기다려 멈춤. 만드는 동안 App Nap을 막음
+  - Windows `win.rs`: 녹화와 같은 Media Foundation Sink Writer. 실제로 돌려 보지 않음
+  - 녹화와 함께 쓰는 압축 설정: `swift/Mp4.swift`, `record/quality.rs`, `record/convert.rs`
+- 파일은 `.hv-lesson-<프로세스 번호>.mp4`로 쓰고 끝난 뒤에만 이름을 붙임
+- 재생 시계는 `AudioContext.currentTime`. 다음 장면의 음성은 앞 장면이 끝날 때 미리 예약해, 탭이 가려져도 끊기지 않음
+- 강의 폴더 안인지는 Rust가 링크를 다 따라간 실제 경로로 판정함. 묶음은 풀지 않고 `zip` 크레이트(9.10.0, deflate만)로 바로 읽음

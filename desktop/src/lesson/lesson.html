@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>강의</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; }
+  #stage { position: fixed; inset: var(--hv-bar-h, 52px) 0 0 0; display: flex; flex-direction: column; background: #e9e9ec;
+    font: 13px system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1d1d1f; }
+  /* the picture in the middle, scrolled once it is larger than its place */
+  #view { flex: 1; min-height: 0; display: grid; place-items: safe center; }
+  #sheet { position: relative; }
+  #picture { display: block; width: 100%; height: 100%; }
+  /* as large as the picture, not as it was before the picture shrank */
+  .hv-ink { width: 100%; height: 100%; will-change: transform; }
+  #controls { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-top: 1px solid #c9c9ce; background: #f6f6f8; }
+  #controls :is(button, select) { height: 32px; padding: 0 12px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; color: inherit; font: inherit; }
+  #controls button:hover:enabled { background: #ececf0; }
+  #controls button[aria-pressed=true] { background: #1d1d1f; border-color: #1d1d1f; color: #fff; }
+  #controls :disabled { opacity: .45; }
+  #play { min-width: 84px; font-weight: 600; }
+  #at { flex: 1; min-width: 80px; }
+  #scenes { max-width: 200px; }
+  #time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #wait, #failed { position: fixed; inset: var(--hv-bar-h, 52px) 0 0 0; padding: 40px; overflow: auto; background: #fff; color: #1d1d1f;
+    font: 14px/1.6 system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  #failed h1 { margin: 0 0 8px; font-size: 18px; }
+  #failed li { white-space: pre-wrap; }
+  #failed button { height: 32px; padding: 0 14px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; font: inherit; }
+  [hidden] { display: none !important; }
+</style>
+<script type="module" src="lesson.js"></script>
+</head>
+<body>
+<div id="stage" hidden>
+  <div id="view"><div id="sheet"><canvas id="picture"></canvas></div></div>
+  <div id="controls" role="toolbar" aria-label="강의 재생">
+    <button id="play" type="button">재생</button>
+    <button id="before" type="button">앞 장면</button>
+    <button id="after" type="button">다음 장면</button>
+    <select id="scenes" aria-label="장면 고르기"></select>
+    <input id="at" type="range" min="0" step="10" aria-label="재생 위치">
+    <span id="time"></span>
+    <button id="captions" type="button" aria-pressed="false">자막</button>
+    <button id="warnings" type="button" hidden></button>
+    <button id="make" type="button">영상 만들기…</button>
+  </div>
+</div>
+<div id="wait" role="status">강의 파일을 검사하는 중입니다…</div>
+<div id="failed" hidden><h1>강의 파일에 문제가 있습니다</h1><p>모두 고친 뒤 다시 검사하세요.</p><ul></ul><button type="button">다시 검사</button></div>
+</body>
+</html>

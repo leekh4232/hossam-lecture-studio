@@ -1,0 +1,92 @@
+// A lecture file (docs/LESSON.md): every fault told at once with its scene,
+// and the times of its scenes, marks and subtitles.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { captionsOf, drawnAt, faultLine, framesOf, read, sceneAt, srtOf, timesOf, totalOf, type Lesson } from '../src/lesson/lesson.ts';
+
+const area = [0.1, 0.1, 0.2, 0.2];
+const lesson = (scenes: unknown[], more: object = {}) => ({ format: 'hossam-lecture', version: 1, title: '강의', document: 'a.pdf', scenes, ...more });
+const good = (scenes: unknown[]): Lesson => {
+  const { lesson: found, errors } = read(lesson(scenes));
+  assert.deepEqual(errors, []);
+  return found!;
+};
+
+test('the fields left out take their defaults', () => {
+  const { video, scenes } = good([{ id: 's1', page: 1, audio: 'a.wav' }]);
+  assert.deepEqual(video, { width: 1920, height: 1080, fps: 30, background: '#ffffff' });
+  assert.deepEqual([scenes[0].lead_ms, scenes[0].tail_ms, scenes[0].keep_marks, scenes[0].captions], [300, 600, false, null]);
+});
+
+test('every fault is told, with its scene', () => {
+  const { errors, warnings } = read({
+    ...lesson(
+      [
+        { id: 's1', page: 0, audio: 'a.wav', subtitle: 'x' },
+        { id: 's1', page: 1 },
+        { page: 1, duration_ms: 10, steps: [{ do: 'circle' }, { do: 'wave', target: { area } }, { do: 'box', target: { area, texts: 1 }, page: 3 }], captions: [{ start_ms: 5, end_ms: 5, text: 'x' }] },
+        7,
+      ],
+      { video: { width: 1921, fps: 0, color: 1 } },
+    ),
+    version: 2,
+    title: ' ',
+  });
+  const told = errors.map(faultLine);
+  for (const part of ['version', 'title', 'width', 'fps', '[s1] page', '[s1] 같은 id', '[s1] audio나', '[3번째 장면] id', '1번째 판서: target', '2번째 판서: do', '3번째 판서: 장면의 쪽', '1번째 자막', '[4번째 장면] 장면은']) {
+    assert.ok(told.some((line) => line.includes(part)), `${part}\n${told.join('\n')}`);
+  }
+  assert.deepEqual(warnings.map(({ scene }) => scene), [null, 's1', '3번째 장면']);
+  assert.equal(read([]).lesson, null);
+  assert.equal(read(lesson([])).lesson, null);
+});
+
+test('a scene lasts its voice or its last mark, between lead and tail', () => {
+  const { scenes } = good([
+    { id: 'a', page: 1, audio: 'a.wav', steps: [{ do: 'box', target: { area }, start_ms: 1000 }, { do: 'circle', target: { area } }] },
+    { id: 'b', page: 2, audio: 'b.wav', lead_ms: 0, tail_ms: 100 },
+    { id: 'c', page: 2, duration_ms: 500 },
+  ]);
+  const { times } = timesOf(scenes, [2000, 3000, 500]);
+  // the circle begins 300 after the box (1000 long) and takes 900
+  assert.deepEqual(times.map(({ start, voice, length }) => [start, voice, length]), [[0, 300, 300 + 3200 + 600], [4100, 4100, 3100], [7200, 7500, 1400]]);
+  assert.deepEqual(times[0].marks.map(({ begin, duration }) => [begin, duration]), [[1300, 1000], [2600, 900]]);
+  assert.equal(totalOf(times), 8600);
+  assert.equal(framesOf(8600, 30), 258);
+  assert.equal(framesOf(100, 30), 3);
+  assert.equal(framesOf(101, 30), 4);
+  assert.deepEqual([0, 4099, 4100, 8600].map((t) => sceneAt(times, t)), [0, 0, 1, 2]);
+});
+
+test('marks go when erased, or with their scene unless kept on the same page', () => {
+  const box = (id: string, start_ms: number) => ({ do: 'box', id, target: { area }, start_ms, duration_ms: 100 });
+  const { scenes } = good([
+    { id: 'a', page: 1, duration_ms: 1000, lead_ms: 0, tail_ms: 0, steps: [box('x', 0), box('y', 200), { do: 'erase', ids: ['x', 'z'], start_ms: 500 }] },
+    { id: 'b', page: 1, duration_ms: 1000, lead_ms: 0, tail_ms: 0, keep_marks: true, steps: [{ do: 'erase', start_ms: 300 }, box('w', 300)] },
+    { id: 'c', page: 2, duration_ms: 1000, keep_marks: true },
+  ]);
+  const { times, warnings } = timesOf(scenes, [1000, 1000, 1000]);
+  const shown = (t: number) => times[sceneAt(times, t)].marks.filter((mark) => drawnAt(mark, t) !== null).map(({ step }) => step.id);
+  assert.deepEqual([0, 250, 500, 1000, 1299, 1300, 2000].map(shown), [['x'], ['x', 'y'], ['y'], ['y'], ['y'], ['w'], []]);
+  assert.equal(drawnAt(times[0].marks[0], 50), 0.5);
+  assert.deepEqual(warnings.map(({ scene }) => scene), ['a', 'c']);
+});
+
+test('what begins after the voice is a warning', () => {
+  const { scenes } = good([{ id: 'a', page: 1, audio: 'a.wav', steps: [{ do: 'box', target: { area }, start_ms: 1000 }], captions: [{ start_ms: 1200, end_ms: 1300, text: 'x' }] }]);
+  assert.equal(timesOf(scenes, [1000]).warnings.length, 2);
+  assert.equal(timesOf(scenes, [1201]).warnings.length, 0);
+});
+
+test('the subtitles are in the time of the whole', () => {
+  const { scenes } = good([
+    { id: 'a', page: 1, audio: 'a.wav', text: '첫 장면' },
+    { id: 'b', page: 1, audio: 'b.wav', captions: [{ start_ms: 0, end_ms: 500, text: '하나\n\n둘' }, { start_ms: 500, end_ms: 99_999, text: '셋' }] },
+    { id: 'c', page: 1, duration_ms: 100 },
+  ]);
+  const captions = captionsOf(timesOf(scenes, [3_600_000, 1000, 100]).times);
+  assert.equal(
+    srtOf(captions),
+    '1\n00:00:00,300 --> 01:00:00,300\n첫 장면\n\n2\n01:00:01,200 --> 01:00:01,700\n하나\n둘\n\n3\n01:00:01,700 --> 01:00:02,800\n셋\n',
+  );
+});

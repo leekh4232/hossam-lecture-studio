@@ -112,8 +112,13 @@ function fileName(folder: string): string {
   const now = new Date();
   const two = (n: number) => String(n).padStart(2, '0');
   const start = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())};${two(now.getMinutes())};${two(now.getSeconds())}ㅣ`;
+  return start + (fitting(start, shownName() ?? '', folder) || fitting(start, APP, folder));
+}
+
+/** As much of `title` as a file's name in `folder` holds after `start`, on both systems; a lecture's video has it too (lesson.ts). */
+export function fitting(start: string, title: string, folder: string): string {
   const tidy = (name: string) => name.replace(/[. ]+$/, '');
-  const title = tidy((shownName() ?? '').normalize('NFC').replace(/[<>:"/\\|?*\p{Cc}]/gu, '_')) || APP;
+  const whole = tidy(title.normalize('NFC').replace(/[<>:"/\\|?*\p{Cc}]/gu, '_'));
 
   // macOS takes 255 bytes of UTF-8 in a name, and AVAssetWriter's URL takes Hangul
   // apart into its letters (NFD), 6 or 9 bytes a syllable
@@ -121,11 +126,11 @@ function fileName(folder: string): string {
   // Windows takes 259 characters in a path
   const fits = (name: string) => bytes(name) <= 255 - AFTER_NAME && folder.length + 1 + name.length <= 259 - AFTER_NAME;
   let kept = '';
-  for (const { segment } of new Intl.Segmenter('ko').segment(title)) {
+  for (const { segment } of new Intl.Segmenter('ko').segment(whole)) {
     if (!fits(start + kept + segment)) break;
     kept += segment;
   }
-  return start + tidy(kept);
+  return tidy(kept);
 }
 
 /** Pauses the recording, or goes on with it, without a count. */

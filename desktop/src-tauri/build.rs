@@ -1,7 +1,8 @@
 fn main() {
     // the recording and the broadcast of macOS (swift/Recorder.swift,
-    // swift/Broadcast.swift) and the text read in the pictures for the MCP
-    // (swift/Ocr.swift), built with the system's swiftc
+    // swift/Broadcast.swift), the video of a lecture file (swift/Lesson.swift)
+    // and the text read in the pictures for the MCP (swift/Ocr.swift), built
+    // with the system's swiftc
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         swift();
     }
@@ -22,8 +23,7 @@ fn main() {
         .expect("cannot build the app's resources");
 }
 
-/// Builds swift/Recorder.swift, swift/Ocr.swift and swift/Broadcast.swift
-/// into a static library and links it with the Swift runtime of the system
+/// Builds the files of swift/ into a static library and links it with the Swift runtime of the system
 /// (/usr/lib/swift, macOS 10.14.4 and later) and the frameworks they use;
 /// ScreenCaptureKit weakly, as macOS before 12.3 has none and the app then
 /// only turns the recording off.
@@ -35,6 +35,8 @@ fn swift() {
         "swift/Recorder.swift",
         "swift/Ocr.swift",
         "swift/Broadcast.swift",
+        "swift/Mp4.swift",
+        "swift/Lesson.swift",
     ];
     for source in sources {
         println!("cargo:rerun-if-changed={source}");

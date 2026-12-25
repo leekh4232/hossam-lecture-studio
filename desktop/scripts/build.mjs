@@ -17,6 +17,7 @@ const named = (html) => html.replace(/Hossam (PDF|MD) Viewer/g, productName);
 for (const page of ['viewer.html', 'options.html']) await writeFile(`${out}/${page}`, named(await readFile(`${out}/${page}`, 'utf8')));
 for (const file of ['index.html', 'shell.css', 'meters.css', 'rec-info.html']) await cp(`src/shell/${file}`, `${out}/${file}`);
 await cp('src/html/html.html', `${out}/html.html`);
+await cp('src/lesson/lesson.html', `${out}/lesson.html`);
 // the screen broadcast's window and its badge of the full screen (src/broadcast/)
 await cp('src/broadcast/index.html', `${out}/broadcast.html`);
 // the window 「불편한 점 보내기」 (src/feedback/)
@@ -108,6 +109,7 @@ await build({
     'md-options': 'src/md/options-entry.ts',
     'md-export': 'src/md/export.ts',
     html: 'src/html/entry.ts',
+    lesson: 'src/lesson/entry.ts',
     broadcast: 'src/broadcast/main.ts',
     feedback: 'src/feedback/main.ts',
     'pdf-worker': 'upstream/pdf-viewer/src/worker/pdf-worker.ts',
