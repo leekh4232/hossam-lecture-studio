@@ -165,6 +165,23 @@ impl Tape {
         self.given / FRAMES
     }
 
+    /// The milliseconds of it at `now`, by the clock.
+    pub fn at(&self, now: Instant) -> i64 {
+        self.due(now).max(self.given) / FRAMES
+    }
+
+    /// Whether it goes on.
+    pub fn is_on(&self) -> bool {
+        self.since.is_some()
+    }
+
+    /// The milliseconds that are in the file, all of them once it is paused.
+    pub fn written(&mut self) -> io::Result<i64> {
+        self.file.flush()?;
+        let held = if self.is_on() { HELD } else { 0 };
+        Ok((self.given - held).max(0) / FRAMES)
+    }
+
     /// The milliseconds heard so far.
     pub fn ms(&self) -> i64 {
         self.given / FRAMES
@@ -275,6 +292,22 @@ pub fn wav_header(length: u32) -> Vec<u8> {
     .concat()
 }
 
+/// The samples of the milliseconds `from` to `to` of what a tape wrote in `sound`.
+pub fn samples(sound: &mut File, from: u64, to: u64) -> io::Result<Vec<f32>> {
+    let bytes = |ms: u64| ms * FRAMES as u64 * BYTES;
+    sound.seek(SeekFrom::Start(bytes(from)))?;
+    let mut read = vec![0; bytes(to.saturating_sub(from)) as usize];
+    sound.read_exact(&mut read)?;
+    Ok(samples_in(&read))
+}
+
+/// The samples that `bytes` are.
+pub fn samples_in(bytes: &[u8]) -> Vec<f32> {
+    let (samples, _) = bytes.as_chunks::<{ BYTES as usize }>();
+    let sample = |bytes: &[u8; 2]| f32::from(i16::from_le_bytes(*bytes)) / 32_768.0;
+    samples.iter().map(sample).collect()
+}
+
 /// Cuts the milliseconds `from` to `to` of what a tape wrote in `sound` into the WAV at `path`.
 pub fn cut(sound: &mut File, path: &Path, from: u64, to: u64) -> io::Result<()> {
     let bytes = |ms: u64| ms * FRAMES as u64 * BYTES;
@@ -335,7 +368,13 @@ pub mod tests {
                 0
             }
         });
+        // where the clock is, and what is in the file so far
+        assert_eq!(tape.at(start + Duration::from_millis(1040)), 1040);
+        let written = tape.written().unwrap();
+        let bytes = std::fs::metadata(folder.join(SOUND)).unwrap().len();
+        assert_eq!((written, bytes >= 980 * 96), (980, true));
         assert_eq!(tape.pause(start + Duration::from_millis(1000)), 1000);
+        assert_eq!(tape.written().unwrap(), 1000);
         // what is said while paused is not kept
         say(&mut tape, start, 1000, 3000, |_| 0);
         assert_eq!(tape.pause(start + Duration::from_millis(3000)), 1000);

@@ -900,7 +900,10 @@ object-src 'none';
   - 「강의 만들기」의 창은 `src/shell/begin.ts`, 폴더와 빈 초안은 `src-tauri/src/lesson/begin.rs`. 폴더 만들기와 문서 복사는 수업 저장의 `class.rs` `make_folder`를 함께 씀
   - 대본 녹음은 `src/draft/reader.ts`(화면)와 `src-tauri/src/lesson/voice.rs`(문장의 파일, 다듬기, 묶기). 소리는 수업 저장과 같은 `record/tape.rs`의 `Tape`로 받음
     - 묶는 쪽은 문장의 파일과 쓸 구간만 받고, 어디서 온 음성인지 모름. 시각은 `src/draft/voice.ts`의 `lectureOf`가 `readDraft`에 실제 길이를 넘겨 계산함
-    - 장면의 음성은 `audio/.parts/making/`에 모두 만든 뒤 옮기고 `lesson.json`을 씀. 만든 때의 초안과 강의는 `audio/.parts/made.json`에 남김
+    - 장면의 음성은 `audio/.parts/making/`에 모두 만든 뒤 옮기고 `lesson.json`을 씀. 장면마다 만든 때의 초안, 강의의 장면, 문장의 음성은 `audio/.parts/made.json`에 남김
+    - 다시 만들 때 무엇을 남길지는 `src/draft/remake.ts`의 `remade`가 `made.json`, 지금의 `lesson.json`, 초안을 견주어 정함. 근거와 확인 표시만 바뀐 것은 바뀐 것으로 치지 않음
+    - 이미 있는 `lesson.json`은 읽은 때의 내용과 같을 때만 `save.rs`의 저장 규칙으로 바꿈
+    - 이어서 녹음은 화면이 넘긴 때(`voice_mark`)만 적고, 자르기(`voice_cut`)는 다음 문장을 읽는 동안 차례로 함. 한 문장의 끝이 다음 문장의 시작이 됨
     - 소리 크기는 `record/loudness.rs`(BS.1770-4). 튀는 소리를 누르면 조금 작아지므로 0.2 LU 안에 들 때까지 최대 네 번 맞춤
     - 탭이 닫히면 창 화면이 `voice_close`로 마이크를 놓음. 사라지는 틀에서 부른 명령은 닿지 않을 수 있음
   - 도구의 답은 `src/shell/draft.ts`, 작성 방법은 `src-tauri/src/draft-guide.md`(빌드할 때 앱에 넣음). 앱의 초안 도구는 파일을 쓰지 않음

@@ -9,6 +9,9 @@ export type Spoken = { say: string; nth: number };
 /** A sentence's voice: its file, the milliseconds of it that are kept, and what is wrong with it (src-tauri/src/lesson/voice.rs). */
 export type Part = { file: string; from: number; to: number; wrong: 'empty' | 'quiet' | 'clipped' | null };
 
+/** What there is of a draft's voice (src-tauri/src/lesson/voice.rs): that of each sentence, the files of the scenes' voices, the lecture there, and what the app last made one of. */
+export type Voiced = { parts: (Part | null)[]; files: string[]; lesson: { path: string; text: string; stamp: string } | null; made: string | null };
+
 /** The quiet between two sentences, in milliseconds. */
 export const BETWEEN = 350;
 
@@ -52,11 +55,13 @@ export function filesOf(ids: string[], taken: string[], tidy: (id: string) => st
   });
 }
 
+/** The fields of `names` alone, in that order. */
+export const only = (names: string[], fields: Fields): Fields => Object.fromEntries(names.flatMap((name) => (fields[name] === undefined ? [] : [[name, fields[name]]])));
+
 /** The lesson.json of the draft `value` with the voices `parts` of its scenes' sentences, made into `files`. */
 export function lectureOf(value: unknown, parts: Part[][], files: string[]): Fields {
   const voices = parts.map((of, i) => ({ spans: spansOf(of), audio: files[i] }));
   const { lecture } = readDraft(value, undefined, voices);
   // what the app does not know of stays the draft's
-  const only = (names: string[], fields: Fields) => Object.fromEntries(names.flatMap((name) => (fields[name] === undefined ? [] : [[name, fields[name]]])));
   return only(TOP, { ...lecture, scenes: (lecture.scenes as Fields[]).map((scene) => only(SCENE, scene)) });
 }
