@@ -4,7 +4,7 @@
 
 - 상태: 0.1.0 준비 중(2026-12-25). 받을 수 있는 설치 파일은 아직 없음
 - PC판: Windows 11 이상(x64), macOS 13 이상(Apple 실리콘). Windows는 자동 빌드만 확인하고 실제로 돌려 보지 않음
-- Android판: Android 10 이상 태블릿(arm64-v8a). 강의 파일 기능은 개발 중
+- Android판: Android 10 이상 태블릿(arm64-v8a). PDF 강의의 재생과 MP4 만들기가 되고 Slidev html, html, md, ipynb 강의는 개발 중. 에뮬레이터에서만 확인하고 실제 태블릿에서는 확인하지 않음
 - 앱에 없는 것: AI, 음성 합성, 대본 쓰기. 쓰는 사람의 AI가 앱 밖에서 함
 - 강의 파일에 쓰는 교안: PDF, Slidev(md, 빌드한 html), html, md, ipynb
 - 라이선스: AGPL-3.0-or-later, 무료
