@@ -80,7 +80,7 @@ class InkTest {
         }
 
     @Test
-    fun `a stroke goes when it was erased, and stays into the next scene when it was not`() {
+    fun `a stroke goes when it was erased, even just as its scene ends, and stays into the next scene when it was not`() {
         val after = """,{"id":"n","page":1,"duration_ms":10,"keep_marks":true}"""
         val steps =
             listOf(
@@ -96,8 +96,27 @@ class InkTest {
         assertEquals(listOf(0.0, 300.0, 300.0), first.marks.map { it.begin })
         assertEquals(listOf(Double.POSITIVE_INFINITY, 600.0, 1100.0), first.marks.map { it.end })
         assertEquals(1100.0, first.length, 0.0)
-        assertEquals(listOf(0, 2), next.marks.map { it.at })
-        assertEquals(listOf(1.0, 1.0), next.marks.map { it.drawnAt(next.start) })
-        assertEquals(listOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY), next.marks.map { it.end })
+        assertEquals(listOf(0), next.marks.map { it.at })
+        assertEquals(listOf(1.0), next.marks.map { it.drawnAt(next.start) })
+        assertEquals(listOf(Double.POSITIVE_INFINITY), next.marks.map { it.end })
+    }
+
+    @Test
+    fun `a mark erased just as its scene ends is not kept`() {
+        val steps =
+            listOf(
+                """{"do":"box","id":"x","target":{"area":[0,0,1,1]},"start_ms":0,"duration_ms":100}""",
+                ink(more = ""","id":"y","end_ms":700"""),
+                ink(more = ""","id":"z""""),
+                """{"do":"erase","ids":["x"],"start_ms":700}""",
+            ).joinToString()
+        val scene = { id: String, more: String -> """{"id":"$id","page":1,"audio":"$id.wav","lead_ms":300,"tail_ms":0$more}""" }
+        val scenes = listOf(scene("a", ""), scene("b", ""","steps":[$steps]"""), scene("c", ""","keep_marks":true""")).joinToString()
+        val read = parseLesson("""{"format":"hossam-lecture","version":1,"title":"x","document":"x.pdf","scenes":[$scenes]}""")
+        assertEquals(emptyList<Fault>(), read.errors)
+        for (first in listOf(1000.0, 0.1, 1234.567, 3333.3333)) {
+            val times = timesOf(read.lesson!!.scenes, listOf(first, 700.0, 500.0))
+            assertEquals(listOf("z"), times.scenes[2].marks.map { it.step.id })
+        }
     }
 }

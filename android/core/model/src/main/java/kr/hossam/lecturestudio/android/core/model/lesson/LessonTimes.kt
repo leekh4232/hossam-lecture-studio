@@ -19,8 +19,6 @@ class LessonMark internal constructor(
     var end = Double.POSITIVE_INFINITY
         internal set
 
-    /** `erase`로 지웠는지. `end_ms`로 사라지는 획은 거짓 */
-    internal var erased = false
     var boxes: List<Box> = emptyList()
         private set
     var from: Box? = null
@@ -198,7 +196,8 @@ private fun timeOf(
     } else if (kept != null && kept.scene.page != scene.page) {
         warn("앞 장면과 쪽이 달라 keep_marks를 쓰지 않습니다")
     }
-    val stays = kept?.marks?.filter { !it.erased && it.end >= kept.end && kept.scene.page == scene.page }.orEmpty()
+    // 장면이 끝나는 바로 그 순간에 지운 것은 남지 않음. 따로 더한 두 시각은 끝자리가 다를 수 있음
+    val stays = kept?.marks?.filter { it.end > start + 1e-6 && kept.scene.page == scene.page }.orEmpty()
     val marks = stays.mapTo(mutableListOf()) { it.copy() }
     for (move in moves.sortedBy { it.begin }) {
         val begin = if (move.step.isThere) start else voice + move.begin
@@ -225,16 +224,13 @@ private fun erase(
     warn: (String) -> Unit,
 ) {
     val ids = move.step.ids
-    val erased = marks.filter { !it.erased && it.end > begin && (ids == null || ids.any { id -> id.text() == it.step.id.orEmpty() }) }
+    val erased = marks.filter { it.end > begin && (ids == null || ids.any { id -> id.text() == it.step.id.orEmpty() }) }
     for (id in ids.orEmpty()) {
         if (erased.none { it.step.id != null && it.step.id == id.text() }) {
             warn("${move.at + 1}번째 판서: 지울 판서 「${id.text() ?: id.toJs()}」이(가) 그때 없습니다")
         }
     }
-    for (mark in erased) {
-        mark.end = begin
-        mark.erased = true
-    }
+    for (mark in erased) mark.end = begin
 }
 
 private val EMPTY_LINES = Regex("\n\\s*\n")
