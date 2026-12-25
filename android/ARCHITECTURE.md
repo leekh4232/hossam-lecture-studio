@@ -1,14 +1,13 @@
-# Hossam Viewer for Android 구현 설계
+# Hossam Lecture Studio Android판 구현 설계
 
-- 구현 워커가 이 문서와 `DESIGN.md`, `mockup/index.html`만 보고 코드를 쓰게 하는 상세 설계
-- 상태: 1판(2026-12-19). 25단계까지 코드가 들어감(2026-12-25). 25단계는 에뮬레이터에서 확인함(범위는 `DESIGN.md` 「구현 순서」). 24단계는 시험과 화면 확인을 하지 않음(주인 지시). 23단계는 에뮬레이터에서 3번 확인함. 22단계, 21단계, 펜 종류(0.1.5), 19단계(0.1.4)는 에뮬레이터에서 1번씩 확인함. 18단계는 화면에서 확인하지 않음. 17단계와 16단계는 에뮬레이터에서 1번씩 확인함. 15단계는 에뮬레이터에서 2번 확인함. 14단계는 에뮬레이터에서 2번 확인함(1번째에 찾은 PDF 쪽이 비는 결함을 고쳐 2번째에 통과). 그 앞 단계는 로컬 디버그 빌드, JVM 단위 시험, 에뮬레이터 화면 확인까지 해 봄. 실제 기기 시험은 하지 않음
-- 기능, 화면, 기술 선택은 `DESIGN.md` 3판과 시안 S1~S34를 그대로 따름. 이 문서는 「어떻게 만드나」만 다룸
+- 코드를 고칠 때 볼 구조, 규칙, 정한 까닭을 적은 문서. 기능, 화면, 기술 선택은 [`DESIGN.md`](DESIGN.md)에 있고 여기서는 「어떻게 만드나」만 다룸
+- 상태: 0.1.0(2026-12-25). Hossam Viewer의 코드를 재사용해 새 앱으로 시작함. 날짜가 2026-12-25보다 앞선 「확인함」과 주인 결정은 재사용한 코드를 만들 때의 것임
 - 「확인함」은 공식 문서·공식 소스에서 읽은 사실, 「추정」은 읽은 것에서 미루어 본 것, 「확인 필요」는 기기나 빌드로 봐야 아는 것
 - 문서 안 `원본`은 크롬 확장 `leekh4232/hossam-pdf-viewer`(main cb1e865)의 소스를 가리킴
 
 ## 읽는 순서
 
-- 처음 맡는 구현 워커는 「구현 작업」에서 자기 작업을 찾고, 그 작업 칸의 「참고 절」만 먼저 읽음
+- 고칠 기능의 절과 「기능별로 정한 것」의 같은 기능을 먼저 읽음
 - `DESIGN.md`에 있는 것(기능 목록, 뺄 기능, 주석 종류 대응표, 앱 안 저장 항목, 보안 원칙)은 여기서 다시 쓰지 않고 「DESIGN 〈절 이름〉」으로 가리킴
 
 ## 프로젝트 구조
@@ -49,8 +48,8 @@
 
 ### 패키지
 
-- 앱 ID와 최상위 패키지: `kr.hossam.viewer.android`(확정). 플레이에 올린 뒤에는 못 바꿈
-- 모듈마다 `kr.hossam.viewer.android.<모듈>` 아래에 둠. 예: `kr.hossam.viewer.android.engine.pdf`, `kr.hossam.viewer.android.feature.document.ink`
+- 앱 ID와 최상위 패키지: `kr.hossam.lecturestudio.android`(확정). 플레이에 올린 뒤에는 못 바꿈
+- 모듈마다 `kr.hossam.lecturestudio.android.<모듈>` 아래에 둠. 예: `kr.hossam.lecturestudio.android.engine.pdf`, `kr.hossam.lecturestudio.android.feature.document.ink`
 - `:feature:document` 안 패키지: `reader`(쪽 판·확대·스크롤), `side`(옆 칸), `search`, `select`(글 고르기), `ink`(판서), `annot`(메모 도구·고르기), `organize`(쪽 정리), `web`(웹뷰로 보는 md, ipynb, html), `present`, `save`(저장 창·임시 보관), `print`, `compress`, `security`(암호와 권한)
 
 ### 문서 종류 확장점
@@ -63,7 +62,7 @@
 
 ### 웹뷰 문서(md, ipynb)
 
-- 화면 자산: `feature/document/src/main/assets/web/`. `md-viewer/`는 공개 저장소 `leekh4232/hossam-md-viewer`(MIT) 478f9b2(0.1.9)의 `extension/`에서 고치지 않고 옮긴 파일. `page.css`는 같은 커밋의 `viewer.css`에서 문서 부분만 옮기고 세피아와 판서, 인쇄 규칙을 더한 것. `page.js`의 글자 크기·표 맞춤·제목 id는 같은 커밋의 `viewer.js`를 옮긴 것
+- 화면 자산: `feature/document/src/main/assets/web/`. `md-viewer/`는 공개 저장소 `leekh4232/hossam-md-viewer`(MIT) 478f9b2의 `extension/`에서 고치지 않고 옮긴 파일. `page.css`는 같은 커밋의 `viewer.css`에서 문서 부분만 옮기고 세피아와 판서, 인쇄 규칙을 더한 것. `page.js`의 글자 크기·표 맞춤·제목 id는 같은 커밋의 `viewer.js`를 옮긴 것
 - 웹뷰는 ViewModel이 들고 있음(`WebPage`). 화면을 돌리거나 설정에 다녀와도 같은 웹뷰를 다시 붙여 판서와 실행 취소, 읽던 자리를 지킴
 - 보안
   - 웹뷰의 네트워크·파일·`content://` 접근을 모두 끔. 외부 연결은 「웹뷰의 외부 연결 막기」를 따름
@@ -118,7 +117,7 @@
 
 ### 웹뷰의 외부 연결 막기
 
-- 까닭: 15단계에서 앱에 `INTERNET` 권한이 생겨, 권한이 없어서 막히던 길을 하나하나 막음. 판서, PDF 내보내기, 탭이 모두 `WebPage`의 웹뷰 하나를 쓰므로 막는 곳도 여기 하나임. 새 창은 만들지 않음
+- 까닭: 앱에 `INTERNET` 권한이 있어, 권한이 없어서 막히던 길을 하나하나 막음. 판서, PDF 내보내기, 탭이 모두 `WebPage`의 웹뷰 하나를 쓰므로 막는 곳도 여기 하나임. 새 창은 만들지 않음
 - 막는 것
   1. 요청 가로채기: 모든 요청을 `shouldInterceptRequest`가 받아 앱 자산과 `HtmlSite`의 파일만 돌려줌. 나머지는 404, 화면을 옮기는 요청은 204
   2. `blockNetworkLoads`: 가로채기를 지나친 요청도 네트워크로 가지 않음
@@ -172,7 +171,7 @@
   3. `RecordService`를 앞쪽 서비스로 올린 뒤 `MediaProjection`을 받음. 안드로이드 14부터 이 차례가 아니면 막힘
   4. 화면에 3, 2, 1
   5. 숫자를 지운 화면이 실제로 그려진 뒤에 가상 화면(`VirtualDisplay`)을 만듦. 그 전에는 화면을 받는 곳이 없으므로 숫자가 영상에 들어갈 수 없음. 첫 장을 내보내기 전에 시스템 안내가 문서를 덮으면 영상과 소리 모두 기다림
-- 문서만 담기(0.1.8)
+- 문서만 담기
   - 화면 → `SurfaceTexture` → GLES2로 문서 자리만 잘라 그림 → `MediaCodec` 입력 `Surface`. GL을 만들지 못하면 도구가 든 영상을 찍지 않고 까닭을 알리며 끝냄(`RecordEnd.NO_CROP`)
   - 문서 자리와 비율은 문서 화면이 `RecordStage`(`:core:ui`)에 화면 좌표로 알려 줌. 녹화 쪽은 문서의 종류를 모름
   - 녹화 중 발표 화면은 도구 막대를 문서 바깥에 둠. 위와 오른쪽 가운데 문서가 커지는 쪽을 고르고 같으면 위(`stagePlan`). 남는 자리가 모자라면 문서를 줄임. 시스템 탐색 막대(홈 막대)와 상태 표시줄 자리는 숨겨져 있어도 문서와 겹치지 않게 비움(`navigationBarsIgnoringVisibility`, `statusBarsIgnoringVisibility`). 알림 창을 내리면 막대가 먼저 그려지고 앱에는 늦게 알려지기 때문임. 확대는 문서 자리 안에서만 됨
@@ -182,12 +181,12 @@
 - 시각: 영상과 소리가 `RecordClock` 하나를 따름. 일시 정지한 동안을 빼고 셈. 다른 앱으로 나가 있는 동안의 자동 일시 정지도 같음
 - 코드: `ScreenRecorder`(상태와 차례), `RecordSession`(녹화 한 번), `StageCamera`·`CropGl`(문서 자리 자르기), `StageWatch`(언제 담을지), `Mp4Writer`·`Encoder`(코덱에서 파일로), `SoundTrack`(소리), `RecordUi`(화면). 시각, 소리 줄, 영상 크기 계산은 안드로이드 없는 순수 함수임
 - 끝나는 길: 사용자(화면, 알림), 시스템이 허락을 거둠, 저장 공간 모자람, 파일 크기 한도, 오류, 최근 앱에서 지움. 모두 같은 마무리를 거쳐 그때까지의 MP4를 남김
-- 저장: `MediaStore`의 `Movies/Hossam Viewer`. 다 쓸 때까지 `IS_PENDING`으로 두어 다른 앱에 반쪽 파일이 보이지 않음
+- 저장: `MediaStore`의 `Movies/Hossam Lecture Studio`. 다 쓸 때까지 `IS_PENDING`으로 두어 다른 앱에 반쪽 파일이 보이지 않음
 
 ### 자동 업데이트
 
 - 모듈 `:feature:update`. 권한(`INTERNET`, `REQUEST_INSTALL_PACKAGES`)과 결과를 받는 `InstallReceiver`의 선언도 이 모듈의 매니페스트에 둠. 앱에 하나인 `Updater`(`AppContainer`가 만듦)가 상태를 가지고 `UpdateDialogs`가 그 상태를 창으로 보임
-- 확인: `releases/latest`를 읽어 태그의 판(`v0.2.0`)이 `versionName`보다 높으면 알림. 앱을 켤 때는 하루 한 번까지(실패한 것도 한 번으로 셈), 새 판이 있을 때만 알림. 「새 판 확인」을 누르면 결과나 까닭을 늘 알림. 릴리스가 없으면(404) 새 판이 없는 것으로 봄
+- 확인: PC판과 저장소를 함께 쓰므로 `releases/latest`를 쓰지 않음. 릴리스 목록(최근 100개)에서 태그가 `android-v0.2.0` 꼴인 정식 릴리스만 골라 가장 높은 판이 `versionName`보다 높으면 알림. PC판의 태그와 미리 보기 판은 건너뜀. 앱을 켤 때는 하루 한 번까지(실패한 것도 한 번으로 셈), 새 판이 있을 때만 알림. 「새 판 확인」을 누르면 결과나 까닭을 늘 알림. Android판 릴리스가 없으면 새 판이 없는 것으로 봄. 한계: Android판을 낸 뒤 다른 릴리스가 100개 넘게 나오면 찾지 못함
 - 받기: 릴리스에 `.apk`가 하나이고 `size`와 `digest`(sha256)가 있어야 함. 앱 캐시의 `update` 폴더에 받고, 끝나거나 취소하면 지움. 앱이 꺼져 남은 파일은 다음에 켤 때 지움
 - 검사(하나라도 다르면 지우고 알림): 크기, sha256, 앱 ID, 지금보다 높은 versionCode, 같은 서명
 - 설치: `PackageInstaller` 세션에 담아 넘기고 시스템 설치 창을 띄움. 「알 수 없는 앱 설치」 허락이 없으면 그 설정 화면으로 보내고, 돌아오면 이어서 함
@@ -196,7 +195,7 @@
 
 ### 불편한 점 보내기
 
-- 규격: Hossam 앱이 함께 쓰는 [`feedback-spec.md`](https://github.com/leekh4232/hossam-repo-sync/blob/main/docs/feedback-spec.md)의 순서, 문구, 오류 처리를 따름. 등록할 저장소는 `leekh4232/hossam-viewer-for-android`로 코드에 고정함
+- 규격: Hossam 앱이 함께 쓰는 [`feedback-spec.md`](https://github.com/leekh4232/hossam-repo-sync/blob/main/docs/feedback-spec.md)의 순서, 문구, 오류 처리를 따름. 등록할 저장소는 `leekh4232/hossam-lecture-studio`로 코드에 고정함
 - 모듈 `:feature:feedback`
   - `Feedback`: 앱에 하나(`AppContainer`가 화면을 처음 열 때 만듦). 쓴 글과 진행을 들고 있어 화면을 돌리거나 브라우저에 다녀와도 로그인과 등록이 이어짐
   - `Account`: 기기 로그인, 토큰 갱신(잠금으로 한 번에 하나)과 보관. `Sending`: 취소와 등록 시작을 잠금 하나로 가름
@@ -222,7 +221,7 @@
 | Android Gradle Plugin | 9.5.3 | 2026-11-25 | - | https://developer.android.com/build/releases/gradle-plugin |
 | Kotlin, Compose 컴파일러 플러그인 | 2.5.0 | 2026-12-02 | - | https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/ |
 | KSP(Room용) | 2.3.16 | 2026-12-16 | - | https://github.com/google/ksp/releases/tag/2.3.16 |
-| JDK | 21(설치한 것 21.0.7, AGP 9.5 최소 17) | - | - | AGP 9.5 요구 사항(위 AGP 주소), SDK 워커 보고 |
+| JDK | 21(설치한 것 21.0.7, AGP 9.5 최소 17) | - | - | AGP 9.5 요구 사항(위 AGP 주소) |
 | Compose BOM | 2026.12.00 | 2026-12-02 | - | https://dl.google.com/android/maven2/androidx/compose/compose-bom/2026.12.00/compose-bom-2026.12.00.pom |
 | Compose UI·Foundation(BOM 안) | 1.13.1 | 2026-12-02 | 24 | https://developer.android.com/jetpack/androidx/releases/compose-ui |
 | Material 3(BOM 안) | 1.5.0 | 2026-11-19 | 24 | https://developer.android.com/jetpack/androidx/releases/compose-material3 |
@@ -241,19 +240,18 @@
 | Compose UI Test(BOM 안) | 1.13.1 | 2026-12-02 | - | Google Maven 메타데이터 |
 | ktlint Gradle 플러그인(`org.jlleitschuh.gradle.ktlint`) | 15.0.1(ktlint 기본값 1.8.0) | 2026-12-10 | - | https://plugins.gradle.org/m2/org/jlleitschuh/gradle/ktlint/org.jlleitschuh.gradle.ktlint.gradle.plugin/maven-metadata.xml |
 
-- Gradle: AGP 9.5의 최소·기본 Gradle은 9.6.0임(확인함). 9.9.4와 AGP 9.5.3으로 `assembleDebug`가 성공함(확인함, 2-1 로컬 빌드 2026-12-19)
-- AGP 9는 Kotlin을 플러그인 안에 품으므로(KSP 2.3.16 출시 설명의 「AGP built-in Kotlin」) `org.jetbrains.kotlin.android` 플러그인은 따로 걸지 않고 Compose 컴파일러 플러그인(`org.jetbrains.kotlin.plugin.compose`)만 검. 2-1 빌드에서 이 구성으로 Kotlin과 Compose가 컴파일됨(확인함). 순수 JVM 모듈 `:core:model`만 `org.jetbrains.kotlin.jvm` 2.5.0을 걸고 JVM 17로 맞춤
-- KSP 2.3.x는 Kotlin 버전과 따로 번호를 매기는 KSP2임. KSP README 「Compatibility and Minimum Requirements」는 KGP 2.2.10 이상, AGP 내장 Kotlin은 9.0.0-alpha14 이상, Gradle 8.13 이상만 요구하고 「KSP와 Kotlin은 따로 올려도 됨」이라고 적음(확인함, 2026-12-19). 3-1에서 KSP 2.3.16 + Kotlin 2.5.0 + AGP 9.5.3 내장 Kotlin으로 Room 코드 생성, 단위 시험, `assembleDebug`가 성공함(확인함)
+- Gradle: AGP 9.5의 최소·기본 Gradle은 9.6.0임(확인함). 9.9.4와 AGP 9.5.3으로 `assembleDebug`가 성공함(확인함)
+- AGP 9는 Kotlin을 플러그인 안에 품으므로(KSP 2.3.16 출시 설명의 「AGP built-in Kotlin」) `org.jetbrains.kotlin.android` 플러그인은 따로 걸지 않고 Compose 컴파일러 플러그인(`org.jetbrains.kotlin.plugin.compose`)만 검. 이 구성으로 Kotlin과 Compose가 컴파일됨(확인함). 순수 JVM 모듈 `:core:model`만 `org.jetbrains.kotlin.jvm` 2.5.0을 걸고 JVM 17로 맞춤
+- KSP 2.3.x는 Kotlin 버전과 따로 번호를 매기는 KSP2임. KSP README 「Compatibility and Minimum Requirements」는 KGP 2.2.10 이상, AGP 내장 Kotlin은 9.0.0-alpha14 이상, Gradle 8.13 이상만 요구하고 「KSP와 Kotlin은 따로 올려도 됨」이라고 적음(확인함, 2026-12-19). KSP 2.3.16 + Kotlin 2.5.0 + AGP 9.5.3 내장 Kotlin으로 Room 코드 생성, 단위 시험, `assembleDebug`가 성공함(확인함)
 - 내비게이션은 Navigation 3을 씀. 목적지가 다섯뿐이고 뒤로 가기 묶음을 상태 목록으로 직접 들고 있는 편이 이 앱의 「저장하지 않은 변경 알림」(S18)을 끼우기 쉬움. Navigation Compose 2.10.2도 됨(대안)
 - 의존성 버전은 `gradle/libs.versions.toml` 한 곳에 둠. Compose 계열은 BOM으로만 맞추고 따로 적지 않음
-- 2-1의 `libs.versions.toml`에는 지금 쓰는 것(AGP, Kotlin, Compose BOM, Material 3, ui-tooling, Activity Compose)만 넣음. 위 표의 나머지는 쓰는 작업에서 더함
 - Compose BOM과 Material 3는 `:core:ui`가 `api`로 내보냄. 화면 모듈은 `:core:ui`만 걸면 같은 버전을 받음
 - MuPDF: 소스 저장소의 최신 태그는 1.28.7이지만 Maven에 올라온 최신은 1.28.5임(확인함). Maven `https://maven.ghostscript.com`를 `settings.gradle.kts`의 저장소 목록에 더하고 1.28.5를 씀. 이 문서의 MuPDF 소스 인용은 1.28.7 기준이고, 인용한 함수는 1.28.5 자바 소스에도 같은 줄에 있음(`PDFDocument.java` 205~209행 확인함)
 - MuPDF 안드로이드 라이브러리 빌드 설정(확인함): `minSdkVersion 21`, `compileSdkVersion 33`, `targetSdkVersion 36`, NDK 28.2. 배포 AAR(21.6MB)에 ABI 4개(`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`)가 들어 있음(확인함)
 - Ink는 저지연 그리기에 `androidx.graphics:graphics-core` 1.0.4를 끌고 옴(확인함). 따로 적지 않음
-- ktlint: 이 문서에 정한 방식이 없어 Gradle 플러그인 하나(`org.jlleitschuh.gradle.ktlint` 15.0.1)를 고름. 루트 `build.gradle.kts`의 `subprojects`에서 모든 모듈에 걸고, `ktlintCheck`로 검사함. ktlint 본체는 플러그인 기본값 1.8.0을 씀(15.0.1 소스 `KtlintExtension.kt`에서 확인함. 2.0.0도 받지만 기본값을 그대로 둠). AGP 9 내장 Kotlin 모듈도 플러그인이 찾음(2-2 로컬 검사에서 확인함)
-- ktlint 규칙 조정은 `.editorconfig`의 한 줄뿐임: `@Composable` 함수는 대문자로 시작하는 Compose 관례를 따르도록 `function-naming` 규칙에서 뺌. 2-1 코드의 나머지 위반(줄바꿈 형식)은 `ktlintFormat`으로 형식만 고침
-- 자동 빌드: `.github/workflows/android.yml`. main push와 Pull Request에서 `ktlintCheck`, `lint`, `test`, `assembleDebug`를 차례로 돌리고 디버그 APK를 아티팩트 `hossam-viewer-debug-apk`로 올림. 릴리스는 만들지 않음
+- ktlint: 이 문서에 정한 방식이 없어 Gradle 플러그인 하나(`org.jlleitschuh.gradle.ktlint` 15.0.1)를 고름. 루트 `build.gradle.kts`의 `subprojects`에서 모든 모듈에 걸고, `ktlintCheck`로 검사함. ktlint 본체는 플러그인 기본값 1.8.0을 씀(15.0.1 소스 `KtlintExtension.kt`에서 확인함. 2.0.0도 받지만 기본값을 그대로 둠). AGP 9 내장 Kotlin 모듈도 플러그인이 찾음(확인함)
+- ktlint 규칙 조정은 `.editorconfig`의 한 줄뿐임: `@Composable` 함수는 대문자로 시작하는 Compose 관례를 따르도록 `function-naming` 규칙에서 뺌.
+- 자동 빌드: 저장소 루트의 `.github/workflows/android.yml`. `android/`나 이 워크플로가 바뀐 main push와 Pull Request에서 `ktlintCheck`, `lint`, `test`, `assembleDebug`를 차례로 돌리고 디버그 APK를 아티팩트 `hossam-lecture-studio-android-debug-apk`로 올림. 릴리스는 만들지 않음
 - 워크플로 설정: `ubuntu-latest`, Temurin JDK 21, 권한 `contents: read`, 비밀값 없음. 액션 주 버전은 `actions/checkout@v7`(7.0.1), `actions/setup-java@v6`(6.3.0), `gradle/actions/setup-gradle@v6`(6.5.0, Gradle 캐시 맡음), `actions/upload-artifact@v7`(7.0.2). 각 저장소의 최신 릴리스에서 확인함(2026-12-19)
 
 ### SDK 값
@@ -261,18 +259,18 @@
 | 값 | 정함 | 까닭 |
 | --- | --- | --- |
 | `minSdk` | 29(Android 10) | DESIGN 결정. Compose 1.13.1·Material 3 1.5.0·Navigation 3 UI가 24, Ink 1.0.0·Room·Activity가 23으로 모두 29보다 낮으므로(확인함) 29를 그대로 둠 |
-| `compileSdk` | 37.1(Android 17, 부 단계 1) | Compose 출시 기록: 「compileSdk for Compose libraries updated to 37.1. This will require transitively updating compileSdk for all apps」(확인함). AGP 9.5가 받는 최대 API가 37(확인함). SDK 워커가 `platforms;android-37.1`을 깔았음. AGP 9 문법 `compileSdk { version = release(37) { minorApiLevel = 1 } }`로 빌드됨(확인함, 2-1) |
+| `compileSdk` | 37.1(Android 17, 부 단계 1) | Compose 출시 기록: 「compileSdk for Compose libraries updated to 37.1. This will require transitively updating compileSdk for all apps」(확인함). AGP 9.5가 받는 최대 API가 37(확인함). AGP 9 문법 `compileSdk { version = release(37) { minorApiLevel = 1 } }`로 빌드됨(확인함) |
 | `targetSdk` | 36(Android 16) | 구글 플레이 요구: 2026-08-31부터 새 앱과 업데이트는 API 36 이상(확인함). 37로 올리는 것은 Android 17 동작 변화를 본 뒤에 함 |
-| build-tools | 37.0.0 | SDK 워커가 깐 값. AGP 9.5 최소 36.0.0(확인함) |
+| build-tools | 37.0.0 | AGP 9.5 최소 36.0.0(확인함) |
 | ABI | `arm64-v8a`만(`ndk.abiFilters`) | 갤럭시 탭은 64비트 ARM임(추정). MuPDF 네이티브 라이브러리 크기를 줄임. 에뮬레이터 시험이 필요하면 `x86_64`를 디버그 빌드에만 더함 |
 
-- SDK 워커 보고(2026-12-19, main 38ee82a `README.md` 「개발 환경」): `platforms;android-37.1`, `build-tools;37.0.0`, `platform-tools` 37.0.3, `emulator` 37.3.10, 시스템 이미지 `android-37.0;google_apis;arm64-v8a`, 가상 기기 `hossam_viewer_tablet`(`pixel_tablet`, 2560×1600), JDK 21.0.7. NDK·CMake는 깔지 않음
+- 깔아 둔 SDK 구성과 가상 기기는 [`README.md`](README.md) 「개발 환경」에 있음
 - NDK는 필요 없음: MuPDF AAR 안에 미리 빌드한 `libmupdf_java.so`가 들어 있음(확인함, 아래 16KB 절)
 - 최소 버전(API 29) 기기 시험용 이미지는 아직 없음. 손바닥 표시(`FLAG_CANCELED`)가 없는 API 29~32 동작을 보려면 `system-images;android-29;google_apis;arm64-v8a`를 더해야 함(시험 승인 때 함께 정함)
 
 ### 16KB 쪽 크기
 
-- SDK 워커 물음: 37.1·37.2 시스템 이미지는 16KB 쪽 크기판만 있음. MuPDF가 16KB에 맞는지
+- 37.1·37.2 시스템 이미지는 16KB 쪽 크기판만 있어 MuPDF가 16KB에 맞는지 봄
 - 확인함(2026-12-19, `fitz-1.28.5.aar`을 임시 폴더에 받아 `.so`의 ELF 프로그램 머리 `PT_LOAD` 정렬값만 읽음. 실행·빌드는 안 함)
 
 | ABI | 파일 크기 | `PT_LOAD` 정렬 | 16KB |
@@ -292,11 +290,11 @@
 ### 빌드 종류
 
 - `debug`: 디버그 서명, 앱 ID 뒤 `.debug`. 엔진 로그 켬
-- `release`: R8 줄이기 켬. MuPDF 자바 클래스는 JNI가 이름으로 찾으므로 `-keep class com.artifex.mupdf.fitz.** { *; }`를 둠. fitz 1.28.5 AAR에는 자체 규칙(`proguard.txt`)이 없어서(확인함, 2-3) `engine/pdf/consumer-rules.pro`에 넣음. 릴리스 빌드로 맞는지는 확인 필요
+- `release`: R8 줄이기 켬. MuPDF 자바 클래스는 JNI가 이름으로 찾으므로 `-keep class com.artifex.mupdf.fitz.** { *; }`를 둠. fitz 1.28.5 AAR에는 자체 규칙(`proguard.txt`)이 없어서(확인함) `engine/pdf/consumer-rules.pro`에 넣음. 릴리스 빌드로 맞는지는 확인 필요
   - 이름은 바꾸지 않음(`-dontobfuscate`). 소스가 공개이고, 화면 상태에 클래스 이름으로 저장한 enum이 다음 판에서도 읽힘
   - Room, kotlinx.serialization, Ink는 라이브러리의 자체 규칙을 씀. `@JavascriptInterface`는 AGP의 기본 규칙이 남김. 서비스와 리시버는 매니페스트에서 AGP가 규칙을 만듦
-- 서명 키는 저장소에 넣지 않음. `~/.hossam-viewer-android/`의 `release.p12`와 `signing.properties`를 읽어 서명하고, 없으면 서명 없이 빌드함(GitHub Actions). 키를 잃으면 설치된 앱을 업데이트할 수 없음
-- 판 번호: `versionName`은 숫자 셋(`0.2.0`)이고 릴리스 태그는 앞에 `v`를 붙임. `versionCode`는 1에서 시작해 APK를 밖에 내줄 때마다 1씩 올리고, 줄이거나 다시 쓰지 않음. 둘 가운데 하나라도 올리지 않으면 앱이 새 판으로 받지 않음
+- 서명 키는 저장소에 넣지 않음. `~/.hossam-lecture-studio-android/`의 `release.p12`와 `signing.properties`를 읽어 서명하고, 없으면 서명 없이 빌드함(GitHub Actions). 키를 잃으면 설치된 앱을 업데이트할 수 없음
+- 판 번호: `versionName`은 숫자 셋(`0.2.0`)이고 릴리스 태그는 앞에 `android-v`를 붙임(`android-v0.2.0`). `versionCode`는 1에서 시작해 APK를 밖에 내줄 때마다 1씩 올리고, 줄이거나 다시 쓰지 않음. 둘 가운데 하나라도 올리지 않으면 앱이 새 판으로 받지 않음
 - 릴리스에는 정식 서명한 APK를 하나만 올림. 둘 이상이면 앱이 어느 것을 받을지 몰라 받지 않음
 
 ### 매니페스트
@@ -315,7 +313,7 @@
 
 ## 화면 설계
 
-- 문서 화면, 첫 화면, 도구 막대의 배치는 25단계의 화면 모양이 이 절보다 먼저임. 기능과 동작 규칙은 그대로 따름
+- 문서 화면, 첫 화면, 도구 막대의 배치는 `DESIGN.md` 「화면 모양」이 이 절보다 먼저임. 기능과 동작 규칙은 그대로 따름
 
 ### 목적지
 
@@ -379,14 +377,14 @@ DocumentUiState
   - 세피아: 흰색을 `#F4ECD8`, 검정을 `#4A3B28`로 옮기는 행렬(PC판과 같은 값)
   - 어둡게: 밝기를 뒤집고 색상은 지키는 행렬. PC판의 `invert(.88) hue-rotate(180deg)`를 곱한 값. 종이는 `#1F1F1F`이고 사진도 뒤집힘
   - 옆 칸 작은 쪽도 같은 테마를 따름. 첫 화면의 작은 그림은 그대로 둠
-  - 앱이 만든 노트와 플래너 쪽은 늘 원래 색(0.1.7). 쪽마다 `ReadTheme.on(document, page)`로 정하고, 쪽·타일·작은 쪽·발표 모드가 함께 씀. 「빈 쪽 넣기」의 쪽은 테마를 따름
+  - 앱이 만든 노트와 플래너 쪽은 늘 원래 색. 쪽마다 `ReadTheme.on(document, page)`로 정하고, 쪽·타일·작은 쪽·발표 모드가 함께 씀. 「빈 쪽 넣기」의 쪽은 테마를 따름
 - 가장자리까지 그리기: `enableEdgeToEdge()`를 부르고 위 막대·아래 도구 막대·스낵바에 `WindowInsets.safeDrawing`을 적용
 
 ### Home(S1~S3)
 
 ```
 HomeScreen
-├ HomeTopBar: 메뉴, 제목 「Hossam Viewer for Android」(좁으면 줄임표), 찾기, 설정. 메뉴는 탐색 막대 펼치기, 찾기는 최근 목록에서 이름 찾기(확정)
+├ HomeTopBar: 메뉴, 제목 「Hossam Lecture Studio」(좁으면 줄임표), 찾기, 설정. 메뉴는 탐색 막대 펼치기, 찾기는 최근 목록에서 이름 찾기(확정)
 └ Row
    ├ HomeRail: 파일 열기, 새 노트, 최근, 북마크, 설정(모두 같은 모양의 항목)
    └ when(tab)
@@ -407,12 +405,12 @@ HomeScreen
 | `lost` 카드 누름 | 흐린 카드에 「파일을 찾을 수 없음」(S1). 누르면 S25 화면(「다시 찾기」·「목록에서 빼기」) |
 
 - `lost` 판정: 첫 화면을 그릴 때마다 최근 항목 URI에 `DocumentsContract`로 이름·크기를 물어보고 `SecurityException`이나 `FileNotFoundException`이면 `lost`. 20개만 있으므로 화면에 들어올 때 한 번 IO 스레드에서 함
-- 체크 모드(0.1.9): 체크한 카드가 하나라도 있는 동안임. 체크한 주소를 차례대로 `rememberSaveable`에 두어 회전해도 남고, 목록에서 사라진 문서는 빠짐
+- 체크 모드: 체크한 카드가 하나라도 있는 동안임. 체크한 주소를 차례대로 `rememberSaveable`에 두어 회전해도 남고, 목록에서 사라진 문서는 빠짐
   - 카드를 누르면 체크를 켜고 끔. 마지막 하나를 끄거나 X, 뒤로 가기로 끝남. 탐색 막대와 「열린 문서」 줄은 자리를 지킨 채 막고, 카드의 ⋮는 숨김
   - 위 막대(`PickingBar`): X, 「N개 선택」, 「전체 선택」(이름 찾기로 걸러진 것만), 「열기」, 「공유」, 「목록에서 빼기」. 폭이 640dp(글자 크기 배율을 곱함)보다 좁으면 아이콘만 보임
   - 열기: 고른 차례로 탭에 엶(`OpenTabs.openAll`). 이미 열린 문서는 그 탭을 쓰고, 새 탭은 최대 탭 수의 남은 자리만큼만 엶. 맨 앞 문서만 읽고 나머지는 그 탭을 처음 볼 때 읽으므로 암호와 고치기도 그때 물음. 탭을 꺼 두었고 둘 이상이면 켜도 되는지 먼저 물음. 열지 못한 수와 찾을 수 없는 파일의 수는 창 하나로 알림
   - 공유: 둘 이상이면 `ACTION_SEND_MULTIPLE`. 읽기 권한은 `ClipData`로 모든 파일에 넘김. 형식이 섞이면 `text/*`처럼 공통 묶음, 없으면 `*/*`. 찾을 수 없는 파일은 빼고, 하나라도 보낼 수 없는 파일이면 아무것도 보내지 않고 알림. 공유한 뒤에도 체크는 남음
-- 목록에서 빼기와 실행 취소(0.1.9): 파일은 지우지 않음. 줄은 바로 지우고 `HomeViewModel.removed`에 들고 있음. 그동안 영구 권한은 `RecentDocuments.hold`로 지키고 작은 그림도 남겨, 「실행 취소」하면 줄을 그대로 다시 넣음(차례는 `openedAt`이 정함)
+- 목록에서 빼기와 실행 취소: 파일은 지우지 않음. 줄은 바로 지우고 `HomeViewModel.removed`에 들고 있음. 그동안 영구 권한은 `RecentDocuments.hold`로 지키고 작은 그림도 남겨, 「실행 취소」하면 줄을 그대로 다시 넣음(차례는 `openedAt`이 정함)
   - 알림이 사라지거나, 다른 것을 또 빼거나, 앱을 끝내면 되돌릴 수 없게 되고 그때 권한과 작은 그림을 정리함. 알림이 떠 있을 때 문서를 열거나 화면을 돌리면 첫 화면에서 다시 알림
   - 한계: 알림이 떠 있는 동안 앱이 강제로 죽으면 뺀 문서의 권한과 작은 그림이 정리되지 않고 남음
 - 작은 그림(카드 위): 문서를 닫을 때 첫 쪽(또는 읽던 쪽)을 폭 240px로 그려 앱 캐시 폴더에 PNG로 둠. 없으면 빈 종이 그림
@@ -471,7 +469,7 @@ Markup 모드에서 더해지는 것
 └ SignatureDialog(S17)
 ```
 
-- 도구 막대는 처음에 화면 아래 가운데에 뜸. 옮기기는 「16단계」. 세로에서는 82%로 줄임(시안 S14)
+- 도구 막대는 처음에 화면 아래 가운데에 뜸. 옮기기는 「한 페이지씩 보기와 도구 막대」. 세로에서는 82%로 줄임(시안 S14)
 - 고른 도구를 한 번 더 누르면 `ToolOptionsStrip`에 투명도와 「색 목록 고치기」가 열림
 - 글 상자와 도형은 색만, 글 고르기와 메모는 색·굵기 없이 보임. 시안 `penBar`는 글 상자의 색도 숨기지만 PC판처럼 색을 고르게 함
 - 권한 `annotate`가 막혔으면 막대 전체를 45% 흐리게 하고 누르면 S27 스낵바
@@ -536,7 +534,7 @@ Organize 모드
 - 빈 칠판 쪽(단축키 W, Insert는 어느 모드에서나 빈 쪽 추가): 원본처럼 지금 쪽 뒤에 빈 쪽을 넣는 쪽 정리 동작이므로(원본 `addBoard`) `assemble` 권한이 있어야 하고 저장 방식도 전체 저장으로 바뀜. 발표가 끝나도 빈 쪽은 남음(실행 취소로 뺌)
 - 뒤로 가기와 발표 모드·보기 단축키(처음 키 F·F4·Esc)로 끝냄
 - 메모·주석을 막은 문서에서도 지워지는 펜은 씀(문서를 바꾸지 않음). 펜·형광펜·지우개는 막음
-- 녹화용 발표 모드(0.1.8): 녹화를 시작하면 저절로 들어감. 이미 발표 모드면 그대로 이어 씀
+- 녹화용 발표 모드: 녹화를 시작하면 저절로 들어감. 이미 발표 모드면 그대로 이어 씀
   - 쓰던 도구·굵기·색 그대로 시작하고 판서는 문서에 남음. 발표 모드에 없는 도구를 쥐고 있었으면 펜, 주석이 막힌 문서면 지워지는 펜
   - 도구 막대가 문서 바깥에 늘 보임. 쪽 번호와 왼쪽 아래 도구 표시는 두지 않음
   - 뒤로 가기와 발표 모드 끝 단축키는 듣지 않음. 녹화를 끝내면 시작 전의 보기로 돌아감
@@ -567,7 +565,7 @@ Organize 모드
   - 가로(한 페이지씩), 세로(한 페이지씩): 지금 쪽 하나를 화면에 맞춤. 쪽 끝에서 정한 방향으로 48dp 넘게 더 밀면 넘김
   - 두 쪽: 두 쪽을 나란히 한 줄로, 줄 단위 세로 스크롤(시안 S12)
 - 문서 위아래 여백: 쪽 사이와 같은 12dp. 폭 맞춤과 쪽 맞춤에서 쪽 아래에 위 여백만큼 남김
-- 확대 범위: 폭 맞춤의 0.25배~8배. 세로로 긴 쪽도 가로 화면에서 쪽 맞춤이 되게 0.5배에서 내림(7단계). 두 번 누르기는 그 자리 2배, 2배 이상에서 두 번 누르면 폭 맞춤. 한 페이지씩 볼 때는 쪽 맞춤과 그 2배를 오감
+- 확대 범위: 폭 맞춤의 0.25배~8배. 세로로 긴 쪽도 가로 화면에서 쪽 맞춤이 되게 0.5배에서 내림. 두 번 누르기는 그 자리 2배, 2배 이상에서 두 번 누르면 폭 맞춤. 한 페이지씩 볼 때는 쪽 맞춤과 그 2배를 오감
 
 ### 타일과 확대 단계
 
@@ -598,7 +596,7 @@ Organize 모드
 
 ```kotlin
 interface PageRenderer {
-    // 3-2: 취소는 코루틴 취소로 함. 그렸으면 null, 못 그렸으면 AppError.Engine
+    // 취소는 코루틴 취소로 함. 그렸으면 null, 못 그렸으면 AppError.Engine
     suspend fun render(page: Int, scale: Float, clip: IntRect, target: Bitmap, annots: Boolean): AppError?
 }
 interface Searchable {
@@ -696,7 +694,7 @@ interface Compressible { suspend fun writeSmaller(to: OutputTarget, progress: (L
 ### 판서 길
 
 - 판서 층은 Ink의 `InProgressStrokesView`(View)를 `AndroidView`로 쪽 판 위에 겹쳐 씀. 입력을 앱이 직접 골라 넘겨야(S펜만, 옆 단추, 취소 표시) 해서 MotionEvent를 그대로 받는 View 쪽을 고름
-  - 확인함: Ink 1.0.0 안정판에 `ink-authoring-compose`도 있음. 이 Compose 부품이 입력 거르기를 앱에 맡기는지는 확인 필요. 맡긴다면 2단계 이후 Compose 부품으로 바꿀 수 있음
+  - 확인함: Ink 1.0.0 안정판에 `ink-authoring-compose`도 있음. 이 Compose 부품이 입력 거르기를 앱에 맡기는지는 확인 필요. 맡긴다면 Compose 부품으로 바꿀 수 있음
   - 확인함: Ink는 저지연 앞 버퍼 그리기(`graphics-core`)를 씀. 손을 대지 않아도 펜 지연이 줄어듦
 - 획 하나의 길
 
@@ -716,7 +714,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 
 ### 펜 종류
 
-- 종류: 볼펜(0.1.4까지의 펜), 연필, 만년필, 사인펜, 크레용. 표는 `:core:model`의 `PenKind` 하나. 종류를 더하려면 여기에 한 줄, 이름 문구와 `PenKinds.kt`의 `label`에 한 줄을 더함
+- 종류: 볼펜, 연필, 만년필, 사인펜, 크레용. 표는 `:core:model`의 `PenKind` 하나. 종류를 더하려면 여기에 한 줄, 이름 문구와 `PenKinds.kt`의 `label`에 한 줄을 더함
 - 그리는 방식(`PenLook`)
 
 | 방식 | 종류 | 모양 |
@@ -729,7 +727,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
   - 쪽 왼쪽 위에서 세는 1pt에 4칸(288dpi)의 격자. 칸마다 종이의 높이(`GrainPaper`)가 있어 겹쳐 그으면 같은 결이 메워짐
   - 높이는 앱이 셈으로 만듦. 주기가 367칸과 512칸인 무늬를 더해 함께 되풀이되는 거리는 약 47,000pt
   - 필압이 깊이를 정하고, 깊이가 닿는 높은 곳부터 묻음. 가장자리로 갈수록 얕아 흑연처럼 흩어짐. 눕히면 넓고 옅어짐
-  - 닿지 않은 골에도 깊이의 제곱에 비례해 조금 묻음(0.1.6). 보통 힘의 가는 글씨는 이어지고, 약하게 그은 선만 군데군데 끊김
+  - 닿지 않은 골에도 깊이의 제곱에 비례해 조금 묻음. 보통 힘의 가는 글씨는 이어지고, 약하게 그은 선만 군데군데 끊김
   - 묻은 양 D는 더하기만 하고 진하기는 `1 - exp(-D)`. 그래서 획을 조각 그림으로 나눠도 이음매가 없음
   - 투명도는 그림에 곱하지 않고 묻는 양을 줄임
 - 다듬는 값: `PenKind.kt`의 `PENCIL`과 `CRAYON`에 모임. 결 알갱이 `paper`, 거칠기 `softness`, 골에 묻는 정도 `seep`, 획의 모양이 남는 정도 `body`, 필압 `lightest`·`heaviest`·`curve`·`swell`, 겹침 `flow`, 기울기 `lean`·`leanWidth`·`leanFade`
@@ -749,7 +747,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
   - 벡터로 적으면 알갱이마다 도형이 필요해 파일이 훨씬 커지고, 타일 무늬(Pattern)로는 필압에 따라 메워지는 결을 낼 수 없음
   - 한계: 288dpi라 아주 크게 확대하면 알갱이가 부드럽게 번짐
   - 잰 크기(에뮬레이터, 2026-12-23): 연필 26획(긴 선과 칠하기 포함)의 그림 156KB, 크레용 14획의 그림 76KB. 연필 글씨 한 획의 그림은 약 0.15~0.5KB. 다섯 종류 70획의 파일 전체는 394KB
-  - 0.1.6의 고운 결(에뮬레이터, 2026-12-24): 연필 글씨 100획의 그림 28KB. 같은 견본을 그린 셈에서 옛 결보다 약 14% 큼
+  - 연필 글씨 100획의 그림이 28KB(에뮬레이터, 2026-12-24)
 - 고칠 때: 이어 긋기와 지우기는 바뀌지 않은 획의 그림을 그대로 씀. 색은 한 칸짜리 그림만 바꿈. 옮기기, 크기, 돌리기, 굵기는 다시 그림
 - 다른 앱이 외형을 새로 그렸으면(첫 줄 `%HPVPen` 없음) 그림을 버리고 다시 그림. 다른 앱이 색이나 자리를 바꾼 직후에는 보통 선으로 보일 수 있음
 - 만년필은 윤곽을 채운 벡터, 사인펜은 MuPDF의 보통 선에 종류만 적음
@@ -830,7 +828,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 - 실행 취소 뒤 새 바꿈을 하면 다시 실행할 단계가 버려짐. 그 안에 저장 위치가 있었으면 `savedAt = -1`(원본 `dropSaves`)
 - 저장과 실행 취소
   - 확인함(MuPDF 1.28.7 `pdf-write.c` 2653·2886행): 증분 저장은 저장 자체를 한 연산으로 다루고 저널을 버리지 않음
-  - 이 동작대로라면 증분 저장 뒤에도 저장 전 단계로 실행 취소가 됨(추정). DESIGN과 S20 설명의 「저장 전으로 실행 취소할 수 없을 것으로 봄(추정)」과 반대임. 「저장 길」의 저장 실험으로 확인하고, 되면 S20 설명 문구만 고치자고 지후에게 알림
+  - 이 동작대로라면 증분 저장 뒤에도 저장 전 단계로 실행 취소가 됨(추정). 확인하지 못한 동작이라 기대지 않고, 저장하면 문서를 다시 열어 실행 취소 기록을 비움
   - 전체 저장 뒤에는 문서를 새 파일에서 다시 열므로(「저장 길」) 실행 취소 기록이 처음부터 시작함(확정)
 - 발표 모드의 지워지는 펜은 저널에 들어가지 않음(파일을 바꾸지 않음)
 
@@ -844,7 +842,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
   - 최근 문서: 저장해 둔 URI로 바로 엶. 권한이 사라졌으면 S25
 - 쓸 수 있는지: `openFileDescriptor(uri, "rw")`가 되고 `DocumentsContract.Document.COLUMN_FLAGS`에 `FLAG_SUPPORTS_WRITE`가 있으면 쓸 수 있는 파일. 둘 중 하나라도 아니면 읽기 전용(S23). `DocumentFile.canWrite()`는 지우기 권한만 있어도 참이 되므로 쓰지 않음(확인함)
 - 다른 앱의 `file://`은 받지 않음(안드로이드 7부터 보내지 않음). 앱 안에서 만든 `file://`은 권한이 있고 `SharedStorage.resolve`를 지난 자리만 엶
-- 영구 권한 수 한도: 앱 하나에 512개(Android 11부터, Android 10은 128개, 확인함: AOSP `MAX_PERSISTED_URI_GRANTS`). 최근 20개만 두고 목록에서 빠지면 돌려주므로 한도에 닿지 않음. 북마크만 있는 문서도 권한을 들고 있어야 하므로 「최근 + 북마크 문서」 합이 100을 넘으면 가장 오래된 것부터 돌려줌(Android 10의 한도 128보다 작게 7단계에서 400을 100으로 고침)
+- 영구 권한 수 한도: 앱 하나에 512개(Android 11부터, Android 10은 128개, 확인함: AOSP `MAX_PERSISTED_URI_GRANTS`). 최근 20개만 두고 목록에서 빠지면 돌려주므로 한도에 닿지 않음. 북마크만 있는 문서도 권한을 들고 있어야 하므로 「최근 + 북마크 문서」 합이 100을 넘으면 가장 오래된 것부터 돌려줌(Android 10의 한도 128보다 작게 둠)
 - 새 인텐트가 왔을 때(`onNewIntent`): 탭을 쓰면 새 탭에 엶. 쓰지 않으면 지금 문서가 `dirty`일 때 S18을 먼저 띄우고, 고른 뒤에 새 문서로 감
 - 열기 중복: 같은 URI가 이미 열려 있으면 다시 열지 않고 그 화면으로 감. 탭을 쓰면 주소가 달라도 파일 지문이 같으면 같은 문서로 봄
 - 최대 탭 수에 닿으면 열지 않고 알림 창을 띄움. 최근 문서 여러 개를 함께 열 때는 「Home(S1~S3)」의 체크 모드를 따름
@@ -857,7 +855,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 - 같은 파일인지: 장치와 inode가 같으면 같음. 저장소를 거치는 길이 달라 다르게 나오면 크기와 내용 전체를 바이트로 견줌. 해시와 읽는 양이 같고 결과는 더 엄격함. 후보가 하나로 정해지지 않으면 쓰지 않음
 - 탭: 문서가 실제 파일이나 새로 저장한 파일을 따르게 되면 `TabDocument.addresses`로 새 주소가 나가고 탭의 주소도 바뀜(`OpenTabs.move`)
 - 저장: 넘겨받은 파일도 「저장 길」을 그대로 지남. 최근 목록에는 연 때의 지문으로 적어, 그 사이에 다른 앱이 바꾼 파일은 「다른 앱이 파일을 바꿨습니다」로 감. 다 쓰면 `MediaScannerConnection`으로 시스템 목록에 알림
-- 사본: 실제 파일이 없으면 `Documents/Hossam Viewer`에 만듦. 권한이 있으면 파일로, 없으면 MediaStore로 만들고 같은 이름에는 「이름 (1).pdf」처럼 번호를 붙임. 탭, 최근 목록, 북마크가 사본을 가리키고 최근 목록에서 원래 주소는 뺌
+- 사본: 실제 파일이 없으면 `Documents/Hossam Lecture Studio`에 만듦. 권한이 있으면 파일로, 없으면 MediaStore로 만들고 같은 이름에는 「이름 (1).pdf」처럼 번호를 붙임. 탭, 최근 목록, 북마크가 사본을 가리키고 최근 목록에서 원래 주소는 뺌
 - 묻는 때: 권한 없이 쓸 수 없는 파일을 처음 저장할 때 한 번(`storage.asked`). 「사본으로 저장」을 고르면 다시 묻지 않음. 폴더 트리는 권한이 없으면 화면 안에서 까닭을 알림
 - 공유: `file://`은 다른 앱에 줄 수 없어 `FileProvider` 주소로 바꿔 보냄
 
@@ -873,10 +871,10 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 
 ### 저장 길
 
-- 쓸 수 없는 파일이면 다른 이름으로 저장(S19). 쓸 수 있고 `canBeSavedIncrementally()`가 참이면 증분 저장, 거짓이면(고쳐서 연 파일, 가린 내용이 있는 파일) 전체 저장. 쪽 구조와 암호 바꾸기(8·9단계)는 전체 저장에 더함
+- 쓸 수 없는 파일이면 다른 이름으로 저장(S19). 쓸 수 있고 `canBeSavedIncrementally()`가 참이면 증분 저장, 거짓이면(고쳐서 연 파일, 가린 내용이 있는 파일) 전체 저장. 쪽 구조와 암호 바꾸기는 전체 저장에 더함
 - 확인함(`pdf-write.c` 2159~2166, 2976~2985행): `canBeSavedIncrementally()`는 고쳐서 연 파일과 가린(redact) 파일에서 거짓. 증분 저장은 암호를 바꾸면 거부함. 암호를 그대로 두면(`encrypt=keep`이 기본) 암호 걸린 파일도 증분 저장됨
 - 두 길 모두 앱 안 임시 파일(`noBackupFilesDir/saving/`)에 다 쓴 뒤에만 원래 파일을 건드림. 임시 파일로 원래 파일을 바꾸는 일은 `PendingSaves.commit` 하나가 함
-- 저장한 뒤에는 되든 안 되든 문서를 다시 엶(4단계에서 정함)
+- 저장한 뒤에는 되든 안 되든 문서를 다시 엶
   - 확인함(1.28.5 `pdf-write.c`): 저장이 끝나면 `num_incremental_sections`를 0으로 하고 파일 크기 값은 고치지 않음. 같은 문서에서 두 번째 증분 저장이 맞게 되는지는 확인하지 못해 그 길을 쓰지 않음
   - 저장했으면 새 파일로 열고 실행 취소 기록이 비워짐. 저장하지 못했거나 굳힌 사본만 만들었으면 원래 파일을 열고 저장하지 않은 명령을 다시 실행해 되돌림(「임시 보관: 명령 기록」과 같은 방식)
 
@@ -911,7 +909,6 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 - 「함께 저장」: 임시 파일에 사본을 만들고(증분 저장할 수 있으면 원래 바이트 뒤에 덧붙임, 아니면 전체 저장) 확인한 뒤 새 URI에 복사. 문서는 새 파일을 따름: 최근 목록에 넣고 읽던 자리를 물려준 뒤 같은 화면에서 새 파일을 다시 엶. 새 암호를 이미 알므로 다시 묻지 않음
 - 「쪽에 굳혀 저장」: 위 사본을 따로 열어 `bake(true, false)`로 주석을 쪽에 그려 넣고 새로 씀. 문서는 원래 파일을 계속 따르고 저장하지 않은 변경도 그대로임
 - 실패하거나 취소하면 만들다 만 새 파일을 지움
-- 「새 암호 걸기…」 묶음은 암호 걸기를 만드는 9단계에서 더함
 
 ### 저장 버튼과 문서 닫기
 
@@ -1006,16 +1003,15 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 ### 노트와 플래너
 
 - 일곱 가지: 빈 노트, 줄 노트, 모눈 노트, 점 노트, 리갈패드, 월간 플래너, 주간 플래너. 크기는 A4(595×842pt, 가로형은 842×595pt)와 16:9(540×960pt, 가로형은 960×540pt)
-- 16:9(0.1.8)는 녹화 영상과 같은 비율임. 창에서 「16:9」를 고르면 가로형으로 시작함. 처음 값은 A4이고 마지막에 고른 크기를 기억함. 쪽에는 정해진 해상도가 없어 4K(3840×2160)로 그려도 흐려지지 않음
+- 16:9는 녹화 영상과 같은 비율임. 창에서 「16:9」를 고르면 가로형으로 시작함. 처음 값은 A4이고 마지막에 고른 크기를 기억함. 쪽에는 정해진 해상도가 없어 4K(3840×2160)로 그려도 흐려지지 않음
 - 만드는 자리는 둘이고 고르는 창은 같음(`:core:ui`의 `NoteDialog.kt`)
-  - 첫 화면 「새 노트」: 한 쪽짜리 PDF를 사본과 같은 폴더(`Documents/Hossam Viewer`)에 만들고 「메모·펜」으로 엶. 「모든 파일에 대한 접근」이 없어도 만들어짐
+  - 첫 화면 「새 노트」: 한 쪽짜리 PDF를 사본과 같은 폴더(`Documents/Hossam Lecture Studio`)에 만들고 「메모·펜」으로 엶. 「모든 파일에 대한 접근」이 없어도 만들어짐
   - 열어 둔 PDF의 「노트 쪽 추가…」: 「더 보기」에서는 지금 쪽 뒤, 쪽 모드에서는 고른 자리. `PageCommand.Note`로 가므로 실행 취소, `assemble` 권한, 임시 보관이 다른 쪽 동작과 같음
 - 모양은 `:core:model`의 `NotePage.draw()`가 `NoteSheet`(면, 선, 점, 글자의 목록)로 한 번만 정하고, 창의 작은 그림과 PDF 쪽이 함께 씀
-- 맨 앞에 쪽 전체를 흰색(리갈패드는 노란색)으로 채움(0.1.7). 채우지 않은 쪽은 투명해, 흰 종이를 깔지 않는 앱에서 검게 보일 수 있음. 「빈 쪽 넣기」의 쪽도 같음
-- 노트 쪽의 표시(0.1.7): 쪽 사전에 `/HVA_Note true`를 적음(`PdfNoteMark.kt`). 읽기 테마를 따르지 않을 쪽을 이것으로 알아봄(`OpenDocument.isNote`)
+- 맨 앞에 쪽 전체를 흰색(리갈패드는 노란색)으로 채움. 채우지 않은 쪽은 투명해, 흰 종이를 깔지 않는 앱에서 검게 보일 수 있음. 「빈 쪽 넣기」의 쪽도 같음
+- 노트 쪽의 표시: 쪽 사전에 `/HLS_Note true`를 적음(`PdfNoteMark.kt`). 읽기 테마를 따르지 않을 쪽을 이것으로 알아봄(`OpenDocument.isNote`)
   - 저장, 줄여 저장, 추출, 판서 굳히기 뒤에도 남음. `graftPage`는 표시를 옮기지 않으므로 「노트 쪽 추가」와 「다른 PDF 넣기」에서 옮긴 뒤 다시 적음
-  - 표시가 없는 0.1.4~0.1.6의 노트는 내용으로 알아봄. 줄·모눈·점·리갈패드는 내용 전체의 SHA-256이 같을 때, 플래너는 제목 줄의 글꼴·색·자리가 같을 때만 노트로 봄
-  - 알아보지 못하는 것: 옛 빈 노트(내용이 없음), 판서를 굳힌 옛 노트. 이런 쪽은 읽기 테마를 따름
+  - 표시가 없는 쪽(다른 앱이 만든 노트 포함)은 읽기 테마를 따름
 
 | 종류 | 값 |
 | --- | --- |
@@ -1071,14 +1067,14 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 
 - Jetpack DataStore Preferences 파일 하나(`settings.preferences_pb`). 서명·북마크처럼 목록인 것은 Room
 - `AppSettings.all: Flow<Settings>`를 설정 화면과 문서 화면이 함께 읽음. 고칠 때는 `update`로 달라진 값만 적어, 바꾸지 않은 값은 앱의 처음 값을 계속 따름
-- 키 이름은 9단계까지 쓰던 것(`readTheme`, `fingerDraws`, `tools.*`)을 그대로 두어 옮기는 코드가 없음. 앱 DB 판도 3 그대로임
+- 키 이름은 저장된 값과 이어지므로 릴리스를 낸 뒤에는 바꾸지 않음
 - 도구 값 기억하기가 켜져 있으면 도구 색·굵기·투명도를 바꿀 때마다 저장함. 꺼져 있으면 앱을 켤 때 처음 값으로 돌림
 
 ### 항목
 
 | 묶음 | 항목 | 키 | 처음 값 |
 | --- | --- | --- | --- |
-| 여는 방식 | PDF 넘기는 방향 | `layout` | 가로(한 페이지씩). 0.1.0까지는 연속 |
+| 여는 방식 | PDF 넘기는 방향 | `layout` | 가로(한 페이지씩) |
 | (도구 막대의 손잡이) | 도구 막대 자리 | `toolbar.edge`, `toolbar.x`, `toolbar.y` | 아래 |
 | 여는 방식 | 읽기 테마 | `readTheme` | 밝게 |
 | 펜과 S펜 | S펜으로만 그리기 | `fingerDraws`의 반대 | 켬 |
@@ -1100,8 +1096,8 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 | 정보와 라이선스 | 앱 버전과 라이선스(AGPL-3.0), 「새 판 확인」, 「불편한 점 보내기」, MuPDF(AGPL-3.0), 나눔고딕(OFL 1.1), AndroidX(Apache 2.0) 고지 | - | - |
 
 - 화면에 나오지 않고 저장만 하는 값: 도구별 색 번호·굵기·투명도(`tools.<도구>`), 형광펜·지우개 방식, 글 상자 글자 크기(DESIGN 「앱 안에 두는 것」 설정 줄), 녹화 권한을 물은 적이 있는지(`record.asked`), 켤 때 마지막으로 새 판을 확인한 때(`update.checkedAt`), 「모든 파일에 대한 접근」을 물은 적이 있는지(`storage.asked`), 폴더 트리에서 마지막으로 본 폴더와 차례(`files.folder`, `files.byDate`), 마지막에 고른 노트의 종류·크기·방향·주 시작(`note.kind`, `note.size`, `note.wide`, `note.mondayFirst`)
-- 도구별 색·굵기·투명도는 열린 모든 문서가 `AppSettings.tools` 하나를 함께 봄(0.1.8). 문서마다 따로 읽어 두면 먼저 연 문서의 옛 값이 새 값을 덮어씀
-- 항목은 DESIGN 설정 줄과 시안 S31~S32에 있는 것만 둠. 14단계의 탭과 녹화, 15단계의 새 판 확인, 18단계의 불편한 점 보내기만 시안 뒤에 더함
+- 도구별 색·굵기·투명도는 열린 모든 문서가 `AppSettings.tools` 하나를 함께 봄. 문서마다 따로 읽어 두면 먼저 연 문서의 옛 값이 새 값을 덮어씀
+- 항목은 DESIGN 설정 줄과 시안 S31~S32에 있는 것만 둠. 탭과 녹화, 새 판 확인, 불편한 점 보내기만 시안 뒤에 더함
 - 「S펜으로만 그리기」와 「손가락으로도 그리기」는 하나를 켜면 다른 하나가 꺼지는 짝임(시안 S31 두 줄을 그대로 둠)
 - 단축키 처음 값: 펜 P, 형광펜 H, 지우개 D, 지금 쪽 판서 지우기 C, 글 상자 T, 보기 Esc, 다음 쪽 `]`·↓·→·Page Down, 이전 쪽 `[`·↑·←·Page Up, 발표 모드 F·F4, 지워지는 펜 L, 빈 칠판 쪽 W(발표 모드에서만), 빈 쪽 추가 Insert, 화면 녹화 시작과 끝 R, 녹화 일시 정지와 다시 시작 K, 색 1~10은 숫자 1~0
 - 바꿀 수 없는 키: Ctrl과 함께 누르는 키, Delete, 글을 쓰는 동안과 캡처·쪽 모드의 Esc
@@ -1155,8 +1151,8 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 
 ## 시험 계획
 
-- 이 절은 계획만임. 모든 시험·빌드·기기 확인은 실행 전에 주인 승인을 받고, 같은 시험은 최대 3번까지 함
-- 시험 파일: 저장소 `testdata/`에 개인 정보 없는 작은 PDF만 둠. 큰 파일(500MB급)은 저장소에 넣지 않고 기기에 따로 둠
+- 지금 있는 것은 JVM 단위 시험뿐이고 자동 빌드에서 돌림. 아래 기기 시험은 계획이고 코드가 없음
+- 시험 파일: 개인 정보 없는 작은 PDF만 저장소에 둠. 큰 파일(500MB급)은 저장소에 넣지 않고 기기에 따로 둠
 - 쪽이 많은 시험 PDF는 `python3 tools/make_test_pdf.py <쪽 수> <출력 파일>`로 만듦(파이썬 표준 라이브러리만 씀). 쪽마다 글자만 든 합성 파일이라 개인 정보와 저작권 문제가 없음(주인 결정 2026-12-19). 1000쪽이 약 2.9MB. 만든 파일은 저장소에 올리지 않음
 
 ### 단위 시험(JVM, `:core:model`·`:core:data`)
@@ -1183,11 +1179,11 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 
 | 대상 | 확인할 것 | 파일 |
 | --- | --- | --- |
-| 엔진 열기·그리기 | 쪽 수, 첫 쪽 그림의 한 점 색, 암호 문서, 깨진 문서 `wasRepaired` | `testdata/` 작은 PDF 6개 |
+| 엔진 열기·그리기 | 쪽 수, 첫 쪽 그림의 한 점 색, 암호 문서, 깨진 문서 `wasRepaired` | 작은 PDF 6개 |
 | 저장 실험 | 증분 저장 두세 번, 저장 뒤 실행 취소 후 다시 저장, 다른 PDF 앱 호환(맥 미리보기는 사람이 봄), 실패 뒤 L로 자르기 | 같음 |
 | 명령 기록 되살리기 | 같은 기록을 두 번 다시 실행해 같은 파일이 나오는지(주석 번호 포함) | 같음 |
 | 전체 저장 | 3단계 차례, 2단계 실패 때 원래 파일 그대로 | 같음 |
-| SAF | 앱이 만든 문서 제공자 흉내(`testdata` 제공자)로 읽기 전용·쓰기 가능·권한 사라짐 | 같음 |
+| SAF | 앱이 만든 문서 제공자 흉내로 읽기 전용·쓰기 가능·권한 사라짐 | 같음 |
 | 화면 | 가짜 엔진을 넣은 Compose UI 시험으로 S1~S34 상태가 그려지는지, 회전 뒤 자리 유지 | 가짜 엔진 |
 
 ### 손으로 하는 기기 확인(갤럭시 탭 + S펜)
@@ -1199,457 +1195,139 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 
 ### 실행 규칙
 
-- 단계마다 무엇을 몇 번 돌릴지 적어 주인 승인을 받고 돌림. 승인 없이는 빌드도 돌리지 않음
-- 고치는 동안은 그 작업에 걸린 시험만 돌리고, 전체 시험은 push 직전에 한 번
-- 같은 시험은 최대 3번. 3번 안에 결론이 안 나면 멈추고 본 것과 못 본 것을 보고
-- 자동 빌드(GitHub Actions)는 push 때 돌므로 push 자체를 승인받은 범위에서만 함
+- 자동 빌드(GitHub Actions)의 형식 검사, lint, 단위 시험은 push와 Pull Request 때 돎
+- 로컬 시험, 에뮬레이터, 기기 확인은 무엇을 어디까지 볼지 적어 주인 승인을 받고 1번 돌림
 
-## 구현 작업
+## 기능별로 정한 것
 
-- DESIGN 구현 순서 2~12단계를 워커 한 번에 끝낼 크기로 나눔. 「어림」은 워커가 코드 쓰는 시간(분)이고 시험 승인을 기다리는 시간은 넣지 않음
-- 단계가 끝날 때마다 주인이 깔아 써 볼 APK가 나옴. 「주인이 써 볼 것」 줄이 그 단계 끝의 결과
-- 모든 작업의 공통 끝난 기준: 바꾼 코드에 단순화 검토, 관련 단위 시험 통과(승인 뒤 실행), `DESIGN.md`·이 문서와 다른 점이 생기면 문서도 고침
+- 코드만 보아서는 알기 어려운 결정과 그 까닭, 한계를 기능별로 모음. 화면 규칙은 `DESIGN.md`에 있음
 
-### 2단계: 뼈대와 자동 빌드
+### 엔진과 쪽 판
 
-| 작업 | 결과물 | 끝난 기준 | 먼저 | 어림 | 참고 절 |
-| --- | --- | --- | --- | --- | --- |
-| 2-1 Gradle 뼈대 [끝남] | 모듈 9개, `libs.versions.toml`, 테마 색, 빈 첫 화면(S3) | `assembleDebug` 성공, 앱이 S3를 그림 | SDK 워커 보고 | 120 | 프로젝트 구조, 빌드 구성 |
+- 열기 실패 가르기: MuPDF가 못 연 파일은 앞 1024바이트에 `%PDF-`가 있으면 `Broken`, 없으면 `NotPdf`, 앞을 읽지 못하면 `Lost`
+- MuPDF는 xref가 깨진 파일을 열면서 스스로 고침. 고쳐서 연 문서(`OpenDocument.repaired`)는 먼저 묻고, 증분 저장을 하지 않음. 읽는 도중 뒤늦게 고치는 경우는 묻지 않음
+- 엔진은 받은 설명자를 `dup()`해 쓰고 문서를 닫을 때 복제본만 닫음. 암호를 물은 뒤 같은 설명자로 다시 열 수 있음
+- 그리기를 취소하면 `Cookie.abort()`가 취소를 건 스레드(대개 메인)에서 불림. 「화면 스레드는 MuPDF 객체를 만지지 않음」의 예외임
+- 엔진 스레드 앞에 우선순위 큐를 두지 않음. 쪽 크기 읽기는 50쪽마다, 찾기와 작은 쪽은 한 쪽마다 끊어 보이는 쪽 그리기가 오래 기다리지 않게 함
+- 끌기와 확대는 `detectTransformGestures` 대신 같은 계산 함수로 직접 짠 고리를 씀. 손을 뗀 때와 손가락 속도를 알아야 관성 스크롤과 타일 배율을 정할 수 있음
+- `RenderCache`는 `android.util.LruCache` 대신 직접 만듦. JVM 단위 시험에서 쓸 수 있고, 방금 넣은 그림은 상한을 넘어도 버리지 않음
+- 파일 메타데이터는 `query(uri, null, …)`로 모든 열을 받아 읽음. 문서 제공자가 아닌 곳은 모르는 열 이름을 받지 않을 수 있음. `COLUMN_FLAGS`가 없으면 읽기 전용으로 봄
+- `SEND` 인텐트 필터에 `CATEGORY_DEFAULT`가 있어야 다른 앱의 암시적 인텐트를 받음
+- 암호는 `CharArray`가 아니라 `String`으로 넘김. MuPDF 자바 묶음이 `String`을 받음. 입력 칸의 글은 회전 때 저장하지 않고 비움
+- lint `UseKtx` 경고는 `core-ktx`를 더하지 않으려고 그대로 둠
+- 단위 시험은 `robolectric.properties`의 `sdk=36`으로 돌림
 
-- 2-1 끝남(2026-12-19): `assembleDebug` 성공(디버그 APK 33.4MB), `test` 성공(시험 코드는 아직 없음). 앱이 S3를 그리는지는 기기 확인 승인 전이라 확인하지 못함
-- 2-1에서 뒤로 미룬 것: MuPDF Maven 저장소와 fitz(2-3), `ACTION_VIEW`·`ACTION_SEND` 인텐트 필터와 `HossamApp`·`AppContainer`·내비게이션(3-4), 아직 코드가 없는 모듈은 `build.gradle.kts`만 둠
-| 2-2 자동 빌드 [끝남] | `.github/workflows/android.yml`: 형식 검사(ktlint), Android lint, 단위 시험, 디버그 APK 올리기 | Actions가 초록, APK 내려받기 됨 | 2-1 | 60 | 빌드 구성 |
-| 2-3 MuPDF 붙이기 [끝남] | `:engine:pdf`에 fitz 1.28.5, 앱 안 예제 PDF의 쪽 수를 화면에 띄우는 디버그 화면 | 기기에서 쪽 수가 보임 | 2-1 | 60 | 빌드 구성, 스레드 모델 |
+### 앱 DB
 
-- 2-2 끝남(2026-12-19): Actions 실행 50418040270이 초록(5분 26초), 아티팩트 `hossam-viewer-debug-apk`가 올라감. 로컬에서도 `ktlintCheck`·`lint`·`test`·`assembleDebug` 성공. APK를 내려받아 설치해 보지는 않음
-- 2-2에서 문서와 다르게 한 것: 끝난 기준 「APK 내려받기 됨」은 아티팩트 목록으로만 확인함. 2-1 코드 두 파일(`Theme.kt`, `HomeScreen.kt`)은 ktlint 형식에 맞춰 줄바꿈만 고침
-- 2-3 끝남(2026-12-19): 에뮬레이터 `hossam_viewer_tablet`(API 37.0 arm64)에서 빈 첫 화면(S3)과 디버그 화면 「예제 PDF 쪽 수: 3」을 확인함. `assembleDebug`, `test` 성공
-- 2-3에서 만든 것: `engine/pdf`의 `countPages(ByteArray)`와 엔진 스레드 하나(`mupdf-engine`), 디버그 소스 묶음(`app/src/debug`)의 `EngineCheckActivity`(런처 이름 「엔진 확인」)와 예제 `sample-3-pages.pdf`(1101바이트, 세 쪽, 기본 글꼴 Helvetica만 씀). 둘 다 디버그 빌드에만 들어감
-- 예제 PDF는 파이썬 표준 라이브러리만 쓴 짧은 스크립트로 PDF 객체와 xref를 직접 적어 만듦. 쪽마다 「Page n」 글자만 있음
-- 이 문서와 다르게 한 것: 그리기 스레드, `fitzUse`, `PdfEngine.open`은 3-2로 미룸. ABI는 `arm64-v8a` 그대로 둠(에뮬레이터 이미지가 arm64라 `x86_64`를 더하지 않아도 됨). 코루틴 1.11.0(`kotlinx-coroutines-core`)을 `libs.versions.toml`에 더함
+- 파일 `lecture-studio.db`, 판 번호 1. 표는 `recent`, `pending_saves`, `drafts`, `signatures`, `bookmarks`
+- Room 스키마 내보내기는 끔(`exportSchema = false`). 릴리스를 낸 뒤 표를 바꾸면 판 번호를 올리고 `Migration`과 스키마 내보내기를 함께 넣음
 
-- 주인이 써 볼 것: 깔리는 빈 앱, Actions에서 받는 APK
+### 같은 파일 저장
 
-### 3단계: 열어 보기
+- 같은 문서에 두 번째 증분 저장과 저장 전으로 실행 취소는 확인하지 못한 동작임. 여기에 기대지 않게 저장 뒤 문서를 다시 엶
+- `PdfJournal`·`Change`·`History`는 `PdfAnnotator`·`AnnotCommand`·`EditHistory`로 만듦. `AnnotCommand`는 `DocumentCommand`라 임시 보관에 그대로 적힘
+- 저장하면 문서를 다시 열므로 실행 취소 기록은 저장할 때 비워짐. 「메모·펜」 모드와 고른 도구, 복사한 판서는 이어 씀
 
-| 작업 | 결과물 | 끝난 기준 | 먼저 | 어림 | 참고 절 |
-| --- | --- | --- | --- | --- | --- |
-| 3-1 파일 계층 [끝남] | `DocumentFiles`(열기, 쓰기 가능 판정, 영구 권한), 파일 지문, Room `recent` | 단위 시험 통과 | 2-1 | 120 | 열기, 파일 지문 |
-| 3-2 엔진 열기와 그리기 [끝남] | `PdfEngine.open`, `FdSeekableStream`, 엔진·그리기 스레드, 쪽 바탕 그림 | 큰 파일에서 첫 쪽이 먼저 나옴 | 2-3, 3-1 | 180 | 스레드 모델, 큰 파일 빨리 열기 |
-| 3-3 쪽 판 [끝남] | `PageCanvas`: 연속 스크롤, 확대, 두 번 누르기, 타일, 캐시 상한 | 1000쪽 문서를 끝까지 넘겨도 메모리가 상한 안 | 3-2 | 240 | 쪽 판 |
-| 3-4 첫 화면과 열기 길 [끝남] | S1~S4, 내비게이션, 다른 앱 「열기」·「공유」, 읽던 자리 | 세 길로 열리고 닫았다 열면 같은 자리 | 3-1, 3-3 | 180 | 목적지, Home |
-| 3-5 열기 상태와 작은 쪽 [끝남] | S24~S26, 옆 칸 작은 쪽(S7), 쪽 번호 칩(S5) | 암호·깨진·큰 파일이 시안대로 | 3-4 | 150 | Document: 오류와 진행 |
+### 메모 도구
 
-- 주인이 써 볼 것: PDF를 열어 읽기, 최근 문서, 다른 앱에서 열기
+- 글 고르기(주인 결정): 도구 막대와 길게 누르기 도구 판에 「글 고르기」 단추를 둠. 도구로 고르면 S펜으로 끌거나 낱말을 누르고, 판에서 누르면 그 자리의 낱말을 바로 고름. 길게 누르면 도구 판이 뜨는 것은 그대로임
+- 글 상자 글꼴(주인 결정): 글꼴 이름만 적음. 다른 PDF 앱에서 같은 모양이 아니라 읽히는 것까지만 바람
+- 복사·잘라내기는 판서, 글 상자, 그림만 됨. 저장하면 문서를 다시 열어 그림 번호가 바뀌므로 복사한 그림은 이어 쓰지 않음
+- 넣은 그림은 명령 기록에 함께 적음(Base64). 따로 사본 파일을 두지 않음
 
-- 3-1 끝남(2026-12-19): `:core:data` 단위 시험 18개 통과(Robolectric, SDK 36). 로컬 `ktlintCheck`·`lint`(이슈 없음)·`assembleDebug`(디버그 APK 45.2MB) 성공. 화면에는 아직 붙이지 않음
-- 3-1에서 만든 것(`kr.hossam.viewer.android.core.data`)
-  - `files.DocumentFiles`: `open(uri)`(`rw` 다음 `r`, 결과 `OpenedFile`), `fingerprint(uri)`, `keepAccess(uri, grantFlags)`, `releaseAccess(uri)`
-  - `files.FileFingerprint.of(FileChannel)`: 결과 문자열은 `<크기>-<SHA-256 16진수>`. 2MB 이하 파일은 전체를 한 번만 읽음. 채널 위치를 움직이지 않음
-  - `recent.RecentDocument`·`RecentDao`·`RecentDocuments`(최근 20개, 빠진 문서의 영구 권한 돌려주기, 지문이 같으면 URI 바꾸기, 읽던 자리 이어받기), `AppDatabase.create(context)`(파일 `hossam-viewer.db`, 버전 1)
-  - 시험: `FileFingerprintTest`, `DocumentFilesTest`(문서 제공자 흉내 `FakeDocumentsProvider`), `RecentDocumentsTest`(메모리 DB)
-- 이 문서와 다르게 한 것
-  - `DocumentFiles.open`은 `AppError` 대신 null을 돌려줌(`AppError.Lost`에 해당). `AppError`는 쓰는 곳이 생기는 3-2에서 `:core:model`에 만들고 null을 `Lost`로 바꿈
-  - `content://`가 아닌 URI도 null(`Lost`)로 돌려줌
-  - `recent`에 `persisted` 열을 더함: 영구 권한을 못 받은 문서에 「다시 열려면 파일 열기로 고르세요」를 붙이려고(DESIGN 표에 없던 열)
-  - `keepAccess`는 여는 길 셋을 함수 하나로 받음. 앱의 「파일 열기」 결과는 `OpenDocument` 계약이 URI만 돌려주므로 부르는 쪽이 읽기·쓰기·영구 권한 플래그를 모두 넘김
-  - 메타데이터는 `query(uri, null, …)`로 모든 열을 받아 읽음. FileProvider처럼 문서 제공자가 아닌 곳은 모르는 열 이름을 받지 않을 수 있어서임. `COLUMN_FLAGS`가 없으면 읽기 전용
-  - Room 스키마 내보내기는 끔(`exportSchema = false`). 표를 바꾸는 첫 작업에서 Room Gradle 플러그인의 `schemaDirectory`와 이전(migration)을 함께 넣음
-  - 단위 시험은 `src/test/resources/robolectric.properties`의 `sdk=36`으로 돌림. Robolectric 4.18.1은 SDK 36·37을 알고 둘 다 JDK 21이 필요함(확인함: 4.18.1 `DefaultSdkProvider.java`)
-  - 더한 버전: KSP 2.3.16, Room 2.8.5(`room-runtime`, `room-compiler`), JUnit 4.13.2, Robolectric 4.18.1, AndroidX Test core 1.7.0. 모두 위 버전 표의 값
-- 다음 작업이 알 것
-  - `:app`은 아직 `:core:data`를 쓰지 않음. 3-4에서 `AppContainer`가 `AppDatabase.create`와 `DocumentFiles(contentResolver)`를 한 번 만듦
-  - 지문은 큰 파일에서 2MB를 읽으므로 IO 디스패처에서 부름(`fingerprint`는 `suspend`가 아님). 엔진에 넘긴 설명자와 따로 열어 셈
-  - 저장 뒤 지문 바꾸기(`recent`·`bookmarks`·`drafts`)와 닫을 때 작은 그림 쓰기는 4-3과 3-4에서 함
+### 옆 칸, 찾기, 보기
 
-- 3-2 끝남(2026-12-19): 로컬 `test`(`:engine:pdf` 새 시험 9개와 `:core:data` 18개 통과), `assembleDebug`(디버그 APK 45.3MB), `lint`(오류 0, 경고 5), `ktlintCheck` 성공. lint 경고 중 이번에 생긴 것은 디버그 화면의 `UseKtx`(`createBitmap` KTX 함수 권고) 하나이고 `core-ktx`를 더하지 않으려고 그대로 둠. 나머지 넷(`OldTargetApi`, `ChromeOsAbiSupport`, `NotShrinkingResources`, `MissingApplicationIcon`)은 `:app` 설정에서 전부터 있던 것
-- 3-2 끝난 기준 「큰 파일에서 첫 쪽이 먼저 나옴」은 기기 확인 승인 전이라 확인하지 못함
-- 3-2에서 만든 것
-  - `:core:model`(`kr.hossam.viewer.android.core.model`): `AppError`(`Lost`, `NotPdf`, `Broken`, `WrongPassword`, `Engine`), `Outcome`(값 또는 `AppError`), `PageSize`, `IntRect`
-  - `:engine:api`(`kr.hossam.viewer.android.engine.api`): `DocumentEngine.open`, `OpenSource`, `OpenProgress`, `OpenResult`, `OpenDocument`(`pageCount`, `sizesKnown`, `pageSize`, `renderer`), `PageRenderer.render`
-  - `:engine:pdf`: `PdfEngine`, `FdSeekableStream`, 엔진 스레드 `mupdf-engine`과 그리기 스레드 `mupdf-render-1`·`-2`(`EngineThreads.kt`), `fitzUse`
-  - 열기 차례는 「큰 파일 빨리 열기」 1~5 그대로임: 설명자를 스트림으로 감싸 `openDocument`에 넘기고, 쪽 수와 첫 쪽 크기만 읽고 돌아감. 나머지 쪽 크기는 엔진 스레드가 50쪽씩 읽어 고침
-  - 쪽 바탕 그림: `render(page, scale = 그림 폭 / 쪽 폭, clip = 쪽 전체, …)`로 그림. 엔진 스레드가 `DisplayList`를 만들고 그리기 스레드가 `AndroidDrawDevice`로 칠함. 언제 몇 장 그릴지와 캐시는 3-3
-  - 디버그 화면 「엔진 확인」: 예제 PDF를 캐시 파일로 꺼내 `PdfEngine.open`으로 열고, 쪽 수와 첫 쪽 바탕 그림(폭 600px)을 보여 줌. 2-3의 `countPages(ByteArray)`는 쓰는 곳이 없어 지움
-  - `DocumentFiles.open`은 null 대신 `Outcome.Failed(AppError.Lost)`를 돌려줌
-  - 합성 시험 PDF를 만드는 `tools/make_test_pdf.py`(「시험 계획」)
-  - 시험: `FdSeekableStreamTest`(읽기, 자리 옮기기, 끝에서 -1, 진행 값, 읽기 중 예외), `OpenFailureTest`(열기 실패 가르기)
-- 이 문서와 다르게 한 것
-  - `OpenResult`: `Broken(repairable)` 대신 `Failed(AppError)` 하나로 모음. 문서의 `OpenResult`에는 권한 사라짐·PDF 아님·암호 틀림을 돌려줄 자리가 없었음
-  - `AppError.Broken`에 `repairable`을 두지 않음. MuPDF는 xref가 깨진 파일을 열면서 스스로 고치므로, 열기 실패는 고쳐서도 못 연 파일임. 고쳐서 연 파일(`wasRepaired()`)을 S25로 묻는 일은 3-5에서 `OpenDocument`에 값을 더해 함
-  - 열기 실패 가르기: MuPDF가 못 연 파일은 앞 1024바이트에 `%PDF-`가 있으면 `Broken`, 없으면 `NotPdf`, 앞을 읽지 못하면 `Lost`
-  - `PageRenderer.render`: `CancelSignal` 대신 코루틴 취소를 쓰고 결과를 `AppError?`로 돌려줌(「오류 처리」의 「예외를 밖으로 던지지 않음」에 맞춤). 취소하면 `Cookie.abort()`로 멈추고, 그리기가 멈춘 뒤에 돌아오므로 돌아온 뒤 비트맵을 다시 써도 됨
-  - `OpenDocument`에 `sizesKnown: StateFlow<Int>`(앞에서부터 크기를 읽은 쪽 수)를 더함. 뒤에서 쪽 크기를 고칠 때 3-3이 쪽 자리를 다시 셈
-  - `DocumentEngine`의 `kind`·`accepts`(3-4 `EngineRegistry`)와 `OpenDocument.outline()`(7단계 목차)은 쓰는 곳이 없어 넣지 않음
-  - `FdSeekableStream`은 읽기(`SeekableInputStream`)만 구현함. 쓰기(`SeekableInputOutputStream`)는 저장을 만드는 4-1에서 더함
-  - 엔진은 받은 설명자를 `dup()`해 쓰고 문서를 닫을 때 복제본만 닫음. 암호를 물은 뒤 같은 설명자로 다시 열 수 있고, 4단계 저장에 쓸 원래 설명자를 엔진이 닫지 않음
-  - 암호가 없는 문서에 `authenticatePassword("")`를 부르지 않음. 권한(`Securable`)을 다루는 9단계에서 필요한지 봄
-  - 엔진 스레드 앞 우선순위 큐는 넣지 않음. 지금 엔진 일은 그리기 목록 만들기와 쪽 크기 읽기뿐이고, 쪽 크기 읽기를 50쪽마다 끊어 줄 뒤로 보내므로 그리기가 오래 기다리지 않음(추정). 작은 쪽(3-5)과 찾기(7단계)가 들어올 때 넣음
-  - 그리기를 취소하면 `Cookie.abort()`가 취소를 건 스레드(대개 메인)에서 불림. 네이티브는 멈춤 표시만 바꾸지만, 그 스레드에 MuPDF 문맥이 하나 생김(자바 묶음이 스레드마다 문맥을 만듦). 「화면 스레드는 MuPDF 객체를 만지지 않음」의 예외로 두고 「취소」 절의 설계(취소 때 그 자리에서 abort)를 따름
-  - 그릴 때마다 쪽을 열고 `DisplayList`를 새로 만들고 버림. `DisplayList` 캐시(12쪽)와 열어 둔 쪽(8쪽)은 3-3
-  - 공개 형태에 쓰는 모듈은 `api`로 내보냄: `:core:data`·`:engine:api`가 `:core:model`, `:engine:api`가 코루틴, `:engine:pdf`가 `:engine:api`
-- 다음 작업이 알 것
-  - 3-3: `pageSize`는 아무 스레드에서나 부를 수 있음. `sizesKnown`이 바뀌면 쪽 높이 누적 합을 다시 셈
-  - 3-3: `render`의 `target`은 바꿀 수 있는 ARGB_8888 비트맵이고 `clip`보다 커도 됨(타일 가장자리). `clip`은 `scale`배로 그린 쪽 그림 안의 px 좌표
-  - 3-4: `OpenedFile.descriptor`를 `OpenSource`로 넘기고, 문서를 닫은 뒤 `OpenedFile`을 닫음
-  - 3-5: 열기 진행(`progress`)은 엔진 스레드에서 읽을 때마다 옴. 화면 상태로 넘길 때 너무 자주 고치지 않게 거름
-  - 문서 닫기(`close`)는 엔진 스레드 줄 끝에 넣으므로 하던 일이 끝난 뒤 놓음. 닫은 뒤 부른 `render`는 `AppError.Engine`
-- 3-2에서 확인하지 못한 것
-  - 네이티브가 필요한 동작 전부: 실제 PDF가 `PdfEngine.open`으로 열리는지, 암호 문서, 깨진 파일과 PDF 아닌 파일 가르기, 첫 쪽 그림, 그리기 취소(`Cookie.abort()`), 열기 중 취소, 뒤에서 쪽 크기 읽기, 닫기. JVM 단위 시험은 MuPDF 네이티브 라이브러리를 올릴 수 없어 스트림 계약과 실패 가르기만 봄
-  - 디버그 화면 「엔진 확인」이 쪽 수와 첫 쪽 그림을 보이는지(기기 확인 승인 전)
-  - `tools/make_test_pdf.py`로 만든 PDF가 MuPDF에서 열리는지. 1000쪽 파일을 만들어 파이썬으로 xref 자리만 맞는지 봄
-  - 파이프로 오는 설명자(클라우드 문서 제공자 일부)에서 자리를 정해 읽기(`pread`)가 되는지. 안 되면 지금은 `Lost`로 나옴
+- 100%의 크기: PC판처럼 72pt를 96 CSS px로 보고 1 CSS px를 1dp로 침. 1pt = 96/72dp
+- 넓은 문서: 처음 여는 문서에서 쪽 크기를 읽는 동안만 판단. 사용자가 먼저 움직이면 그대로 둠. 연속과 두 쪽 보기에만 씀
+- 화면 크기가 바뀔 때: 쪽 맞춤과 100%는 새 크기에 다시 맞춤. 화면 자판이 올라와 쪽에 글을 쓰는 동안은 예외
+- 찾기: `SearchSession`이 엔진에 한 쪽씩 넘기므로 쪽 사이에 그리기와 판서가 끼어듦. 우선순위 큐는 넣지 않음. 저장하면 막대가 닫힘
+- 찾기 단축키: 넣지 않음. 단축키 표에 없음
+- 주석 목록: 탭이 보이는 동안 한 쪽씩 읽고, 바뀐 쪽만 다시 읽음. 점은 담아 두지 않고 획 수와 자리, 글 100자만 둠
+- 북마크: 기본 키는 지문과 쪽. 이름은 그 쪽이 든 장의 제목이고 길게 눌러 바꿈. 저장해서 지문이 바뀌면 옮기고, 다른 이름으로 저장하면 새 파일에도 복사
+- 첫 화면 북마크 탭: 최근에 연 문서 차례로 묶고, 누르면 그 쪽에서 엶
+- 「더 보기」: 쪽 보기 방식 3개와 폭 맞춤·쪽 맞춤만 둠.
+- 읽기 테마: 앱 설정 `readTheme`에 두고 모든 문서에 씀. 쪽 그림만 바꾸므로 긋는 중인 선과 쓰는 중인 글 상자는 원래 색으로 보임
+- 링크: 「보기」에서만 따라감. 양식 칸과 주석이 먼저이고, 고른 주석을 놓으려고 누른 것은 따라가지 않음
+- 링크 주소: PC판처럼 문서 안의 자리와 `http`·`https`·`mailto`만 따라감. 웹과 메일은 묻지 않고 다른 앱으로 엶
 
-- 3-3 끝남(2026-12-19): 로컬 `test`(새 시험 15개: `PageGeometryTest` 10개, `RenderCacheTest` 5개. 전에 있던 27개를 합쳐 42개 통과), `ktlintCheck`, `lint`(오류 0, 경고 4개는 모두 전부터 있던 `:app` 설정 경고), `assembleDebug`(디버그 APK 45.4MB) 성공
-- 3-3 끝난 기준 「1000쪽 문서를 끝까지 넘겨도 메모리가 상한 안」은 기기 확인 승인 전이라 확인하지 못함
-- 3-3에서 만든 것
-  - `:core:model`의 `PageGeometry`: 연속 보기 쪽 자리, 화면 px ↔ 쪽 pt(`screenToPage`, `pageToScreen`), 보이는 쪽, 확대·스크롤 끝 맞추기(`clamp`), 한 점을 중심으로 확대(`zoomAround`), 읽던 자리(`position`, `viewAt`), 보이는 타일(`visibleTiles`, `tileClip`), 확대 단계 끊기(`tileLevel`). 함께 쓰는 값 `CanvasView`, `PagePosition`, `PagePoint`, `FloatRect`, `TileSpec`
-  - `:feature:document`의 `reader` 패키지: `PageCanvas(document, modifier, state)`와 `PageCanvasState(initial: PagePosition)`. 한 손가락 끌기와 관성(`splineBasedDecay`), 두 손가락 확대(0.5배~8배), 두 번 누르기(2배 ↔ 폭 맞춤), 바탕 그림과 512px 타일
-  - `PageImages`: 그림 캐시, 그리기 차례(보이는 타일 > 보이는 쪽 바탕 > 앞뒤 쪽 바탕, 한 번에 2개), 화면에서 벗어난 요청 취소, 비트맵 풀(16장), 메모리 부족 때 타일 비우고 한 번 더, 실패한 쪽은 회색 종이
-  - `RenderCache`: 바이트 상한 LRU와 `onTrimMemory` 단계별 버리기(`TRIM_MEMORY_RUNNING_LOW` 이상은 안 보이는 바탕 그림, `TRIM_MEMORY_UI_HIDDEN` 이상은 타일 전부). 상한은 `memoryClass`의 1/2을 96MB~384MB로 자름
-  - `:engine:pdf`: 쪽마다 표시 목록 두 개(쪽 내용, 주석·양식)를 담아 두는 캐시(최대 12쪽, 그리는 중인 목록은 참조 수를 세어 끝난 뒤 놓음). 「스레드 모델」의 「쪽 내용 분석을 한 번만」이 이것임
-  - `PageRenderer.trim(keep)`: `onTrimMemory`가 오면 지금 쪽 앞뒤 2쪽 밖의 표시 목록을 버림
-  - 디버그 화면 「엔진 확인」: 예제 PDF(세 쪽)를 `PageCanvas`로 띄움. 쪽 수와 첫 쪽 그림만 보여 주던 3-2 화면을 바꿈
-- 이 문서와 다르게 한 것
-  - 제스처는 `detectTransformGestures` 대신 같은 계산 함수(`calculateZoom`, `calculatePan`, `calculateCentroid`)로 직접 짠 고리를 씀. 손을 뗀 때와 손가락 속도를 알아야 관성 스크롤과 타일 배율 정하기를 할 수 있는데 `detectTransformGestures`는 둘 다 주지 않음. 두 번 누르기는 문서대로 `detectTapGestures`
-  - 폭 맞춤은 가장 넓은 쪽을 화면 폭에 맞추고 모든 쪽을 같은 배율로 둠. 좁은 쪽은 가운데. 쪽 사이 12dp 틈도 확대에 따라 늘어남
-  - 바탕 그림 배율을 두 단계로 둠: 폭 맞춤 이상은 폭 맞춤 배율, 폭 맞춤보다 작게 볼 때(0.5배~1배)는 반 크기. 0.5배에서는 화면에 쪽이 네 배 들어와 폭 맞춤 크기로 그리면 캐시 상한을 넘고 같은 쪽을 계속 다시 그리게 됨(추정. 태블릿 폭 2560px이면 바탕 그림 한 장이 약 37MB)
-  - 지금 배율 타일이 없는 자리에는 캐시에 남은 다른 배율 타일을 늘리거나 줄여 깔아 둠(「손가락을 떼면…그 사이에는」을 확대 중과 다시 그리는 동안 모두에 적용)
-  - 그리기 우선순위는 화면 쪽(`PageImages`)에서 정하고 엔진에는 한 번에 2개만 넘김. 엔진 스레드 앞 우선순위 큐는 3-2처럼 여전히 넣지 않음(작은 쪽 3-5, 찾기 7-2에서 넣음)
-  - 쪽 크기를 뒤에서 읽어 고칠 때(`sizesKnown`)와 화면 크기가 바뀔 때 화면 위끝이 걸린 쪽과 그 쪽 안 비율을 지킴. 크기가 바뀐 쪽의 그림만 버리고, 폭 맞춤 배율이 바뀌면 모두 버림
-  - `TRIM_MEMORY_UI_HIDDEN`으로 타일을 버린 뒤에는 화면으로 돌아올 때(`LifecycleResumeEffect`) 다시 그림. `lifecycle-runtime-compose`는 Compose UI가 이미 `api`로 내보내므로 의존성을 더하지 않음
-  - 표 「단위 시험」의 `PageGeometry` 「두 쪽 보기」는 7-3에서 함. 한 쪽·두 쪽 보기가 7-3 몫이라 이번에는 연속 보기만 만듦
-  - 그리지 못한 쪽은 회색 종이만 그리고 「이 쪽을 그리지 못했습니다」 글은 넣지 않음. 글은 열기 상태 화면을 만드는 3-5에서 문자열 자원과 함께 넣음
-  - 작은 쪽 캐시(32MB)는 작은 쪽을 그리는 3-5에서 만듦. 엔진 스레드의 「최근 8쪽 열어 두기」는 쪽을 열어 둘 까닭이 생기는 주석 작업(4-2)으로 미룸. 지금은 표시 목록을 만들 때만 쪽을 엶
-  - 쪽마다 의미 노드(「12쪽, 전체 248쪽」, 「접근성」)는 넣지 않음. 쪽 번호 칩을 만드는 3-5에서 함께 넣음
-  - `android.util.LruCache` 대신 `RenderCache`를 직접 만듦: JVM 단위 시험에서 쓸 수 있고, 방금 넣은 그림은 상한을 넘어도 버리지 않음
-- 다음 작업이 알 것
-  - 3-4: `PageCanvasState(initial = PagePosition(page, offsetInPage, zoom))`로 읽던 자리를 넘기고, 닫을 때 `state.position`을 최근 목록에 씀. 회전하면 액티비티가 다시 만들어지므로 상태는 ViewModel이나 `rememberSaveable` 쪽에서 들고 있어야 함(지금은 `remember`)
-  - 3-5: 쪽 번호 칩은 `state.position.page`를 씀. 「쪽으로 가기」에 쓸 `jumpTo` 같은 함수는 아직 없음
-  - 7-3: 한 쪽·두 쪽 보기는 `PageGeometry`에 배치 방식을 더해 쪽 사각형만 바꾸면 됨. 읽기 테마는 `drawPages`의 `bitmapPaint`에 색 필터를 걸면 됨
-  - 4-2: 주석이 바뀐 쪽은 엔진 표시 목록 캐시에서 그 쪽 것만 버리고(`drop`), 화면 쪽은 그 쪽 그림을 버려야 함
-- 3-3에서 확인하지 못한 것
-  - 기기에서만 볼 수 있는 것 전부: 「엔진 확인」 화면에 쪽이 그려지는지, 끌기·관성·두 손가락 확대·두 번 누르기가 손에 맞는지, 확대 뒤 타일이 또렷하게 바뀌는지, 1000쪽 문서를 끝까지 넘길 때 메모리가 상한 안인지, `onTrimMemory`가 왔을 때 버리고 다시 그리는지
-  - 3-3에서 바꾼 엔진 네이티브 동작: `runPageContents`·`runPageAnnots`·`runPageWidgets`로 따로 만든 표시 목록이 `toDisplayList(true)`와 같은 그림을 내는지, 두 목록을 한 장치에 차례로 그려도 되는지, 참조 수 세기와 닫기
-  - 3-2의 「확인하지 못한 것」도 그대로 남음(실제 PDF 열기, 첫 쪽 그림, 그리기 취소)
-  - 캐시 상한 처음 값과 바탕 그림 반 크기 단계가 갤럭시 탭에서 알맞은지
+### 쪽 정리의 규칙
 
-- 3-4 끝남(2026-12-19): 로컬 `test`(새 시험 17개를 합쳐 59개 통과), `ktlintCheck`, `lint`(오류 0), `assembleDebug`(디버그 APK 45.9MB) 성공
-- 3-4 끝난 기준 「세 길로 열리고 닫았다 열면 같은 자리」는 기기 확인 승인 전이라 확인하지 못함
-- 3-4에서 만든 것
-  - `:app`: `HossamApp`, `AppContainer`(`DocumentFiles`, `RecentDocuments`, `Thumbnails`, `PdfEngine`, 닫기용 앱 수명 범위 `closeScope`), `Destination`(`Home`, `Document(uri)`), Navigation 3 `NavDisplay`와 목적지마다 ViewModel 저장소(`lifecycle-viewmodel-navigation3`), `incomingDocument`(인텐트 가르기), 매니페스트의 `ACTION_VIEW`·`ACTION_SEND` 인텐트 필터
-  - `:feature:home`: `HomeScreen`, `HomeViewModel`, `HomeUiState`·`RecentItem`. 위 막대 메뉴는 탐색 막대 펼치기(`WideNavigationRail`), 찾기는 최근 목록 이름 찾기(대소문자 무시). 카드 누르기, 길게 눌러 「목록에서 빼기」·「공유」, 흐린 「파일을 찾을 수 없음」 카드, 작은 그림
-  - `:feature:document`: `DocumentScreen`, `DocumentViewModel`, `DocumentUiState`(`load`: `Opening`, `NeedsPassword`, `Failed(error)`, `Ready(document, canvas)`, `file: FileInfo`)
-  - `:core:data`: `DocumentFiles.reachable`(lost 판정), `hasKeptAccess`, `RecentDocuments.position`·`create`, `Thumbnails`(캐시 폴더의 문서별 PNG)
-  - 시험: `DestinationTest`, `IncomingDocumentTest`, `HomeStateTest`(이름 찾기, 「오늘」·「어제」·날짜), `ThumbnailsTest`, `DocumentFilesTest`·`RecentDocumentsTest`에 도달 판정·영구 권한 확인·읽던 자리 읽기를 더함
-  - 읽던 자리: 열 때 최근 목록에 넣은 뒤(옮긴 파일이면 자리 이어받음) 저장한 자리로 `PageCanvasState`를 만들어 ViewModel이 들고 있음. 회전해도 ViewModel과 쪽 판 상태가 그대로라 다시 열지 않음. 화면이 뒤로 갈 때(`ON_STOP`)와 문서를 닫을 때 `closeScope`에서 씀
-  - 디버그 화면 「엔진 확인」과 예제 PDF를 지움. 앱의 「파일 열기」가 같은 일(파일 설명자로 열어 쪽 판에 띄우기)을 함
-- 이 문서와 다르게 한 것
-  - 뒤로 가기 묶음을 `@Serializable` 대신 목적지를 글자(`home`, `document:<uri>`)로 바꾸는 `listSaver`로 되살림. 목적지가 둘뿐이라 직렬화 플러그인을 더하지 않음. 목적지가 늘면(설정 10단계) `@Serializable` + `NavKey`로 바꿀 만함
-  - 뒤로 가기 묶음은 늘 「첫 화면, 문서 하나」. 다른 앱에서 새 문서가 오면 지금 문서를 닫고 바꿈. 같은 문서가 맨 위면 그대로 둠(열기 중복)
-  - `DocumentLoad.Ready`가 열린 문서와 쪽 판 상태를 담음(문서의 `Ready`는 값이 없음). `Opening`은 아직 진행 값이 없음(3-5에서 더함)
-  - 찾기어와 거르기는 화면 상태(`rememberSaveable`)에 둠. `HomeViewModel` 상태는 `loaded`와 최근 항목뿐이고, 북마크와 탭은 7-1에서 더함
-  - 「12쪽 · 오늘」의 날짜 글은 화면이 문자열 자원으로 만듦(`openedDay`). 문서의 `RecentItem.subtitle`을 두지 않음
-  - lost 판정은 최근 목록이 바뀔 때마다 함(문서를 닫으면 읽던 자리를 쓰며 목록이 바뀌므로 첫 화면으로 돌아올 때 다시 물음). 영구 권한이 없는 문서가 lost면 「다시 열려면 파일 열기로 고르세요」
-  - 작은 그림은 첫 쪽만 그림. 닫을 때 그림을 먼저 쓰고 읽던 자리를 나중에 써서 첫 화면이 새 그림을 읽게 함
-  - lost 카드를 누르면 문서 화면이 「파일을 열 수 없습니다」 한 줄만 보임. S25 화면(「다시 찾기」·「목록에서 빼기」)은 3-5
-  - 시안의 `--canvas`(쪽 판과 카드 그림 바탕)는 Material 3 색 역할에 없어 `surfaceDim`에 둠
-  - `EngineRegistry`와 `DocumentEngine.kind`·`accepts`는 넣지 않음. 엔진이 PDF 하나뿐이라 `AppContainer`가 `PdfEngine`을 바로 둠(11단계에서도 넣지 않기로 함. 「문서 종류 확장점」)
-  - `SEND` 인텐트 필터에 `CATEGORY_DEFAULT`를 더함. 없으면 다른 앱의 암시적 인텐트를 받지 못함
-  - 더한 버전: Lifecycle 2.11.1(`lifecycle-viewmodel`, `lifecycle-runtime-compose`, `lifecycle-viewmodel-navigation3`), Navigation 3 1.2.2(`navigation3-runtime`, `-ui`). 버전 표의 값
-- 시안과 다르게 한 것
-  - 탐색 막대는 접혀 있을 때 Material 3 `WideNavigationRail` 기본 폭(96dp)이라 시안의 88dp보다 조금 넓음. 펼치면 「파일 열기」가 글자 붙은 단추가 됨
-  - 문서 화면 위 막대는 뒤로와 제목만 둠. 시안 S5의 옆 칸·모드·찾기·북마크·실행 취소·저장·더 보기 단추와 쪽 번호 칩은 그 기능 작업(3-5, 4~9단계)에서 더함
-  - 탐색 막대의 「설정」과 위 막대의 설정 단추(10단계)는 보이지만 누르면 아무 일도 하지 않음
-  - 찾기 칸은 시안에 없는 상태임. 위 막대의 제목 자리에 글 칸과 닫기 단추를 둠
-- 다음 작업이 알 것
-  - 3-5: `DocumentLoad`의 `Opening`에 진행 값, `NeedsPassword`에 틀림 여부를 더하고 `DocumentScreen`의 `Message` 자리를 S24~S26으로 바꿈. 암호로 다시 열 때는 `DocumentViewModel`이 들고 있는 `OpenedFile`의 설명자를 그대로 씀
-  - 3-5: 쪽 번호 칩은 `DocumentLoad.Ready.canvas.position.page`를 씀
-  - 4단계: 읽기 전용 표시(S23)는 `DocumentUiState.file.writable`을 씀
-  - lint `UseKtx` 경고 5건(`Uri.parse` 대신 `toUri`)은 `core-ktx`를 더하지 않으려고 그대로 둠
-- 3-4에서 확인하지 못한 것
-  - 기기에서만 볼 수 있는 것 전부: 첫 화면 S1~S3가 시안대로 그려지는지(가로·세로, 어두운 모드), 탐색 막대 펼치기, 찾기 칸과 뒤로 가기로 닫기, 카드 길게 누르기 메뉴, 문서 고르기 창으로 열기, 다른 앱 「열기」·「공유」로 받기(S4), 받은 앱이 영구 권한을 주지 않을 때의 표시, 닫았다 열면 같은 자리, 회전 뒤 같은 자리, 프로세스가 죽은 뒤 되살리기, 작은 그림이 카드에 보이는지, 「공유」로 다른 앱에 읽기 권한이 넘어가는지
-  - `DocumentViewModel`과 `HomeViewModel`의 흐름 전체(파일 설명자와 엔진이 필요해 JVM 시험을 쓰지 않음. 목적지, 인텐트 가르기, 이름 찾기, 날짜 글, 읽던 자리 읽기, 도달 판정은 단위 시험으로 봄)
-  - 3-2·3-3의 「확인하지 못한 것」도 그대로 남음
+- 끼워 넣는 PDF의 주석: 판서·메모·강조·글 상자·도형·그림·웹 링크는 함께 옮김. 양식 칸과 그 PDF 안쪽 링크는 뺌(주인 결정 2026-12-23). 뺀 것이 있으면 알림
+- 같은 문서 안 옮기기(끌기, 잘라내기·붙여넣기): 쪽 객체를 그대로 옮겨 양식 칸과 안쪽 링크까지 남음
+- 추출: 판서·메모는 남고, MuPDF가 양식 칸과 빠진 쪽으로 가는 링크를 지움. 그런 것이 있으면 알림
+- 끼워 넣는 PDF의 권한: 글 복사를 막아 둔 문서는 소유자 암호를 물음(원본 주인 결정 2026-12-18)
+- 끼워 넣는 PDF의 암호: 임시 보관 기록에 적지 않음. 열 때 암호가 필요한 PDF를 넣으면 그 뒤로 임시 보관을 멈추고 알림
+- 끼워 넣는 PDF의 사본: `drafts/<지문>/`에 두고 저장하거나 변경을 버리면 지움
+- 쪽의 번호표(`OpenDocument.pageId`): 연 파일에 있던 쪽은 그때 번호, 뒤에 넣은 쪽은 음수. 고른 쪽, 북마크, 보던 자리, 작은 쪽 그림이 이 번호로 쪽을 따라감
+- 화면 맞추기: 쪽이 바뀔 때마다 `PageCanvasState`·`InkSession`·`SearchSession`을 새로 만듦. 도구, 보기 방식, 복사한 판서는 이어 씀
+- 판서와 메모: 쪽 객체에 붙어 있어 쪽과 함께 옮겨지고 지워짐
+- 목차와 문서 안 링크: 쪽 객체를 가리켜 옮긴 쪽을 따라감. 지운 쪽으로 가던 것은 갈 곳을 지우고, 목차는 다시 읽음
+- 북마크: 화면에서는 쪽을 따라가고 앱 DB에는 저장할 때 새 번호로 적음. 저장하지 않으면 파일의 번호 그대로임. 새로 넣은 쪽의 북마크는 저장하기 전에 앱이 꺼지면 사라짐
+- 읽던 자리: 보던 쪽을 따라감. 그 쪽을 지웠으면 같은 번호 자리의 쪽 위끝. 앱에 적을 때는 파일의 쪽 번호로 바꿔 적음
+- 찾기: 찾은 곳이 옛 쪽 번호라 찾기를 닫음
+- 모든 쪽 삭제: 거부하고 알림
+- 되살리기가 도중에 막히면: 기록을 되살린 줄까지만 남기고 끼워 넣은 PDF의 사본은 지우지 않음
+- 작은 쪽 캐시: 문서 화면 수명 그대로 두고 옆 칸과 쪽 모드가 함께 씀. ViewModel로 옮기지 않음
+- 「쪽 넣기」 단추의 자리: 고른 쪽 바로 뒤, 고른 쪽이 없으면 맨 끝
+- 단축키: 쪽 모드에서 Ctrl+Z·Y·X·V, Delete, Esc, Insert. 「보기」와 「메모·펜」에서 Insert는 지금 쪽 뒤에 빈 쪽을 넣고 그 쪽으로 감
 
-- 3-5 끝남(2026-12-19): 로컬 `test`(새 시험 11개: `OpenStatusTest` 10개, `RenderCacheTest`의 작은 쪽 캐시 1개. 전에 있던 59개를 합쳐 70개 통과), `ktlintCheck`, `lint`(오류 0, 경고 9개는 모두 전부터 있던 `:app` 설정 경고 4개와 `UseKtx` 5개), `assembleDebug`(디버그 APK 46.1MB) 성공
-- 3-5 끝난 기준 「암호·깨진·큰 파일이 시안대로」는 기기 확인 승인 전이라 확인하지 못함
-- 3-5에서 만든 것
-  - `DocumentLoad`: `Opening(percent)`, `NeedsPassword(wrong, checking)`, `Failed(error, repairable)`, `Ready`. 엔진 결과를 상태로 바꾸는 `loadAfterOpen`, 진행 값 1% 끊기 `progressPercent`, 크기 글 `sizeText`, S25 문구 고르기 `failureMessage`, 쪽 번호 칩 글 `pageChipText`, 쪽 번호 읽기 `parsePageNumber`(`OpenStatus.kt`)
-  - S24 암호 창: 틀리면 칸 아래 오류. 같은 설명자로 다시 엶. 「취소」와 뒤로 가기는 문서를 닫고 첫 화면으로 감
-  - S25 열 수 없음: 잃은 파일·PDF 아님·깨짐·그 밖의 오류마다 문구. 「목록에서 빼기」(그림과 영구 권한도 지움), 「다시 찾기」(문서 고르기 창, 고른 문서가 이 화면을 바꿈), 고쳐서 연 문서면 「고쳐서 열기」. 첫 화면의 lost 카드도 이 화면으로 옴
-  - S26 큰 파일 여는 중: 50MB 이상이면 처음부터 쪽 모양 종이에 크기·진행 막대·취소, 쪽 수를 읽으면 쪽 수도 보임. 첫 쪽 그림이 끝나면 걷어 냄. 50MB 미만은 300ms가 지나야 위 진행 줄이 보임. 「취소」는 문서를 닫음
-  - S5 쪽 번호 칩(`12 / 248`)과 누르면 뜨는 쪽으로 가기 창. `PageCanvasState.jumpTo(page)`와 지금 쪽 `page`
-  - S7 옆 칸 작은 쪽: 위 막대 「옆 칸」 단추. 가로는 문서를 밀어내고(280dp), 세로는 가림막과 함께 왼쪽에서 밀려 나옴(320dp). 지금 쪽을 칠하고 누르면 그 쪽으로 감. 작은 쪽은 폭 120dp로 한 번에 하나씩 그리고 32MB 캐시(`PageThumbs`)에 둠. 칸이 화면에서 벗어나면 그리던 일을 취소함
-  - 엔진: `OpenDocument.repaired`(`PDFDocument.wasRepaired()`, 쪽 수와 첫 쪽을 읽은 뒤에 봄), `render(…, keep)`(거짓이면 표시 목록을 캐시에 남기지 않음)
-  - 쪽 판: 그리지 못한 쪽에 「이 쪽을 그리지 못했습니다」, 보이는 쪽마다 의미 노드 「12쪽, 전체 248쪽」(쪽 판 안에 보이는 부분 크기)
-  - 아이콘 `ic_side`, `ic_lock`, `ic_error`(시안 SVG 경로)
-- 이 문서와 다르게 한 것
-  - 엔진 스레드 앞 우선순위 큐는 이번에도 넣지 않음. 작은 쪽은 한 번에 하나만 엔진에 넘기고, 만든 표시 목록을 캐시에 남기지 않아 보이는 쪽 목록을 밀어내지 않음. 보이는 쪽 그리기는 길어야 작은 쪽 하나만큼 기다림(추정). 찾기(7-2)가 들어올 때 큐를 넣음
-  - 작은 쪽 캐시는 문서 화면 수명에 둠(ViewModel이 아님). 화면 밀도를 알아야 크기를 정할 수 있어서임. 회전하면 버리고 다시 그림. `onTrimMemory`에도 아직 묶지 않음. 쪽 정리(8-1)가 같은 캐시를 쓸 때 ViewModel 쪽으로 옮김
-  - 쪽으로 가기 창은 `DocumentUiState.dialog` 대신 화면의 `rememberSaveable`에 둠. 아직 창이 하나뿐이어서임. 저장 창(4단계)이 들어올 때 `dialog`로 모음
-  - 암호는 `CharArray`가 아니라 `String`으로 넘김. 엔진 API와 MuPDF 자바 묶음(`authenticatePassword(String)`)이 `String`을 받음. 입력 칸은 `rememberTextFieldState` 대신 `remember { TextFieldState() }`를 써서 회전 때 글이 저장되지 않게 함(회전하면 비움)
-  - 고쳐서 연 문서는 `Failed(Broken, repairable = true)`로 묻고, 문서는 ViewModel이 열어 둔 채 들고 있음. 「고쳐서 열기」를 고르면 다시 열지 않고 그대로 보여 줌. 고르지 않고 닫으면 최근 목록과 작은 그림을 쓰지 않음. 읽는 도중 MuPDF가 뒤늦게 고치는 경우(다른 쪽 객체를 읽다가)는 묻지 않음. 저장 방식은 4단계에서 저장할 때 다시 봄
-  - S26을 걷어 내는 때는 「첫 쪽 그림」이 아니라 「처음 끝난 그림 하나(그리지 못했어도)」임. 그리기 차례가 보이는 쪽이 먼저라 같은 때가 됨(추정)
-  - `RenderCache`를 열쇠 종류도 받게 넓힘(`RenderCache<K, V>`). `onTrimMemory` 버리기는 쪽 판 캐시 전용 확장 함수로 뺌
-  - 최근 카드 작은 그림(`writeThumbnail`)도 작은 쪽과 같은 `drawPage`를 씀. 표시 목록을 남기지 않고 메모리가 모자라면 그리지 않음(3-4에는 이 처리가 없었음)
-  - 쪽 판의 쪽마다 의미 노드는 TalkBack이 꺼져 있어도 둠. 보이는 쪽만이라 많아야 몇 개임
-- 시안과 다르게 한 것
-  - S25의 「PDF 아님」, 「깨짐」, 「고쳐서 열기」, 「그 밖의 오류」 문구는 시안에 없어 새로 씀(시안은 잃은 파일 문구만 있음). 「고쳐서 열기」가 있을 때는 그 단추를 채운 단추로, 「다시 찾기」를 테두리 단추로 둠
-  - 쪽으로 가기 창은 시안에 화면이 없음. 제목 「쪽으로 가기」, 칸 「쪽 번호」, 「1~248」, 단추 「취소」·「이동」으로 다른 창과 같은 모양
-  - 위 막대는 뒤로·옆 칸·제목만 둠. 모드 단추와 찾기·북마크·실행 취소·저장·더 보기(S24~S26 시안의 「더 보기」 포함)는 그 기능 작업에서 더함. 옆 칸 단추는 문서가 열렸을 때만 보임
-  - 세로에서 작은 쪽을 누르면 그 쪽으로 가며 옆 칸을 닫음(겹친 옆 칸이 문서를 가리므로). 가로는 열어 둠
-  - 작은 쪽을 그리지 못하면 흰 종이로 둠(쪽 판처럼 회색으로 바꾸지 않음)
-- 다음 작업이 알 것
-  - 4단계: 「목록에서 빼기」는 문서 화면에서도 부름(`DocumentViewModel.removeFromRecent`). 첫 화면 `HomeViewModel.remove`와 같은 차례(그림 먼저, 목록 나중)
-  - 4단계: 고쳐서 연 문서(`OpenDocument.repaired`)는 증분 저장을 할 수 없음(「큰 파일 빨리 열기」)
-  - 8-1: 작은 쪽 그리기는 `PageThumbs`(32MB, 쪽 번호 열쇠). 쪽 정리와 함께 쓰려면 소유자를 ViewModel로 옮김
-- 3-5에서 확인하지 못한 것: 아래 「3단계 기기 확인 목록」의 S5·S7·S24~S26 줄 전부. JVM 단위 시험은 상태 가르기, 진행 값, 크기 글, 쪽 번호 글, 작은 쪽 캐시 상한만 봄
+### 암호, 인쇄, 발표
 
-### 3단계 기기 확인 목록
+- 권한이 막은 도구: 「메모·펜」 단추와 메뉴에 자물쇠를 붙이고, 누르면 까닭과 「소유자 암호로 풀기」를 알림. 막힌 문서에서는 「메모·펜」 모드에 들어가지 않음
+- 권한 제한 띠: 닫으면 문서를 다시 열 때까지 숨김
+- 인쇄 범위의 「고른 쪽」: 「1-3, 5」처럼 적음
+- 다른 이름으로 저장(S19): 암호를 그대로 두거나, 새로 걸거나, 없앰
 
-- 주인이 기기 확인을 승인할 때 그대로 쓰려고 3-1~3-5에서 기기로만 볼 수 있는 것을 모음. 모두 아직 확인하지 못함
-- 화면(시안과 같은 배치·문구·색인지, 가로·세로, 밝은·어두운 모드)
-  - S1~S3 첫 화면: 최근 카드와 작은 그림, 흐린 「파일을 찾을 수 없음」 카드, 빈 화면, 탐색 막대 펼치기, 이름 찾기 칸
-  - S4 다른 앱에서 받기
-  - S5 보기 화면: 쪽 판, 쪽 번호 칩, 쪽으로 가기 창
-  - S7 옆 칸 작은 쪽: 가로는 밀어내기, 세로는 겹침과 가림막·밀려 나오기, 지금 쪽 칠하기
-  - S24 암호 창과 틀린 암호 알림, S25 열 수 없음(잃은 파일·PDF 아님·깨짐·고쳐서 열기), S26 큰 파일 여는 중
-  - 그리지 못한 쪽의 회색 종이와 「이 쪽을 그리지 못했습니다」
-  - 글자 크기 1.3배에서 위 막대와 칩이 넘치지 않는지
-- 동작
-  - 엔진: 실제 PDF 열기, 첫 쪽 그림, 뒤에서 쪽 크기 읽기, 그리기 취소(`Cookie.abort()`), 열기 중 취소(S26 「취소」), 닫기, PDF 아님·깨짐 가르기, 암호 문서 열기와 틀린 암호, `wasRepaired()`가 고친 파일에서 참이 되는지, 두 표시 목록(쪽 내용, 주석·양식)이 한 장 그림과 같은지
-  - 쪽 판: 끌기·관성·두 손가락 확대·두 번 누르기, 확대 뒤 타일이 또렷해지는지, `onTrimMemory` 뒤 다시 그리기, 회전 뒤 같은 자리
-  - 작은 쪽: 빨리 넘길 때 벗어난 칸이 취소되는지, 작은 쪽을 그리는 동안 쪽 판 그리기가 늦어지지 않는지, 누르면 그 쪽으로 가는지
-  - 진행 표시: 50MB 미만에서 300ms 안에 열리면 아무것도 보이지 않는지, 50MB 이상에서 S26 진행 막대가 오르다가 첫 쪽이 그려지면 걷히는지
-  - 열기 길: 「파일 열기」, 다른 앱 「열기」·「공유」(내 파일, 지메일, 카카오톡), 영구 권한이 없을 때 표시, S25 「다시 찾기」로 다시 고르기, 「목록에서 빼기」, 닫았다 열면 같은 자리, 프로세스가 죽은 뒤 되살리기, 「공유」로 읽기 권한 넘기기
-  - TalkBack: 쪽마다 「12쪽, 전체 248쪽」을 읽는지, 칩과 단추 이름
-  - 메모리: 1000쪽 문서를 끝까지 넘겨도 캐시 상한 안인지(프로파일러), 상한 처음 값과 바탕 그림 반 크기 단계가 갤럭시 탭에 맞는지
-- 필요한 시험 파일(개인 정보 없는 것)
-  - 작은 보통 PDF 몇 개(쪽 크기가 서로 다른 것 하나 포함)
-  - 열기 암호가 걸린 PDF(암호를 아는 것)
-  - xref를 일부러 깨뜨린 PDF(고쳐서 열기용)와 머리만 `%PDF-`인 못 여는 파일, PDF가 아닌 파일
-  - 50MB 이상 파일과 `python3 tools/make_test_pdf.py 1000 <출력>`으로 만든 1000쪽 파일, 500MB·1GB급 파일(기기에 따로 둠)
-  - 그리다 실패하는 쪽이 든 파일(있으면)
+### 설정과 마무리
 
-### 4단계: 같은 파일 저장
+- 암호 칸: Compose Foundation 1.13.1이 접근성 정보의 `editableText`에 가리기 전 글을 실음. `maskedPassword`가 점으로 덮어씀. 자동 완성에 넘기는 값은 라이브러리가 민감 정보로 표시하므로 그대로 둠
+- 입력 창: 기본 창은 화면 자판이 떠도 높이가 줄지 않음. 글을 받는 창은 `InputDialog`로 자판 위 자리에 맞추고 내용을 스크롤함. 쓰던 글을 잃지 않게 바깥을 눌러도 닫히지 않음
+- 처음 쪽 보기 방식: 문서를 새로 열 때마다 씀. 처음 여는 넓은 문서를 한 쪽씩 여는 규칙이 먼저임(연속과 두 쪽 보기에만)
+- 굵기 프리셋: 도구마다 네 개. 앞뒤 굵기 사이의 정수에서 고름. 가장 굵은 값은 펜·지워지는 펜 20pt, 형광펜 40pt, 지우개 60pt
+- 색 목록: 목록마다 1~10개, 같은 색은 한 번만. 글 상자·도형·지워지는 펜은 펜 색 목록을 씀
+- 색이나 굵기를 바꾸면 도구에 골라 둔 값도 같은 색을 따라가거나 같은 자리의 값으로 바뀜
+- 도구 값 기억하기를 끄면 앱을 켤 때 처음 값으로 돌림. 앱이 켜져 있는 동안은 고른 값을 지킴
+- 임시 보관을 끄면 지금 열린 문서의 기록을 지움. 다시 켜면 그 문서는 다음에 저장한 뒤부터 보관함. 다른 문서의 보관본은 지울 때까지 남음
+- 임시 보관본 모두 지우기는 지금 열린 문서의 것을 남김. 저장하지 않은 변경을 잃지 않게 하려는 것
+- 단축키 하나는 한 동작에만 줌. 이미 쓰는 키를 누르면 어느 동작인지 알리고 다시 기다림
+- 공유: 저장한 파일을 그대로 보냄. 저장하지 않은 변경이 있으면 빠진다고 알리고 「취소」와 「그대로 공유」에서 고름
+- 문서 닫기: 뒤로 가기와 같이 저장하지 않은 변경 알림(S18)을 거침
+- 아이콘: PC판과 같은 종이·형광펜·연필 그림
+- 라이선스 고지: 이름·판·라이선스는 의존성 POM과 글꼴 파일에서 읽음. `libs.versions.toml`을 고치면 `AboutItems.kt`의 `PARTS`도 함께 고침. Ink 네이티브 라이브러리 안에 든 것은 확인하지 못함
 
-| 작업 | 결과물 | 끝난 기준 | 먼저 | 어림 | 참고 절 |
-| --- | --- | --- | --- | --- | --- |
-| 4-1 저장 실험 | 기기 시험 코드와 결과 기록 `research/save.md` | 「증분 저장」·「명령 기록」의 확인 필요 항목에 답이 적힘 | 3-2 | 120 | 증분 저장, 임시 보관 |
-| 4-2 실행 취소와 붙임 메모 | `PdfJournal`, `History`, 붙임 메모 넣기, 위 막대 실행 취소·다시 실행 | 메모 넣고 되돌리고 다시 함 | 3-5 | 120 | 실행 취소 모델 |
-| 4-3 증분 저장 | 같은 파일 저장, `pending_saves`, S20, 바깥 변경 검사, S23 | 저장 뒤 다른 PDF 앱에서 메모가 보임(사람이 봄) | 4-1, 4-2 | 180 | 저장 길, 바깥에서 바뀐 파일 |
-| 4-4 전체 저장과 다른 이름 | S21 3단계, S19, S18 | 2단계 실패를 흉내 내도 원래 파일이 그대로 | 4-3 | 180 | 전체 저장, 다른 이름으로 저장 |
-| 4-5 임시 보관 | 명령 기록 방식으로 S22 | 앱을 강제로 끈 뒤 다시 열어 되살림 | 4-4 | 150 | 임시 보관 |
+### md
 
-- 4단계에서 정한 것(2026-12-22)
-  - 4-1 저장 실험은 기기 시험이라 하지 않음. 대신 확인하지 못한 동작(같은 문서에 두 번째 증분 저장, 저장 전으로 실행 취소)에 기대지 않게 저장 뒤 문서를 다시 여는 길로 만듦
-  - 4-2의 `PdfJournal`·`History`와 위 막대 실행 취소·다시 실행은 5단계로 옮김
-  - 붙임 메모는 `AnnotCommand.AddNote`로 엔진까지만 만들고 넣는 단추는 6단계에서 둠
+- 찾기: 웹뷰의 글 찾기(`findAllAsync`)를 씀. 찾은 곳의 색은 웹뷰가 정함
+- 두 손가락: 스크롤만 함. 글자 크기는 「더 보기」에서 70~200%로 바꿈
+- 본문 폭과 글자 크기: 문서마다가 아니라 앱 전체에 하나. 읽기 테마는 PDF와 함께 씀
+- 지워지는 펜: 발표 모드가 없으므로 도구 막대에 바로 둠. 펜 색과 굵기, 투명도는 PDF의 도구 값을 함께 씀
+- md에 두지 않은 것: 북마크, 발표 모드, 인쇄, 바깥에서 바뀐 파일 알림, 최근 카드의 작은 그림
+- 글: UTF-8만 읽고 20MB까지 엶
+- 자판: 쪽을 넘기는 키는 한 화면씩 움직임
+- 다른 앱이 형식을 모르는 파일로 넘겨도 이름이 `.md`·`.markdown`이면 md로 엶
+- 웹뷰의 그리는 프로세스가 죽으면 글을 다시 열고, 판서가 사라졌음을 알림
 
-- 주인이 써 볼 것: 메모를 넣고 같은 파일에 저장, 다른 이름으로 저장, 앱이 꺼진 뒤 되살리기
+### ipynb
 
-### 5단계: 펜 판서
+- 긴 출력: 접거나 줄이지 않고 다 보임. PC판과 Hossam MD Viewer가 그렇게 함
+- 코드 셀의 번호: 코드 앞에 실행 번호 `[3]`. 실행하지 않은 셀은 `[ ]`. 줄 번호는 PC판의 처음 값처럼 보이지 않음
+- nbformat 3 이하: 바꾸어 보이지 않고, Jupyter에서 다시 저장하라고 알림
+- 이름에 `.ipynb`가 없고 형식이 `application/json`인 파일: 노트북으로 열어 보고, 아니면 까닭을 알림
+- 어두운 테마의 터미널 색: 흰색을 섞어 밝게 함. 밝은 테마와 PDF는 PC판의 색 그대로임
 
-| 작업 | 결과물 | 끝난 기준 | 먼저 | 어림 | 참고 절 |
-| --- | --- | --- | --- | --- | --- |
-| 5-1 펜 | 판서 층, `InkInputRouter`, 펜 도구, `InkMath.smooth`, `Change.Ink` | S펜으로 쓰면 깜빡임 없이 남고 저장됨 | 4-3 | 240 | 판서 길, S펜과 손가락 나누기 |
-| 5-2 형광펜과 지우개 | 형광펜 두 방식, 지우개 두 방식, 옆 단추 | 손바닥을 올려도 획이 안 생김(기기) | 5-1 | 180 | 형광펜과 지우개 |
-| 5-3 도구 막대 | S13~S14, 색·굵기 프리셋, 도구 값 기억하기(DataStore) | 시안과 같은 배치, 가로·세로 | 5-1 | 150 | Document: 메모·펜, 설정 |
-| 5-4 고르기 | S16 고르기·옮기기·크기·돌리기·지우기, 잘라내기·복사·붙여넣기 | 판서와 그림을 옮기고 돌림 | 5-3 | 180 | 고르기, 옮기기, 크기, 돌리기 |
+### html
 
-- 5단계에서 정한 것(2026-12-22)
-  - `PdfJournal`·`Change`·`History`는 `PdfAnnotator`·`AnnotCommand`·`EditHistory`로 만듦. `AnnotCommand`는 `DocumentCommand`라 임시 보관에 그대로 적힘
-  - 저장하면 문서를 다시 열므로 실행 취소 기록은 저장할 때 비워짐. 「메모·펜」 모드와 고른 도구, 복사한 판서는 이어 씀
+- Slidev 알아보기: PC판처럼 문서의 `<meta property="slidev:version">`을 봄
+- 쪽 넘김: 오른쪽 아래 이전·다음 단추와 쪽 번호. PDF의 쪽 번호와 같은 자리. 빌드한 덱은 전체 쪽 수를 알려 주지 않으면 지금 쪽만 보임
+- 쪽 넘기는 길: Slidev의 `nav`, 없으면 Slidev의 단추, 그것도 없으면 화살표 글쇠(PC판과 같음)
+- Slidev의 판서: 쪽마다 따로 두고 쪽으로 돌아오면 다시 보임. 되돌리기도 쪽마다 따로임. PC판은 쪽을 넘기면 지움
+- 판서 크기: 슬라이드의 폭을 따라 함께 커지고 작아짐. 일반 html은 px 그대로임
+- 다른 앱의 공유는 html 파일 하나만 보냄. 옆 파일은 빠짐
+- 웹뷰가 두 번째 죽으면 다시 열지 않고 열 수 없음을 알림. 같은 문서가 되풀이해 죽는 일을 막음
+- 자판: 쪽을 넘기는 키는 Slidev의 쪽을 넘기고, 일반 html은 한 화면씩 움직임. 문서의 입력 칸에 쓰는 동안에는 단축키를 받지 않음
 
-- 주인이 써 볼 것: 강의 자료에 S펜으로 판서하고 저장
+### 여러 문서와 녹화
 
-### 6단계: 메모 도구
-
-| 작업 | 결과물 | 끝난 기준 | 먼저 | 어림 | 참고 절 |
-| --- | --- | --- | --- | --- | --- |
-| 6-1 글 고르기 | S10, 복사·공유, 강조·밑줄·취소선, 글자에 맞춘 형광펜 | 복사를 막은 문서에서 복사가 흐림 | 5-3 | 150 | 목차, 작은 쪽, 찾기, 글 고르기 |
-| 6-2 글 상자 | 글꼴 실험, S15, `FreeText`와 나눔고딕 | 다른 PDF 앱에서도 한글 글 상자가 읽힘 | 5-3 | 240 | 글 상자와 나눔고딕 |
-| 6-3 도형·그림·서명 | 도형 세 가지, 그림 넣기, S17 서명과 Room `signatures` | 각각 넣고 옮기고 저장 | 5-4 | 180 | 다른 메모 도구 |
-| 6-4 양식 | 양식 칸 채우기, 체크·라디오 | 원본과 같은 시험 파일이 채워짐 | 6-1 | 120 | 다른 메모 도구 |
-
-- 6단계에서 정한 것(2026-12-22)
-  - 글 고르기(주인 결정): 도구 막대와 길게 누르기 도구 판에 「글 고르기」 단추를 둠. 도구로 고르면 S펜으로 끌거나 낱말을 누르고, 판에서 누르면 그 자리의 낱말을 바로 고름. 길게 누르면 도구 판이 뜨는 것은 그대로임
-  - 글 상자 글꼴(주인 결정): 글꼴 이름만 적음. 6-2의 끝난 기준도 「같은 모양」에서 「읽힘」으로 바꿈
-  - 앱 DB는 판 번호 2로 올리고 `signatures` 표를 더하는 옮김(`Migration`)을 둠
-  - 복사·잘라내기는 판서, 글 상자, 그림만 됨. 저장하면 문서를 다시 열어 그림 번호가 바뀌므로 복사한 그림은 이어 쓰지 않음
-  - 넣은 그림은 명령 기록에 함께 적음(Base64). 따로 사본 파일을 두지 않음
-
-- 6단계 에뮬레이터 확인 3번(2026-12-23)
-  - 1번째: 앱 DB 1판에서 2판으로 옮김(최근 문서 2개 유지), 강조 저장과 다시 열기(`Highlight` 1개) 통과
-  - 2번째: 판서 층이 손가락 누름을 막는 결함을 고친 뒤 글 상자(영어)와 붙임 메모 저장, 다시 열기(`FreeText` 1개, `Text` 1개), 도구 판 뜨기 통과. adb가 한글을 넣지 못해 한글 입력은 보지 못함
-  - 3번째: 손가락 스크롤에서 꺼짐(NaN)과 자판 가림을 고친 뒤 「보기」·「메모·펜」의 손가락 스크롤, 두 손가락 확대, S펜으로 그을 때 쪽 고정, 자판이 뜬 글 상자의 겹침 없음 통과
-
-- 주인이 써 볼 것: 강조, 글 상자, 서명까지 원본 확장과 같은 메모 도구
-
-### 7단계: 옆 칸과 찾기
-
-| 작업 | 결과물 | 끝난 기준 | 먼저 | 어림 | 참고 절 |
-| --- | --- | --- | --- | --- | --- |
-| 7-1 목차·북마크·주석 목록 | S8~S9, Room `bookmarks`, 첫 화면 북마크 탭 | 저장해도 북마크가 남음(지문 갱신) | 4-3 | 150 | Document: 보기, 파일 지문 |
-| 7-2 찾기 | S11, 쪽별 진행, 취소 | 1000쪽 문서에서 「m쪽까지」가 오르며 찾은 곳이 칠해짐 | 3-3 | 150 | 목차, 작은 쪽, 찾기, 글 고르기 |
-| 7-3 보기 방식과 더 보기 | S12 메뉴, 한 쪽·두 쪽, 읽기 테마, 링크 따라가기 | 세피아·어둡게가 다시 그리지 않고 바뀜 | 3-3 | 120 | 화면 방향과 크기 |
-
-- 7단계에서 정한 것(2026-12-23)
-  - 100%의 크기: PC판처럼 72pt를 96 CSS px로 보고 1 CSS px를 1dp로 침. 1pt = 96/72dp
-  - 넓은 문서: 처음 여는 문서에서 쪽 크기를 읽는 동안만 판단. 사용자가 먼저 움직이면 그대로 둠. 16단계부터 연속과 두 쪽 보기에만 씀
-  - 화면 크기가 바뀔 때: 쪽 맞춤과 100%는 새 크기에 다시 맞춤. 화면 자판이 올라와 쪽에 글을 쓰는 동안은 예외
-  - 보기 방식의 범위: 열려 있는 동안만 지킴(저장 뒤 다시 연 문서 포함). 닫았다 열면 연속 보기. 처음 보기 방식은 10단계 설정
-  - 찾기: `SearchSession`이 엔진에 한 쪽씩 넘기므로 쪽 사이에 그리기와 판서가 끼어듦. 우선순위 큐는 넣지 않음. 저장하면 막대가 닫힘
-  - 찾기 단축키: 넣지 않음. 단축키 표에 없음
-  - 주석 목록: 탭이 보이는 동안 한 쪽씩 읽고, 바뀐 쪽만 다시 읽음. 점은 담아 두지 않고 획 수와 자리, 글 100자만 둠
-  - 북마크: 기본 키는 지문과 쪽. 이름은 그 쪽이 든 장의 제목이고 길게 눌러 바꿈. 저장해서 지문이 바뀌면 옮기고, 다른 이름으로 저장하면 새 파일에도 복사
-  - 앱 DB: 판 번호 3으로 올리고 `bookmarks` 표를 더하는 옮김(`Migration`)
-  - 첫 화면 북마크 탭: 최근에 연 문서 차례로 묶고, 누르면 그 쪽에서 엶
-  - 「더 보기」: 쪽 보기 방식 3개와 폭 맞춤·쪽 맞춤만 둠. 나머지 항목은 그 기능을 만드는 단계에서 더함
-  - 읽기 테마: 앱 설정 `readTheme`에 두고 모든 문서에 씀. 쪽 그림만 바꾸므로 긋는 중인 선과 쓰는 중인 글 상자는 원래 색으로 보임
-  - 링크: 「보기」에서만 따라감. 양식 칸과 주석이 먼저이고, 고른 주석을 놓으려고 누른 것은 따라가지 않음
-  - 링크 주소: PC판처럼 문서 안의 자리와 `http`·`https`·`mailto`만 따라감. 웹과 메일은 묻지 않고 다른 앱으로 엶
-
-- 주인이 써 볼 것: 목차·북마크로 오가기, 찾기, 한 쪽·두 쪽 보기, 읽기 테마
-
-### 8단계: 쪽 정리
-
-| 작업 | 결과물 | 끝난 기준 | 먼저 | 어림 | 참고 절 |
-| --- | --- | --- | --- | --- | --- |
-| 8-1 쪽 모드 | S28~S29, 회전·삭제·옮기기·잘라내기·붙여넣기·빈 쪽 | 바꾼 뒤 전체 저장, 다시 열어 같음 | 4-4 | 240 | 쪽 정리 |
-| 8-2 다른 PDF 넣기와 추출 | 쪽 넣기 단추, 추출 저장 | 암호 걸린 PDF도 넣음 | 8-1 | 120 | 쪽 정리 |
-
-- main 반영: PR #6, 79f4df7(2026-12-23). 에뮬레이터 확인 결과는 DESIGN 「구현 순서」 8단계에 있음
-- 8단계에서 정한 것(2026-12-23)
-  - 끼워 넣는 PDF의 주석: 판서·메모·강조·글 상자·도형·그림·웹 링크는 함께 옮김. 양식 칸과 그 PDF 안쪽 링크는 뺌(주인 결정 2026-12-23). 뺀 것이 있으면 알림
-  - 같은 문서 안 옮기기(끌기, 잘라내기·붙여넣기): 쪽 객체를 그대로 옮겨 양식 칸과 안쪽 링크까지 남음
-  - 추출: 판서·메모는 남고, MuPDF가 양식 칸과 빠진 쪽으로 가는 링크를 지움. 그런 것이 있으면 알림
-  - 끼워 넣는 PDF의 권한: 글 복사를 막아 둔 문서는 소유자 암호를 물음(원본 주인 결정 2026-12-18)
-  - 끼워 넣는 PDF의 암호: 임시 보관 기록에 적지 않음. 열 때 암호가 필요한 PDF를 넣으면 그 뒤로 임시 보관을 멈추고 알림
-  - 끼워 넣는 PDF의 사본: `drafts/<지문>/`에 두고 저장하거나 변경을 버리면 지움
-  - 쪽의 번호표(`OpenDocument.pageId`): 연 파일에 있던 쪽은 그때 번호, 뒤에 넣은 쪽은 음수. 고른 쪽, 북마크, 보던 자리, 작은 쪽 그림이 이 번호로 쪽을 따라감
-  - 화면 맞추기: 쪽이 바뀔 때마다 `PageCanvasState`·`InkSession`·`SearchSession`을 새로 만듦. 도구, 보기 방식, 복사한 판서는 이어 씀
-  - 판서와 메모: 쪽 객체에 붙어 있어 쪽과 함께 옮겨지고 지워짐
-  - 목차와 문서 안 링크: 쪽 객체를 가리켜 옮긴 쪽을 따라감. 지운 쪽으로 가던 것은 갈 곳을 지우고, 목차는 다시 읽음
-  - 북마크: 화면에서는 쪽을 따라가고 앱 DB에는 저장할 때 새 번호로 적음. 저장하지 않으면 파일의 번호 그대로임. 새로 넣은 쪽의 북마크는 저장하기 전에 앱이 꺼지면 사라짐
-  - 읽던 자리: 보던 쪽을 따라감. 그 쪽을 지웠으면 같은 번호 자리의 쪽 위끝. 앱에 적을 때는 파일의 쪽 번호로 바꿔 적음
-  - 찾기: 찾은 곳이 옛 쪽 번호라 찾기를 닫음
-  - 모든 쪽 삭제: 거부하고 알림
-  - 되살리기가 도중에 막히면: 기록을 되살린 줄까지만 남기고 끼워 넣은 PDF의 사본은 지우지 않음
-  - 작은 쪽 캐시: 문서 화면 수명 그대로 두고 옆 칸과 쪽 모드가 함께 씀. ViewModel로 옮기지 않음
-  - 「쪽 넣기」 단추의 자리: 고른 쪽 바로 뒤, 고른 쪽이 없으면 맨 끝
-  - 단축키: 쪽 모드에서 Ctrl+Z·Y·X·V, Delete, Esc, Insert. 「보기」와 「메모·펜」에서 Insert는 지금 쪽 뒤에 빈 쪽을 넣고 그 쪽으로 감
-
-- 주인이 써 볼 것: 쪽 순서 바꾸고 저장
-
-### 9단계: 암호, 인쇄, 크기 줄이기, 발표, 캡처
-
-| 작업 | 결과물 | 끝난 기준 | 먼저 | 어림 | 참고 절 |
-| --- | --- | --- | --- | --- | --- |
-| 9-1 암호와 권한 | S27, 소유자 암호로 풀기, 암호 걸기·풀기 | 원본 확장이 건 암호 파일을 열고 권한이 같게 잠김 | 4-4 | 150 | 암호와 권한 |
-| 9-2 인쇄 | S34, `PdfPrintAdapter`, 저화질 인쇄 | 「PDF로 저장」 프린터로 범위·주석 선택이 맞게 나옴 | 9-1 | 120 | 인쇄 |
-| 9-3 크기 줄이기와 캡처 | S33, 영역 캡처 | 줄지 않는 파일은 알리기만 | 4-4 | 120 | 파일 크기 줄이기, 영역 캡처 |
-| 9-4 발표 모드 | S30, 지워지는 펜, 빈 칠판 쪽, 시스템 막대 숨김 | 가장자리 밀기로 도구 막대가 나옴 | 5-2 | 180 | Document: 발표 모드 |
-
-- main 반영: PR #7(2026-12-23). 에뮬레이터 확인 결과는 DESIGN 「구현 순서」 9단계에 있음
-- 9단계에서 정한 것(2026-12-23)
-  - 권한이 막은 도구: 「메모·펜」 단추와 메뉴에 자물쇠를 붙이고, 누르면 까닭과 「소유자 암호로 풀기」를 알림. 막힌 문서에서는 「메모·펜」 모드에 들어가지 않음
-  - 권한 제한 띠: 닫으면 문서를 다시 열 때까지 숨김
-  - 인쇄 범위의 「고른 쪽」: 「1-3, 5」처럼 적음
-  - 다른 이름으로 저장(S19): 암호를 그대로 두거나, 새로 걸거나, 없앰
-  - 「더 보기」의 파일 공유, 문서 닫기, 설정: 이번 단계에 넣지 않음(10단계에서 더함)
-  - 지워지는 펜의 시간 설정: 이번 단계에서는 3초 고정(10단계에서 설정으로 바꿈)
-
-- 주인이 써 볼 것: 수업에서 발표 모드로 판서, 인쇄
-
-### 10단계: 설정과 마무리
-
-| 작업 | 결과물 | 끝난 기준 | 먼저 | 어림 | 참고 절 |
-| --- | --- | --- | --- | --- | --- |
-| 10-1 설정 | S31~S32, 단축키 바꾸기, 보관 자료 지우기 | 설정 값이 앱을 다시 켜도 남음 | 9-4 | 180 | 설정 |
-| 10-2 출시 준비 | 적응형 아이콘, 라이선스 화면, 릴리스 빌드(R8), 소개 페이지 | 릴리스 APK가 디버그와 같게 동작 | 10-1 | 150 | 빌드 종류 |
-
-- main 반영: PR #8(2026-12-23). 10-1 설정과 10-2의 적응형 아이콘·라이선스 화면. 에뮬레이터 확인 결과는 DESIGN 「구현 순서」 10단계에 있음
-- 소개 페이지는 이 가지에 두지 않고 `gh-pages` 가지에서 https://hva.hossam.kr/ 로 게시함
-- 남긴 것: 릴리스 빌드(R8)와 서명 키. 15단계에서 함
-- 9단계 확인에서 찾은 두 문제를 고침
-  - 암호 노출: Compose Foundation 1.13.1의 암호 칸이 접근성 정보의 `editableText`에 가리기 전 글을 실음. `maskedPassword`가 점으로 덮어씀. 자동 완성에 넘기는 값은 라이브러리가 민감 정보로 표시하므로 그대로 둠
-  - 자판 가림: 기본 창은 화면 자판이 떠도 높이가 줄지 않음. 글을 받는 창을 `InputDialog`로 바꿔 자판 위 자리에 맞추고 내용을 스크롤함. 쓰던 글을 잃지 않게 바깥을 눌러도 닫히지 않음
-- 10단계에서 정한 것(2026-12-23)
-  - 처음 쪽 보기 방식: 문서를 새로 열 때마다 씀. 처음 여는 넓은 문서를 한 쪽씩 여는 규칙이 먼저임(16단계부터 연속과 두 쪽 보기에만)
-  - 굵기 프리셋: 도구마다 네 개. 앞뒤 굵기 사이의 정수에서 고름. 가장 굵은 값은 펜·지워지는 펜 20pt, 형광펜 40pt, 지우개 60pt
-  - 색 목록: 목록마다 1~10개, 같은 색은 한 번만. 글 상자·도형·지워지는 펜은 펜 색 목록을 씀
-  - 색이나 굵기를 바꾸면 도구에 골라 둔 값도 같은 색을 따라가거나 같은 자리의 값으로 바뀜
-  - 도구 값 기억하기를 끄면 앱을 켤 때 처음 값으로 돌림. 앱이 켜져 있는 동안은 고른 값을 지킴
-  - 임시 보관을 끄면 지금 열린 문서의 기록을 지움. 다시 켜면 그 문서는 다음에 저장한 뒤부터 보관함. 다른 문서의 보관본은 지울 때까지 남음
-  - 임시 보관본 모두 지우기는 지금 열린 문서의 것을 남김. 저장하지 않은 변경을 잃지 않게 하려는 것
-  - 단축키 하나는 한 동작에만 줌. 이미 쓰는 키를 누르면 어느 동작인지 알리고 다시 기다림
-  - 공유: 저장한 파일을 그대로 보냄. 저장하지 않은 변경이 있으면 빠진다고 알리고 「취소」와 「그대로 공유」에서 고름
-  - 문서 닫기: 뒤로 가기와 같이 저장하지 않은 변경 알림(S18)을 거침
-  - 아이콘: PC판과 같은 종이·형광펜·연필 그림
-  - 라이선스 고지: 이름·판·라이선스는 의존성 POM과 글꼴 파일에서 읽음. `libs.versions.toml`을 고치면 `AboutItems.kt`의 `PARTS`도 함께 고침. Ink 네이티브 라이브러리 안에 든 것은 확인하지 못함
-
-- 주인이 써 볼 것: 1차 완성 앱
-
-### 11~13단계: md·ipynb·html 보기와 판서
-
-- 2026-12-22에 판서, 판서 포함 PDF로 내보내기, html 보기(13단계)를 범위에 더함(DESIGN 「구현 순서」)
-
-| 작업 | 결과물 | 끝난 기준 | 먼저 | 어림 | 참고 절 |
-| --- | --- | --- | --- | --- | --- |
-| 11-1 md 설계 | 그리는 방식과 틀 | 「웹뷰 문서(md, ipynb)」 절 | 10-2 | 60 | 문서 종류 확장점 |
-| 11-2 md 보기와 판서 | `WebDocumentScreen`, 판서, 판서 포함 PDF로 내보내기, 인텐트 필터 | 목차·찾기·읽던 자리, 판서가 든 PDF | 11-1 | 240 | 웹뷰 문서(md, ipynb) |
-| 12-1 ipynb 보기와 판서 | `notebook.js`, `DocumentKind.NOTEBOOK`, 인텐트 필터 | 11-2와 같음 | 11-2 | 300 | 웹뷰 문서(md, ipynb) |
-| 13-1 html 보기와 판서 | `HtmlSite`, `html.html`, `DocumentFolder`, `DocumentKind.HTML`, 인텐트 필터 | 격리, 옆 파일이 있는 html, Slidev 빌드본의 쪽 넘김과 쪽별 판서 | 12-1 | 300 | 웹뷰 문서(html) |
-
-- 11단계 코드 완료, main 반영(2026-12-23, PR #9). 에뮬레이터 확인 2번. 확인한 범위는 DESIGN 「구현 순서」 11번에 있음
-- 11단계에서 정한 것(2026-12-23)
-  - 찾기: 웹뷰의 글 찾기(`findAllAsync`)를 씀. 찾은 곳의 색은 웹뷰가 정함
-  - 두 손가락: 스크롤만 함. 글자 크기는 「더 보기」에서 70~200%로 바꿈
-  - 본문 폭과 글자 크기: 문서마다가 아니라 앱 전체에 하나. 읽기 테마는 PDF와 함께 씀
-  - 지워지는 펜: 발표 모드가 없으므로 도구 막대에 바로 둠. 펜 색과 굵기, 투명도는 PDF의 도구 값을 함께 씀
-  - md에 두지 않은 것: 북마크, 발표 모드, 인쇄, 바깥에서 바뀐 파일 알림, 최근 카드의 작은 그림
-  - 글: UTF-8만 읽고 20MB까지 엶
-  - 자판: 쪽을 넘기는 키는 한 화면씩 움직임
-  - 다른 앱이 형식을 모르는 파일로 넘겨도 이름이 `.md`·`.markdown`이면 md로 엶
-  - 웹뷰의 그리는 프로세스가 죽으면 글을 다시 열고, 판서가 사라졌음을 알림
-- 12단계 코드 완료, main 반영(2026-12-23, PR #10). 에뮬레이터 확인 1번 통과. 확인한 범위는 README 「확인한 것」에 있음
-- 12단계에서 정한 것(2026-12-23)
-  - 긴 출력: 접거나 줄이지 않고 다 보임. PC판과 Hossam MD Viewer가 그렇게 함
-  - 코드 셀의 번호: 코드 앞에 실행 번호 `[3]`. 실행하지 않은 셀은 `[ ]`. 줄 번호는 PC판의 처음 값처럼 보이지 않음
-  - nbformat 3 이하: 바꾸어 보이지 않고, Jupyter에서 다시 저장하라고 알림
-  - 이름에 `.ipynb`가 없고 형식이 `application/json`인 파일: 노트북으로 열어 보고, 아니면 까닭을 알림
-  - 어두운 테마의 터미널 색: 흰색을 섞어 밝게 함. 밝은 테마와 PDF는 PC판의 색 그대로임
-- 13단계 코드 완료, main 반영(2026-12-23, PR #11). 에뮬레이터 확인 1번 통과. 확인한 범위는 README 「확인한 것」에 있음
-- 13단계에서 정한 것(2026-12-23)
-  - Slidev 알아보기: PC판처럼 문서의 `<meta property="slidev:version">`을 봄
-  - 쪽 넘김: 오른쪽 아래 이전·다음 단추와 쪽 번호. PDF의 쪽 번호와 같은 자리. 빌드한 덱은 전체 쪽 수를 알려 주지 않으면 지금 쪽만 보임
-  - 쪽 넘기는 길: Slidev의 `nav`, 없으면 Slidev의 단추, 그것도 없으면 화살표 글쇠(PC판과 같음)
-  - Slidev의 판서: 쪽마다 따로 두고 쪽으로 돌아오면 다시 보임. 되돌리기도 쪽마다 따로임. PC판은 쪽을 넘기면 지움
-  - 판서 크기: 슬라이드의 폭을 따라 함께 커지고 작아짐. 일반 html은 px 그대로임
-  - 다른 앱의 공유는 html 파일 하나만 보냄. 옆 파일은 빠짐
-  - 웹뷰가 두 번째 죽으면 다시 열지 않고 열 수 없음을 알림. 같은 문서가 되풀이해 죽는 일을 막음
-  - 자판: 쪽을 넘기는 키는 Slidev의 쪽을 넘기고, 일반 html은 한 화면씩 움직임. 문서의 입력 칸에 쓰는 동안에는 단축키를 받지 않음
-- md 맨 위 여백: 읽던 자리로 되돌리는 `relayout`이 맨 앞(블록 0, 비율 0)에서도 첫 블록의 위 끝까지 스크롤해 여백 24px이 가려졌음. 글자 크기와는 관계없음. 맨 앞이면 스크롤 0으로 감
-
-### 14단계: 탭과 영상 녹화
-
-| 작업 | 결과물 | 끝난 기준 | 먼저 | 참고 절 |
-| --- | --- | --- | --- | --- |
-| 14-1 탭 | `OpenTabs`, `TabUi`, `TabDocument` | 탭을 오가도 보던 자리·판서·실행 취소 유지 | 13-1 | 탭 |
-| 14-2 영상 녹화 | `:feature:record` | 어떤 길로 끝나도 열리는 MP4 | 14-1 | 영상 녹화 |
-| 14-3 작은 고침 | `basePath`, `Modifier.keepScreenOn` | 하위 경로 Slidev 열기, 슬라이드와 발표 중 화면 유지 | 14-2 | 웹뷰 문서(html) |
-
-- 코드 완료(2026-12-23). 자동 업데이트는 15단계에서 함
-- 에뮬레이터 확인 1번째(2026-12-23, 6eee24f, 가로 화면 2560×1600)
-  - 통과: 두 탭을 오간 뒤 판서와 보던 자리 유지, 첫 화면의 「열린 문서」, 탭을 닫을 때 저장 물음, 녹화의 권한·카운트다운·일시 정지·다시 시작·알림에서 끝내기, 영상 첫 5장면에 숫자 없음, 길이가 일시 정지를 뺀 시간과 같음, 파일 이름의 `;`와 `ㅣ` 유지, 하위 경로로 빌드한 Slidev 열기와 쪽 넘기기, 앱이 꺼진 기록 없음
-  - 찾은 결함: A4 PDF를 폭에 맞춰 볼 때 쪽이 하얗게 비었다 나타나기를 되풀이함. 필요한 쪽 그림(3~4쪽, 106~142MB)이 캐시 상한 96MB를 넘어 서로 밀어냄. 14단계 전부터 있던 코드임
-  - 고침: 「타일과 확대 단계」, 「캐시와 메모리 상한」의 규칙으로 바꿈
-  - 함께 고침: 녹화 파일 이름의 시각을 녹화가 시작된 때로 바꿈, 시작 창의 설명과 스위치 사이를 띄움
-- 에뮬레이터 확인 2번째(2026-12-23, 고친 뒤, 같은 화면) 통과
-  - 5쪽과 6쪽이 걸친 자리에서 이어 찍은 6장이 모두 같고, 폭 맞춤과 2배 확대에서 4초 동안 그리기 스레드가 쓴 CPU 시간이 0
-  - 약 3초 녹화: 파일 이름의 시각이 숫자가 사라진 때와 같음, 새 영상이 하나만 보임, 시작 창의 간격, 앱이 꺼진 기록 없음
 - 탭에서 정한 것
   - 탭 줄: 열린 문서가 둘 이상일 때 위 막대 맨 위에 둠. 발표 모드에서는 막대째 숨김
   - 뒤로 가기: 탭을 쓰거나 탭이 여럿이면 문서를 닫지 않고 첫 화면으로 감. 첫 화면의 「열린 문서」 줄로 돌아옴
@@ -1669,28 +1347,17 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
   - 돌리기와 비율이 다른 쪽: 영상의 크기는 시작할 때 그대로임. 그 안에 맞추고 남는 곳은 검은색
   - 최근 앱에서 지우면 그때까지 저장함
   - 파일 이름(주인 지시 2026-12-23): `2026-12-23 16;30;05ㅣlecture.mp4`. 카운트다운이 끝나 녹화가 시작된 때의 현지 시각과, 녹화 시작을 누를 때 보이던 문서의 확장자를 뺀 이름. 파일은 미리 만들어 두고 다 쓴 뒤 이 이름으로 바꿈. 받지 않는 글자는 `_`, 긴 이름은 문서 이름만 줄임, 겹치면 `(2)`
-  - 단추: 문서 화면의 위 막대, 문서의 「더 보기」(글 항목), 전체 페이지 모드의 단추 줄, 발표 모드의 도구 막대. 문서가 없는 첫 화면과 설정 화면에는 없음(0.1.8). 녹화 중이면 첫 화면에도 보임
+  - 단추: 문서 화면의 위 막대, 문서의 「더 보기」(글 항목), 전체 페이지 모드의 단추 줄, 발표 모드의 도구 막대. 문서가 없는 첫 화면과 설정 화면에는 없음. 녹화 중이면 첫 화면에도 보임
   - 한계: 앱이 강제로 죽으면 그 녹화는 남지 않음, 소음을 줄이지 않음, 다른 앱의 알림이 문서 위까지 내려오면 앱이 알 수 없어 찍힐 수 있음(막대를 위에 두어 줄임. 시작 창에서 방해 금지를 권함)
 
-### 15단계: 자동 업데이트와 설치용 APK
+### 한 페이지씩 보기와 도구 막대
 
-| 작업 | 결과물 | 끝난 기준 | 먼저 | 참고 절 |
-| --- | --- | --- | --- | --- |
-| 15-1 자동 업데이트 | `:feature:update` | 새 판을 알리고, 검사를 통과한 APK만 설치 창으로 감 | 14-3 | 자동 업데이트 |
-| 15-2 외부 연결 막기 | `WebFence.kt` | 문서가 어느 길로도 인터넷에 닿지 못함 | 15-1 | 웹뷰의 외부 연결 막기 |
-| 15-3 설치용 APK | 정식 서명, R8 | 릴리스 APK가 디버그와 같게 동작 | 15-2 | 빌드 종류 |
-
-- 코드 완료(2026-12-23). 로컬에서 형식 검사, lint, 단위 시험, 디버그·릴리스 빌드와 정식 서명을 확인함. 앱을 켜 보지 않음
-
-### 16단계: 0.1.1
-
-- 코드 완료(2026-12-23). 에뮬레이터에서 1번 확인함. 본 것은 `README.md` 「확인한 것」에 있음
-- 쪽보기: 고른 쪽이 있는 동안이 선택 모드라 상태를 따로 두지 않음. 처음 고르는 길게 누르기로 바로 끌면 순서만 바꾸고 고르기는 놓음. 뒤로 가기는 고른 것을 먼저 놓음. 옆 칸의 작은 쪽은 0.1.0과 같음(누르면 이동, 길게 누르면 쪽 메뉴)
+- 쪽보기: 고른 쪽이 있는 동안이 선택 모드라 상태를 따로 두지 않음. 처음 고르는 길게 누르기로 바로 끌면 순서만 바꾸고 고르기는 놓음. 뒤로 가기는 고른 것을 먼저 놓음. 옆 칸의 작은 쪽은 누르면 이동, 길게 누르면 쪽 메뉴
 - PDF 넘기는 방향
-  - `PageLayout.SINGLE`이 가로, `SINGLE_VERTICAL`이 세로임. 0.1.0에 저장된 이름을 그대로 읽고, 저장한 적이 없으면 새 처음 값을 따름
+  - `PageLayout.SINGLE`이 가로, `SINGLE_VERTICAL`이 세로임
   - 「더 보기」에서 바꾼 것도 설정에 저장해 설정이 하나임. 열려 있는 다른 탭은 그대로 둠
   - 한 페이지씩 볼 때의 확대는 쪽 맞춤(`KeptZoom.PAGE`)이고 쪽마다 다시 맞춤. 두 손가락을 뗄 때 쪽 맞춤의 1.05배 안이면 쪽 맞춤으로 돌아감
-  - 넓은 문서도 한 페이지씩 볼 때는 쪽 맞춤으로 엶. 7단계의 100% 규칙은 설정이 연속이나 두 쪽일 때만 씀(`PageCanvasState.relayout`)
+  - 넓은 문서도 한 페이지씩 볼 때는 쪽 맞춤으로 엶. 넓은 문서의 100% 규칙은 설정이 연속이나 두 쪽일 때만 씀(`PageCanvasState.relayout`)
   - 기억하는 읽던 자리에는 쪽 맞춤 배율 대신 1을 적어, 연속 보기로 바꾼 뒤 작게 열리지 않게 함
   - 바탕 그림: 한 페이지씩 볼 때는 폭 맞춤의 0.5배를 넘으면 폭 맞춤 크기로 그림. 반 크기를 늘리면 흐림
   - 쪽이 넘어가면 앞 쪽에서 쓰던 글을 넣고 고른 것을 놓음. 긋는 도중에 자판으로 넘기면 획은 넘기기 전까지만 남음
@@ -1702,20 +1369,18 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
   - 고른 것 막대, 고른 글 메뉴, 쪽 번호, 알림은 붙은 막대를 비킴. 띄운 막대는 비키지 않음
 - 찾기 막대가 열려 있으면 PDF 판을 그 아래로 내림. 쪽을 화면에 맞추면 찾은 곳을 밀어 내릴 수 없기 때문임
 
-### 17단계: 0.1.2
+### 쪽 넘기기와 폴더 트리
 
-- 코드 완료(2026-12-23). 앱 0.1.2(versionCode 3). 에뮬레이터에서 1번 확인함. 본 것은 `README.md` 「확인한 것」에 있음
 - 쪽 넘기는 움직임(한 페이지씩, 가로와 세로)
   - `PageCanvasState`가 지금 쪽의 제자리(`resting`)와 밀린 정도(`Slide`)를 따로 둠. 읽던 자리와 저장은 제자리만 봄
   - 겹치는 층은 `view`(밀린 것을 더한 자리)를 읽어 쪽과 함께 움직임. 판서와 찾은 곳은 `views`로 옆 쪽의 것도 그림
   - 손을 떼면 쪽 번호는 바로 바뀌고 그림만 이어서 움직임. 화면의 1/5을 넘게 밀었거나 초마다 400dp보다 빨리 튕기면 한 쪽 넘어가고, 아니면 되돌아옴
   - 처음과 마지막 쪽에서는 화면의 1/8 안에서만 밀림
-  - 확대한 쪽은 0.1.1처럼 가장자리에 닿은 채 밀기 시작할 때만 넘어감
+  - 확대한 쪽은 가장자리에 닿은 채 밀기 시작할 때만 넘어감
   - 자판과 단추도 같은 움직임. 자판을 누르고 있으면 움직임 없이 넘어감. 목차, 쪽 번호, 찾기는 바로 감
   - 손가락으로 그리는 동안의 두 손가락 넘기기는 손을 뗀 뒤에만 움직임
   - 움직이는 중에 펜을 대면 바로 제자리로 감. 시스템의 「애니메이션 삭제」가 켜져 있으면 손가락을 따라오는 것까지 뺌
   - 한 페이지씩 볼 때는 앞뒤 두 쪽까지 바탕 그림을 미리 그림. 캐시 상한을 넘으면 먼 쪽부터 뺌
-- 바로 저장과 사본: 「넘겨받은 파일과 사본」
 - 폴더 트리(`:feature:explorer`)
   - 뿌리: 다운로드, 문서, 내장 저장공간, SD 카드와 USB(꽂혀 있을 때). 같은 폴더가 두 뿌리에 있으면 고른 뿌리 아래에 표시함
   - 가로는 트리가 늘 보이고 세로는 위 막대의 단추로 열고 닫음. 지금 폴더의 위 폴더는 저절로 펼침
@@ -1724,68 +1389,22 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
   - 볼륨 맨 위의 `Android` 폴더는 통째로 뺌. `Android/media`에 파일을 두는 앱의 것은 「다른 위치에서 열기」로 엶
   - 목록은 IO 스레드에서 읽고 다른 폴더로 가면 멈춤. 읽지 못하면 까닭을 보임. 마지막으로 본 폴더에서 다시 시작함
 
-### 18단계: 0.1.3
+### 저장한 뒤의 도구
 
-- 코드 완료(2026-12-23). 앱 0.1.3(versionCode 4). 에뮬레이터와 태블릿에서는 아직 확인하지 않음
-- 불편한 점 보내기: 「불편한 점 보내기」 절
-- 새 파일에 저장한 뒤 펜이 풀리는 불편
-  - 원인: 사본이나 다른 이름으로 저장하면 탭을 새 파일의 탭으로 바꿈. 문서 화면의 ViewModel이 새로 생겨 「메모·펜」 모드와 고른 도구가 사라짐
-  - 고침: 떠나는 저장이 아니면 `DocumentViewModel`이 주소만 새 파일로 바꾸고 같은 파일에 저장할 때처럼 문서를 다시 엶. 탭은 `OpenTabs.move`로 따라감. 모드, 도구, 보던 쪽, 확대, 보기 방식이 남음
-  - 다른 이름으로 저장하며 열기 암호를 걸어도 바로 이어서 보임. 앞서는 새 탭이 암호를 다시 물음
+- 사본이나 다른 이름으로 저장해도 떠나는 저장이 아니면 `DocumentViewModel`이 주소만 새 파일로 바꾸고 문서를 다시 엶. 탭은 `OpenTabs.move`로 따라감. 모드, 도구, 보던 쪽, 확대, 보기 방식이 남음
+- 다른 이름으로 저장하며 열기 암호를 걸어도 다시 묻지 않고 이어서 보임
+- 도구 값은 열린 모든 문서가 하나를 함께 봄(`AppSettings.tools`). 문서마다 들고 있으면 먼저 연 문서가 다른 펜의 새 값을 옛 값으로 덮어씀
 
-### 19단계: 0.1.4
+### 노트와 펜의 까닭
 
-- 코드 완료(2026-12-23). 앱 0.1.4(versionCode 5). 자동 시험과 에뮬레이터 확인을 1번씩 통과함. 태블릿에서는 아직 확인하지 않음
-- 노트 5종과 월간·주간 플래너: 「노트와 플래너」 절
 - 탭이 가득 찼으면 「새 노트」 창을 띄우지 않고 까닭을 알림. 만든 뒤에 열지 못하면 파일만 남기 때문임
+- 앱이 만든 노트와 플래너 쪽은 읽기 테마를 따르지 않음. 테마가 앱 전체에 하나라 「어둡게」에서 새 노트가 검게 보였음. 쪽마다 정하므로 다른 PDF에 넣은 노트 쪽도 같음
+- 쪽마다 폭이 다른 PDF의 가로 위치는 보는 쪽의 폭으로 맞춤(`PageGeometry.clamp`). 가장 넓은 쪽에 맞추면 좁은 쪽이 옆으로 밀림
+- 볼펜과 사인펜으로 급하게 꺾으면 긋는 동안 꺾인 곳이 둥글다가 손을 떼면 끝까지 채워짐(약 6px). Ink가 긋는 동안 선을 따로 다듬기 때문임
 
-### 펜 종류: 0.1.5
+### 화면 모양
 
-- 코드 완료(2026-12-23). 앱 0.1.5(versionCode 6). 자동 시험과 에뮬레이터 확인을 1번씩 통과함. 태블릿에서는 아직 확인하지 않음
-- 정한 것은 「펜 종류」와 「펜 종류의 저장 꼴」 절에 있음
-- 플래너 PDF의 글꼴 이름을 `ABCDEF+NanumGothic` 꼴로 고치고, 점 노트의 점을 조금 진하게 함
-- 찾은 아쉬움: 볼펜과 사인펜으로 급하게 꺾으면 긋는 동안 꺾인 곳이 둥글다가 손을 떼면 끝까지 채워짐(약 6px). Ink가 긋는 동안 선을 따로 다듬기 때문이고 0.1.4까지의 펜도 같음. 연필, 만년필, 크레용은 이렇지 않음
-
-### 21단계: 0.1.6
-
-- 코드 완료(2026-12-24). 앱 0.1.6(versionCode 7). 자동 시험과 에뮬레이터 확인을 1번씩 통과함. 태블릿에서는 아직 확인하지 않음
-- 연필과 크레용의 가는 글씨가 끊기지 않게 결을 곱게 하고 `seep`의 셈을 바꾸고 `body`를 더함(주인 지시): 「펜 종류」 절. 이미 저장한 획은 그대로임
-- 주간 플래너를 2열로 바꿈(주인 지시): 「노트와 플래너」 절. 이미 만든 PDF는 그대로임
-
-### 22단계: 0.1.7
-
-- 코드 완료(2026-12-24). 앱 0.1.7(versionCode 8). 자동 시험과 에뮬레이터 확인을 1번씩 통과함. 태블릿에서는 아직 확인하지 않음
-- 새 노트의 배경이 검게 보임(주인 태블릿 SM-X930)
-  - 원인: 읽기 테마 「어둡게」. 앱 전체에 하나인 설정이라 노트의 흰 종이도 `#1F1F1F`로 바뀜. 주인이 보낸 화면의 색이 이 색 바꿈과 맞음
-  - 고침: 앱이 만든 노트와 플래너 쪽은 읽기 테마를 따르지 않음(주인 지시). 쪽마다 정하므로 다른 PDF에 넣은 노트 쪽도 같음. 「노트와 플래너」 절
-- 노트와 플래너, 빈 쪽에 흰 바탕을 채움: 「노트와 플래너」 절. 위 문제의 고침은 아니고 다른 앱에서 검게 보일 수 있는 것을 막음
-
-### 23단계: 0.1.8
-
-- 코드 완료(2026-12-24). 앱 0.1.8(versionCode 9). 자동 시험과 에뮬레이터 확인을 3번씩 하며 찾은 결함을 고쳤고 3번째에 통과함. 태블릿에서는 아직 확인하지 않음
-- 녹화: 문서 영역만 담기, 자동 발표 모드, 나가면 자동 일시 정지. 「영상 녹화」와 「Document: 발표 모드(S30)」 절
-- 펜 값이 섞이던 결함
-  - 원인: 문서를 열 때 도구 값 전체를 한 번 읽어 두고, 무엇을 바꾸든 전체를 다시 저장함. 문서 둘을 열어 두면 먼저 연 문서가 다른 펜의 새 값을 옛 값으로 덮어씀
-  - 고침: 열린 모든 문서가 값 하나를 함께 봄(`AppSettings.tools`)
-- 16:9 노트와 플래너: 「노트와 플래너」 절
-- 쪽마다 폭이 다른 PDF의 좁은 쪽이 옆으로 밀리던 결함(녹화 확인에서 찾음)
-  - 원인: 한 쪽 보기의 가로 위치를 가장 넓은 쪽의 폭으로 맞춤. 좁은 쪽이 폭 맞춤의 1배보다 크게 놓일 때만 드러남
-  - 고침: 보는 쪽의 폭으로 맞춤(`PageGeometry.clamp`)
-
-### 24단계: 0.1.9
-
-- 코드 완료(2026-12-24). 앱 0.1.9(versionCode 10). 주인 지시로 로컬 시험, 에뮬레이터와 태블릿 확인을 하지 않음
-- 최근 문서의 체크 모드(함께 열기, 공유, 목록에서 빼기), 카드의 ⋮ 메뉴, 목록에서 빼기의 실행 취소: 「Home(S1~S3)」 절
-
-### 합계
-
-- 2~10단계 32개 작업, 어림 합 4,980분(83시간, 시험·승인 기다림 빼고)
-- 여러 워커가 함께 할 수 있는 곳: 3-1과 2-2, 5-3과 5-2, 6-1~6-3, 7단계 전부, 9-2~9-4
-
-### 25단계: 화면 모양
-
-- 코드 완료(2026-12-25). 화면 규칙은 `DESIGN.md` 「화면 모양」에 있음
-- 값: `:core:model`의 `Look`(LINE, STAGE, CASE). `Settings.look`과 모양마다의 막대 자리 `Settings.bars`. 한 줄 정리는 옛 키(`toolbar.*`)를 그대로 읽음
+- 값: `:core:model`의 `Look`(LINE, STAGE, CASE). `Settings.look`과 모양마다의 막대 자리 `Settings.bars`
 - 색과 모서리: `HossamTheme(look)`이 모양마다의 색표를 넣고 `LocalLook`으로 지금 모양을 알림. 필통의 테이프·물방울·필통 그림은 `:core:ui`의 `Case.kt`
 - 문서 화면
   - PDF와 웹뷰 문서가 저마다 `ToolKit`(도구, 색, 실행 취소)과 `DocumentBars`(이름, 저장, 찾기, 더 보기)를 만들고, `look/`의 `LineLook`·`StageLook`·`CaseLook`이 놓음. 문서의 상태는 ViewModel에 있어 모양을 바꿔도 남음
@@ -1795,83 +1414,47 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 - 첫 화면: 메뉴 자리는 `HomeFrame`, 최근 문서는 `RecentList`가 모양을 나눔. 누르기, 체크, ⋮ 메뉴는 `RecentTarget` 하나를 함께 씀
 - 작은 그림: 문서를 닫을 때만이 아니라 화면이 뒤로 갈 때도 씀. 탭이 켜져 있으면 첫 화면으로 가도 문서가 닫히지 않기 때문임. 폭은 640px
 - 형광펜 지우기
-  - `AnnotCommand.Erase.marks`가 참이면 고칠 수 있고 보이는 `Highlight`도 지움. 이 값이 없는 옛 임시 보관은 적을 때처럼 판서만 지움
+  - `AnnotCommand.Erase.marks`가 참이면 고칠 수 있고 보이는 `Highlight`도 지움
   - 「지나간 부분」은 쪽의 글자마다의 모서리로 닿은 글자를 가려 줄을 나눔(`MarkMath`). 글자를 모르는 줄은 통째로 지움
 
-## 주인이 정할 것
+## 주인이 정한 값
 
-- 2026-12-19에 정한 것은 「확정」에 모음. 남은 것은 해당 작업 전에 다시 물음
-
-### 확정
-
-| 항목 | 정한 값 | 작업 |
-| --- | --- | --- |
-| 임시 보관 방식 | 명령 기록 다시 실행. 넣은 그림과 끼워 넣은 PDF는 사본을 둠(「임시 보관: 명령 기록」) | 4-5 |
-| 앱 ID | `kr.hossam.viewer.android` | 2-1 |
-| 그림 넣기 때 큰 사진 줄이기 | 긴 변 2048px | 6-3 |
-| 임시 보관 폴더 한도 | 문서마다 200MB | 4-5 |
-| 바깥에서 바뀐 파일 창(시안에 없음) | 「다른 이름으로 저장」·「취소」 두 단추 | 4-3 |
-| 첫 화면 위 막대의 메뉴·찾기 단추 | 메뉴는 탐색 막대 펼치기, 찾기는 최근 목록에서 이름 찾기 | 3-4 |
-
-### 1. 서명 키와 배포(2-2 전)
-
-- 정함(2026-12-23): 정식 키를 만들어 이 컴퓨터에만 두고 로컬에서 서명함. 배포는 GitHub 릴리스 APK
-
-### 2. 시험 기기와 큰 시험 파일(3-3 전)
-
-- 갤럭시 탭 모델명, 시험용 큰 PDF(500MB·1GB) 위치
-
-### 3. S20 설명 문구(4-1 뒤)
-
-- 정함(2026-12-22): 저장하면 문서를 다시 열어 실행 취소 기록이 비워지므로 「저장 전으로 실행 취소할 수 없음」이 맞음
+| 항목 | 정한 값 |
+| --- | --- |
+| 임시 보관 방식 | 명령 기록 다시 실행. 넣은 그림과 끼워 넣은 PDF는 사본을 둠(「임시 보관: 명령 기록」) |
+| 앱 ID | `kr.hossam.lecturestudio.android` |
+| 그림 넣기 때 큰 사진 줄이기 | 긴 변 2048px |
+| 임시 보관 폴더 한도 | 문서마다 200MB |
+| 바깥에서 바뀐 파일 창(시안에 없음) | 「다른 이름으로 저장」·「취소」 두 단추 |
+| 첫 화면 위 막대의 메뉴·찾기 단추 | 메뉴는 탐색 막대 펼치기, 찾기는 최근 목록에서 이름 찾기 |
+| 서명과 배포 | 정식 키는 저장소 밖에 두고 로컬에서 서명함. 배포는 GitHub 릴리스 APK |
+| S20 설명 문구 | 저장하면 실행 취소 기록이 비워지므로 「저장 전으로 실행 취소할 수 없음」 |
 
 ## 확인하지 못한 것
 
-- 빌드·실행으로만 알 수 있는 것은 모두 확인하지 못함(승인된 시험 없음)
-- 증분 저장 두 번째부터 맞게 덧붙는지, 저장 뒤 실행 취소가 되는지(4-1)
-- 명령 기록 다시 실행이 같은 객체 번호를 내는지(4-1)
-- 열기 취소 때 스트림 예외를 MuPDF가 실패로 돌려주는지. JNI 소스로는 자바 읽기 예외가 MuPDF 오류로 바뀌는 것을 확인함(1.28.5 `platform/java/jni/helpers.c` 990~992행). 실제 동작은 확인하지 못함
-- 3-2 엔진의 네이티브 동작 전부(아래 3-2 절 「확인하지 못한 것」)
-- 3-3 쪽 판의 기기 동작 전부(3-3 절 「확인하지 못한 것」). 1000쪽 문서를 넘길 때의 메모리 포함
-- 3-4 첫 화면과 열기 길의 기기 동작 전부(3-4 절 「확인하지 못한 것」). 세 길로 열기와 닫았다 열면 같은 자리 포함
-- 3-5 열기 상태와 작은 쪽의 기기 동작 전부. 3단계 전체는 「3단계 기기 확인 목록」에 모음
-- 6단계 메모 도구: 한글 글 상자 입력과 다른 PDF 앱에서 읽히는지, 서명·그림·양식·도형, 양식 칸이 도구 막대에 가리는지(코드로 본 추정), 실제 기기의 S펜과 손바닥 무시
-- 7단계: 메일 링크, 링크를 열 앱이 없을 때의 알림, 폭 맞춤의 아래 여백, 세로 화면의 옆 칸, 한 쪽 보기의 밀어 넘기기, 첫 화면 북마크 탭, 1000쪽 문서에서 찾기와 주석 목록이 걸리는 시간, 실제 기기 동작 전부
-- 8단계 쪽 정리: 빈 쪽 추가, 추출, 잘라내기·붙여넣기, 임시 보관 되살리기, 암호 문서, 지운 쪽을 가리키는 이름 목적지 정리, 한글 글꼴 폭 배열 고침, 실제 기기, 다른 PDF 앱에서 읽히는지, 큰 PDF를 넣을 때의 시간과 메모리
-- 9단계: 인쇄 화면, 줄인 파일, 발표 모드(시스템 막대를 숨긴 채 가장자리 밀기 포함), 캡처 그림 붙여넣기와 공유, 권한별 잠금, 원본 보호 고침(저장 창에서 지금 연 파일을 고를 때), 암호를 걸고 푼 파일이 다른 PDF 앱에서 열리는지, 실제 기기
-- 10단계: 지워지는 펜 시간·읽기 테마·펜 색의 유지 밖의 설정 값과 동작, 색·굵기·단축키 바꾸기, 보관 자료 지우기, 블루투스 자판, 공유와 문서 닫기, 암호 걸기 밖의 입력 창과 세로 화면의 자판, 테마 아이콘, 실제 기기
-- 11단계 md
-  - 웹뷰의 요청 가로채기와 네트워크 막기, 두 손가락 스크롤이 문서 끝에서 멈추는지, 찾기, 지워지는 펜, 공유
-  - 설정에 다녀온 뒤와 본문 폭을 바꾼 뒤의 판서 자리
-  - 판서가 있는 블록이 쪽 경계에 걸릴 때의 쪽 나눔, 72dpi로 내보낸 그림의 선명도, 넓은 본문 폭의 내보내기(폭 200~2000px은 계산으로만 봄)
-  - 파일 관리자마다 md 열기, 웹뷰가 죽었을 때, 실제 기기의 S펜
-- 12단계 ipynb: 깨진 json과 nbformat 3의 까닭 알림, 다른 앱의 「열기」·「공유」, 셀 첨부 그림, 목차·찾기·테마·본문 폭·글자 크기, 형광펜과 지우개, 세로 화면, 큰 노트북의 시간과 메모리, 실제 기기
-  - 어두운 테마의 터미널 색, 실제 pandas와 Colab이 만든 노트북, 그림이 많은 노트북의 읽던 자리
-  - 글자 크기와 폭을 바꾼 뒤 코드 셀에 그린 판서의 자리, 쪽 경계에 걸린 셀의 판서
-- 13단계 html: 쪽 주소가 해시 방식인 Slidev 덱, 실제 강의 덱과 테마, 문서와 다른 폴더를 골랐을 때, 문서 안 링크와 바깥 링크, 다른 앱의 「열기」·「공유」, 지우개와 지워지는 펜, 일반 html의 읽던 자리, 세로 화면과 화면 크기를 바꾼 뒤의 판서 자리, 자판으로 쪽 넘기기, 큰 html의 시간과 메모리, 웹뷰가 죽었을 때, 실제 기기
-  - 웹뷰가 메시지 통로를 맨 위 화면에만 넘기는지. 틀 안 문서에 `window.native`가 없고 부모 화면을 읽지 못하는 것까지만 확인함
-  - 없는 화면으로 옮기는 요청에 204로 답하면 보던 문서가 그대로 남는지
-  - 스크롤하는 동안 판서가 늦게 따라오는 정도(멈춘 뒤의 자리는 맞음)
-  - 해시 방식 Slidev가 `/3#/3` 주소에서 그 쪽으로 시작하는지(경로 방식은 확인함)
-  - 내려받기 폴더 바로 아래의 문서에서 폴더 고르기. 안드로이드 11부터 내려받기 폴더와 저장소 맨 위는 고를 수 없음
-  - 동영상 찾아가기(범위 요청)와 UTF-16 문서는 다루지 않음
-- 14단계에서 고친 것: 아주 긴 쪽을 낮은 배율로 그리는지, 메모리가 모자랄 때
-- 14단계 탭: 셋 이상의 탭, 앱이 죽은 뒤 되살리기, 탭 10개의 메모리, 숨은 웹뷰의 판서 유지
-- 14단계 영상 녹화: 실제 소리(소리 트랙이 있는 것만 봄), 긴 변 1920 영상(에뮬레이터에서는 1280으로 저장됨), 소리와 화면이 어긋나는 정도, 일시 정지한 곳의 이음매, 기기마다 다른 코덱이 받는 크기, 다른 앱에 있을 때 마이크가 이어지는지, 오래 녹화할 때의 발열
-- 14단계 작은 고침: 실제 강의 덱, 화면 꺼짐 방지
-- 15단계: 새 판 받기와 설치(릴리스가 아직 없음), 릴리스 빌드(R8)에서 README에 적은 것 밖의 동작, 프록시를 넣은 뒤의 md와 「새 판 확인」 단추, 404 답이 문서가 된 틀, 낡은 웹뷰의 안내 화면, 정식 서명 앱의 저장된 화면 상태가 판을 올린 뒤에도 읽히는지
-- 16단계: 덮어 설치한 뒤의 설정(최근 목록과 북마크는 봄), 띄운 도구 막대가 쪽 번호를 가리는 때, 좁은 태블릿의 세로 화면에서 위 막대 제목이 남는지, 두 손가락 쪽 넘기기. 나머지는 `README.md`에 있음
-- 19단계: 줄인 글꼴을 pypdf와 macOS Quartz 밖의 PDF 앱이 읽는지, 글자가 든 플래너 쪽의 임시 보관 되살리기, 탭을 쓰지 않을 때 연 문서의 저장 물음을 취소하면 새 노트가 열리지 않고 파일만 남는 것. 나머지는 `README.md`에 있음
-- 24단계: 기기 동작 전부. S펜 옆 단추로 메뉴가 열리는지, 좁은 창의 위 막대, 받는 앱마다 여러 파일을 읽는지 포함
-- 18단계: 실제 GitHub 로그인과 등록, Android Keystore, 브라우저에 오래 다녀올 때 시스템이 앱의 연결을 막는지. 나머지는 `README.md`에 있음
-- 펜 종류(0.1.5): 결과 필압의 실제 느낌, 굵은 크레용의 지연, macOS Quartz 밖의 PDF 앱에서의 모양, 빽빽이 쓴 파일의 크기, 저지연 화면 둘을 겹친 메모리. 나머지는 `README.md`에 있음
-- 17단계: 저장소의 장치·inode가 다르게 나오는 큰 파일을 열기 전에 내용을 견주는 시간. 나머지는 `README.md`에 있음
-- 「쪽에 굳혀 저장」과 크기 줄이기에서 사본으로 옮기는 일이 1GB 파일에서 쓰는 메모리
-- Ink Compose 부품(`ink-authoring-compose`)이 입력 거르기를 앱에 맡기는지
-- 갤럭시 탭에서 S펜 옆 단추가 `BUTTON_STYLUS_PRIMARY`로 오는지, 호버 포인터
-- 500MB·1GB 파일의 첫 쪽까지 시간과 메모리, 타일 캐시 상한 처음 값이 맞는지
-- Material 3 adaptive, Lifecycle, DataStore의 최소 SDK(29보다 높지는 않을 것임, 추정)
-- 플레이 콘솔에서 휴대폰을 빼는 방법
+- 새 이름의 앱(0.1.0)은 아직 켜 보지 않음. 자동 빌드의 형식 검사, lint, 단위 시험, 디버그 빌드만 거침
+- 엔진과 파일
+  - 증분 저장 두 번째부터 맞게 덧붙는지, 명령 기록 다시 실행이 같은 객체 번호를 내는지
+  - 파이프로 오는 설명자(클라우드 문서 제공자 일부)에서 자리를 정해 읽기(`pread`)가 되는지. 안 되면 `Lost`로 나옴
+  - 500MB·1GB 파일의 첫 쪽까지 시간과 메모리, 1000쪽 문서의 메모리, 캐시 상한 처음 값이 맞는지
+  - 「쪽에 굳혀 저장」과 크기 줄이기에서 사본으로 옮기는 일이 1GB 파일에서 쓰는 메모리
+  - 저장소의 장치·inode가 다르게 나오는 큰 파일을 열기 전에 내용을 견주는 시간
+- S펜: 실제 기기의 지연과 손바닥 무시, 옆 단추가 `BUTTON_STYLUS_PRIMARY`로 오는지, 호버 포인터, 결과 필압의 느낌, 저지연 화면 둘을 겹친 메모리
+- 다른 PDF 앱: 한글 글 상자, 줄인 글꼴, 펜 종류의 외형, 암호를 걸고 푼 파일이 pypdf와 macOS Quartz 밖에서도 읽히는지
+- 웹뷰 문서
+  - 웹뷰가 메시지 통로를 맨 위 화면에만 넘기는지. 틀 안 문서에 `window.native`가 없고 부모 화면을 읽지 못하는 것까지만 앞서 확인함
+  - 해시 방식 Slidev가 `/3#/3` 주소에서 그 쪽으로 시작하는지, 404 답이 문서가 된 틀, 낡은 웹뷰의 안내 화면
+  - 판서가 있는 블록이 쪽 경계에 걸릴 때의 쪽 나눔, 내보낸 그림의 선명도
+- 녹화: 실제 소리, 긴 변 1920 영상, 소리와 화면이 어긋나는 정도, 기기마다 코덱이 받는 크기, 오래 녹화할 때의 발열
+- 탭: 앱이 죽은 뒤 되살리기, 탭 10개의 메모리
+- 새 판 확인과 설치: 릴리스가 아직 없어 받기와 설치를 보지 못함. 서명한 릴리스 빌드(R8)도 새 이름으로는 만들지 않음
+- 불편한 점 보내기: 실제 GitHub 로그인과 새 저장소의 이슈 등록, Android Keystore, 브라우저에 오래 다녀올 때 시스템이 앱의 연결을 막는지
+- Material 3 adaptive, Lifecycle, DataStore의 최소 SDK(29보다 높지는 않을 것임, 추정), 플레이 콘솔에서 휴대폰을 빼는 방법
+
+### 다루지 않는 것
+
+- 동영상 찾아가기(범위 요청)와 UTF-16 문서
+- 내려받기 폴더 바로 아래 문서의 폴더 고르기. 안드로이드 11부터 시스템 창에서 내려받기 폴더와 저장소 맨 위를 고를 수 없음
 
 ## 출처
 
