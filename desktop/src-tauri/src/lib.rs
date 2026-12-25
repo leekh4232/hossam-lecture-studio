@@ -168,6 +168,7 @@ macro_rules! commands {
             class::class_stop,
             class::class_level,
             class::class_left,
+            class::class_kept,
             class::class_finish,
             class::class_drop,
             broadcast::broadcast_status,

@@ -20,14 +20,13 @@ const AROUND = ' '.repeat(160);
 
 /** The document shown, as main.ts has it: its viewer, its name and the file of a deck. */
 export type Shown = { frame: Window; name: string; path: string | null };
-type Left = { folder: string; notes: string; ms: number };
 
 let shown: () => Shown | null = () => null;
 /** Opens the lecture at `path` in a tab. */
 let open: (path: string) => void = () => {};
 
 /** The class going on. */
-let going: { view: ClassView; frame: Window; clock: Clock; paused: boolean } | null = null;
+let going: { folder: string; view: ClassView; frame: Window; clock: Clock; paused: boolean } | null = null;
 /** Between two states: starting, or being made into its lecture. */
 let busy = false;
 
@@ -130,7 +129,7 @@ async function start({ frame, name, path }: Shown, view: ClassView): Promise<voi
   const before = waiting;
   waiting = null;
   before.forEach(note);
-  going = { view, frame, clock, paused: false };
+  going = { folder, view, frame, clock, paused: false };
   show();
 }
 
@@ -157,7 +156,7 @@ async function pause(): Promise<void> {
 /** Ends the class and makes its lecture, saying `why` first when it ends by itself, or nothing as the app `closes`. */
 export async function endClass(why = '', closes = false): Promise<void> {
   if (!going) return;
-  const { view } = going;
+  const { folder, view } = going;
   busy = true;
   draw();
   try {
@@ -165,7 +164,7 @@ export async function endClass(why = '', closes = false): Promise<void> {
     await Promise.resolve(view.end()).catch(() => {});
     await invoke('class_stop');
     going = null;
-    const made = await finish();
+    const made = await finish(folder);
     hide();
     if (made && !closes) await tellMade(made, why || '수업을 강의로 저장했습니다.');
   } catch (error) {
@@ -177,19 +176,18 @@ export async function endClass(why = '', closes = false): Promise<void> {
   }
 }
 
-/** Makes the lecture of the class left, if any: its lesson.json. */
-async function finish(): Promise<string | null> {
-  const left = await invoke<Left | null>('class_left');
-  if (!left) return null;
-  const { head, notes } = notesOf(left.notes);
-  const { lesson, cuts } = lessonOf(head, notes, left.ms);
-  if (!left.ms || !cuts.length) {
-    await invoke('class_drop', { folder: left.folder });
+/** Makes the lecture of the class in `folder`: its lesson.json, or none when nothing was heard. */
+async function finish(folder: string): Promise<string | null> {
+  const kept = await invoke<{ notes: string; ms: number }>('class_kept', { folder });
+  const { head, notes } = notesOf(kept.notes);
+  const { lesson, cuts } = lessonOf(head, notes, kept.ms);
+  if (!kept.ms || !cuts.length) {
+    await invoke('class_drop', { folder });
     return null;
   }
   // a point of a stroke on one line, as a long class has hundreds of thousands
   const text = JSON.stringify(lesson, null, 1).replace(/\[\n *([^\s",[\]{}]+),\n *([^\s",[\]{}]+),\n *(\d+)\n *\]/g, '[$1, $2, $3]');
-  return invoke<string>('class_finish', { lesson: text, cuts });
+  return invoke<string>('class_finish', { folder, lesson: text, cuts });
 }
 
 /** Says where the lecture is, and opens it when asked. */
@@ -230,7 +228,7 @@ function hide(): void {
   panel.hidden = true;
 }
 
-/** Listens for what ends or pauses a class by itself, and makes the lecture of a class cut off. */
+/** Listens for what ends or pauses a class by itself, and makes the lectures of the classes cut off. */
 export async function followClass(document: () => Shown | null, openLecture: (path: string) => void): Promise<void> {
   shown = document;
   open = openLecture;
@@ -246,10 +244,16 @@ export async function followClass(document: () => Shown | null, openLecture: (pa
     void message('마이크 소리가 끊겨 수업 저장을 멈췄습니다. 마이크를 확인한 뒤 「계속」을 누르세요. 그때까지의 수업은 남아 있습니다.', { title: APP, kind: 'warning' });
   });
   await win.listen<string>('class-full', ({ payload }) => void endClass(payload));
-  try {
-    const made = await finish();
-    if (made) await tellMade(made, '지난번에 끝내지 못한 수업을 강의로 마무리했습니다.');
-  } catch (error) {
-    await fail('지난번에 끝내지 못한 수업을 강의로 마무리하지 못했습니다. 녹음과 판서는 남아 있습니다.', error);
+  const failed = (error: unknown) => fail('지난번에 끝내지 못한 수업을 강의로 마무리하지 못했습니다. 녹음과 판서는 남아 있습니다.', error);
+  // all are made before the first is told of, which waits for the user
+  const told: (() => Promise<unknown>)[] = [];
+  for (const folder of await invoke<string[]>('class_left').catch((error) => (told.push(() => failed(error)), []))) {
+    try {
+      const made = await finish(folder);
+      if (made) told.push(() => tellMade(made, '지난번에 끝내지 못한 수업을 강의로 마무리했습니다.'));
+    } catch (error) {
+      told.push(() => failed(error));
+    }
   }
+  for (const tell of told) await tell();
 }
