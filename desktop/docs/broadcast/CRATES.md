@@ -49,7 +49,7 @@
 
 ### 고름: `str0m` 0.26.0
 
-- 2026-11-22 발행, 내려받기 약 420만, `rust-version = "1.89.0"`, 2024 판(조사 근거 C1, C5). 이 저장소 CI는 Rust 1.100.1을 씀(조사 근거, `.github/workflows/build.yml`)
+- 2026-11-22 발행, 내려받기 약 420만, `rust-version = "1.89.0"`, 2024 판(조사 근거 C1, C5). 이 저장소 CI는 Rust 1.100.1을 씀(조사 근거, `.github/workflows/desktop.yml`)
 - README가 「str0m as a server SFU」 쓰임새와 미디어 서버 부품 쓰임을 적음(조사 근거 C5). 앱이 송신자이고 한 UDP 소켓으로 30명을 받는 설계와 맞음
 - sans-I/O라 내부 스레드가 없고 소켓을 앱이 쥠(조사 근거 C5). Tauri가 이미 쓰는 tokio에 붙이기 쉬움
 - README는 h264·opus를 「Frame」으로 내보낸다고 적음(조사 근거 C5). ICE-lite는 시험 대상 이름 `ice-lite-connectivity`로만 보였고 README에 설명이 없음(미확인, 구현 5단계에서 소스로 확인)
@@ -143,11 +143,11 @@
 - 새로 필요한 도구는 CMake 하나(libopus 빌드)뿐임. 나머지는 순수 Rust이거나 이미 쓰는 `windows` 크레이트임
 - 미리 만든 바이너리나 NASM은 필요 없음. `aws-lc-rs`를 고르지 않아서임
 - CMake가 없으면 `unsafe-libopus`로 바꿔 C 도구 없이 빌드할 수 있음
-- 확인 방법: 구현 2단계 때 GitHub Actions 빌드 1회(`TEST-PLAN.md` B1, 승인 전)
+- 확인 방법: GitHub Actions의 Windows 빌드(`.github/workflows/desktop.yml`)
 
 ## 앱 크기
 
-- 지금 실행 파일 8,219,648바이트, 설치 파일 5,995,358바이트(Parallels 관찰, 상위 `ARCHITECTURE.md` 「Windows 설치와 파일 연결」)
+- 옛 앱 실행 파일 8,219,648바이트, 설치 파일 5,995,358바이트(옛 앱의 Parallels 관찰)
 - 어림(모두 미확인): `windows` 기능 수백 KB, str0m과 `rust-crypto` 1~1.5MB, libopus 수백 KB, HTTP 수십 KB~수백 KB, QR 수십 KB. 합쳐 약 1.5~3MB
 - `ARCHITECTURE.md` 「앱 크기」의 2~5MB 어림 안쪽이며, 아래쪽으로 좁힌 까닭은 OpenSSL·AWS-LC를 묶지 않아서임
 - 실제 값은 빌드 뒤 `cargo bloat` 같은 도구로만 알 수 있음. 빌드는 승인 대상임

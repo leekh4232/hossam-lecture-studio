@@ -128,5 +128,5 @@ opt-level = "s"
 # no `panic = "abort"`: wry catches the Objective-C exception of a page load
 # the web view stopped while its response was on the way (objc2's `catch`),
 # which only works when Rust frames may unwind; with abort the app ended
-# opening a tab (ARCHITECTURE 「0.2.0 판 결과」)
+# opening a tab (ARCHITECTURE 「앱 종료 원인」)
 strip = true

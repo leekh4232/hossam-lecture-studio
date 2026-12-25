@@ -5,21 +5,24 @@
 ## 배포 계획
 
 - GitHub 릴리스로만 나눠 줌
-- 저장소와 릴리스는 2026-12-23부터 공개. 누구나 로그인 없이 무료로 받음. 라이선스는 AGPL-3.0-or-later
-- macOS(Apple 실리콘만, Intel 맥은 지원하지 않음)와 Windows(x64) 설치 파일, Windows 포터블판(zip), 앱 안 자동 업데이트(0.9.11부터 새 판을 알림, 아래)
+- 저장소는 공개. 누구나 로그인 없이 무료로 받음. 라이선스는 AGPL-3.0-or-later
+- 저장소의 릴리스를 Android판과 함께 씀. PC판의 태그는 `desktop-v<판>`(예: `desktop-v0.1.0`)이고 릴리스 제목에 PC판이라고 적음
+- 아직 낸 판이 없음
+- macOS(Apple 실리콘만, Intel 맥은 지원하지 않음)와 Windows(x64) 설치 파일, Windows 포터블판(zip), 앱 안 자동 업데이트
 - 버전 릴리스에는 받을 파일 셋만 둠: macOS `.dmg`, Windows 설치 `setup.exe`, Windows 포터블 `.zip`
-- 자동 업데이트용 파일은 「자동 업데이트용」 사전 릴리스에 따로 둠. 받지 않아도 됨
-- 자동 업데이트용 파일은 0.8.0에 멈춰 있다가 2026-12-23에 0.9.11로, 같은 날 0.9.12로 바꿈. 아래 동작은 소스와 파일로 읽은 것이며 앱을 켜서 확인하지 않음
-  - 0.3.0~0.9.11을 쓰는 앱: 0.9.12를 새 판으로 알림
-  - 0.9.5 이하 Windows 설치판: 앱 이름이 바뀌어 새 앱이 다른 폴더에 깔리고 옛 앱이 남을 수 있음(추정). 자동 업데이트를 쓰지 않고 옛 앱을 먼저 제거(앱 데이터 지우기 체크는 끔)한 뒤 새로 설치함
-  - 0.9.5 이하 macOS: 있던 자리에서 내용만 바뀌고 파일 이름은 옛 `Hossam Viewer.app`으로 남음
-  - 0.2.0을 쓰는 앱: 최신 릴리스에서 `latest.json`을 찾으므로 새 판 확인이 되지 않음. 릴리스에서 받아 새로 설치함
+- 자동 업데이트용 파일은 「PC판 자동 업데이트용」 사전 릴리스(태그 `desktop-updater`)에 따로 둠. 받지 않아도 됨
 - Windows는 Windows 11 이상만 지원함. 설치 파일은 Windows 11 미만에서 알림을 보이고 설치하지 않음
-- Windows에서는 단추를 32px 높이로 보임. 한글 글꼴(Malgun Gothic)이 커서 macOS와 같은 28px로는 답답해 보였음(0.8.1). 첫 화면 「파일 열기」와 「녹화 범위」의 「녹화 시작」까지 모든 파란 단추가 32px(0.8.3). macOS도 「녹화 범위」의 「녹화 시작」이 다른 단추와 같은 28px(0.8.4)
+- Windows에서는 단추를 32px 높이로 보임. 한글 글꼴(Malgun Gothic)이 커서 macOS와 같은 28px로는 답답해 보였음. 첫 화면 「파일 열기」와 「녹화 범위」의 「녹화 시작」까지 모든 파란 단추가 32px. macOS도 「녹화 범위」의 「녹화 시작」이 다른 단추와 같은 28px
 - 앱은 한 번만 실행됨. 이미 떠 있으면 문서를 그 창의 탭으로 엶
 - `.pdf`·`.md`·`.ipynb`·`.html`·`.htm`은 「다음으로 열기」 목록에만 올리고 기본 프로그램은 바꾸지 않음
-- 소개 페이지 주소는 `hvd.hossam.kr`. `gh-pages` 가지에서 게시함
+- 소개 페이지 주소는 `lecture-studio.hossam.kr`. 페이지는 아직 없음
 - Apple 공증과 Windows 코드 서명은 하지 않음. 그래서 처음 열 때 운영체제 경고가 나옴(「처음 열 때 운영체제 경고」)
+
+### 첫 판을 내기 전에 할 일
+
+- 저장소 비밀값 등록: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. 없으면 태그 빌드가 첫 단계에서 멈춤
+- 공개 키 맞추기: `tauri.conf.json`의 `plugins.updater.pubkey`는 옛 앱의 키와 짝임. 다른 키를 쓰면 첫 판을 내기 전에 함께 바꿔야 함. 나중에 바꾸면 이미 깔린 앱이 새 판을 받지 못함
+- 「불편한 점 보내기」가 쓰는 GitHub App을 새 저장소에 설치했는지 확인. 설치하지 않으면 이슈를 등록하지 못함
 
 ### 처음 열 때 운영체제 경고
 
@@ -30,16 +33,16 @@
 - macOS에서 「손상되었기 때문에 열 수 없습니다」가 나오면 「그래도 열기」가 보이지 않으므로 터미널에서 아래 명령을 한 번 실행함
 
 ```sh
-xattr -dr com.apple.quarantine "/Applications/Hossam Viewer for Desktop.app"
+xattr -dr com.apple.quarantine "/Applications/Hossam Lecture Studio.app"
 ```
 
 ### Windows 포터블판
 
-- 설치 파일 옆에 `Hossam Viewer for Desktop_<판>_x64-portable.zip`을 함께 올림. 풀어서 `hossam-viewer.exe`를 바로 실행함
-- zip 안: `hossam-viewer.exe`, `data` 폴더, `LICENSE.txt`, `mupdf-LICENSE.txt`
+- 설치 파일 옆에 `Hossam Lecture Studio_<판>_x64-portable.zip`을 함께 올림. 풀어서 `hossam-lecture-studio.exe`를 바로 실행함
+- zip 안: `hossam-lecture-studio.exe`, `data` 폴더, `LICENSE.txt`, `mupdf-LICENSE.txt`
 - 설정, 최근 문서, 임시 보관 자료, 웹뷰 자료를 모두 exe 옆 `data` 폴더에 둠. 폴더째 USB로 옮겨도 그대로 따라감
-- 「불편한 점 보내기」의 GitHub 로그인만 Windows 자격 증명 관리자에 둠(0.9.12). `data`에 들지 않으므로 다른 PC에서는 다시 로그인함. 쓰던 글은 `data`에 둠
-- 앱 안 자동 업데이트를 넣어 둠. 새 판의 exe를 받아 서명을 확인한 뒤 지금 exe를 바꿈. 0.9.11부터 새 판을 알림(「배포 계획」)
+- 「불편한 점 보내기」의 GitHub 로그인만 Windows 자격 증명 관리자에 둠. `data`에 들지 않으므로 다른 PC에서는 다시 로그인함. 쓰던 글은 `data`에 둠
+- 앱 안 자동 업데이트를 넣어 둠. 새 판의 exe를 받아 서명을 확인한 뒤 지금 exe를 바꿈
 - Windows 11 이상에서 씀. 포터블판은 버전을 막지 않지만 Windows 11 미만은 지원하지 않음
 - WebView2 런타임이 있어야 함. Windows 11에는 들어 있음
 - 「다음으로 열기」에 오르지 않음. PDF·md·ipynb·html은 창에 끌어다 놓거나 앱의 「열기」로 엶

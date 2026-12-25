@@ -1,29 +1,30 @@
-# Hossam Viewer for Desktop 구현 설계
+# Hossam Lecture Studio 구현 설계
 
-- 상태: 2판(2026-12-19). [`DESIGN.md`](DESIGN.md)의 「무엇을」을 「어떻게」로 옮긴 문서임. 기술 검증 뼈대(`c61cf4b`)가 main에 들어갔고, 이 판은 그 코드와 검증 결과, 주인 결정에 맞춤. 1단계(검증 코드 빼기, 식별자, 자동 빌드, `099ffb1`·`17f51ca`)를 반영함
+- [`DESIGN.md`](DESIGN.md)의 「무엇을」을 「어떻게」로 옮긴 문서
+- 이 앱은 옛 앱 Hossam Viewer(PC판)의 코드로 2026-12-25에 새로 시작함. 본문에 남은 판 번호, 단계 이름, 커밋 해시는 옛 앱의 것이고, 설계의 까닭을 알리려고 둠
 - 표기는 `DESIGN.md`와 같음: 「확인」은 소스·공식 자료를 읽은 사실, 「추정」은 간접 근거의 판단, 「확인 필요」는 근거가 없거나 실행해 봐야 아는 것
-- 버전과 수치는 2026-12-19에 공식 레지스트리(crates.io, npm, nodejs.org, static.rust-lang.org)와 공식 문서 원문에서 읽음. 실측값은 기술 검증(이 Mac, 2026-12-19)에서 옮김. 이 판을 쓰는 동안 빌드·실행은 하지 않음
+- 버전은 2026-12-19에 공식 레지스트리(crates.io, npm, nodejs.org, static.rust-lang.org)와 공식 문서 원문에서 읽음. 실측값은 옛 앱을 개발용 Mac 한 대에서 잰 것이고 새 앱으로 다시 재지 않음
 
 ## 읽는 순서
 
 - 「저장소 구조」와 「원본 코드 가져오기」로 무엇이 어디에 있는지 봄
 - 「크롬 의존 대체표」와 「Tauri 명령」으로 원본 코드를 어떻게 바꾸는지 봄
-- 「기술 검증」과 「구현 작업」으로 무엇을 어떤 차례로 하는지 봄
+- 「기술 검증」과 「위험과 확인되지 않은 전제」로 왜 이렇게 만들었고 무엇을 아직 모르는지 봄
 
 ## 저장소 구조
 
 ### 바탕
 
-- Tauri 2 기본 구조(`src-tauri/`와 프런트엔드)를 따름. 기술 검증 뼈대(`c61cf4b`)가 이 구조로 들어감
+- Tauri 2 기본 구조(`src-tauri/`와 프런트엔드)를 따름
 - 프런트엔드는 esbuild(`scripts/build.mjs`)로 `dist/`에 묶음. 원본 두 확장과 같은 도구임. `tauri build`가 `beforeBuildCommand`(`npm run build:web`)로 함께 부름(확인, `src-tauri/tauri.conf.json`)
 - 기본 구조에 더하는 것은 원본 코드를 담는 `upstream/` 하나뿐임. 원본 코드와 새 코드의 경계, 라이선스 경계를 폴더로 보이게 하려는 까닭임
 
 ### 짜임
 
-- 「있음」은 1단계(`17f51ca`)까지 들어 있는 것, 「나중」은 아직 없는 것
+- 「있음」은 지금 있는 것, 「나중」은 아직 없는 것
 
 ```text
-hossam-viewer-desktop/
+desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
   src/                        프런트엔드(새 코드)
     shell/                    있음(탭 단계). 창 화면: index.html, shell.css, main.ts(탭 목록, 열 문서 받기, 창의 일), api.ts(탭 뷰어가 부르는 hvShell)
     pdf/entry.ts              있음. 탭 하나의 PDF 뷰어 진입점: platform/files.ts → upstream 뷰어
@@ -33,28 +34,28 @@ hossam-viewer-desktop/
     platform/look.ts          있음(화면 모양 단계). 툴바와 도구 띠를 고른 모양의 자리로 옮김. look.css(생김새), look-page.css(md·html 문서 화면), pen-art.ts(필통의 펜 그림)
     platform/                 나중. 크롬·브라우저 API를 Tauri로 바꾸는 나머지 어댑터
     shell/(나중에 더함)       홈 화면, 환경 설정, 업데이트 알림, 정보와 라이선스
-    md/                       있음(0.2.0 판). md·ipynb 탭 진입점(entry.ts), 크롬 대체물(chrome.ts), 설정 페이지(options-entry.ts). upstream/md-viewer를 불러 씀
-    html/                     있음(0.2.0 판). html 탭 화면(html.html, entry.ts): 격리된 문서 틀과 판서 판
-    slidev/                   있음(0.2.0 판). Slidev md 알아보기(kind.ts). 슬라이드는 html 탭 화면(html/)에서 띄움
-    ink/                      있음(0.2.0 판). md·ipynb·html 위 펜 판(ink.ts, 획 매끄럽게·지우기는 upstream의 ink.ts), 확대·축소(zoom.ts), 두 화면이 같이 쓰는 메뉴(page.ts)
+    md/                       있음. md·ipynb 탭 진입점(entry.ts), 크롬 대체물(chrome.ts), 설정 페이지(options-entry.ts). upstream/md-viewer를 불러 씀
+    html/                     있음. html 탭 화면(html.html, entry.ts): 격리된 문서 틀과 판서 판
+    slidev/                   있음. Slidev md 알아보기(kind.ts). 슬라이드는 html 탭 화면(html/)에서 띄움
+    ink/                      있음. md·ipynb·html 위 펜 판(ink.ts, 획 매끄럽게·지우기는 upstream의 ink.ts), 확대·축소(zoom.ts), 두 화면이 같이 쓰는 메뉴(page.ts)
   upstream/
     UPSTREAM.json             있음. 가져온 저장소·커밋·복사한 날·경로·뺀 것·고친 파일
     pdf-viewer/src/           있음. viewer/, worker/, shared/와 .d.ts 4개(AGPL-3.0-or-later)
     pdf-viewer/static/        있음. viewer.html, app.css, fonts/
-    md-viewer/                있음(0.2.0 판). hossam-md-viewer b37cf91 사본(MIT)
+    md-viewer/                있음. hossam-md-viewer b37cf91 사본(MIT)
   scripts/
     build.mjs                 있음. upstream 정적 파일과 mupdf를 복사하고 진입점을 묶음
     sync-upstream.mjs         나중. 원본 확장 변경 따라가기
   src-tauri/
     src/lib.rs, src/main.rs   있음. 명령 read_file, write_file
-    src/html.rs, html-bridge.js 있음(0.2.0 판). html 문서 출처 hvdoc의 처리기와 페이지에 넣는 작은 스크립트
+    src/html.rs, html-bridge.js 있음. html 문서 출처 hvdoc의 처리기와 페이지에 넣는 작은 스크립트
     src/menu.rs               있음(메뉴바 단계). 메뉴바 만들기, 최근 문서·열린 문서 목록, 항목 처리
     capabilities/default.json 있음. main 창: core:default, dialog:default
     icons/icon.png, icon.ico  있음. icon.ico는 Windows 빌드에 필요해 `tauri icon`으로 icon.png에서 만듦
-    tauri.conf.json           있음. 식별자 kr.hossam.viewer.desktop, 묶음 대상은 app만(dmg·NSIS는 Actions에서 고름)
-    slidev-runtime/           있음(0.2.0 판). 앱이 설치할 Slidev의 package.json, package-lock.json(보관 가지 `leekh/walleye-slidev-wip` e00b68a)
-  docs/                       개발 문서. 소개 페이지(hvd.hossam.kr)는 gh-pages 가지
-  .github/workflows/build.yml 있음. 수동 실행과 v* 태그에서 두 운영체제 빌드
+    tauri.conf.json           있음. 식별자 kr.hossam.lecturestudio.desktop, 묶음 대상은 app만(dmg·NSIS는 Actions에서 고름)
+    slidev-runtime/           있음. 앱이 설치할 Slidev의 package.json, package-lock.json
+  docs/                       개발 문서. 소개 페이지(lecture-studio.hossam.kr)는 아직 없음
+../.github/workflows/desktop.yml 있음. PR·수동 실행·desktop-v* 태그에서 두 운영체제 빌드
   THIRD_PARTY_NOTICES.md      나중
   LICENSE                     있음. AGPL-3.0 전문
   package.json, tsconfig.json 있음
@@ -64,7 +65,7 @@ hossam-viewer-desktop/
 
 - 우클릭 도구 판(`src/platform/panel.ts`): 원본을 고치지 않고 뷰어 DOM의 단추(`#strip`의 도구·색 견본·굵기, `#modes`, `#undo-btn`, 「더 보기」의 영역 캡처)와 `window.viewerMenu`를 부름. 쪽 화면 `#main`의 `contextmenu`만 받고, 원본이 먼저 처리한 누름(`defaultPrevented`), 글 칸·링크·`.ui` 상자, 문서가 없을 때는 웹뷰 기본 메뉴를 둠. 복사는 `execCommand('copy')`로 원본 `select.ts`의 `copy` 이벤트를 거침(웹뷰에서 되는지 확인 필요). 판의 모양 CSS는 원본 클래스(`.pop`, `.ibtn`, `.sw`, `.seg.presets`, `.btn`)에 배치만 더함
 
-- `upstream/`은 원본에서 복사한 그대로 둠. 지금 고친 곳은 없음(1단계에서 검증용 훅을 되돌려 `main.ts`가 원본 64ee14e와 같음, 확인 `diff`). 고칠 곳은 `platform/`의 어댑터로 바꾸고, 그래도 원본을 고쳐야 하면 `UPSTREAM.json`의 `patches`에 파일과 까닭을 적음
+- `upstream/`은 원본에서 복사한 그대로 둠. 고칠 곳은 `platform/`의 어댑터로 바꾸고, 그래도 원본을 고쳐야 하면 `UPSTREAM.json`의 `patches`에 파일과 까닭을 적음
 - `platform/`만 Tauri API(`@tauri-apps/api`, 플러그인)를 부름. `upstream/` 코드는 Tauri를 모름
 - 형식별 진입점(`pdf/`, `md/`, `slidev/`)은 서로 부르지 않음. 공통은 `shell/`과 `platform/`
 - Rust 쪽은 파일·프로세스·운영체제 일만 함. 그리기와 PDF 처리는 모두 웹뷰(mupdf.js)에서 함
@@ -78,7 +79,7 @@ hossam-viewer-desktop/
 - git subtree: 원본 이력까지 들어와 저장소가 커지고, 원본 저장소의 다른 파일(스토어 자료, 시안)도 따라옴
 - git submodule: 공개 저장소를 받는 사람이 하위 모듈을 따로 받아야 하고, AGPL 소스 제공을 한 저장소로 끝내기 어려워짐
 - npm 패키지로 빼기: 원본 저장소에 패키지 구조를 새로 만들어야 함. 다른 봇이 원본을 고치는 중이라 이번에는 하지 않음
-- 권장 까닭: 원본 PDF 확장은 다른 봇(도윤)의 워커가 아직 고치는 중이라 기준점을 고정해야 함(확인, 앞선 분석). 복사가 가장 단순함
+- 권장 까닭: 원본 PDF 확장은 계속 바뀌므로 기준점을 고정해야 함(확인, 앞선 분석). 복사가 가장 단순함
 
 ### 기준 커밋
 
@@ -87,11 +88,11 @@ hossam-viewer-desktop/
   - `leekh4232/hossam-md-viewer` b37cf91392736bf065922e4e9a3e881141237577
   - `open-with-slidev` e14f6469273045481be24eea40703f599387a848(코드는 가져오지 않고 찾기 규칙만 Rust로 다시 씀)
 - PDF 확장은 64ee14e를 2026-12-19에 복사함(확인, `upstream/UPSTREAM.json`)
-- md 확장은 아직 복사하지 않음. 3단계에서 복사할 때의 커밋을 적으며 위 커밋과 다를 수 있음
+- md 확장은 b37cf91을 2026-12-20에 복사함(확인, `upstream/UPSTREAM.json`)
 
 ### UPSTREAM.json
 
-- 지금 모양(확인, `upstream/UPSTREAM.json`). 원본 폴더를 통째로 복사하지 않고 일부만 복사함
+- 모양(처음 복사했을 때의 `pdf-viewer` 항목. 지금 값은 `upstream/UPSTREAM.json`). 원본 폴더를 통째로 복사하지 않고 일부만 복사함
 
 ```json
 {
@@ -109,8 +110,6 @@ hossam-viewer-desktop/
 ```
 
 - 필드: `repo`, `commit`, `copied`(복사한 날), `paths`(복사한 경로), `left out`(뺀 것과 까닭), `license`, `patches`(고친 파일과 까닭)
-- `patches`는 비어 있음. 검증용 훅 패치는 1단계에서 되돌림
-- md 확장을 복사하면 같은 모양으로 `md-viewer` 항목을 더함
 
 ### 원본이 바뀔 때 따라가기
 
@@ -128,7 +127,7 @@ hossam-viewer-desktop/
 - `upstream/md-viewer/`: 원본 `LICENSE`(MIT 전문)와 `THIRD_PARTY_NOTICES.md`를 폴더 안에 그대로 둠. MIT는 저작권 표시와 허락 문구를 함께 두면 AGPL 앱에 넣을 수 있음
 - 저장소 맨 위 `THIRD_PARTY_NOTICES.md`: mupdf.js(AGPL-3.0-or-later), marked(MIT), highlight.js와 그 테마 CSS(BSD-3-Clause), DOMPurify 3.5.1(Apache-2.0 OR MPL-2.0, 원본처럼 Apache-2.0으로 씀. 확인 `hossam-md-viewer/extension/THIRD_PARTY_NOTICES.md`), Feather 아이콘·색 테마(MIT), md 렌더러 묶음에 든 culori·fflate·html-entities·node-html-better-parser(MIT), tslib(0BSD), 나눔고딕(SIL OFL 1.1, NHN), Geist(SIL OFL 1.1), Tauri와 Rust 크레이트(MIT·Apache-2.0 등, `cargo` 목록으로 만듦)
 - 앱의 「정보와 라이선스」 화면이 이 파일과 저장소 주소를 보여 줌
-- 0.9.12에서 앱이 직접 쓰기 시작한 크레이트: reqwest 0.13.5(MIT OR Apache-2.0), rustls 0.23.49(Apache-2.0 OR ISC OR MIT), security-framework 3.7.0(MIT OR Apache-2.0, macOS만). 모두 업데이터가 이미 가져오던 판이라 새로 들어온 크레이트는 없음. 셋 다 MIT로 쓸 수 있어 AGPL-3.0-or-later 앱에 넣을 수 있음
+- 「불편한 점 보내기」가 직접 쓰는 크레이트: reqwest 0.13.5(MIT OR Apache-2.0), rustls 0.23.49(Apache-2.0 OR ISC OR MIT), security-framework 3.7.0(MIT OR Apache-2.0, macOS만). 모두 업데이터가 이미 가져오던 판이라 새로 들어온 크레이트는 없음. 셋 다 MIT로 쓸 수 있어 AGPL-3.0-or-later 앱에 넣을 수 있음
 
 ## 크롬 의존 대체표
 
@@ -142,7 +141,7 @@ hossam-viewer-desktop/
 | `src/popup.ts` | `tabs.query/create`, `permissions.*`, `extension.isAllowedFileSchemeAccess` | 없앰. 홈 화면이 대신함 |
 | `src/options.ts` | `runtime.getManifest`, `permissions.*` | `shell/` 환경 설정. 판은 `app.getVersion()` |
 | `src/shared/source.ts` | `permissions.contains/request` | 웹 PDF를 열지 않으므로 「로컬 파일」만 남김 |
-| `src/viewer/main.ts` | `runtime.getURL`, `runtime.openOptionsPage`, `tabs.create`, `extension.isAllowedFileSchemeAccess` | 2단계: 「환경 설정」 메뉴를 숨김(통합 설정은 7단계). 주소(`?file=`)로 여는 길은 쓰지 않음 |
+| `src/viewer/main.ts` | `runtime.getURL`, `runtime.openOptionsPage`, `tabs.create`, `extension.isAllowedFileSchemeAccess` | 설정은 앱의 설정 판으로 엶(「설정」). 주소(`?file=`)로 여는 길은 쓰지 않음 |
 
 ### PDF 확장의 웹 API
 
@@ -193,18 +192,18 @@ hossam-viewer-desktop/
 - 사용자가 고른 파일: 대화상자로 고른 것, 끌어다 놓은 것, 파일 연결·명령줄로 받은 것, 최근 문서에서 다시 연 것
 - 모든 쓰기는 같은 폴더의 임시 파일에 쓴 뒤 이름을 바꿔 덮음(중간에 끊겨도 원본이 반쯤 쓰인 채 남지 않게)
 
-### 2단계에 있는 명령
+### 있는 명령
 
 - 파일(`files.rs`): `read_file(path)`, `write_file`(본문=바이트, `path` 헤더), `write_after`(헤더 `path`·`keep`·`size`. 앞 `keep` 바이트를 두고 본문을 붙임. 파일 크기가 `size`와 다르면 쓰지 않음), `hash_file(path)`, `pick_open(filters)`, `pick_save(name, folder, filters)`, `save_download`(내려받기 폴더에 겹치지 않는 이름)
 - 허락: 고른 파일 목록(`Picked`)에 있거나 최근 문서에 있는 경로만 읽고 씀. 경로는 링크를 따라간 실제 경로로 맞춤
 - 쓰기: 같은 폴더 임시 파일 `.<이름>.hv-<pid>`에 쓰고 `sync_all`, 권한 복사, 이름 바꾸기
 - 저장소(`store.rs`): `store_all`, `store_get`, `store_put`, `store_delete`(recent·signatures·bookmarks·settings, 앱 데이터 폴더 `store/<이름>.json`), `kept_put`, `kept_info`, `kept_get`, `kept_list`, `kept_delete`(`store/kept/<지문>.pdf`와 `.json`). 최근 문서는 20개
 - 글꼴(`fonts.rs`): `list_fonts`, `read_font(name)`(fontdb)
-- 창과 탭(`docs.rs`, 탭 단계): `open_document(path)`(고른 파일을 열 문서 줄에 넣음), `take_openings`(창 화면이 줄을 비움), `tabs_changed(tabs, shown)`(창 화면이 알리는 탭 목록. 제목과 「열린 문서」를 고침). 인쇄 `print_window`. 창 제목은 보이는 탭의 파일 이름(Windows `파일 이름 - Hossam Viewer for Desktop`, macOS 파일 이름만). 2단계의 `doc_closed`는 없앰(「탭」)
+- 창과 탭(`docs.rs`, 탭 단계): `open_document(path)`(고른 파일을 열 문서 줄에 넣음), `take_openings`(창 화면이 줄을 비움), `tabs_changed(tabs, shown)`(창 화면이 알리는 탭 목록. 제목과 「열린 문서」를 고침). 인쇄 `print_window`. 창 제목은 보이는 탭의 파일 이름(Windows `파일 이름 - Hossam Lecture Studio`, macOS 파일 이름만).
 - 메뉴(`menu.rs`, 메뉴바 단계): 새 명령은 없음. 문서 항목은 창에 `menu` 이벤트(본문 = 항목 id)로 보내고 창 화면이 보이는 탭에 넘김(탭 단계), 최근 문서·열린 문서·끝내기·윈도우 닫기·도움말 주소는 Rust가 처리함. 최근 문서 목록이 바뀌는 `store_put`·`store_delete`(recent)와 창·문서가 바뀔 때 두 목록을 모든 메뉴(macOS 한 벌, Windows 창마다)에서 고침. 보이는 것이 같으면 다시 만들지 않음(읽던 자리 저장마다 recent가 쓰이기 때문)
 - 설정 단계(2026-12-20): 저장소에 `app` 목록을 더함(`store/app.json`, 앱 설정과 창 자리). `store_put`·`store_delete`가 `recent`·`app`이면 메뉴를 고치고, `recentCount`가 바뀌면 `recent.json`을 그 개수로 다시 씀. `tabs_changed`에 `dirty`(저장하지 않은 변경이 있는 탭이 있음)를 더함. `open_page(page)`(설정의 정보, `site`·`github`만). `hash_file`은 큰 파일을 읽는 동안 이벤트 루프가 멈추지 않게 메인 스레드 밖에서 돎(`#[tauri::command(async)]`)
 - 시험 전용(`test_driver.rs`, `--features test-driver`일 때만): `test_plan`, `test_log`, `test_windows`(창과 탭 목록), `test_second_run`, `test_pick`, `test_drop`(탭 단계, 끌어 놓은 것처럼 경로를 엶), `test_exit`, `test_menu`(부른 창의 메뉴 구조. macOS는 앱 메뉴), `test_menu_click`(항목을 누른 것처럼 처리), `test_about`(정보 창의 이름·판·저작권 칸 값, 우클릭 단계)
-- 창마다 명령을 막는 `AppManifest::commands`는 아직 넣지 않음. 지금은 모든 창이 앱 자신의 문서 창이라 믿지 못할 창이 없음. Slidev 창을 만드는 4단계에서 넣음
+- 창마다 명령을 막는 `AppManifest::commands`는 아직 넣지 않음. 지금은 모든 창이 앱 자신의 문서 창이라 믿지 못할 창이 없음.
 
 ### 목록(목표)
 
@@ -238,11 +237,11 @@ hossam-viewer-desktop/
 
 ### capabilities
 
-- 「불편한 점 보내기」(0.9.12, `src-tauri/src/feedback/`): 명령을 앱 안 플러그인 `feedback`(`build.rs`의 `InlinedPlugin`)으로 묶음. 플러그인 명령은 권한이 있는 창만 부를 수 있고 `capabilities/feedback.json`이 `feedback` 창에만 줌. 문서를 보이는 `main` 창과 그 틀은 창을 여는 `feedback_show`만 부를 수 있음. 토큰과 `device_code`는 Rust 밖으로 나가지 않음
+- 「불편한 점 보내기」(`src-tauri/src/feedback/`): 명령을 앱 안 플러그인 `feedback`(`build.rs`의 `InlinedPlugin`)으로 묶음. 플러그인 명령은 권한이 있는 창만 부를 수 있고 `capabilities/feedback.json`이 `feedback` 창에만 줌. 문서를 보이는 `main` 창과 그 틀은 창을 여는 `feedback_show`만 부를 수 있음. 토큰과 `device_code`는 Rust 밖으로 나가지 않음
 - 설정 단계: 권한 변화 없음. 설정 페이지도 창 화면의 iframe이라 창 화면의 Tauri로 부름. 열지 못한 문서 알림과 「다른 탭에 열려 있는 파일입니다」는 이미 있는 `dialog:allow-message`로 띄움
 - 메뉴바 단계: 권한 변화 없음. 페이지가 `menu` 이벤트를 듣는 것은 `core:default`에 든 `core:event:default`로 됨. 도움말 주소는 Rust가 `open`(macOS)·`explorer`(Windows)로 열어 셸·열기 플러그인을 더하지 않음
 - 탭 단계: 창 label이 `main` 하나라 `capabilities/default.json`의 창을 `doc-*`에서 `main`으로 바꿈. 권한은 같음. 탭의 iframe은 창 화면의 Tauri로 부르므로 같은 권한을 씀(「탭」)
-- 2단계: `capabilities/default.json`이 문서 창(`doc-*`)에 `core:default`, `core:window:allow-set-fullscreen`, `core:window:allow-destroy`(닫기 확인 뒤 닫기), `dialog:allow-message`(닫기 확인 창)만 줌. 열기·저장 대화상자는 앱 명령(`pick_open`, `pick_save`)이 띄움
+- `capabilities/default.json`이 문서 창(`doc-*`)에 `core:default`, `core:window:allow-set-fullscreen`, `core:window:allow-destroy`(닫기 확인 뒤 닫기), `dialog:allow-message`(닫기 확인 창)만 줌. 열기·저장 대화상자는 앱 명령(`pick_open`, `pick_save`)이 띄움
 - 목표, 문서 창과 홈 창(`main`, `doc-*`): `core:default`, 대화상자 열기·저장·확인, 창 제목·전체 화면·닫기, 업데이터, 프로세스 다시 시작, 위 앱 명령
 - Slidev 창(`slidev-*`): 아무 권한도 주지 않음
 - 주의: Tauri는 등록한 앱 명령을 기본으로 모든 창이 부를 수 있게 함. 창별로 막으려면 `build.rs`에서 `AppManifest::commands`로 명령을 권한 대상으로 만들어야 함(확인, https://v2.tauri.app/security/capabilities/ 원문). 1차부터 이렇게 함
@@ -279,13 +278,12 @@ object-src 'none';
 
 ### Slidev HTML 격리
 
-- 0.2.0 판(주인 지시 2026-12-20)의 실제 방식. 아래 초안(`hvslide://` 스킴, `initialization_script`)은 쓰지 않음
-- 빌드한 HTML: 일반 html과 같이 `hvdoc://localhost`(Windows `http://hvdoc.localhost`) 틀에서 엶(「0.2.0 판 결과」 「html 격리」). `html.rs`가 응답 앞에 넣는 다리 스크립트(`html-bridge.js`)가 `meta[property="slidev:version"]`을 보고 덱이면 쪽 번호를 알림
+- 실제 방식(주인 지시 2026-12-20). 아래 초안(`hvslide://` 스킴, `initialization_script`)은 쓰지 않음
+- 빌드한 HTML: 일반 html과 같이 `hvdoc://localhost`(Windows `http://hvdoc.localhost`) 틀에서 엶(「html 격리」). `html.rs`가 응답 앞에 넣는 다리 스크립트(`html-bridge.js`)가 `meta[property="slidev:version"]`을 보고 덱이면 쪽 번호를 알림
 - md 원본: Slidev 개발 서버 주소 `http://localhost:<포트>`를 탭 화면(`html.html?slidev=<경로>`)의 틀에 엶. 출처가 달라 앱 IPC에 닿지 않음. 앱 CSP `frame-src`에 `http://localhost:*`를 더함
 - 다리 스크립트 넣기: Slidev를 `node --require <앱 자료>/slidev-hook.cjs`로 띄움. 훅이 Node `http.ServerResponse.prototype.end`를 감싸 `text/html` 응답의 `<head>` 뒤에 `window.__hvSlides=true`와 다리 스크립트를 넣고 `content-length`·`etag`를 뺌. Slidev 소스는 고치지 않음
 - 훅은 Open with Slidev(MIT)의 두 고침도 함께 함: 대괄호 든 경로를 피하는 `unplugin-vue-components` 정규식 고침, 포트마다 다른 Vite 캐시 폴더(`HV_SLIDEV_PORT`)
 - 다리 스크립트는 postMessage로만 말함: 스크롤, 쪽 번호(`{kind:'slide', n}`), 글쇠, 우클릭 자리, 파일 끌기. 탭 화면은 휠과 쪽 넘김(`{hv:'go', next}`)만 보냄
-
 
 - 한 파일 HTML은 인라인 스크립트가 가득해 앱 CSP 안에서 돌릴 수 없음(추정, 앞선 분석)
 - 앱 전용 URI 스킴(예: `hvslide://`)을 Rust에 등록하고(`register_asynchronous_uri_scheme_protocol`, 확인 `tauri-apps/tauri` dev 가지 `app.rs`) 그 스킴은 연 파일 하나만 돌려줌. 다른 경로 요청은 404
@@ -296,7 +294,7 @@ object-src 'none';
 
 ## Slidev 실행
 
-- 0.2.0 판에 넣음. 코드는 `src-tauri/src/slidev.rs`(명령 `slidev_find`·`slidev_start`·`slidev_stop`·`slidev_install`), 화면 쪽은 `src/html/entry.ts`의 `slidesOf`
+- 코드는 `src-tauri/src/slidev.rs`(명령 `slidev_find`·`slidev_start`·`slidev_stop`·`slidev_install`), 화면 쪽은 `src/html/entry.ts`의 `slidesOf`
 - 서버는 탭 화면이 만든 id(`crypto.randomUUID()`)마다 하나. 탭 화면이 닫힐 때(`pagehide`)와 앱이 끝날 때(`RunEvent::Exit`) 끔. 같은 id로 다시 띄우면 먼저 끔
 - 기다림 180초. 서버 프로세스가 먼저 끝나면 출력 마지막 12줄을 오류로 보임
 
@@ -325,7 +323,7 @@ object-src 'none';
 
 ### 뼈대가 쓰는 판
 
-- `c61cf4b`의 `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`에서 읽은 값만 적음
+- 처음 뼈대(2026-12-19)의 `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`에서 읽은 값만 적음
 
 | 항목 | 판 | 근거 |
 | --- | --- | --- |
@@ -334,12 +332,12 @@ object-src 'none';
 | `tauri-plugin-dialog` | 2.9.0 | `Cargo.lock`(`Cargo.toml`은 `"2"`) |
 | `wry` | 0.58.2 | `Cargo.lock` |
 | `percent-encoding` | 2.3.2 | `Cargo.lock`(`write_file`의 경로 헤더 풀기) |
-| `tauri-plugin-single-instance` | 2.5.5 | `Cargo.lock`. 2단계에 더함. Apache-2.0 OR MIT |
-| `sha2` | 0.11.3 | `Cargo.lock`. 파일 지문. 2단계에 더함. MIT OR Apache-2.0 |
-| `fontdb` | 0.24.0 | `Cargo.lock`. 시스템 글꼴 목록(`std`, `fs` 기능만). 2단계에 더함. MIT |
+| `tauri-plugin-single-instance` | 2.5.5 | `Cargo.lock`. Apache-2.0 OR MIT |
+| `sha2` | 0.11.3 | `Cargo.lock`. 파일 지문. MIT OR Apache-2.0 |
+| `fontdb` | 0.24.0 | `Cargo.lock`. 시스템 글꼴 목록(`std`, `fs` 기능만). MIT |
 | `ttf-parser` | 0.25.1 | `Cargo.lock`. `fontdb`가 씀. MIT OR Apache-2.0 |
-| `serde` / `serde_json` | 1.0.230 / 1.0.157 | `Cargo.lock`. 2단계에 더함. MIT OR Apache-2.0 |
-| `nnnoiseless` | 0.5.2 | `Cargo.lock`. 녹화 마이크 소음 억제(RNNoise). 0.3.0에 더함. BSD-3-Clause. 따라오는 크레이트: `easyfft`·`rustfft`·`realfft`(MIT)·`num-complex`·`transpose`·`primal-check`·`strength_reduce`·`generic_singleton`·`anymap3`·`array-init`, 모두 MIT 또는 Apache-2.0 |
+| `serde` / `serde_json` | 1.0.230 / 1.0.157 | `Cargo.lock`. MIT OR Apache-2.0 |
+| `nnnoiseless` | 0.5.2 | `Cargo.lock`. 녹화 마이크 소음 억제(RNNoise). BSD-3-Clause. 따라오는 크레이트: `easyfft`·`rustfft`·`realfft`(MIT)·`num-complex`·`transpose`·`primal-check`·`strength_reduce`·`generic_singleton`·`anymap3`·`array-init`, 모두 MIT 또는 Apache-2.0 |
 | `@tauri-apps/cli` | 2.13.1 | `package.json` 고정값, `package-lock.json` |
 | `@tauri-apps/api` | 2.13.0 | `package.json` 고정값 |
 | `@tauri-apps/plugin-dialog` | 2.9.0 | `package.json` 고정값 |
@@ -367,7 +365,7 @@ object-src 'none';
 | `tauri-plugin-process` | 2.4.0 | crates.io |
 | Rust stable | 1.100.1(2026-11-25) | static.rust-lang.org `channel-rust-stable.toml` |
 | 빌드용 Node | v26.15.1(LTS) | nodejs.org `dist/index.json`, LTS 시작 2026-10-28 |
-| `tauri-apps/tauri-action` | 최신 릴리스 태그 `action-v1.0.1`(2026-12-17) | GitHub API, 같은 태그의 `action.yml`. 1단계 워크플로는 쓰지 않음(「워크플로」) |
+| `tauri-apps/tauri-action` | 최신 릴리스 태그 `action-v1.0.1`(2026-12-17) | GitHub API, 같은 태그의 `action.yml`. 워크플로는 쓰지 않음(「워크플로」) |
 
 - 플러그인 크레이트와 같은 이름의 npm 패키지(`@tauri-apps/plugin-*`) 판은 크레이트와 맞춰 고르고, 뼈대 때 `Cargo.lock`·`package-lock.json`으로 고정함
 - 파일 시스템(2.8.0), 셸(2.6.0), store(2.5.1), opener(2.7.3) 플러그인은 1차에 쓰지 않음(판은 참고)
@@ -391,37 +389,28 @@ object-src 'none';
 | `@slidev/cli` | 53.5.1 | npm 레지스트리 `latest`. `engines.node`는 `>=22.22.0` |
 | `@slidev/theme-default` | 확인 필요 | 뼈대 때 lock으로 고정 |
 
-### 이 Mac의 개발 도구
-
-- 도구 설치 워커가 2026-12-19에 버전 조회로 확인함. 새로 설치한 것 없음
-- macOS 27.2.1 arm64, Xcode 명령줄 도구 27.2.0(전체 Xcode 없음)
-- Node v23.7.0(LTS가 아닌 홀수 판), npm 11.5.2
-- rustup 1.29.3, rustc 1.100.1, cargo 1.100.1(`stable-aarch64-apple-darwin`, profile minimal)
-- `~/.cargo/bin`이 PATH에 없어 명령 앞에 `. "$HOME/.cargo/env"`를 붙여 씀
-- 빌드용 Node는 CI에서 v26 LTS로 맞춤. 로컬 v23.7.0은 원본 확장 개발에 쓴 판과 같음(확인, `hossam-pdf-viewer/README.md`)
-
 ## 빌드와 릴리스
 
 ### 흐름
 
-- `v*` 태그를 올리면 GitHub Actions가 macOS와 Windows에서 빌드해 같은 릴리스에 붙임(hossam-repo-sync, SoriAmp 관례)
+- `desktop-v*` 태그를 올리면 GitHub Actions가 macOS와 Windows에서 빌드해 그 태그의 릴리스에 붙임. 저장소의 릴리스를 Android판과 함께 써서 태그를 `desktop-`으로 시작함
 - 행렬: `macos-latest`(Apple 실리콘, `aarch64-apple-darwin`)와 `windows-latest`(`x86_64-pc-windows-msvc`)
 - macOS는 Apple 실리콘만 만듦. Intel 맥과 유니버설 빌드는 만들지 않음(주인 결정 2026-12-19)
 - Windows arm64를 만들지는 `DESIGN.md` 「정해지지 않은 것」
 - 같은 태그 판이 `package.json`, `Cargo.toml`, `tauri.conf.json`과 맞는지 먼저 봄. 다르면 멈춤
-- 빌드 전에 형식 검사와 단위 시험을 돌림. 지금 워크플로는 TypeScript 타입 검사, `cargo fmt --check`, `cargo clippy -- -D warnings`만 돌림. 이 저장소에 단위 시험이 아직 없음
+- 빌드 전에 TypeScript 타입 검사, `cargo fmt --check`, `cargo clippy -- -D warnings`를 돌림. 단위 시험(`npm test`, `cargo test`)은 워크플로에 없음
 
 ### 워크플로
 
-- 파일: `.github/workflows/build.yml`(1단계, `099ffb1`·`17f51ca`)
-- 시작 조건: `workflow_dispatch`와 `v*` 태그 push 두 가지뿐. 일반 push와 PR에서는 돌지 않음
-- `build` 작업(행렬, 권한 `contents: read`): 판 일치 확인(태그 실행이면 태그 판까지) → Node 26.15.1 → Rust 1.100.1(`rustup`, clippy·rustfmt, 대상 하나) → `npm ci` → 타입 검사 → `build:web` → `cargo fmt --check`·`clippy` → `tauri build --target <대상> --bundles dmg|nsis` → Actions 산출물 올리기
-- 산출물 이름: `hossam-viewer-macos-aarch64`(`Hossam Viewer for Desktop_<판>_aarch64.dmg`), `hossam-viewer-windows-x64`(`Hossam Viewer for Desktop_<판>_x64-setup.exe`)
-- `release` 작업(태그 실행에서만, 권한 `contents: write`): 두 산출물을 받아 파일마다 `.sha256`을 만들고, 그 태그의 릴리스가 없으면 만든 뒤 붙임(hossam-repo-sync 관례)
-- 수동 실행은 릴리스를 만들지 않음. 받는 명령: `gh run download <실행 번호> -n <산출물 이름>`
+- 파일: 저장소 루트의 `.github/workflows/desktop.yml`. 명령은 `desktop/` 폴더에서 돎
+- 시작 조건: `desktop/`이나 이 워크플로가 바뀌는 PR, `workflow_dispatch`, `desktop-v*` 태그 push
+- `build` 작업(행렬, 권한 `contents: read`): 판 일치 확인(태그 실행이면 태그 판까지) → Node 26.15.1 → Rust 1.100.1(`rustup`, clippy·rustfmt, 대상 하나) → `npm ci` → 타입 검사 → `build:web` → `cargo fmt --check`·`clippy` → `tauri build --target <대상> --bundles app,dmg|nsis` → 포터블 zip(Windows) → Actions 산출물 올리기
+- 산출물 이름: `hossam-lecture-studio-macos-aarch64`(`Hossam Lecture Studio_<판>_aarch64.dmg`), `hossam-lecture-studio-windows-x64`(`Hossam Lecture Studio_<판>_x64-setup.exe`)
+- `release` 작업(태그 실행에서만, 권한 `contents: write`): 「업데이터와 서명 키」대로 두 릴리스에 붙임
+- PR과 수동 실행은 릴리스를 만들지 않음. 받는 명령: `gh run download <실행 번호> -n <산출물 이름>`
 - dmg는 Actions에서만 만듦. Tauri는 `CI` 환경 변수가 있으면 dmg 스크립트에 `--skip-jenkins`를 주어 Finder 꾸미기를 건너뜀(확인, `tauri-bundler` `bundle/macos/dmg/mod.rs`). 로컬 빌드는 `bundle.targets`가 `app`이라 `.app`까지만 만듦
-- 업데이터 서명은 아직 넣지 않음(키 없음). 넣을 자리는 워크플로 맨 위 주석: `bundle.createUpdaterArtifacts`와 공개 키(`tauri.conf.json`), 빌드 단계에 비밀값 `TAURI_SIGNING_PRIVATE_KEY`·`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, 릴리스에 `.sig`와 `latest.json`
-- `tauri-action`은 쓰지 않음. 이름은 `tauri-apps/tauri-action`, 최신 태그 `action-v1.0.1`(확인, GitHub API와 그 태그의 `action.yml`). `tauri build`와 `gh release`로 충분해 1단계에서는 넣지 않음. 릴리스 단계에서 `latest.json`을 만들 때 다시 고름
+- 서명 비밀값(`TAURI_SIGNING_PRIVATE_KEY`)이 없으면 업데이트 파일(`.app.tar.gz`, 포터블 `.exe`)과 `.sig`를 만들지 않고 설치 파일만 만들어 통과함. 태그 실행은 비밀값이 없으면 첫 단계에서 멈춤. 업데이트되지 않는 판이 릴리스에 올라가는 것을 막기 위함임
+- `tauri-action`은 쓰지 않음. 이름은 `tauri-apps/tauri-action`, 최신 태그 `action-v1.0.1`(확인, GitHub API와 그 태그의 `action.yml`). `tauri build`와 `gh release`로 충분함
 
 | 액션 | 판 | 고정한 커밋 |
 | --- | --- | --- |
@@ -432,25 +421,12 @@ object-src 'none';
 
 - 판과 커밋은 2026-12-19에 GitHub API(각 저장소의 릴리스와 태그)에서 읽음
 
-### 수동 실행 결과
-
-- 1회째 [50475417626](https://github.com/leekh4232/hossam-viewer-desktop/actions/runs/50475417626)(`099ffb1`): macOS 성공, Windows 실패. `tauri-build`가 `src-tauri/icons/icon.ico`를 찾지 못함 → `17f51ca`에서 `icon.ico`를 넣음
-- 2회째 [50475985657](https://github.com/leekh4232/hossam-viewer-desktop/actions/runs/50475985657)(`17f51ca`): 두 운영체제 모두 성공. macOS 7분 2초, Windows 4분 38초
-- `Hossam Viewer_0.1.0_aarch64.dmg` 6,257,396바이트(산출물 zip 6,218,172바이트)
-- `Hossam Viewer_0.1.0_x64-setup.exe` 5,921,997바이트(산출물 zip 5,904,661바이트)
-- 3회째 [50489679523](https://github.com/leekh4232/hossam-viewer-desktop/actions/runs/50489679523)(작업 가지 `c340b1f`, 2단계): 두 운영체제 모두 성공
-- 4회째 [50491588514](https://github.com/leekh4232/hossam-viewer-desktop/actions/runs/50491588514)(main `8eec849`, 2단계): 두 운영체제 모두 성공. macOS 6분 42초, Windows 5분 20초
-  - `Hossam Viewer_0.1.0_aarch64.dmg` 6,358,056바이트(산출물 zip 6,318,799바이트)
-  - `Hossam Viewer_0.1.0_x64-setup.exe` 5,995,358바이트(산출물 zip 5,978,046바이트)
-- 태그 실행(`release` 작업)은 태그를 올리지 않아 아직 돌려 보지 못함
-
 ### 산출물
 
-- `bundle.targets`는 `app`으로만 둠(로컬에서 dmg 스크립트가 Finder 창을 띄울 수 있어 뺌). Actions는 `--bundles`로 dmg·NSIS를 고름. 아래 업데이터용 산출물은 릴리스 단계에서 더함
+- `bundle.targets`는 `app`으로만 둠(로컬에서 dmg 스크립트가 Finder 창을 띄울 수 있어 뺌). Actions는 `--bundles`로 dmg·NSIS를 고름.
 - macOS: `.dmg`(설치용), `.app.tar.gz`와 `.app.tar.gz.sig`(업데이터용, 확인 https://v2.tauri.app/plugin/updater/)
 - Windows: NSIS 설치 프로그램 `-setup.exe`와 `.sig`. MSI는 1차에 만들지 않음(업데이터는 둘 중 하나면 됨, 같은 문서)
-- `latest.json`: 업데이터가 읽는 판·주소·서명 목록. 릴리스에 함께 붙임
-- 파일마다 `.sha256`을 함께 붙임(SoriAmp 관례)
+- `latest.json`: 업데이터가 읽는 판·주소·서명 목록. 사전 릴리스 `desktop-updater`에 붙임
 - WebView2: 설치 프로그램 기본값 `downloadBootstrapper`를 씀. 설치 파일 크기 0MB 증가, 런타임이 없을 때만 받음. Windows 10(2018년 4월 판 이후)과 11은 운영체제에 들어 있음(확인, https://v2.tauri.app/distribute/windows-installer/ 원문). 오프라인 설치(약 127MB 증가)는 쓰지 않음
 
 ### 업데이터와 서명 키
@@ -458,9 +434,9 @@ object-src 'none';
 - 업데이터는 서명된 산출물만 설치함. 키는 `tauri signer generate`로 만들고, 공개 키는 `tauri.conf.json`에, 개인 키는 빌드 환경 변수 `TAURI_SIGNING_PRIVATE_KEY`(암호는 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`)로 줌(확인, 업데이터 문서)
 - 개인 키를 잃으면 이미 설치한 사용자에게 다시는 업데이트를 보낼 수 없음(확인, 같은 문서). 주인이 안전한 곳에 사본을 둠
 - 개인 키와 암호는 저장소에 커밋하지 않고 GitHub 저장소 비밀값으로만 둠. 키를 만들고 비밀값을 넣는 일은 주인 승인이 필요함(바깥 서비스에 비밀을 올림)
-- 확인 주소: `https://github.com/leekh4232/hossam-viewer-for-desktop/releases/download/updater/latest.json`(0.3.0부터). 0.2.0은 `releases/latest/download/latest.json`을 봄
-- 릴리스 워크플로(`build.yml`의 release 작업): 버전 릴리스에 설치 파일 셋만 올리고, `latest.json`과 업데이트 파일 둘은 사전 릴리스 `updater`에 `--clobber`로 올린 뒤 지난 판의 파일을 뺌. `latest.json`의 macOS·포터블 주소는 `updater`, Windows 설치판 주소는 버전 릴리스의 `setup.exe`를 가리킴
-- 앱 동작: 하루 한 번 확인하고, 새 판이면 묻고, 허락하면 받아 설치하고 다시 시작함(기존 앱 관례)
+- 확인 주소: `https://github.com/leekh4232/hossam-lecture-studio/releases/download/desktop-updater/latest.json`. 「최신 릴리스」는 Android판일 수 있어 쓰지 않음
+- 릴리스 워크플로(`desktop.yml`의 release 작업): 버전 릴리스에 설치 파일 셋만 올리고, `latest.json`과 업데이트 파일 둘은 사전 릴리스 `desktop-updater`에 `--clobber`로 올린 뒤 지난 판의 파일을 뺌. `latest.json`의 macOS·포터블 주소는 `desktop-updater`, Windows 설치판 주소는 버전 릴리스의 `setup.exe`를 가리킴
+- 앱 동작: 켤 때마다 확인하고, 새 판이면 묻고, 허락하면 받아 설치하고 다시 시작함(「자동 업데이트」)
 - 이 서명은 Apple 공증·Windows 코드 서명과 별개임. 공증 없이도 업데이트는 되지만 처음 설치 때 경고는 남음
 
 ### 지원 운영체제
@@ -473,73 +449,18 @@ object-src 'none';
   - 한계: 검사는 설치 섹션 맨 앞이라 설치 화면(라이선스, 폴더 등)을 다 지난 뒤에 멈춤. 그 앞의 WebView2 설치 섹션(`webview2.nsh`)과 재설치 화면의 「지우고 설치」가 먼저 돌 수 있음(코드 읽기). 첫 화면 전에 막는 방법(`.onGUIInit`)은 Tauri 문서에 없어 쓰지 않음. Windows 10 기기가 없어 막는 동작은 실행으로 확인하지 못함
   - 포터블판과 앱 시작은 버전을 막지 않음(주인 결정)
 - Windows는 x64만 만듦. ARM64 Windows에서는 x64 에뮬레이션으로 씀(주인 결정 2026-12-19, `DESIGN.md` 「정해진 것」 13번)
-- 1단계 Windows 확인(4팀 봇이 주인 승인 범위 안에서 확인해 보고한 값. Windows 11 ARM64 Parallels 위 x64 에뮬레이션 값임)
-  - 설치 3초, 실행 3회 정상, SmartScreen 경고는 명령줄 설치라 나오지 않음
-  - 「파일 열기」 단추 오른쪽에 ▲▼ 칸이 보임 → 2단계에서 CSS를 고침(`upstream/UPSTREAM.json` patches). 2단계 Windows 확인에서 칸이 사라진 것을 확인함(「2단계 결과」 「Windows 확인」 이하)
-  - 실행 인자로 PDF가 열리지 않음 → 2단계에 실행 인자와 한 번만 실행을 넣음
-  - 주인이 열기·판서·저장을 해 보고 「해 봤어. 잘 돼.」라고 함. 저장 뒤 다시 열어 판서가 남는지는 1단계에서 확인되지 않음 → 2단계 Windows 확인에서 주인이 확인함(선이 남음)
-  - 메모리(앱 1개와 msedgewebview2 6개 합): 빈 창 작업 집합 431.1MB·개인 메모리 176.1MB, 46쪽 PDF 613.4MB·277.1MB
-  - 제거 뒤 `%LOCALAPPDATA%\kr.hossam.viewer.desktop\EBWebView`(80.6MB)와 빈 레지스트리 키가 남음
 - Linux: 1차에서 만들지 않음(지시에 없음)
 
 ## 기술 검증
 
-- 기술 검증 워커가 2026-12-19에 이 Mac에서 함. 커밋 `c61cf4b`. 아래는 그 보고를 옮긴 것이고 이 판을 쓰면서 다시 실행하지 않음
+- 옛 앱의 뼈대로 2026-12-19에 Mac 한 대에서 한 검증의 결론. Windows에서는 하지 않음
 
 ### 결론
 
 - 100MB대 PDF는 mupdf.js 그대로 열기·판서·저장이 모두 되고 빠름
 - 400MB대 PDF는 열기·판서는 되지만 저장이 실패함
 - 메모리는 문서를 닫거나 바꿔도 줄지 않고, 저장하면 두 배쯤 늘어남
-- 주인 결정: 「mupdf.js 유지 + 저장 대책」. 바뀐 부분만 덧붙여 저장하기와 문서를 닫을 때 엔진 다시 띄우기를 2단계에 넣음. 풀리는지는 2단계에서 따로 검증하고(다시 승인받음), 풀리지 않으면 크기 상한 안내로 돌아감
-
-### 승인 범위와 누적 횟수
-
-- 대상: 이 Mac 한 대(macOS 27.2.1 arm64). Windows는 하지 않음
-- 로컬 빌드: 2/3회. 2회 모두 릴리스 `tauri build` 성공
-- 앱 실행과 화면 확인: 2/3회. 크기·메모리 실측은 이 2회 안에서 함께 함
-- TypeScript 타입 검사: 3/3회. 모두 통과
-- Rust 검사 묶음: 2/3회. 1회째 `fmt --check` 차이 2곳을 `cargo fmt`로 맞춤, `clippy` 경고 없음. 2회째 모두 통과
-- 단위 시험: 0회. 이 저장소에 아직 시험이 없음
-- 남은 횟수는 기술 검증 승인 범위 안의 것임. 2단계의 저장 대책 검증은 새로 승인받음
-
-### 시험 PDF
-
-- `hossam-pdf-viewer` 저장소에는 PDF 파일이 없어, 저장소 밖 임시 폴더에 만든 합성 PDF를 씀
-- `squares.pdf`(1,186바이트, 2쪽), `booklet.pdf`(36,957바이트, 12쪽): 원본 `test/fixtures.ts`로 만듦
-- `big-126mb.pdf`(126,423,170바이트, 200쪽), `big-410mb.pdf`(415,551,404바이트, 450쪽): 쪽마다 서로 다른 1240×1754 JPEG 한 장과 글 한 줄
-- 저장 시험은 모두 사본으로 함. 실제 교안 PDF는 쓰지 않아 구성이 달라 값이 다를 수 있음
-
-### 첫 쪽 시간
-
-- 뷰어 `open()`을 부른 때부터 새 `canvas`가 생길 때까지
-- squares 54ms, booklet 51ms, big-126mb 281ms(파일 읽기 77ms), big-410mb 541ms·609ms(읽기 226ms·202ms)
-
-### 열기·판서·저장
-
-- 합성 펜 입력(`PointerEvent`, `pointerType: "pen"`): squares 저장 7ms, big-126mb 200쪽 저장 239ms. 둘 다 다시 열어 Ink 주석 1개를 확인함
-- 실제 입력(마우스 끌기 1회): booklet에 선이 그려지고 저장 뒤 다시 열어 Ink 1개를 확인함
-- big-410mb: 선은 그려지나 저장이 2회 모두 실패함. 뷰어는 「저장하지 못했습니다」를 띄움. 작업자 오류는 `Error: realloc (551620174 bytes) failed`. mupdf-wasm 2GB 상한 때문이라는 것은 추정
-- 지금 저장 방식(사본에 옮겨 심고 전체 저장)은 WASM 안에 파일이 여러 벌 올라감(검증 워커 판단)
-- 저장 실패 뒤 다음 열기가 「저장하지 않은 변경」 창에서 멈춰 시간 초과로 넘어감
-
-### 메모리
-
-- 방법: 2초마다 `footprint -p`(phys_footprint)와 `ps` RSS. 앱 프로세스와 앱이 띄운 `com.apple.WebKit.WebContent`·`GPU`·`Networking` 4개의 합. 같은 때 다른 앱의 WebKit 프로세스가 섞였을 수 있음
-- 빈 창 하나: 174MB, 167MB(앱 56, WebContent 94, GPU 18, Networking 7)
-- 작은 문서: 279MB
-- big-126mb 연 뒤: 689MB(WebContent 491, 앱 164). 쪽 이동 중 최대 785MB
-- big-126mb 저장 뒤: 1,297MB. 다시 연 뒤: 1,424MB
-- big-410mb를 처음부터 연 뒤: 1,623MB(WebContent 1,129, 앱 468)
-- big-410mb 저장 시도 뒤: 3.3GB. 전체 최고 3.8GB
-- 문서를 닫거나 바꿔도 WebContent가 줄지 않음. 작업자의 WASM 메모리가 한번 늘면 줄지 않기 때문으로 추정함
-- 앱(Rust) 프로세스는 읽고 쓴 파일 크기만큼 늘었다가 한 실행에서는 168MB로 줄어듦
-
-### 크기
-
-- `.app` 7.70MiB(디스크 7,892KB), 실행 파일 8,041,008바이트, zip 6,161,562바이트
-- 웹 자산이 실행 파일 안에 압축되어 들어가 mupdf wasm의 몫은 따로 재지 못함
-- dmg는 만들지 않아 크기를 모름
+- 주인 결정: 「mupdf.js 유지 + 저장 대책」. 바뀐 부분만 덧붙여 저장하기와 문서를 닫을 때 엔진 다시 띄우기를 넣음(「PDF 저장과 큰 파일」)
 
 ### 웹뷰 차이
 
@@ -550,60 +471,25 @@ object-src 'none';
 ### 확인하지 못한 것
 
 - 실제 펜(태블릿·Apple Pencil) 입력. 실제 입력은 마우스 끌기 1회뿐
-- Windows 빌드·실행 전부
-- 410MB를 저장한 뒤 다시 열기, 126MB를 처음부터 연 메모리, 두 번째 창의 메모리
 - dmg 크기, 실행 파일 안 wasm 몫, 인쇄, 글꼴, 끌어 놓기, 최근 문서, 개발 빌드
 - 실제 교안 PDF
 
-## 2단계 결과
+## PDF 저장과 큰 파일
 
 ### 상태
 
-- 묶음 1~4의 코드를 넣음: 파일 명령 좁히기, 문서 창과 열기 경로, 큰 파일 대책, 설정·최근 문서·서명·임시 보관·글꼴·전체 화면·인쇄
-- 「옮기지 못함」(번역)은 단추를 숨김. 「환경 설정」 메뉴도 숨김(7단계)
+- 「옮기지 못함」(번역)은 단추를 숨김.
 - 저장한 뒤에는 실행 취소 기록이 저장 때부터 다시 시작함. 바뀐 부분만 덧붙인 뒤 문서를 다시 열기 때문임. 원본과 다른 동작임
 - 다른 이름으로 저장하거나 파일 전체로 저장한 뒤에는 다음 제자리 저장도 파일 전체로 씀(큰 파일에서는 실패할 수 있음)
 - 임시 보관(변경 10초 뒤)은 원본처럼 문서 전체를 복사함. 400MB대에서 메모리를 얼마나 쓰는지는 재지 않음
 
-### 승인 범위와 누적 횟수
-
-- 대상: 이 Mac 한 대(macOS 27.2.1 arm64). 2단계 전체에서 합쳐 셈
-- TypeScript 타입 검사: 2/3회. 1회째 시험 코드 타입 오류 4건을 고침, 2회째 통과
-- Rust 검사 묶음: 4회(3회 + 예외 승인 1회). 1~3회째는 `cargo fmt --check`와 `clippy --all-targets --features test-driver`. 1회째 형식 차이와 `generate_context` 매크로 실패(`dist` 없음), 2·3회째 통과. 3회째 뒤 `docs.rs`·`store.rs`를 고침(`docs::moved`). 4회째(`cargo fmt --check`, `cargo clippy --locked -- -D warnings`)는 고친 코드에서 통과
-- 단위 시험(`node --test`): 4회(3회 + 예외 승인 1회). 1·2회째는 1개 실패(같은 문서에서 덧붙임 저장을 거듭하면 문서 상태가 바뀜) → 저장 뒤 다시 열기로 고치고 시험을 다시 씀. 3회째는 출력을 걸러 보는 방식이 틀려 결과를 남기지 못함. 4회째 6개 모두 통과(출력 전체를 파일에 남겨 읽음)
-- 예외 승인(주인, 2026-12-19 22시대 채팅 선택 창): 이 Mac에서 단위 시험 1회와 Rust 검사 1회만 더 돌리고, 둘 다 통과하면 main에 올림
-- 로컬 빌드(`HV_TEST=1 tauri build --features test-driver --bundles app`): 2/3회. 모두 성공, `.app` 7.93MiB
-- 앱 실행·화면 확인: 2/3회
-  - 1회째: 문서를 닫은 창에서 최근 문서를 누르면 다시 열리지 않음 → 고침(닫은 뒤 읽던 자리를 저장할 때 그 창이 다시 문서 창으로 표시되던 결함)
-  - 2회째: 계획한 단계가 모두 통과함(아래 「앱 실행 결과」)
-  - 1회째에 `screencapture`로 찍은 화면에 바탕화면 전체가 찍혀 지웠고, 그 뒤로는 찍지 않음. 단추 모양은 화면으로 확인하지 못함
-- 큰 파일 저장·메모리 검증: 1/3회
-- GitHub Actions `workflow_dispatch`: 2/3회. 1회째는 작업 가지 `c340b1f`, 2회째는 main `8eec849`([50491588514](https://github.com/leekh4232/hossam-viewer-desktop/actions/runs/50491588514), 두 운영체제 성공, setup.exe 5,995,358바이트)
-  - [50489679523](https://github.com/leekh4232/hossam-viewer-desktop/actions/runs/50489679523): macOS 5분 59초, Windows 7분 10초 모두 성공. Windows 빌드 로그에 경고 없음
-  - `Hossam Viewer_0.1.0_aarch64.dmg` 6,358,059바이트(산출물 zip 6,318,805바이트)
-  - `Hossam Viewer_0.1.0_x64-setup.exe` 5,994,984바이트(산출물 zip 5,977,675바이트)
-
-### 앱 실행 결과
-
-- 자동 실행(`src/test/driver.ts`)이 합성 클릭과 합성 펜 입력으로 함. 실제 마우스·펜 입력이 아님
-- 실행 인자로 연 PDF가 창 `doc-1`에 열림(12쪽, 204ms)
-- 펜 판서 뒤 「저장」: 「booklet.pdf」에 저장했습니다(51ms)
-- 문서 닫기 → 빈 화면에 최근 문서가 나옴 → 누르면 같은 창에 다시 열림
-- 한 번만 실행: 같은 PDF로 두 번째 실행 → 창이 늘지 않고 그 창이 앞으로 옴. 다른 PDF로 두 번째 실행 → 새 창 `doc-2`. 두 번째 실행은 종료 코드 0으로 끝남
-- 이미 연 PDF를 다시 고르면 새 창 없이 그 창이 앞으로 옴
-- 전체 화면 단추: 켜면 창 전체 화면·`fullscreenElement`·단추 상태가 모두 켜지고, 끄면 모두 꺼짐
-- 글꼴: 1,021개, `AppleSDGothicNeo-Regular` 55,323,000바이트를 읽음
-- 같은 파일에 두 번째 판서·저장도 성공함
-- 저장된 파일을 mupdf로 따로 열어 봄: 원본 36,957바이트가 그대로 앞에 있고 40,601바이트가 됨. 1쪽과 2쪽에 Ink 주석이 하나씩 있음
-- 하지 않음: 실제 끌어다 놓기(합성할 수 없음), 「다음으로 열기」, 인쇄(시트를 자동으로 닫을 수 없음), 닫기 확인 창, 서명, 내려받기 저장
-
 ### 큰 파일
 
-- 방법: 기술 검증과 같은 `sample.sh`(2초마다 footprint와 RSS, 앱과 앱이 띄운 WebKit 프로세스 합), 각 구간 끝 값. 합성 펜으로 1쪽에 한 획
+- 방법: 2초마다 footprint와 RSS, 앱과 앱이 띄운 WebKit 프로세스 합, 각 구간 끝 값. 합성 펜으로 1쪽에 한 획
 - 126MB(200쪽): 첫 쪽 368ms, 저장 204ms 성공. 다시 열어 Ink 1개, 원본 바이트가 앞에 그대로 있고 1,824바이트가 붙음
 - 410MB(450쪽): 첫 쪽 509ms, 저장 629ms 성공. 문서 닫기 뒤 최근 문서로 다시 열어(568ms) Ink 1개, 1,830바이트가 붙음
 
-| 구간 | 2단계 footprint 합 | 기술 검증 |
+| 구간 | 대책 뒤 footprint 합 | 대책 전(기술 검증) |
 | --- | --- | --- |
 | 126MB 연 뒤 | 710MB | 689MB |
 | 126MB 저장 뒤 | 949MB | 1,297MB |
@@ -620,87 +506,16 @@ object-src 'none';
 - 기술 검증은 다른 순서(410MB를 처음부터 열고 마지막 쪽에 판서)로 재서 바로 견줄 수 없는 값이 있음
 - 저장 뒤 메모리가 늘어나는 것은 덧붙임 저장 결과(파일 전체)를 페이지와 엔진이 한 벌씩 더 들기 때문으로 추정함. mupdf `Buffer`를 바로 다시 여는 방식으로 줄일 수 있을지는 확인하지 않음
 
-### Windows 확인
-
-- 4팀 봇(알바생)이 주인 승인 범위 안에서 확인해 보고한 값과 주인이 직접 확인한 결과(2026-12-19 23시대)
-- 대상: Windows 11 Pro 26H2 빌드 26300, ARM64, Parallels, 화면 배율 200%. x64 앱은 에뮬레이션으로 돎
-- 설치 파일: Actions 50491588514의 `Hossam Viewer_0.1.0_x64-setup.exe` 5,995,358바이트, SHA256 `3B4A807A604C51E065604230E53BC28CADF6FC3703FA5831DD33F96878EE8A03`, 서명 없음
-- 쓴 횟수: 설치 1/1, 앱 실행 1/3, 메모리 측정 1/1, 제거 1/1
-  - 첫 설치 명령은 경로를 잘못 적어 설치 프로그램이 시작되지 않았고, 설치 프로그램이 실제로 돈 것은 1회
-
-### Windows 설치와 파일 연결
-
-- 조용한 설치(`/S`) 종료 코드 0, 4초, 경고나 창 없음. WebView2 런타임을 새로 받지 않음
-- 설치 경로 `%LOCALAPPDATA%\Hossam Viewer`(사용자 단위), `hossam-viewer.exe` 8,219,648바이트, `uninstall.exe` 81,063바이트
-- 시작 메뉴 바로가기 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Hossam Viewer.lnk`, 바탕화면 바로가기 없음
-- 제거 정보 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Hossam Viewer`(DisplayVersion 0.1.0)
-- `.pdf` 기본 프로그램이 바뀌지 않음: 설치 전과 뒤 모두 `ChromePDF`(`UserChoiceLatest\ProgId`). `assoc .pdf`도 전후 모두 `Acrobat.Document.DC`
-- `HKLM\Software\Classes\.pdf`와 그 `OpenWithProgids`, `HKCU\...\FileExts\.pdf\OpenWithProgids`는 전후 같음
-- 새로 생긴 것
-  - `HKCU\Software\Classes\.pdf\OpenWithProgids`의 `HossamViewer.pdf`(빈 문자열)
-  - `HKCU\Software\Classes\HossamViewer.pdf`: 기본값 `PDF`, `DefaultIcon`, `shell\open\command` = `"...\hossam-viewer.exe" "%1"`
-  - `HKCU\Software\hossam\Hossam Viewer`: 기본값은 설치 경로
-- 생기지 않은 것: `HKCU\Software\Classes\Applications\hossam-viewer.exe`, `RegisteredApplications`
-- `FileExts\.pdf\OpenWithList`의 `e=hossam-viewer.exe`는 설치 전부터 있었음(1단계 때 남은 것으로 보임, 전후 변화 없음)
-- 「다음으로 열기」 메뉴는 화면에서 열어 보지 않음(레지스트리 조회만)
-
-### Windows 실행과 열기
-
-- 창 수는 제목이 있는 최상위 창으로 셈. 13×13 크기의 숨은 창 `kr.hossam.viewer.desktop-siw`(한 번만 실행용으로 보임)는 뺌
-- 인자 없이 띄움: 창 1개, 제목 「Hossam Viewer」. 첫 화면에 「Hossam PDF Viewer / 열린 문서 없음」, 전체 화면 단추, 「PDF를 여기에 끌어다 놓으세요」, 「파일 열기」 단추
-- 「파일 열기」 단추 오른쪽 ▲▼ 칸: 없음(1단계 때 보이던 칸이 사라짐)
-- `hossam-viewer.exe "a.pdf"`: 종료 코드 0, 첫 화면 창(같은 창 핸들)에 열림, 창 1개. 「a.pdf / 1 / 3쪽」, 썸네일 3장, 첫 쪽이 그려짐
-- 같은 `a.pdf`로 다시 부름: 종료 코드 0, 창 1개 그대로, 그 창이 앞쪽
-- `b.pdf`로 부름: 종료 코드 0, 새 창이 떠서 2개. 「b.pdf / 1 / 2쪽」, 첫 쪽이 그려짐
-- `hossam-viewer.exe` 프로세스는 끝까지 1개(같은 PID)
-- 두 창에 `WM_CLOSE`를 보내 닫음. 판서가 없어 닫기 확인 창 없이 닫혔고 앱과 WebView2 프로세스가 모두 0개가 됨
-- 창 캡처는 `PrintWindow`로 앱 창만 찍음(4장)
-
-### Windows 메모리
-
-- 1회, 프로세스 7개 합, 에뮬레이션 값
-
-| 시점 | 작업 집합 | 개인 메모리 |
-| --- | --- | --- |
-| 빈 창 | 424.4MB | 128.8MB |
-| a.pdf(3쪽, 86,894바이트) 연 상태 | 705.9MB | 386.4MB |
-| 1단계 빈 창 | 431.1MB | 176.1MB |
-| 1단계 46쪽 PDF 연 상태 | 613.4MB | 277.1MB |
-
-- 늘어난 것은 주로 WebView2 렌더러 두 개(작업 집합 122 → 239MB, 74 → 219MB)
-- 문서와 시점이 달라 1단계 값과 바로 견주기는 어려움. 3쪽 PDF에서 개인 메모리가 257.6MB 늘어난 원인은 확인하지 못함
-
-### Windows 주인 직접 확인
-
-- 펜 판서 → 저장 → 닫고 다시 열기: 선이 남아 있음(1단계에서 확인되지 않던 항목)
-- 끌어 놓기: 끌어 놓은 파일이 열리고 「저장」이 같은 파일에 됨
-- 인쇄: 인쇄 창이 뜸(실제 인쇄는 하지 않음)
-- 닫기 확인 창: 저장하지 않고 닫으면 저장할지 묻는 창이 뜨고 고른 대로 동작함
-- 파일로 본 흔적: `a.pdf` 86,894 → 89,392바이트, `b.pdf` 84,692 → 89,671바이트
-- 앱 자료: `%APPDATA%\kr.hossam.viewer.desktop\store`에 `bookmarks.json` 2바이트, `recent.json` 500바이트, `settings.json` 392바이트. `%LOCALAPPDATA%\kr.hossam.viewer.desktop\EBWebView` 파일 206개 19.78MB
-
-### Windows 제거
-
-- `uninstall.exe /S` 종료 코드 0. 제거 전에 앱과 WebView2 프로세스는 떠 있지 않았음
-- 제거 프로그램이 지운 것: 설치 폴더, 시작 메뉴 바로가기, 제거 정보 키, `HKCU\Software\Classes\HossamViewer.pdf` 키, `HKCU\Software\Classes\.pdf\OpenWithProgids`의 `HossamViewer.pdf` 값
-- 제거 프로그램이 남긴 것
-  - `HKCU\Software\Classes\.pdf` 키와 그 아래 빈 `OpenWithProgids` 키(설치 때 만든 키 두 개)
-  - `HKCU\Software\hossam\Hossam Viewer` 키(기본값에 설치 경로)
-  - 앱 자료 폴더 두 곳(`%APPDATA%`와 `%LOCALAPPDATA%`의 `kr.hossam.viewer.desktop`)
-- 남은 것과 `%TEMP%\hvd-win2`는 주인 승인(「모두 지움」)으로 지웠고 9곳 모두 없음으로 확인함. `.pdf` 기본 프로그램은 정리 뒤에도 `ChromePDF` 그대로
-- 지우지 않은 탐색기 기록: `FileExts\.pdf\OpenWithList`의 `e=hossam-viewer.exe`(1단계 때 생긴 것), `MuiCache`의 이 앱 값 두 개(`FriendlyAppName`, `ApplicationCompany`, 언제 생겼는지 모름)
-
 ### 확인하지 못한 것
 
 - Windows: 「다음으로 열기」 메뉴를 화면에서 열어 보지 않음, 최근 문서 목록 화면은 확인하지 않음
 - Windows: 창 왼쪽 가장자리에 폭 12픽셀쯤의 검은 띠가 캡처에 찍힘. 캡처 방식 탓인지 실제 화면에도 있는지는 확인하지 못함
-- Windows: 3쪽 PDF를 연 상태의 개인 메모리가 386.4MB로 1단계 46쪽 PDF(277.1MB)보다 높음. 원인은 확인하지 못함(에뮬레이션 값)
-- Windows: 문서 창의 OS 창 제목이 모두 「Hossam Viewer」라 작업 표시줄이나 Alt+Tab에서 구별하기 어려울 수 있음
+- Windows: 3쪽 PDF를 연 상태의 개인 메모리가 386.4MB로 앞서 잰 46쪽 PDF(277.1MB)보다 높음. 원인은 확인하지 못함(에뮬레이션 값)
 - Windows: x64 실기기(에뮬레이션이 아닌 값)
 - 실제 펜 입력, 서명, 임시 보관 되살리기, macOS의 인쇄와 닫기 확인 창, macOS의 단추 모양, 클립보드 그림 쓰기
 - 실제 교안 PDF
 
-## 메뉴바 결과
+## 메뉴바
 
 ### 상태
 
@@ -714,39 +529,6 @@ object-src 'none';
 - 정보 창 오마주 글(우클릭 단계): `AboutMetadata.copyright`에 둠. muda 0.22.3 소스에서 macOS는 `comments`·`license`·`website`를 쓰지 않고(`NSAboutPanelOptionCopyright`·`Credits`만), Windows는 `credits`를 쓰지 않음(`show_about_dialog`가 `comments`·`copyright`를 글 끝에 붙임). 두 쪽이 함께 쓰는 칸은 `copyright`뿐임
 - 근거: muda 0.22.3 Windows `set_text`·메뉴 넣기는 가속키가 없으면 받은 글을 그대로 씀(`platform_impl/windows/mod.rs`). Win32 메뉴는 탭 뒤 글을 오른쪽에 맞춰 보임. 가속키 표에는 넣지 않으므로 글을 칠 때 가로채지 않고 두 번 하지도 않음
 - macOS는 muda가 단축키를 `setKeyEquivalent`로만 걸고, wry 0.58.2 `WryWebViewParent`의 `keyDown:`이 웹뷰가 처리하지 않은 누름을 모두 `mainMenu.performKeyEquivalent`로 넘김. 표시만 하는 길이 없어 걸지 않음
-
-### 승인 범위와 누적 횟수
-
-- 대상: 이 Mac 한 대(macOS 27.2.1 arm64). 이 단계 것만 셈(2단계 남은 횟수는 이어 쓰지 않음)
-- TypeScript 타입 검사: 3/3회. 1회째는 이 작업공간에 `node_modules`가 없어 `tsc`를 찾지 못함(검사가 돌지 않음, `npm ci` 뒤 다시 함). 2·3회째 통과. 3회째는 마지막 코드
-- Rust 검사(`cargo fmt --check`, `cargo clippy --all-targets --features test-driver -- -D warnings`): 2/3회. 1회째 `unused_mut` 경고 1건 → 고침, 2회째 마지막 코드에서 통과
-- 단위 시험(`node --test`): 2/3회. 모두 6개 통과. 2회째는 마지막 코드
-- 로컬 빌드(`HV_TEST=1 tauri build --features test-driver --bundles app`): 1/3회. 성공, 경고 없음, `.app` 7.96MiB
-- 앱 실행: 2/3회. 자동 실행 기록으로만 봄. 화면 캡처·접근성 권한은 쓰지 않음
-- GitHub Actions `workflow_dispatch`: 1/3회. main `2269a86`, [50500644947](https://github.com/leekh4232/hossam-viewer-desktop/actions/runs/50500644947) 두 운영체제 성공(macOS 3분 50초, Windows 5분 10초). Windows 빌드 로그에 경고 없음
-  - `Hossam Viewer_0.1.0_aarch64.dmg` 6,393,483바이트(산출물 zip 6,354,426바이트)
-  - `Hossam Viewer_0.1.0_x64-setup.exe` 6,034,003바이트(산출물 zip 6,016,694바이트), SHA256 `2520CBF453EADA4CD773CFD15217BB343B453326E072B151FAFB918D85363F9C`
-
-### 앱 실행 결과
-
-- 메뉴 항목은 `test_menu_click`으로 앱이 누름을 처리하는 함수를 직접 부름. 메뉴 막대를 실제로 누른 것도, 실제 단축키를 누른 것도 아님
-- 메뉴 구조(macOS): Hossam Viewer·파일·편집·보기·이동·도구·윈도우·도움말 8개. 항목 글은 `DESIGN.md` 「구성」과 같음
-- 창 제목: 연 문서 `booklet.pdf`, 문서 닫기 뒤 `Hossam Viewer`, 최근 문서로 다시 연 뒤 `booklet.pdf`
-- 최근 문서: 처음 `booklet.pdf` 하나 → 두 번째 문서를 연 뒤 `squares.pdf`, `booklet.pdf` 순서
-- 열린 문서: `booklet.pdf`(doc-1), `squares.pdf`(doc-2). doc-1 문서를 닫은 뒤 `Hossam Viewer`(doc-1). `window:doc-1`을 누르면 doc-1에 초점
-- 이동: 다음 쪽 2/12, 마지막 쪽 12/12, 첫 쪽 1/12, 첫 쪽에서 이전 쪽은 1/12 그대로
-- 보기: 확대 쪽 폭 1,019 → 1,190px, 축소 992px, 쪽 맞춤 517px. 사이드바 껐다 켬. 찾기 칸 열림
-- 도구: 형광펜·붙임 메모·펜을 고르면 메모·펜 모드가 켜지고 그 도구가 눌림
-- 실행 취소·다시 실행: 펜 획 뒤 실행 취소로 「변경됨」이 꺼지고 다시 실행으로 켜짐. 글 칸에서는 그 칸 입력이 되돌아감(`execCommand('undo')`, `abc` → 빈 칸)
-- 저장: 메뉴 저장으로 「변경됨」이 꺼짐
-- 문서 닫기: 저장한 문서는 빈 화면으로 감. 저장하지 않은 문서는 원본처럼 물음 창이 떠 문서가 남음. 물음 창이 떠 있는 동안 메뉴 저장은 아무 일도 하지 않음(⌘S와 같음)
-- 발표: 켜면 발표·전체 화면, 다시 누르면 둘 다 꺼짐. 전체 화면도 켜고 끔
-- 종료: 두 창이 닫히고 앱이 종료 코드 0으로 끝남
-- 하지 않음: 열기·다른 이름으로 저장·인쇄(운영체제 창을 자동으로 닫을 수 없음), 도움말 주소 열기(브라우저가 뜸), 정보 창, 문서가 없는 창에서 문서 항목이 아무 일도 하지 않는지, 실제 단축키와 겹침 막기, Windows 전체 화면 메뉴 줄 숨김
-
-### 앱 자료
-
-- 앱 실행이 남긴 앱 자료 폴더는 그대로 둠: `~/Library/Application Support/kr.hossam.viewer.desktop`, `~/Library/Caches/kr.hossam.viewer.desktop`, `~/Library/WebKit/kr.hossam.viewer.desktop`(그리고 `~/Library/Preferences/kr.hossam.viewer.desktop.plist`)
 
 ## 탭
 
@@ -780,13 +562,13 @@ object-src 'none';
 
 ### 둘째 문서 빈 창
 
-- 확인(코드): 2단계·메뉴바 판에서 새 창을 만드는 자리는 `docs::new_window`이고, 부르는 곳은 셋임
+- 확인(코드): 창 하나로 바꾸기 전 새 창을 만드는 자리는 `docs::new_window`이고, 부르는 곳은 셋임
   - 메뉴 「최근 문서」 항목: `menu::clicked`(메뉴 이벤트 처리기) → `menu::act` → `docs::open` → `new_window`
   - 앱의 「파일 열기」 단추·메뉴 「열기」·첫 화면의 최근 문서: 페이지 → `open_document`(동기 명령, `async` 아님) → `docs::open` → `new_window`
   - 실행 중에 다시 실행: 한 번만 실행 플러그인 콜백 → `open_all` → `new_window`. Windows는 이 콜백을 숨은 창의 `WM_COPYDATA` 처리 안에서 부름(확인, `tauri-plugin-single-instance-2.5.5/src/platform_impl/windows.rs` 197~224줄)
   - macOS 끌어 놓기: 창 이벤트 처리기(`on_window_event`) → `open_all` → `new_window`. Windows는 Tauri 끌어 놓기를 꺼서 이 길이 없음(뷰어가 그 창에서 엶)
 - 확인(문서): Tauri 소스의 `WebviewWindowBuilder::new` 「Known issues」에 「On Windows, this function deadlocks when used in a synchronous command and event handlers」, 「You should use `async` commands and separate threads when creating windows」가 있음(`tauri-2.13.1/src/webview/webview_window.rs` 56~59줄, wry 이슈 583). 공식 문서에 「Commands without the async keyword are executed on the main thread unless defined with #[tauri::command(async)]」가 있음(https://v2.tauri.app/develop/calling-rust/ 「Async Commands」)
-- 확인(Windows 재현, 4팀 봇, 메뉴바 판 `382271d`): 메뉴 명령(`WM_COMMAND`)으로 「최근 문서」의 둘째 문서를 열면 자식 창이 없는 새 창이 생기고 앱의 모든 창이 응답 없음이 됨. 2분 넘게 풀리지 않았고 CPU 시간이 늘지 않음. 최근 문서 기록에는 남음. 위 「메뉴 이벤트 처리기 안에서 창 만들기」와 맞음
+- 확인(Windows 재현): 메뉴 명령(`WM_COMMAND`)으로 「최근 문서」의 둘째 문서를 열면 자식 창이 없는 새 창이 생기고 앱의 모든 창이 응답 없음이 됨. 2분 넘게 풀리지 않았고 CPU 시간이 늘지 않음. 최근 문서 기록에는 남음. 위 「메뉴 이벤트 처리기 안에서 창 만들기」와 맞음
 - 추정: 주인이 본 빈 창(앱은 멈추지 않음, `WRY_WEBVIEW`는 있으나 그리는 WebView2 창이 붙지 않음, 「열린 문서」에 없음, 최근 문서 기록에만 남음)은 동기 명령 `open_document` 안에서 창을 만든 경우로 봄. 최근 문서 기록(`remember`)은 창 만들기 전에 하고, 「열린 문서」와 메뉴 고치기는 창 만들기가 끝난 뒤에 하므로 창 만들기가 끝나지 않으면 그 모습이 됨. 앱 전체가 멈추지 않은 까닭은 확인하지 못함
 - 추정: 공유 폴더(UNC) 경로는 원인이 아닌 것으로 봄. 창 주소에는 최근 문서 id만 들어가고(`viewer.html?recent=<id>`), 창 label은 `doc-<번호>`여서 경로가 창 만들기에 닿지 않음. 경로는 `files::real`(canonicalize)이 `\\?\UNC\…` 꼴로 맞춘 뒤 파일 읽기와 최근 문서에만 씀. 공유 폴더 문서를 실제로 여는 것은 이 Mac에서 확인하지 못함
 - 탭 설계가 피하는 방법: 창은 `setup`에서 한 번만 만듦(`lib.rs`). 모든 열기 경로는 줄에 넣고 이벤트를 보낼 뿐 창을 만들지 않음. 창이 없을 때(앱이 끝나는 도중 등)만 따로 만든 스레드에서 만듦(`docs::show`). 두 경우 모두 창 만들기 자체가 없어짐. 공유 폴더 문서도 같은 길로 탭에 열림
@@ -794,8 +576,8 @@ object-src 'none';
 ### 메모리
 
 - 문서마다 창일 때 문서 하나가 더한 것: 창, 웹뷰 하나(macOS WebContent 프로세스 하나로 추정, Windows는 WebView2 렌더러 하나로 추정), 뷰어 화면 한 벌, PDF 작업자 하나(mupdf WASM 인스턴스 하나)
-- 탭일 때 문서 하나가 더하는 것: 같은 출처 iframe 하나(같은 WebContent·렌더러 프로세스 안의 화면 한 벌과 JS 영역 하나), PDF 작업자 하나. 웹뷰 프로세스는 늘지 않을 것으로 추정함(이 Mac에서는 탭 셋까지 WebContent 하나로 확인함, 「탭 결과」 「메모리」)
-- 창 화면이 더하는 것: `shell.js` 하나(묶은 크기는 「탭 결과」), 탭 줄 DOM
+- 탭일 때 문서 하나가 더하는 것: 같은 출처 iframe 하나(같은 WebContent·렌더러 프로세스 안의 화면 한 벌과 JS 영역 하나), PDF 작업자 하나. 웹뷰 프로세스는 늘지 않을 것으로 추정함(이 Mac에서는 탭 셋까지 WebContent 하나로 확인함, 「메모리 측정」)
+- 창 화면이 더하는 것: `shell.js` 하나, 탭 줄 DOM
 
 ### 원본 고친 곳
 
@@ -807,46 +589,13 @@ object-src 'none';
 - 「최근 문서가 비면 꺼짐」과 「Windows 최소화의 Ctrl+M 뗌」은 그대로 둠
 - 「열린 문서」 항목 id가 `window:<label>`에서 `tab:<번호>`로 바뀜. 고르면 창 화면에 `show-tab` 이벤트를 보냄
 
-## 탭 결과
+### 메모리 측정
 
-### 승인 범위와 누적 횟수
-
-- 대상: 이 Mac 한 대(macOS 27.2.1 arm64). 이 단계 것만 셈(메뉴바 단계 남은 횟수는 이어 쓰지 않음)
-- TypeScript 타입 검사: 2/3회. 모두 통과. 2회째는 마지막 코드
-- Rust 검사(`cargo fmt --check`, `cargo clippy --all-targets --features test-driver -- -D warnings`): 3/3회. 1회째는 `cargo`가 PATH에 없어 돌지 않음. 2회째 clippy 통과·형식 차이(→ `cargo fmt`). 3회째 마지막 코드에서 둘 다 통과
-- 단위 시험(`node --test`): 1/3회. 6개 통과. 마지막 코드
-- 로컬 빌드(`HV_TEST=1 tauri build --features test-driver --bundles app`): 1/3회. 성공, 경고 없음, `.app` 8.0M. 묶은 `shell.js` 122.2kb, `viewer.js` 240.4kb
-- 앱 실행: 1/3회. 자동 실행 기록으로만 봄. 화면 캡처·접근성 권한은 쓰지 않음
-- GitHub Actions `workflow_dispatch`: 1/3회. 작업 가지 `a7eb098`, [50559787648](https://github.com/leekh4232/hossam-viewer-desktop/actions/runs/50559787648) 두 운영체제 성공(macOS 5분 0초, Windows 5분 19초), release 건너뜀. Windows용 `cfg` 코드의 컴파일과 clippy(`-D warnings`)가 처음 여기서 통과함
-  - `Hossam Viewer_0.1.0_aarch64.dmg` 6,393,414바이트(산출물 zip 6,354,151바이트)
-  - `Hossam Viewer_0.1.0_x64-setup.exe` 6,034,936바이트(산출물 zip 6,017,637바이트), SHA256 `BB8384AAAF3FD6A870195D93D253C2BD89E7CA2241BDAEADF5FA824EB5B34B5D`
-
-### 앱 실행 결과
-
-- 시험 PDF는 mupdf로 만든 합성 PDF 셋(12쪽, 5쪽, 3쪽). 메뉴 항목은 `test_menu_click`, 열기 대화상자는 `test_pick`, 끌어 놓기는 `test_drop`(앱이 받는 경로를 그대로 넘김)으로 흉내 냄. 실제 마우스·대화상자·끌어 놓기가 아님
-- 문서 하나: 탭 줄 없음, iframe 1개, 창 제목 `alpha.pdf`, 창 `main` 1개
-- 열기 대화상자 길로 둘째 문서: 같은 창에 탭 줄과 탭 2개, 둘째 탭이 보임. 메뉴 「열린 문서」가 탭 둘(`tab:1`, `tab:2`)
-- 탭 전환 뒤 상태: 메뉴 「열린 문서」로 첫 탭에 돌아가니 쪽 3/12, 확대(쪽 폭 1,190px), 저장하지 않은 판서가 그대로임
-- 이미 열린 문서 다시 열기: 열기 대화상자 길·메뉴 「최근 문서」·실행 중에 다시 실행·끌어 놓기 모두 새 탭 없이 그 탭으로 감
-- 실행 중에 다시 실행: 새 문서는 셋째 탭, 종료 코드 0, 창은 `main` 하나
-- 저장: 보이는 탭의 `alpha.pdf`에 저장(52ms). 파일 해시로 보니 `alpha.pdf`만 바뀌고(36,957 → 38,762바이트) 다른 두 파일은 그대로
-- 전체 화면: 켜면 탭 줄이 숨고 끄면 다시 보임
-- 탭 닫기: 판서가 있는 탭에서 메뉴 「문서 닫기」 → 원본 물음 창(「저장하지 않은 변경이 있습니다」)이 떠 탭이 남음 → 「저장하지 않고 닫기」로 탭이 닫힘(파일은 그대로). 판서 없는 탭의 ✕는 바로 닫힘. 탭이 하나 남자 탭 줄이 사라짐
-- 마지막 문서 닫기: 첫 화면, 창 제목 「Hossam Viewer」. 첫 화면의 최근 문서를 누르면 같은 탭에 열림
-- 메뉴 구조(macOS): 8개 메뉴 그대로. 「윈도우」에 최소화·확대/축소·열린 문서·윈도우 닫기
-- 하지 않음: 창 닫기·끝내기의 닫기 확인 창(운영체제 창을 자동으로 닫을 수 없음), 인쇄, 최근 문서가 빈 상태(앱 자료를 비우지 않음), Windows에서 끌어 놓은 파일(경로 없는 핸들)을 새 탭에 열기, 실제 단축키
-
-### 메모리
-
-- 방법: 2초마다 `ps` RSS. 앱 프로세스와 실행 뒤 새로 생긴 WebKit 프로세스의 합. 2단계까지 쓴 footprint와 다른 값이라 바로 견주지 않음
+- 방법: 2초마다 `ps` RSS. 앱 프로세스와 실행 뒤 새로 생긴 WebKit 프로세스의 합. 「큰 파일」의 footprint와 다른 값이라 바로 견주지 않음
 - 잰 것: 탭이 셋이 될 때까지 WebKit 프로세스는 WebContent 하나, GPU 하나, Networking 하나로 늘지 않음
 - 잰 것(RSS 합, WebContent): 탭 1개 469MB(261MB), 탭 2개 658MB(373MB), 탭 3개 764MB(459MB). 작은 합성 PDF에서 탭 하나가 약 100MB를 더함
 - 잰 것: 전체 화면에 들어간 뒤 WebContent가 799MB가 되었고, 탭을 하나로 줄인 뒤에도 806MB로 남음. 닫은 탭의 메모리를 웹뷰가 언제 돌려주는지(쓰레기 수거, 할당기)는 확인하지 못함
 - 추정: 문서마다 창이었다면 둘째 문서부터 WebContent 프로세스가 하나씩 더 생김. 이번 판에서는 생기지 않음. 문서마다 창 판의 같은 값은 이번에 재지 않아 몇 MB 줄었는지는 확인하지 못함
-
-### 앱 자료
-
-- 앱 실행이 남긴 것은 그대로 둠: `~/Library/Application Support/kr.hossam.viewer.desktop`(최근 문서에 시험 PDF 셋이 더해짐), `~/Library/Caches/kr.hossam.viewer.desktop`, `~/Library/WebKit/kr.hossam.viewer.desktop`
 
 ## 설정
 
@@ -879,12 +628,12 @@ object-src 'none';
 
 - `docs.rs`의 `keep_place`가 창을 닫을 때(`CloseRequested`)와 Dock 종료 때 `store/app.json`의 `window`에 남김. `new_window`가 그 값으로 창을 만듦
 - 자리는 물리 픽셀(`outer_position`), 크기는 논리 픽셀(`inner_size`를 배율로 나눔). 제목 줄 왼쪽 끝이 들어 있는 모니터를 물리 좌표로 찾고, 그 모니터 배율로 논리 자리를 만들어 창을 만듦. Windows는 배율이 다른 모니터 사이에서 Tauri가 다른 배율로 바꿀 수 있어 만든 뒤 물리 자리로 한 번 더 옮김
-- Windows 메뉴 줄: 4팀 확인에서 실행마다 창 높이가 물리 39px(배율 200%, 논리 19.5)씩 줄어듦. 남기는 값은 메뉴 줄 아래 안쪽 크기인데, `inner_size`로 만들 때는 메뉴 줄이 붙기 전의 안쪽 크기로 쓰여 메뉴 줄이 붙으며 그만큼 줆. 만든 뒤 최대화가 아니면 `set_size`(논리)로 한 번 더 맞춤. tao의 `set_inner_size`는 `GetMenu`로 메뉴 줄을 셈(`util::adjust_window_rect_with_styles`). 남기는 값과 macOS 동작은 그대로임. `outer_size`로 바꾸지 않은 까닭은 macOS가 남긴 값과 뜻이 달라지기 때문임
+- Windows 메뉴 줄: Windows 확인에서 실행마다 창 높이가 물리 39px(배율 200%, 논리 19.5)씩 줄어듦. 남기는 값은 메뉴 줄 아래 안쪽 크기인데, `inner_size`로 만들 때는 메뉴 줄이 붙기 전의 안쪽 크기로 쓰여 메뉴 줄이 붙으며 그만큼 줆. 만든 뒤 최대화가 아니면 `set_size`(논리)로 한 번 더 맞춤. tao의 `set_inner_size`는 `GetMenu`로 메뉴 줄을 셈(`util::adjust_window_rect_with_styles`). 남기는 값과 macOS 동작은 그대로임. `outer_size`로 바꾸지 않은 까닭은 macOS가 남긴 값과 뜻이 달라지기 때문임
 - 확인하지 못한 것: 위 수정으로 높이가 그대로인지(Windows), 배율이 다른 두 모니터에서 같은 자리에 열리는지
 
-### 탭 검토 지적 처리
+### 탭에서 고친 결함과 까닭
 
-- 대상: 문서 탭 변경 검토(항목 398)의 1~10번, 기존 문제 2건, Windows 전체 화면 잘림
+- 번호는 옛 앱 검토의 지적 번호
 - 1번(뒤쪽 탭 ✕의 숨은 저장 물음): 닫기 전에 그 탭을 보임
 - 2번(읽는 중·암호·열 수 없음 탭의 ✕): `viewerClose()`가 돌려준 값으로 지움. 뷰어가 아직 안 떴으면 바로 지움
 - 3번(열지 못한 탭이 경로를 붙듦): 「열 수 없음」 탭은 같은 문서를 다시 열 때 다시 읽음. 시작한 뒤 빈 화면으로 끝난 탭은 경로를 비움
@@ -899,9 +648,9 @@ object-src 'none';
 - 기존 문제 2(창이 없을 때 메뉴): 「열기」는 파일 고르기 창을 띄우고 고른 문서로 창을 만듦(창 만들기는 따로 만든 스레드). 최근 문서·주소·종료도 들음. macOS는 마지막 창을 닫으면 Tauri 기본 동작으로 앱이 끝나므로, 창이 없는 때는 끝나는 동안과 창을 다시 만드는 동안뿐임
 - 전체 화면 잘림: 후보 1~3의 대책을 모두 넣음. 창 화면은 `html{overflow:hidden}`, 크기가 바뀌면 `scrollTo(0,0)`, 탭 단추를 보일 때 `scrollIntoView` 대신 탭 줄의 `scrollLeft`만 바꿈. 자동 실행의 `full` 단계가 셸 `scrollY`, 프레임 `innerHeight`, 뷰어 `.main`의 `scrollTop`을 기록함. 잘림이 사라졌는지는 Windows에서 확인해야 함
 
-### Windows 확인 지적 처리(3단계)
+### Windows에서 고친 결함과 까닭
 
-- 대상: 4팀 Windows 확인 결과(Parallels Windows 11 ARM64, 배율 200%)의 고칠 것 4가지
+- 옛 앱을 Windows 11 ARM64 가상 기기(배율 200%)에서 써 보고 찾은 네 가지
 - 1번(창 높이 줄어듦): 위 「창 자리」
 - 2번(전체 화면에 들면 1/3쪽 맨 위가 2/3쪽으로 넘어감): 원본 `pages.ts`의 크기 맞춤 결함. `ResizeObserver`가 불릴 때 스크롤 상자는 이미 새 높이인데 쪽 자리(`tops`)는 옛 확대의 값임. 다시 맞출 때 화면 가운데 지점을 이 둘로 재니, 높이가 크게 늘면 가운데가 다음 쪽에 떨어지고 그 쪽으로 감. 크기 변화로 다시 맞출 때는 화면 맨 위 지점을 지키게 바꿈(`spotAt`, `setFit`·`applyZoom`의 `at`. 쪽 맞춤이 고르는 줄도 맨 위 쪽으로 정함). 맨 위 지점은 스크롤 상자 높이를 쓰지 않으므로 옛 값과 새 값이 섞이지 않음. 사용자가 바꾸는 확대는 원본처럼 가운데를 지킴. `UPSTREAM.json` patches에 적음
 - 2번과 무관한 지난번 대책: 셋 다 무관함. `html{overflow:hidden}`, 크기가 바뀔 때 `scrollTo(0,0)`, 탭 줄 `scrollLeft`는 창 화면 페이지의 스크롤을 다루고, 쪽이 넘어가는 일은 뷰어 iframe 안 `.main` 스크롤 상자에서 생김. 셋은 툴바 잘림 대책으로 남김
@@ -913,81 +662,6 @@ object-src 'none';
   - 필요한 확인: 4-1 전 `recent.json`의 a.pdf `place`, 4-1 직후 쪽 표시. 2번 수정 뒤에는 전체 화면으로 자리가 넘어가지 않으므로 같은 차례로 다시 봄
 - 고치지 않음: 「탭을 더 열 수 없습니다」가 따로 뜬 Windows 메시지 창(`#32770`)임, 창 폭 1000(물리)에서 탭 5개 중 4개만 보임, 「탭 설정은 다음에 여는 문서부터…」 줄이 탭 꺼짐에서도 늘 보임, 같은 파일이 로컬 경로와 `\\localhost` UNC 경로로 최근 문서에 두 줄로 남음
 
-## 설정 결과
-
-### 승인 범위와 누적 횟수
-
-- 대상: 이 Mac 한 대(macOS 27.2.1 arm64). 이 단계 것만 셈
-- 예외 승인(주인, 2026-12-20 채팅 선택 창): 「세 가지 1회씩 승인 (권장)」. 이 Mac, 고친 마지막 코드(`d984640`)에 타입 검사·Rust 검사·단위 시험을 1회씩 더함(각 4회째). 주인 말씀에 따른 탭 꺼짐 묶음 수정과 Windows clippy 오류 수정 뒤에 씀
-- TypeScript 타입 검사: 4회(기본 3회 + 예외 1회)
-  - 1회째: 작업공간에 `node_modules`가 없어 `tsc`가 돌지 않음(`npm ci`로 설치)
-  - 2회째: 오류 1건(새 탭 객체의 타입 단언)
-  - 3회째: 통과
-  - 4회째(예외): 마지막 코드에서 통과
-- Rust 검사(`cargo fmt --check`, `cargo clippy --all-targets --features test-driver -- -D warnings`): 3/3회
-  - 1회째: 형식 차이에서 멈춤(→ `cargo fmt`)
-  - 2회째: `dist`가 없어 `generate_context!`가 멈춤(→ `npm run build:web`)
-  - 3회째: 둘 다 통과
-  - 4회째(예외): 마지막 코드에서 둘 다 통과
-- 단위 시험(`node --test`): 4회(기본 3회 + 예외 1회)
-  - 1회째: `mupdf` 패키지가 없어 실패(위 `npm ci`)
-  - 2회째·3회째·4회째: 6개 통과. 4회째(예외)가 마지막 코드
-- 로컬 빌드(`HV_TEST=1 tauri build --features test-driver --bundles app`): 2/3회. 둘 다 성공, 경고 없음, `.app` 8.01MiB(탭 단계 8.0M). 묶은 `shell.js` 128.4kb, `viewer.js` 241.3kb, `options.js` 32.2kb. 2회째가 마지막 코드
-- 앱 실행: 2/3회. 자동 실행 기록으로만 봄. 화면 캡처·접근성 권한은 쓰지 않음
-- GitHub Actions `workflow_dispatch`: 2/3회. 2회째([50569369193](https://github.com/leekh4232/hossam-viewer-desktop/actions/runs/50569369193), `d441e84`) 두 운영체제 성공(macOS 2분 48초, Windows 8분 36초), release 건너뜀
-  - `Hossam Viewer_0.1.0_aarch64.dmg` 6,416,860바이트(산출물 zip 6,386,222바이트), SHA256 `107C15D1BCCB7C6E4C28483C90F17566406BF6BC64D74F7F6304BE74F8AB6061`. 탭 단계보다 23,446바이트 늚
-  - `Hossam Viewer_0.1.0_x64-setup.exe` 6,072,687바이트(산출물 zip 6,055,393바이트), SHA256 `23540FE5DFB8A97723457A6E923118E05BB61808433D807889171CF17F9D751B`. 탭 단계보다 37,751바이트 늚
-- Actions 1회째([50568467730](https://github.com/leekh4232/hossam-viewer-desktop/actions/runs/50568467730), `d89060a`): macOS 성공, Windows는 「Rust format and lint」에서 실패(`method unsaved is never used`). `Tabs::unsaved`를 macOS 전용 `quit.rs`만 써서 Windows clippy `-D warnings`에 걸림. 이 Mac의 clippy로는 보이지 않는 갈래임. release 건너뜀
-
-### 앱 실행 결과
-
-- 시험 PDF는 탭 단계의 합성 PDF(12쪽, 5쪽, 3쪽)와 3쪽짜리 사본 셋. 메뉴는 `test_menu_click`, 열기는 `test_pick`(열기 대화상자 길), 실행 중 다시 실행은 `test_second_run`으로 흉내 냄. 설정 값은 `store_put`으로 넣고 설정 판을 열고 닫아 창 화면이 다시 읽게 함
-- 설정 판: 묶음 차례 「창과 탭(선택됨) · 처음 열 때 · 펜과 메모 · 단축키 · 저장 · 북마크와 보관 자료 · 정보와 라이선스」. 창과 탭에 4줄, 처음 열 때에 「쪽 표시·사이드바·읽기 테마·확대」(브라우저 항목은 숨음). 판 번호 0.1.0. Esc로 닫힘
-- 탭 꺼짐(기본값): 판서가 있는 문서에서 다른 문서를 열자 원본 물음 창이 떠 창이 그대로임. 「취소」를 누르자 원래 문서와 판서가 남음. 다시 열고 「저장하지 않고 닫기」를 누르자 같은 탭(iframe 1개)에 새 문서가 열림. 이미 보이는 문서를 다시 열면 아무것도 묻지 않음
-- 탭 켬(최대 3): 새 문서 둘이 새 탭으로 열려 탭 줄과 탭 3개. 처음 확대를 「쪽 맞춤」으로 둔 뒤 연 문서의 쪽 폭이 493px(폭 맞춤일 때 1,019px)
-- 설정 판이 열린 동안 메뉴 「문서 닫기」: 판만 닫히고 탭 3개가 그대로임
-- 뷰어 프레임 안 입력 칸에 「abc」를 친 뒤 메뉴 「실행 취소」로 빈 칸이 됨. 로컬 글꼴 1,021개가 뷰어 프레임에 옴(Apple SD Gothic Neo 55,323,000바이트)
-- 전체 화면 기록: 켰을 때 셸 `scrollY` 0, 프레임 `innerHeight` 1,440, 뷰어 `.main` `scrollTop` 606, 탭 줄 숨음. 껐을 때 `scrollY` 0, `innerHeight` 794, `scrollTop` 146, 탭 줄 보임
-- 최근 문서 개수 2: 메뉴 「최근 문서」가 2개. 20으로 되돌리자 10개(앱 자료에 있던 기존 항목 포함)로 돌아옴
-- 탭 꺼짐에서 실행 중 다시 실행으로 두 문서: 첫 문서는 보이는 탭에서 바꿔 열리고, 둘째 문서는 열리지 않음. 1회째 코드의 동작이고, 주인 말씀(「막지 말고 교체」)에 따라 2회째 코드에서 바꿈. 종료 코드 0
-
-### 앱 실행 2회째(탭 꺼짐 바꿔 열기, `d984640`)
-
-- 모두 탭 꺼짐(기본값). 매 단계 iframe 1개, 창 `main` 1개
-- 처음 시작에 두 문서(`alpha`, `zeta`): 차례로 바꿔 열려 `zeta`가 보임
-- 실행 중 다시 실행에 두 문서, 보던 문서에 판서 있음: 물음 창이 뜸 → 「저장하지 않고 닫기」 → 둘이 차례로 바꿔 열려 마지막 `gamma`가 보임. 둘째 교체에서는 묻지 않음
-- 끌어 놓기에 두 문서, 판서 있음: 물음 창 → 「취소」 → 보던 `gamma`와 판서가 남고 둘 다 열리지 않음
-- 메뉴 「최근 문서」, 판서 있음: 물음 창 → 「저장하지 않고 닫기」 → `alpha`로 바뀜
-- 열기 대화상자 길, 고친 것 없음: 묻지 않고 바로 `beta`로 바뀜. 같은 `beta`를 다시 열면 아무 일 없이 그대로임
-- 앱 안 「파일 열기」 단추와 홈 화면 최근 문서는 같은 `open_document` 명령으로 위와 같은 줄에 들어가 따로 돌리지 않음
-- 파일: 시험 PDF의 SHA-256이 실행 앞뒤로 같음. 설정은 바꾸지 않음(`app.json` `[]`, `settings.json` 그대로)
-- 파일: 시험 PDF 여섯 개의 SHA-256이 실행 앞뒤로 같음(저장하지 않음)
-- 하지 않음: 실제 마우스·키·대화상자·알림 창, Dock 종료·로그아웃, 창 크기·자리 기억(시험 종료가 `app.exit`라 창 닫기를 거치지 않음), 읽기 테마가 화면에 든 것, 「다른 탭에 열려 있는 파일입니다」(저장 대화상자를 흉내 낼 길이 없음), 인쇄, Windows 끌어 놓기
-
-### Windows 지적 수정 확인(4단계, `2429b45`)
-
-- 예외 승인(주인, 2026-12-20 채팅 선택 창): 「검사 3종 각 2회 (권장)」. 이 Mac, 이 가지의 고친 코드에 타입 검사·Rust 형식·린트 검사·단위 시험을 각 2회까지(5·6회째). 첫 회가 통과하면 둘째는 쓰지 않음. 통과하면 로컬 빌드·앱 실행·Actions를 남은 1회씩 씀
-- 누적: 타입 검사 5회(5회째 통과), Rust 검사 5회(5회째 `cargo fmt --check`·clippy 통과), 단위 시험 5회(5회째 6개 통과). 6회째는 쓰지 않음
-- 로컬 빌드 3/3회: 성공, `.app` 8.01MiB
-- 앱 실행 3/3회(종료 코드 0). 첫 문서는 최근 문서에 없던 새 사본(12쪽)이라 읽던 자리 없이 1쪽 맨 위에서 열림
-  - 전체 화면(창 1개, 탭 1개): 켰을 때 뷰어 `.main` `scrollTop` 0, 쪽 표시 「1 / 12쪽」. 껐을 때 `scrollTop` 14, 「1 / 12쪽」. 2단계 1회째는 켰을 때 606, 껐을 때 146이었음
-  - 껐을 때의 14px: 맨 위 지점이 첫 쪽 위 여백 안에 있어, 확대가 줄며 여백 몫만큼 내려간 것으로 봄(추정). 1쪽 윗부분은 보임
-  - 탭 꺼짐, 판서 있음에서 실행 중 다시 실행으로 새 사본 두 개 → 물음 창 → 「취소」 → 보던 문서와 판서가 남고 둘 다 열리지 않음. 둘 다 `recent.json`에 없음
-  - 탭 켬 최대 2: 둘째 문서가 새 탭으로 열림(탭 줄 보임). 메뉴 「열린 문서」로 첫 탭을 다시 보이자 「1 / 12쪽」. 그 탭에서 전체 화면을 켜고 끄자 `scrollTop` 0, 0
-  - 셋째 새 사본을 열자 탭이 2개 그대로이고, 그 문서는 `recent.json`에 없음
-  - `recent.json` 맨 위는 마지막에 연 문서, 다음이 첫 문서. 둘 다 이번 실행에서 연 문서임
-  - 4번 단서: 첫 문서는 열기 전 읽던 자리가 없었고(새 사본), 연 직후·둘째 탭이 생긴 뒤·다시 보인 뒤 모두 「1 / 12쪽」. 다시 보인 직후의 `scrollTop`은 따로 재는 단계가 없어 전체 화면 기록으로만 봄
-  - 하지 않음: 실제 마우스·키·알림 창 누르기(「탭을 더 열 수 없습니다」 알림은 떠 있는 채로 끝남), 창 크기 기억(Windows 수정), 4팀 지적 4번의 원래 차례(읽던 자리가 있는 문서)
-- 앱 자료: 시험 PDF의 SHA-256이 실행 앞뒤로 같음. `app.json`·`settings.json`·`bookmarks.json`이 실행 전 사본과 같음. `recent.json`에 이번 시험 PDF 두 개가 더해짐
-- GitHub Actions 3/3회([50583367416](https://github.com/leekh4232/hossam-viewer-desktop/actions/runs/50583367416), `2429b45`): 두 운영체제 성공(macOS 2분 44초, Windows 7분 48초), release 건너뜀
-  - `Hossam Viewer_0.1.0_aarch64.dmg` 6,417,620바이트, SHA256 `C45934E83F282B88C77ED3FCBF0F4E8A20F63CFC346411CB7DE53A708CBADBA7`
-  - `Hossam Viewer_0.1.0_x64-setup.exe` 6,073,496바이트, SHA256 `A6BFD2ABC4852CCB06801FA715243724E1B509633DB6EB2283B4A509DB701991`
-
-### 앱 자료
-
-- 설정은 시험 끝에 모두 기본값으로 되돌림: `store/settings.json`은 실행 전과 같은 내용, `store/app.json`은 빈 목록 `[]`
-- 최근 문서(`store/recent.json`)에 시험 PDF가 더해짐. 앱 자료 폴더는 지우지 않고 그대로 둠
-
 ## 포터블판과 자동 업데이트
 
 ### 포터블판(Windows)
@@ -995,38 +669,18 @@ object-src 'none';
 - 판정: `store::portable()`이 exe 옆 `data` 폴더가 있으면 그 경로를 돌려줌. Windows만(`cfg!(windows)`), macOS와 설치판은 늘 없음
 - 자료: 앱 저장소(`data/store`, 설정·최근 문서·북마크·임시 보관 `kept/`)는 `store::init`, WebView2 자료(`data/webview`)는 `new_window`의 `data_directory`. 그 밖에 앱이 쓰는 자료 폴더는 없음(`app_data_dir`를 부르는 곳이 `store::init` 한 곳)
 - 쓸 수 없는 곳: `setup`이 창을 만들기 전에 `data`에 빈 파일을 써 보고(`store::unwritable`) 실패하면 알림 창 뒤 끝냄. 창을 먼저 만들면 WebView2가 자료 폴더를 못 만들어 창 만들기가 실패하기 때문임(추정)
-- 묶음: `build.yml`의 Windows 작업이 `hossam-viewer.exe`, `src-tauri/windows/portable/data`(안내 `README.txt`), `LICENSE.txt`, `mupdf-LICENSE.txt`를 7-Zip으로 묶음. 릴리스 작업은 내려받은 파일을 묶음 폴더에서 꺼내 한곳에 두고 `.sha256`을 붙임
+- 묶음: `desktop.yml`의 Windows 작업이 `hossam-lecture-studio.exe`, `src-tauri/windows/portable/data`(안내 `README.txt`), `LICENSE.txt`, `mupdf-LICENSE.txt`를 7-Zip으로 묶음. 릴리스 작업은 내려받은 파일을 묶음 폴더에서 꺼내 한곳에 둠
 - 한 번만 실행: `tauri-plugin-single-instance`는 앱 식별자로 하나만 띄우므로 설치판과 포터블판도 하나로 침. 나중에 켠 쪽은 인자를 먼저 켠 쪽에 넘기고 끝남. 자료는 먼저 켠 쪽 폴더에 쌓임
 
 ### 자동 업데이트
 
-- `src-tauri/src/update.rs`, 의존성 `tauri-plugin-updater` 2.14.1. 공개 키와 받을 주소(최신 릴리스의 `latest.json`)는 `tauri.conf.json`의 `plugins.updater`
+- `src-tauri/src/update.rs`, 의존성 `tauri-plugin-updater` 2.14.1. 공개 키와 받을 주소(사전 릴리스 `desktop-updater`의 `latest.json`)는 `tauri.conf.json`의 `plugins.updater`
 - 시작할 때(개발 빌드·시험 드라이버 빌드 제외)와 메뉴 「도움말 > 업데이트 확인…」에서 `check`. 새 판이면 물음 창, 「설치하고 다시 시작」이면 받아서 서명을 확인한 뒤(`Update::download`) 메모리에 두고 창을 닫음(끝내기와 같은 저장 물음)
 - 넣기는 `RunEvent::Exit`의 `put_in`: 설치판은 `Update::install`(Windows는 NSIS 설치 파일이 앱을 끝내고 다시 띄움, macOS는 번들을 바꾼 뒤 `process::restart`). 포터블판은 대상 `windows-x86_64-portable`의 exe를 받아, 실행 중인 exe를 `.old`로 비키고 새 exe를 쓴 뒤 다시 띄움. `.old`는 다음 시작에서 지움(`tidy`)
-- 서명: 작업 흐름이 `--config '{"bundle":{"createUpdaterArtifacts":true}}'`로 업데이트 파일과 `.sig`를 만들고, 포터블 exe는 `tauri signer sign`으로 서명함. 비밀 키는 저장소 비밀값으로만 넘김. 로컬 빌드는 업데이트 파일을 만들지 않으므로 키가 필요 없음
-- 비밀값이 없는 곳(갈래 저장소의 Actions 등): 빌드 단계가 서명 키가 없어 실패할 것으로 봄(미확인)
+- 서명: 비밀값이 있으면 작업 흐름이 `--config '{"bundle":{"createUpdaterArtifacts":true}}'`로 업데이트 파일과 `.sig`를 만들고, 포터블 exe는 `tauri signer sign`으로 서명함. 비밀 키는 저장소 비밀값으로만 넘김. 로컬 빌드는 업데이트 파일을 만들지 않으므로 키가 필요 없음
+- 비밀값이 없는 곳(갈래 저장소의 Actions 등)에서는 업데이트 파일 없이 빌드함(「워크플로」)
 - 릴리스 작업이 `latest.json`을 씀: `darwin-aarch64`(`.app.tar.gz`), `windows-x86_64`(`-setup.exe`), `windows-x86_64-portable`(`-portable.exe`), 각 `.sig` 본문. 파일 이름의 빈칸은 GitHub처럼 점으로 바꿔 올림
 - 확인하지 못한 것: 실제 업데이트 전체(릴리스 두 번 필요), Windows에서 실행 중 exe 이름 바꾸기, NSIS 업데이트 뒤 다시 띄우기, 저장 물음 「취소」 뒤 다음 끝내기에서 넣기
-
-## 구현 작업
-
-- 확인 종류: 「없음」은 문서·코드만 봄. 「승인 필요」는 주인 승인을 받은 뒤에만 실행함. 같은 시험은 최대 3회
-- 단위 시험과 형식 검사는 고치는 동안 관련된 것만 돌리고, 전체 시험은 push나 릴리스 직전에 돌림
-
-| 단계 | 할 일 | 끝난 기준 | 확인 |
-| --- | --- | --- | --- |
-| 0. 기술 검증 | 끝남(`c61cf4b`). Tauri 뼈대에 원본 PDF 뷰어를 올리고 크기·메모리를 잼 | 결과를 보고했고 주인이 「mupdf.js 유지 + 저장 대책」을 정함 | 승인 범위 안에서 함(「기술 검증」 누적 횟수) |
-| 1. 저장소 뼈대와 CI | 끝남(`099ffb1`, `17f51ca`). 식별자를 임시 `kr.hossam.viewer`에서 `kr.hossam.viewer.desktop`으로 바꿈. 검증용 코드(`src/platform/spike.ts`, `spike_plan`·`spike_exit` 명령, `main.ts` 훅 패치)를 뺌. `v*` 태그 워크플로(macOS Apple 실리콘, Windows x64), 업데이터 키 자리 | 검증 코드가 남지 않음. 태그 없이 수동 실행한 Actions가 두 운영체제 산출물을 만듦 | Actions 빌드(승인 필요), 서명 키 만들기·비밀값 등록(승인 필요) |
-| 2. platform 층과 PDF | 진행 중(「2단계 결과」). 크롬 의존 대체표대로 바꿈. 경로 제한 없는 `read_file`·`write_file`을 「사용자가 고른 파일」 범위로 좁히고 쓰기를 임시 파일 뒤 이름 바꾸기로 바꿈. 큰 파일 저장 대책(바뀐 부분만 덧붙여 저장하기)과 메모리 대책(문서를 닫을 때 엔진 다시 띄우기). 끌어 놓아 열기·최근 문서를 경로로 다시 만듦. 파일 연결 `.pdf`(다음으로 열기), 한 번만 실행 | 원본 PDF 기능 목록이 PC판에서 동작함. 대책을 넣은 뒤 400MB대 저장이 되거나, 안 되면 크기 상한 안내가 나옴 | 형식 검사·단위 시험(승인 필요), 두 운영체제 실행·화면 확인(승인 필요), 큰 파일 저장·메모리 검증(따로 승인 필요) |
-| 2-1. 메뉴바 | 끝남(「메뉴바 결과」). 일반 구성 7개 메뉴, 창 제목에 파일 이름, Windows 전체 화면에서 메뉴 줄 숨김(주인 결정 2026-12-19, DESIGN 「메뉴」) | 메뉴가 만들어지고 항목이 도구 막대·단축키와 같은 동작을 함 | 형식 검사·단위 시험, 로컬 빌드·앱 실행, Actions(모두 승인 받음). 실제 마우스·단축키 확인은 주인 |
-| 3. md | md 확장 복사(`UPSTREAM.json`에 더함), 렌더러·테마 9+6종·목차·미니맵·북마크, 파일 감시, 텍스트 강조(원본 md를 고침, 주인 결정), 파일 연결 `.md`(다음으로 열기) | 원본 md 뷰어와 같은 모양으로 그림. 파일을 고치면 1초 안에 다시 그림 | 단위 시험(승인 필요), 테마별 화면 확인(승인 필요) |
-| 4. Slidev HTML | 판별, 격리 창, 전용 스킴과 CSP | Open with Slidev가 만든 한 파일 HTML이 쪽 넘김·클릭·발표자 모드까지 됨. 앱 명령에 닿지 못함 | 실제 덱 화면 확인(승인 필요), 격리 확인(승인 필요) |
-| 5. Slidev md 원본 | 찾기 규칙, 개발 서버 띄우기·끝내기, 설치(Slidev md를 처음 열 때, 앱 전용 폴더. 주인 결정) | Node·Slidev가 있는 PC와 없는 PC 모두에서 덱이 뜸. 오프라인·실패 화면이 나옴 | 화면 확인(승인 필요), 설치 시험은 받는 양이 커서 따로 승인 필요 |
-| 6. md·Slidev 판서 | 펜 판, 옆 파일 `<이름>.md.hvink.json`, md는 블록 기준 + 판서 배치 고정, Slidev는 앱 펜과 자체 그리기를 함께 둠(모두 주인 결정) | 다시 열면 같은 자리에 획이 나옴. 배치가 바뀌면 알림이 나옴 | 단위 시험(승인 필요), 화면 확인(승인 필요) |
-| 7. 홈·최근 문서·설정 | 세 형식 홈, 통합 환경 설정, 정보와 라이선스. PDF 설정·창과 탭·최근 문서 개수는 설정 단계에서 넣음(「설정」) | 시안대로 나옴 | 시안 확정(주인 결정), 화면 확인(승인 필요) |
-| 8. 릴리스 | 첫 태그, 업데이트 흐름, README·소개 페이지(`docs/`, CNAME `hv.hossam.kr`) | 릴리스에 산출물·`latest.json`·`.sha256`이 붙고, 앞 판에서 업데이트됨 | 전체 시험(승인 필요), 업데이트 흐름 확인(승인 필요). README·소개 페이지는 지침대로 push |
-
-- 화면 시안이 필요한 단계(3, 4, 5, 6, 7)는 시안을 주인이 확정한 뒤 구현함. 시안 목록은 `DESIGN.md` 「새로 필요한 화면」
 
 ## 위험과 확인되지 않은 전제
 
@@ -1039,16 +693,14 @@ object-src 'none';
 
 ### 새로 드러난 위험
 
-- 400MB대 저장 실패: 기술 검증에서 410MB 450쪽 PDF는 저장이 2회 모두 실패함. 2단계 대책 뒤 이 Mac에서 저장·다시 열기가 됨(「2단계 결과」). 다른 이름으로 저장 뒤의 전체 저장과 임시 보관은 여전히 파일 전체를 다룸
-- 메모리가 줄지 않음: 기술 검증에서 문서를 닫아도 그대로였음. 2단계 대책 뒤 126MB는 닫으면 줄었고, 410MB는 일부만 줄었음(「2단계 결과」)
+- 400MB대 저장 실패: 기술 검증에서 410MB 450쪽 PDF는 저장이 2회 모두 실패함. 저장 대책 뒤 이 Mac에서 저장·다시 열기가 됨(「PDF 저장과 큰 파일」). 다른 이름으로 저장 뒤의 전체 저장과 임시 보관은 여전히 파일 전체를 다룸
+- 메모리가 줄지 않음: 기술 검증에서 문서를 닫아도 그대로였음. 대책 뒤 126MB는 닫으면 줄었고, 410MB는 일부만 줄었음(「PDF 저장과 큰 파일」)
 - 저장하면 메모리가 두 배쯤 됨: 126MB 문서가 689MB에서 저장 뒤 1,297MB, 410MB 문서는 1,623MB에서 저장 시도 뒤 3.3GB
-- 파일 명령은 2단계에서 고른 파일과 최근 문서로 좁힘
 
 ### 여전히 확인하지 못한 것
 
 - 실제 펜 입력: Wacom·Sidecar·Apple Pencil이 WKWebView에서 `pointerType: "pen"`으로 오는지, Windows 서피스 펜이 크롬과 같은지. 필압을 쓰지 않으므로 마우스와 같은 길로는 동작할 것으로 추정함
-- Windows 전부: 빌드, 실행, WebView2 메모리. WebView2는 Chromium이라 메모리 이점이 macOS보다 작을 수 있음(앞선 분석, https://github.com/tauri-apps/tauri/issues/5889)
-- 두 번째 창의 메모리: 창마다 WebContent가 하나 더 생겨 약 90MB 이상 늘 것으로 추정함(검증 워커 판단). 「문서마다 창」에서 문서 수만큼 늘어남
+- WebView2의 메모리: Chromium이라 메모리 이점이 macOS보다 작을 수 있음(https://github.com/tauri-apps/tauri/issues/5889)
 - 웹뷰의 인쇄, 클립보드 그림 쓰기, `requestFullscreen`, IndexedDB 위치와 지속성
 - 실제 교안 PDF의 속도·메모리. 합성 PDF는 구성이 달라 값이 다를 수 있음
 - 저장 대책과 메모리 대책이 Windows와 실제 교안 PDF에서도 풀리는지
@@ -1065,26 +717,14 @@ object-src 'none';
 
 - 서명·공증이 없어 macOS Gatekeeper와 Windows SmartScreen 경고가 남음. 앱이 받은 Node 실행 파일에 격리 속성이 붙는지 확인 필요
 - 업데이터 개인 키를 잃으면 업데이트가 끊김
-- 릴리스 단계에서 주인에게 물을 것: 제거할 때 앱 자료를 지울지. 근거는 2단계 Windows 확인에서 제거 프로그램이 앱 자료 폴더 두 곳(`%APPDATA%`·`%LOCALAPPDATA%`의 `kr.hossam.viewer.desktop`), `HKCU\Software\hossam\Hossam Viewer` 키, 빈 `HKCU\Software\Classes\.pdf`·`OpenWithProgids` 키를 남긴 것(「2단계 결과」 「Windows 확인」 이하)
-- 태그 실행(`release` 작업)은 아직 돌려 보지 못함. 첫 태그 때 판 일치 확인, 릴리스 만들기, `.sha256` 붙이기를 처음 확인하게 됨
-- 묶음 식별자를 첫 릴리스 뒤에 바꾸면 앱 데이터 폴더와 업데이트가 이어지지 않음(추정). 1단계에서 `kr.hossam.viewer.desktop`으로 바꿈(`099ffb1`)
+- 제거할 때 앱 자료를 지울지는 정하지 않음. 옛 앱의 제거 프로그램은 앱 자료 폴더 두 곳(`%APPDATA%`·`%LOCALAPPDATA%`), 설치 경로를 적은 레지스트리 키, 빈 `HKCU\Software\Classes\.pdf`·`OpenWithProgids` 키를 남겼음
+- 태그 실행(`release` 작업)은 새 저장소에서 아직 돌려 보지 못함. 첫 태그 때 서명 비밀값 확인, 판 일치 확인, 두 릴리스 만들기를 처음 확인하게 됨
+- 묶음 식별자를 첫 릴리스 뒤에 바꾸면 앱 데이터 폴더와 업데이트가 이어지지 않음(추정).
 
 ### 원본 따라가기
 
 - 원본 PDF 확장이 계속 바뀌는 중이라 `upstream/` 패치가 충돌할 수 있음. 어댑터 층으로 원본 고침을 줄이는 것이 대책임
 - md 확장의 화면 코드는 묶지 않은 JavaScript(`extension/viewer.js` 등)라 형식 검사를 받지 못함(확인, 파일 확장자). 어댑터 경계에서 실수가 숨을 수 있음
-
-## 우클릭 단계 결과
-
-### 이 Mac 자동 실행(2026-12-20)
-
-- 시험 빌드(`HV_TEST=1 tauri build --features test-driver --bundles app`)를 시험 PDF 하나로 자동 실행함. 합성 우클릭·누름이라 실제 마우스와 실제 정보 창 그림은 보지 않음
-- macOS 메뉴 글: 발표 (F), 이전 쪽 ([), 다음 쪽 (]), 펜 (P), 형광펜 (H), 지우개 (D), 글 상자 (T). 설정에 지우개 E를 넣으면 「지우개 (E)」, 지우면 다시 「지우개 (D)」
-- 정보 창 값(`test_about`): 이름 Hossam Viewer, 판 0.1.0, 저작권 칸 「Hossam Viewer는 iCanNote를 오마주했습니다.」
-- 우클릭 판: 쪽 가운데·오른쪽 아래 끝·왼쪽 위 끝에서 모두 열리고 창 안에 머묾(1280×828 창, 오른쪽 아래 끝에서 판 오른쪽 1276·아래 824)
-- 형광펜 → 메모·펜 모드와 형광펜, 둘째 색 → 색 1, 굵기 16 → 16, 보기 → 보기 모드. 판을 다시 열면 고른 도구·색·굵기가 눌린 모양으로 보이고, 되돌릴 것이 없을 때 실행 취소·다시 실행이 꺼짐
-- 글을 두 번 눌러 고르면 4줄에 「복사」가 더해짐. 복사 단추는 누르지 않음(이 Mac 클립보드를 바꾸지 않으려고)
-- 글 상자 안 우클릭은 판이 열리지 않고 웹뷰 기본 메뉴로 넘어감(`defaultPrevented` 거짓). 빈 글 상자는 보기로 돌아가며 지워지고 문서는 바뀌지 않음
 
 ## 판서 포함 PDF 내보내기
 
@@ -1103,7 +743,7 @@ object-src 'none';
 
 ## 녹화
 
-0.3.0 판에 넣음(2026-12-21). 결정은 `DESIGN.md` 「녹화(0.3.0)」
+결정은 `DESIGN.md` 「녹화」
 
 ### 흐름
 
@@ -1120,18 +760,17 @@ object-src 'none';
 ### Windows
 
 - `win.rs`: Windows.Graphics.Capture로 화면, WASAPI로 마이크와 loopback, Media Foundation Sink Writer(하드웨어 MFT 우선)로 H.264 High·AAC, `MF_MPEG4SINK_MOOV_BEFORE_MDAT`
-- 실제 Windows에서 실행해 보지 않음. 가지 Actions 빌드만 봄
 
 ### 시험 전용 기능
 
 - `test-driver` 빌드의 `HV_TEST_RECORD`: 웹 화면 없이 Rust에서 시작·쓰기·일시 정지·다시 시작·끝을 돌림. 화면·마이크·운영체제 소리 대신 움직이는 막대 무늬와 440Hz(마이크)·880Hz(운영체제) 시험음을 넣고 권한을 묻지 않음
 - 화면이 잠기면 웹 화면이 멈춰 화면 쪽 단계가 서므로 이 방식을 더함
 
-### 합성 녹화 결과(2026-12-21, 이 Mac)
+### 합성 녹화에서 알게 된 것
 
-- 5회째에 통과: H.264 High, 1072×720(창 비율), 30fps, yuv420p, AAC-LC 48kHz 2채널, ftyp→moov→mdat, 영상 7.0초(4초+3초, 일시 정지 3초는 빠짐)
+- 파일 모양: H.264 High, 1072×720(창 비율), 30fps, yuv420p, AAC-LC 48kHz 2채널, ftyp→moov→mdat, 영상 7.0초(4초+3초, 일시 정지 3초는 빠짐)
 - 섞기: 440Hz -9.04dB(진폭 0.5×볼륨 100%), 880Hz -15.05dB(0.5×50%)로 볼륨대로 섞임
-- 앞선 실패: 화면 잠김으로 웹 화면이 멈춤(1·2회째), AAC 384kbps를 AudioToolbox가 받지 않아 쓰기가 시작 직후 실패(3·4회째, AVFoundation -11861 / OSStatus -12651)
+- 실패한 까닭: 화면이 잠기면 웹 화면이 멈춤. AAC 384kbps는 AudioToolbox가 받지 않아 쓰기가 시작 직후 실패함(AVFoundation -11861 / OSStatus -12651)
 - 남은 점: B 프레임이 처음과 끝에 3개 이어지는 곳이 있음(VideoToolbox가 정하고 연속 개수를 정하는 설정이 없음)
 
 ## 출처
@@ -1147,17 +786,8 @@ object-src 'none';
 - 판: https://crates.io, https://registry.npmjs.org, https://nodejs.org/dist/index.json, https://github.com/nodejs/Release, https://static.rust-lang.org/dist/channel-rust-stable.toml, https://api.github.com/repos/tauri-apps/tauri-action/releases/latest
 - Slidev: https://sli.dev/guide/, https://sli.dev/features/drawing
 - 원본: `hossam-pdf-viewer` 64ee14e, `hossam-md-viewer` b37cf91, `open-with-slidev` e14f646의 README·DESIGN·소스
-- 앞선 분석 보고(2026-12-19): 웹뷰 차이, 크기·메모리 비교, 기존 앱 관례
-- 기술 검증 보고(2026-12-19, 커밋 `c61cf4b`): 실측값, 웹뷰 차이, 누적 횟수
 
-## 0.2.0 판 결과
-
-### 상태
-
-- 작업 가지 `leekh/feat-viewer-md-ipynb`(main 1bceece에서 시작). main·태그·릴리스는 하지 않음
-- 판 0.2.0: `tauri.conf.json`, `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`
-- 범위(주인 지시 2026-12-20): md·ipynb·html 보기와 판서(저장 안 함), 판서 지우기(C, PDF는 현재 쪽만), Alt+숫자 탭 이동, md·ipynb·html 확대·축소. 결정은 `DESIGN.md` 「0.2.0 판」
-- 외부 URL은 다음 판. Slidev는 처음에 다음 판으로 미뤄 먼저 써 둔 코드를 가지 `leekh/walleye-slidev-wip`(e00b68a)에 커밋·push해 두었다가, 같은 0.2.0 판에 넣음(「Slidev 실행」)
+## md·html 보기와 판서
 
 ### md 가져오기
 
@@ -1190,47 +820,13 @@ object-src 'none';
 - Alt+숫자: 셸이 모든 탭 틀의 window에 capture 단계 keydown을 걸어 문서보다 먼저 받음. html 문서 틀 안은 다리가 넘긴 글쇠를 `hvShell.tabKey`로 받음
 - 확대·축소(`src/ink/zoom.ts`): PDF의 단계(`geometry.ts` STEPS)와 글쇠·Ctrl+휠을 같이 씀. md·ipynb는 `#v-doc`에 CSS `zoom`, html은 틀을 1/배율 크기로 두고 `transform: scale(배율)`. 메뉴 항목과 글쇠가 둘 다 오면 1초 안의 두 번째는 버림(PDF의 `platform/menu.ts`와 같은 방식)
 
-### 승인 범위와 누적 횟수
-
-- 승인: 워커가 만든 시험 md·ipynb·html·PDF(`/tmp/hvd-md/docs`, `/tmp/hvd-md/site`)만 씀. 주인 문서는 열지 않음
-- 타입 검사 2회 중 2회: 1회차 TS1294 2건(고침), 2회차 TS2352 1건(`windowsKey`의 인자 형식을 좁혀 고침, 고친 뒤 다시 검사하지 않음). 그 전 `npx tsc`가 `node_modules` 없이 실행되지 않은 시도 1번은 세지 않음
-- Rust 형식 2회 중 2회: 1회차 형식 차이(`cargo fmt`로 맞춤), 2회차 통과
-- Rust 린트 2회 중 2회: 1회차 컴파일 오류 2건(`dist` 폴더 없음, `clear_name`의 인자 형식), 2회차 `needless_borrow` 1건(잘못 바꾼 한 줄을 되돌림, 고친 뒤 다시 검사하지 않음)
-- 단위 시험 2회 중 1회: 6개 모두 통과
-- 로컬 빌드 1회 중 1회: test-driver 기능을 켜고 성공(9.85 MiB)
-- 이 Mac 앱 실행 2회 중 2회. 실행마다 앱 저장소 폴더를 백업했다가 되돌림. 시험 파일의 해시는 실행 전후 같음
-- Actions 2회 중 0회
-
-### 앱 실행 결과
-
-- 1회차: PDF 판서 지우기 확인. 펜 선 1개 → C → 0개 → 실행 취소 → 1개, 메뉴 「판서 지우기」도 같음. PDF 탭의 메뉴 이름 「이 쪽 판서 지우기 (C)」, 「보기」의 「원래 크기」로 100%(쪽 폭 816px)
-- 1회차: md 확대 1.1 → 1.25 → 1.1 → 1(PDF 단계와 같음). md 펜 시험은 시험 코드의 블록 고르기 잘못으로 실패함
-- 1회차: ipynb를 셋째 탭으로 여는 중 앱이 끝남(`tokio-rt-worker`에서 「panic in a function that cannot unwind」, 종료 코드 134). 2회차에서 같은 순서를 다시 했을 때는 나지 않음. 원인은 「앱 종료 원인」
-- 2회차: html 열기. 문서 틀 주소 `hvdoc://localhost/<id>/test%2Ehtml`, 탭 화면에서 틀 문서에 닿지 못함. 페이지 안에서 잰 값: 스크립트 실행, 폴더 안 CSS·JS·그림 읽음, `data.json` 200, `../outside.txt`와 `%2e%2e/outside.txt` 404, `parent.document` SecurityError, `__TAURI_INTERNALS__` 없음, WebKit 메시지 처리기 0개
-- 2회차: html 판서. 펜 획이 휠 300px 스크롤에 맞춰 300px 올라감. 확대 1.1에서 1.1배 자리로 감. C로 지우고 실행 취소로 돌아옴, 메뉴 「판서 모두 지우기 (C)」도 같음. Esc로 보기 도구
-- 2회차: md 판서. 획이 확대 1.1·1.25에서 따라 내려가고 원래 크기에서 제자리(412 → 413px). C로 지우고 실행 취소로 돌아옴. ipynb를 넷째 탭으로 열고 판서함
-- 2회차: Alt+숫자. 1·2·3은 그 탭으로 감, 없는 9는 아무 일 없음. 탭을 끄면 Alt+1을 받지 않음
-- 시험의 펜 획은 합성 이벤트라 `getCoalescedEvents()`가 빈 목록을 주어 점 하나로 그려짐. PDF 뷰어처럼 빈 목록이면 그 이벤트를 쓰도록 고쳤으나 고친 뒤 빌드·실행하지 않음
-
 ### 앱 종료 원인
 
 - 실행 없이 macOS 충돌 보고서(같은 빌드, UUID 같음)와 바이너리 디스어셈블, 의존 크레이트 소스를 읽어 찾음
 - 꺼진 스레드는 tokio 작업 스레드이고 앱 코드 프레임만 남음. 차례: Tauri의 `tauri://` 화면 파일 처리기(`protocol/tauri.rs`, 응답을 `async_runtime::spawn`에서 보냄) → wry의 응답기(`wkwebview/class/url_scheme_handler.rs`) → `objc2::exception::catch` → `objc_msgSend`(WKURLSchemeTask의 `didReceive…`·`didFinish`) → 풀 수 없는 함수의 중단
 - wry는 웹뷰가 이미 멈춘 요청에 늦게 응답할 때 나는 Objective-C 예외를 `objc2::exception::catch`로 잡게 짜여 있음. objc2 0.6.5 문서는 「Rust 코드를 `panic=abort`로 빌드하면 이 예외를 잡을 수 없음」이라고 적음
-- 앱의 릴리스 설정이 뼈대(`c61cf4b`)부터 `panic = "abort"`였음. 그래서 탭을 열며 화면 파일 요청이 취소되는 때와 응답이 겹치면 앱이 끝남. 때가 맞아야 나서 2회차에는 나지 않음
+- 앱의 릴리스 설정이 처음부터 `panic = "abort"`였음. 그래서 탭을 열며 화면 파일 요청이 취소되는 때와 응답이 겹치면 앱이 끝남. 때가 맞아야 나서 늘 나지는 않음
 - 고침: `src-tauri/Cargo.toml` 릴리스 설정에서 `panic = "abort"`를 뺌. 앱 크기는 9.85 MiB에서 11.50 MiB로 늘어남(test-driver 빌드 기준)
-- 0.1.0도 같은 설정이라 같은 종료가 날 수 있음(추정)
-
-### 3회차 확인(2026-12-20, 추가 승인분)
-
-- 타입 검사 3/3, Rust 형식 3/3, Rust 린트 3/3, 단위 시험 2/2(6개 통과) 모두 통과. 로컬 빌드는 누적 2회(추가 승인 1회)로 성공
-- 앱 실행 3/3: 1회차와 같은 순서(PDF → md → ipynb 셋째 탭)를 지나 html 넷째 탭까지 열고 끝까지 돎. 앱이 꺼지지 않았고 새 충돌 보고서도 없음
-- PDF: C로 펜 선 1개 → 0개, 실행 취소로 1개. md·html: C로 지우고 실행 취소로 돌아옴. md 획이 확대 1.1에서 따라감
-- 메뉴 이름이 탭을 따라 바뀜: PDF 「이 쪽 판서 지우기 (C)」, md 「판서 모두 지우기 (C)」, Alt+1로 PDF에 돌아가면 다시 「이 쪽 판서 지우기 (C)」(`menu.rs` 고침이 닿는 길)
-- 펜 획이 점이 아니라 선으로 그려짐(md 452×12px, html 512×12px). `getCoalescedEvents` 고침이 닿음
-- Alt+1·3·4는 그 탭으로 가고 9는 아무 일 없음
-- html 격리 측정은 2회차와 같음
-- 확인 필요: html에서 C 뒤 실행 취소로 돌아온 획의 화면 높이가 232px에서 17px로 바뀜. 획 수는 맞음. 그 사이 페이지 스크롤이 바뀐 것으로 보이나 까닭은 확인하지 못함
 
 ### 확인하지 못한 것
 
@@ -1240,14 +836,7 @@ object-src 'none';
 - Windows 전부(WebView2의 `http://hvdoc.localhost`, 파일 연결, 끌어 놓기). Windows에서 경로 없이 md·html을 끌어 놓으면 PDF 뷰어로 가서 열리지 않을 수 있음
 - https CDN을 쓰는 html(시험 html은 바깥 자원 없이 만듦)
 
-
-## 0.2.0 판 넓힌 범위 결과
-
-### 상태
-
-- 2026-12-20 작업 가지 `leekh/feat-viewer-md-ipynb`. Slidev md, 쪽 넘김 판서 지우기, PDF와 같은 툴바·우클릭 판, 끌어 놓기로 열기를 넣음
-- 이 Mac 앱 실행(2026-12-20 마지막 회차)에서 툴바 차례·비활성·눌린 색(밝은·어두운 창 모두 PDF와 같은 값), 우클릭 판, 끌어 놓기, Slidev 쪽 넘김, MCP와 툴바 MCP 단추를 확인함
-- Windows 끌어 놓기 경로와 Windows 웹뷰 그림은 실행해 보지 않음. Windows 대상 린트는 `ring`의 C 빌드가 이 Mac에 없는 Windows SDK 헤더를 찾아 우리 코드까지 가지 못함
+## 툴바·Slidev·AI 연결
 
 ### 화면 모양
 
@@ -1286,8 +875,8 @@ object-src 'none';
   - macOS: `block2 0.6.2`, `objc2-foundation`·`objc2-core-foundation`·`objc2-app-kit`·`objc2-web-kit 0.3.2`(필요한 기능만): 웹뷰 그림
   - Windows: `webview2-com 0.39.1`, `windows-core`·`windows 0.62.2`: 끌어 놓은 파일 경로(`drop_win.rs`)와 웹뷰 그림
 - 평가: `test/mcp-eval.xml`(mcp-builder 4단계 형식, 질문·답 10개). 시험 문서를 연 상태를 전제로 함. API 키가 드는 평가 실행은 하지 않음
-- 쪽 넘기기(0.8.0) `viewer_go`: 창 화면 `src/shell/mcp.ts` `turn`이 보이는 탭의 `window.hvMenu`로 `next`·`prev`나 `page:N`을 부르고, 쪽이 바뀌기를 50ms마다 2초까지 봄. `page`는 PDF(upstream `viewerMenu.page`)와 Slidev md(`html/entry.ts` → 다리 `{hv:'go', to}` → `__slidev__.nav.go`)만 있음
-- 그림 속 글자(0.8.0) `src-tauri/src/ocr.rs`: 뷰어의 `hvRead.pictures`(PDF는 워커 요청 `pageImages`, mupdf `toStructuredText('preserve-images')`의 그림 블록)가 준 그림 자리를 창 좌표로 바꿔 `viewer_now`의 답에 실어 오면 Rust가 읽음
+- 쪽 넘기기 `viewer_go`: 창 화면 `src/shell/mcp.ts` `turn`이 보이는 탭의 `window.hvMenu`로 `next`·`prev`나 `page:N`을 부르고, 쪽이 바뀌기를 50ms마다 2초까지 봄. `page`는 PDF(upstream `viewerMenu.page`)와 Slidev md(`html/entry.ts` → 다리 `{hv:'go', to}` → `__slidev__.nav.go`)만 있음
+- 그림 속 글자 `src-tauri/src/ocr.rs`: 뷰어의 `hvRead.pictures`(PDF는 워커 요청 `pageImages`, mupdf `toStructuredText('preserve-images')`의 그림 블록)가 준 그림 자리를 창 좌표로 바꿔 `viewer_now`의 답에 실어 오면 Rust가 읽음
   - macOS: 그림마다 `snapshot::png`를 배율 2로 찍고 `swift/Ocr.swift`의 `hv_ocr`(Vision)에 PNG를 넘김. 녹화의 `Recorder.swift`와 한 정적 라이브러리로 묶고(`build.rs`) `json`·`hv_rec_free`를 함께 씀. 프레임워크 `Vision`·`ImageIO`를 더 링크함
   - Windows: 웹뷰 전체 PNG를 `SHCreateMemStream` → `CreateRandomAccessStreamOverStream` → `BitmapDecoder`로 풀고, 그림마다 `BitmapTransform`의 `Bounds`로 잘라 `OcrEngine.RecognizeAsync`. `windows` 크레이트 기능 `Globalization`·`Graphics_Imaging`·`Media_Ocr`·`Storage_Streams`를 더함(새 크레이트 없음)
   - 글자 조각(Vision은 줄 조각, Windows는 낱말)을 `lay_out`이 줄로 묶고 들여쓰기·간격을 공백으로 되살림
