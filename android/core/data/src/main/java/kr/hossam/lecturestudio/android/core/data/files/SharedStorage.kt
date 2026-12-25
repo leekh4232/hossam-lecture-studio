@@ -45,7 +45,8 @@ data class StorageEntry(
 
 /**
  * 「모든 파일에 대한 접근」을 허락받았을 때 쓰는 공유 저장소의 실제 파일.
- * 허락받지 않았거나, 공유 저장소 밖이거나, 다른 앱의 자료 폴더(`Android`)면 어느 함수도 파일을 내주지 않음
+ * 허락받지 않았거나, 공유 저장소 밖이거나, 다른 앱의 자료 폴더(`Android`)면 어느 함수도 파일을 내주지 않음.
+ * 앱이 스스로 만드는 [lectures]만 허락 없이도 내줌
  */
 class SharedStorage internal constructor(
     private val context: Context,
@@ -57,6 +58,16 @@ class SharedStorage internal constructor(
     /** 안드로이드 10에는 이 권한이 없음 */
     val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
     val granted get() = isGranted()
+
+    /**
+     * 수업을 저장한 강의가 있는 폴더. 아직 없을 수 있음. 안드로이드 11부터는 허락 없이도 앱이 만든 파일을 읽고 고칠 수 있음.
+     * 안드로이드 10은 공유 저장소의 폴더에 쓰지 못하므로 앱을 지우면 함께 사라지는 자리임
+     */
+    val lectures: File by lazy {
+        val shared = Environment.getExternalStorageDirectory().resolve(COPY_FOLDER)
+        val folder = if (supported) shared else (context.getExternalFilesDir(null) ?: context.filesDir).resolve(shared.name)
+        folder.canonicalFile
+    }
 
     /** 첫 번째가 내장 저장공간. 허락받지 않았으면 비어 있음 */
     fun volumes(): List<StorageVolume> = if (granted) readVolumes() else emptyList()
@@ -85,7 +96,7 @@ class SharedStorage internal constructor(
             } catch (_: IOException) {
                 return null
             }
-        return file.takeIf { volumes().any { volume -> isShared(it, volume.folder) } }
+        return file.takeIf { it.startsWith(lectures) || volumes().any { volume -> isShared(it, volume.folder) } }
     }
 
     /** `file://` 주소의 파일. 다른 주소거나 내줄 수 없는 자리면 null */

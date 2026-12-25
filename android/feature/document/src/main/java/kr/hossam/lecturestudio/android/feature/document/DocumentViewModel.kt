@@ -46,8 +46,10 @@ import kr.hossam.lecturestudio.android.core.model.PagePosition
 import kr.hossam.lecturestudio.android.core.model.Pt
 import kr.hossam.lecturestudio.android.core.model.ReadTheme
 import kr.hossam.lecturestudio.android.core.model.contains
+import kr.hossam.lecturestudio.android.core.ui.ClassRefused
 import kr.hossam.lecturestudio.android.core.ui.R
 import kr.hossam.lecturestudio.android.engine.api.Access
+import kr.hossam.lecturestudio.android.engine.api.AnnotCommand
 import kr.hossam.lecturestudio.android.engine.api.DocumentCommand
 import kr.hossam.lecturestudio.android.engine.api.DocumentEngine
 import kr.hossam.lecturestudio.android.engine.api.EditableDocument
@@ -65,6 +67,9 @@ import kr.hossam.lecturestudio.android.engine.api.changeCount
 import kr.hossam.lecturestudio.android.engine.api.decodeCommand
 import kr.hossam.lecturestudio.android.engine.api.encode
 import kr.hossam.lecturestudio.android.engine.api.passwordAfter
+import kr.hossam.lecturestudio.android.feature.document.classroom.FiledInk
+import kr.hossam.lecturestudio.android.feature.document.classroom.PdfClass
+import kr.hossam.lecturestudio.android.feature.document.classroom.isWritten
 import kr.hossam.lecturestudio.android.feature.document.ink.InkSession
 import kr.hossam.lecturestudio.android.feature.document.organize.InsertRequest
 import kr.hossam.lecturestudio.android.feature.document.organize.PageOrganizer
@@ -87,6 +92,7 @@ import kr.hossam.lecturestudio.android.feature.document.search.SearchSession
 import kr.hossam.lecturestudio.android.feature.document.side.SideTab
 import kr.hossam.lecturestudio.android.feature.document.side.indexAt
 import java.io.File
+import java.io.IOException
 
 /** 문서 화면 상태(ARCHITECTURE 「상태 모델」의 일부) */
 data class DocumentUiState(
@@ -229,6 +235,9 @@ class DocumentViewModel(
     private var draftStopped = false
     private var saveJob: Job? = null
 
+    /** 수업을 강의로 저장하는 동안 이 문서에서 있던 일을 말함 */
+    internal val classroom = PdfClass(viewModelScope, { file?.displayName.orEmpty() }, ::copyForClass)
+
     private val mutableEvents = Channel<DocumentEvent>(Channel.UNLIMITED)
     val events: Flow<DocumentEvent> = mutableEvents.receiveAsFlow()
 
@@ -328,7 +337,9 @@ class DocumentViewModel(
             session.continueFrom(it)
             canvas.continueFrom(it.canvas)
         }
+        session.watch = classroom
         ink = session
+        classroom.follow(document, canvas)
         val search = SearchSession(document.textSelector, canvas, document.pageCount, viewModelScope)
         mutableState.update { it.copy(access = document.access) }
         setLoad(DocumentLoad.Ready(document, canvas, session, search, reopened))
@@ -788,6 +799,49 @@ class DocumentViewModel(
         mutableEvents.trySend(DocumentEvent.Share(uri))
     }
 
+    // ---------- 수업을 강의로 저장하기 ----------
+
+    /**
+     * 지금 문서를 [target]에 씀. 저장하지 않은 판서는 강의의 획이 되므로 빼고, 원래 파일에 있던 판서를 돌려줌.
+     * 보던 문서는 건드리지 않게 파일을 하나 더 열어 같은 변경을 다시 함
+     */
+    private suspend fun copyForClass(target: File): FiledInk {
+        state.first { it.saving == null }
+        ink?.settle()
+        if (changedOutside()) throw ClassRefused(R.string.class_changed)
+        val opened =
+            (withContext(Dispatchers.IO) { files.open(uri) } as? Outcome.Ok)?.value ?: throw IOException("cannot open the document")
+        return opened.use {
+            when (val result = engine.open(OpenSource(it.descriptor), password = null) {}) {
+                is OpenResult.Opened -> result.document.use { fresh -> copyForClass(fresh as EditableDocument, target) }
+                OpenResult.NeedsPassword -> throw ClassRefused(R.string.class_locked)
+                is OpenResult.Failed -> throw IOException("cannot open the document")
+            }
+        }
+    }
+
+    private suspend fun copyForClass(
+        fresh: EditableDocument,
+        target: File,
+    ): FiledInk {
+        val filed = FiledInk.of(fresh)
+        if (commands.isEmpty() && !fresh.repaired) {
+            if (withContext(Dispatchers.IO) { files.copyInto(target, uri) } == null) throw IOException("cannot copy the document")
+            return filed
+        }
+        password?.let { fresh.unlock(it) }
+        for (command in commands.toList()) if (fresh.execute(command) != null) throw IOException("cannot repeat the changes")
+        val left = filed.copy()
+        for (page in 0 until fresh.pageCount) {
+            val unsaved = left.missing(fresh.annotator.annots(page).filter { it.isWritten })
+            for (annot in unsaved) {
+                if (fresh.execute(AnnotCommand.Delete(page, annot.ref)) != null) throw IOException("cannot leave out the ink")
+            }
+        }
+        if (fresh.writeCopy(target, security = null) {} != null) throw IOException("cannot write the document")
+        return filed
+    }
+
     // ---------- 저장 ----------
 
     /** 「모든 파일에 대한 접근」을 켜는 시스템 화면. 이미 켰거나 없는 기기면 null */
@@ -991,6 +1045,7 @@ class DocumentViewModel(
                         val session = ink
                         session?.pause()
                     } while (ink !== session)
+                    classroom.settle()
                     block()
                 } catch (e: CancellationException) {
                     // 저장하다 멈춘 문서는 다시 열어야 함. 화면이 사라져 취소된 것이면 열지 않음
@@ -1091,6 +1146,7 @@ class DocumentViewModel(
     fun reload() =
         exclusively {
             if (state.value.unsaved > 0) return@exclusively
+            classroom.close()
             // 바뀐 파일에는 실행 취소한 명령을 다시 실행하지 않음
             forgetChanges()
             reopen(position)
@@ -1280,6 +1336,7 @@ class DocumentViewModel(
         val document = document
         val file = file
         fingerprint?.let(drafts::release)
+        classroom.close()
         closeScope.launch {
             try {
                 // 보여 주지 않은 문서(고쳐서 열기를 고르지 않음)는 최근 목록에 없으므로 쓰지 않음

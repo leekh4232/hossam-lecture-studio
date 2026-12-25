@@ -20,5 +20,10 @@
             android:name=".RecordService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection|microphone" />
+        <!-- 수업을 강의로 저장하는 동안의 녹음 -->
+        <service
+            android:name=".ClassService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
     </application>
 </manifest>

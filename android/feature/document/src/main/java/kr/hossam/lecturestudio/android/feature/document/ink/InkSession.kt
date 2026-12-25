@@ -33,8 +33,11 @@ import kr.hossam.lecturestudio.android.core.model.PageSize
 import kr.hossam.lecturestudio.android.core.model.PenKind
 import kr.hossam.lecturestudio.android.core.model.Pt
 import kr.hossam.lecturestudio.android.core.model.center
+import kr.hossam.lecturestudio.android.core.model.classroom.ClassLine
+import kr.hossam.lecturestudio.android.core.model.classroom.DrawnLine
 import kr.hossam.lecturestudio.android.core.model.contains
 import kr.hossam.lecturestudio.android.core.model.grow
+import kr.hossam.lecturestudio.android.core.model.lesson.Spot
 import kr.hossam.lecturestudio.android.core.ui.R
 import kr.hossam.lecturestudio.android.engine.api.AnnotCommand
 import kr.hossam.lecturestudio.android.engine.api.AnnotKind
@@ -46,6 +49,7 @@ import kr.hossam.lecturestudio.android.engine.api.MarkKind
 import kr.hossam.lecturestudio.android.engine.api.PageAnnot
 import kr.hossam.lecturestudio.android.engine.api.Permission
 import kr.hossam.lecturestudio.android.engine.api.TextSelector
+import kr.hossam.lecturestudio.android.feature.document.classroom.hexOf
 import kr.hossam.lecturestudio.android.feature.document.reader.PageCanvasState
 import kr.hossam.lecturestudio.android.feature.document.select.TextSelection
 import kotlin.math.abs
@@ -58,7 +62,45 @@ internal class LiveStroke(
     val gap: Float,
     /** 연필 같은 펜이면 있음. 이때는 [points] 대신 여기에 점을 넣음 */
     val drawing: PenDrawing? = null,
-)
+) {
+    // 펜이 지나간 자리와 때. 수업을 강의로 저장할 때 씀
+    private val spots = mutableListOf<Spot>()
+    private val times = mutableListOf<Double>()
+
+    fun passed(
+        at: Pt,
+        press: PenPress,
+    ) {
+        spots += Spot(at.x.toDouble(), at.y.toDouble())
+        times += press.at.toDouble()
+    }
+
+    /** 다 그어 다듬은 선이 [line]일 때 */
+    fun drawn(
+        line: List<Pt>,
+        style: InkStyle,
+    ) = DrawnLine(
+        ClassLine(line.map { Spot(it.x.toDouble(), it.y.toDouble()) }, hexOf(style.color), style.width.toDouble(), tool == InkTool.MARKER),
+        spots,
+        times,
+    )
+}
+
+/** 판서가 바뀔 때마다 듣는 곳. 수업을 강의로 저장할 때 씀 */
+internal interface InkWatch {
+    /** [page]쪽에 [line]을 그었음. [fades]면 문서에 들어가지 않는 지워지는 펜 */
+    fun wrote(
+        page: Int,
+        line: DrawnLine,
+        fades: Boolean,
+    )
+
+    /** 지워지는 펜의 선이 모두 사라짐 */
+    fun faded()
+
+    /** [page]쪽의 주석이 바뀜. 어느 쪽인지 모르면 null */
+    fun edited(page: Int?) = Unit
+}
 
 /** 다 그은 선. 쪽 그림에 나올 때까지 그 자리에 따로 그려 둠 */
 @Stable
@@ -170,6 +212,8 @@ class InkSession internal constructor(
     /** 잘라내거나 복사한 판서, 글 상자, 그림 */
     internal var clip by mutableStateOf<PageAnnot?>(null)
         private set
+
+    internal var watch: InkWatch? = null
 
     /** 스낵바로 보일 문구 */
     internal val messages = Channel<Int>(Channel.CONFLATED)
@@ -345,8 +389,14 @@ class InkSession internal constructor(
         val was = presenting ?: return
         presenting = null
         markup = was.markupBefore
-        fadingInk.clear()
+        dropFading()
         canvas.present(false)
+    }
+
+    /** 지워지는 펜의 선이 사라질 때가 됨 */
+    internal fun dropFading() {
+        fadingInk.clear()
+        watch?.faded()
     }
 
     internal fun pickFading() {
@@ -388,7 +438,7 @@ class InkSession internal constructor(
         val page = g.pageOnScreen(start.page, canvas.view)
         val drawing = styleOf(tool)?.let { PenDrawing.of(it, gap * TRACE_GAP, Offset(page.left, page.top), scale) }
         drawing?.add(from.with(press))
-        return LiveStroke(start.page, tool, mutableListOf(from), gap, drawing)
+        return LiveStroke(start.page, tool, mutableListOf(from), gap, drawing).apply { passed(from, press) }
     }
 
     internal fun extend(
@@ -400,6 +450,7 @@ class InkSession internal constructor(
         // 긋는 동안 자판 등으로 쪽이 넘어갔으면 새 쪽 위의 움직임을 앞 쪽에 넣지 않음
         if (stroke.page !in g.visiblePages(canvas.view)) return
         val to = g.screenOntoPage(stroke.page, at.x, at.y, canvas.view)
+        stroke.passed(to, press)
         if (stroke.drawing != null) return stroke.drawing.add(to.with(press))
         stroke.points += to
         when (stroke.tool) {
@@ -442,6 +493,7 @@ class InkSession internal constructor(
         }
         val line = stroke.drawing?.finish() ?: InkMath.smooth(stroke.points, stroke.gap)
         val ink = PendingInk(stroke.page, listOf(line), style, stroke.drawing)
+        watch?.wrote(stroke.page, stroke.drawn(line, style), fades(stroke.tool))
         if (fades(stroke.tool)) {
             fadingInk += ink
             return ink
@@ -518,6 +570,7 @@ class InkSession internal constructor(
                     onRepaged()
                     return@withLock
                 }
+                watch?.edited(edited.page)
                 onDone(edited)
                 refreshPicked(edited.page)
                 redraw(edited.page)

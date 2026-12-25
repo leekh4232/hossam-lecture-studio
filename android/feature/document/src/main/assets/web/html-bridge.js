@@ -24,6 +24,31 @@
     return [-scrollX, -scrollY, page.scrollWidth, page.scrollHeight];
   }
 
+  // 수업을 강의로 저장하는 동안 보이는 슬라이드와 누른 수를 알림. 빌드한 덱에도 있는 Slidev 앱 자신의 값을 읽음
+  let watching = 0;
+  let tellPlace = null;
+  function watch(on) {
+    clearInterval(watching);
+    tellPlace = null;
+    if (!on) return;
+    let said = '';
+    tellPlace = () => {
+      const { provides } = document.getElementById('app')?.__vue_app__?._context ?? {};
+      const nav = provides?.['$$slidev-context']?.nav;
+      const now = {
+        slide: nav?.currentSlideNo ?? null,
+        click: Math.min(nav?.clicks ?? 0, nav?.clicksTotal ?? 0),
+        box: box(true),
+        width: document.getElementById('slide-content')?.offsetWidth ?? null,
+      };
+      const text = JSON.stringify(now);
+      if (text !== said) tell('at', now);
+      said = text;
+    };
+    watching = setInterval(tellPlace, 50);
+    tellPlace();
+  }
+
   let last = '';
   function look() {
     const deck = isDeck();
@@ -50,6 +75,8 @@
     history[name] = function (...args) {
       original.apply(this, args);
       lookAgain();
+      // Slidev의 값은 주소를 바꾼 뒤에 따라옴
+      queueMicrotask(() => tellPlace?.());
     };
   }
   addEventListener('popstate', lookAgain);
@@ -89,6 +116,7 @@
   addEventListener('message', ({ source, data }) => {
     if (source !== parent) return;
     if (data?.hv === 'turn') turn(data.next);
+    if (data?.hv === 'watch') watch(data.on);
     if (data?.hv === 'scrollBy') scrollBy({ left: data.x, top: data.y, behavior: 'instant' });
     if (data?.hv === 'scrollTo') scrollTo({ top: data.part * document.scrollingElement.scrollHeight, behavior: 'instant' });
   });

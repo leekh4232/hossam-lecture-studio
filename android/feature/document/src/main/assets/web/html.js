@@ -18,6 +18,7 @@ const others = new Map(); // 보고 있지 않은 쪽의 판서
 let start = 0; // 문서를 다 읽으면 갈 자리(문서 높이의 비율)
 let place = [0, 0];
 let reporting = 0;
+let watching = false; // 수업을 강의로 저장하는 중
 
 const native = (name, ...args) => port.postMessage(JSON.stringify({ name, args }));
 const ask = (kind, value) => frame.contentWindow.postMessage({ hv: kind, ...value }, origin);
@@ -25,6 +26,8 @@ const ask = (kind, value) => frame.contentWindow.postMessage({ hv: kind, ...valu
 // ---------- 문서가 보낸 것. 문서가 꾸밀 수 있으므로 꼴을 검사함 ----------
 
 const isCount = (value) => Number.isInteger(value) && value > 0 && value < 1e5;
+
+const isSize = (value) => Number.isFinite(value) && value > 0;
 
 const HEARD = {
   page({ path, deck: isDeck, slide, total, box }) {
@@ -41,6 +44,13 @@ const HEARD = {
   loaded() {
     if (start && !deck) ask('scrollTo', { part: start });
     start = 0;
+    if (watching) ask('watch', { on: true });
+  },
+  // 보이는 슬라이드와 누른 수. 수업을 강의로 저장하는 동안만 옴
+  at({ slide, click, box, width }) {
+    if (!watching || !isCount(slide) || !Number.isInteger(click) || click < 0 || !isSize(width)) return;
+    if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite) || !isSize(box[2]) || !isSize(box[3])) return;
+    native('at', slide, click, ...box, width);
   },
   // 사용자가 누르지 않았는데 문서가 다른 앱을 열지 못하게 함
   link({ href }) {
@@ -56,7 +66,11 @@ addEventListener('message', ({ source, data, ports }) => {
   } else if (!port && ports.length) {
     // 문서를 열기 전이므로 보낼 수 있는 것은 앱뿐임
     port = ports[0];
-    ink.watchHistory((canUndo, canRedo) => native('history', canUndo, canRedo));
+    ink.watchHistory((canUndo, canRedo) => {
+      native('history', canUndo, canRedo);
+      tellLines(shown, ink.strokesNow());
+    });
+    ink.watchFading(() => native('faded'));
     native('ready');
   }
 });
@@ -78,10 +92,21 @@ function put([left, top, width, height]) {
 
 function show(name) {
   if (name === shown) return;
+  const before = shown;
+  shown = name;
   const left = ink.swap(others.get(name));
   others.delete(name);
-  if (shown !== null && (left.done.length || left.undone.length)) others.set(shown, left);
-  shown = name;
+  if (before !== null && (left.done.length || left.undone.length)) others.set(before, left);
+}
+
+// 수업을 강의로 저장하는 동안 쪽에 있는 선을 알림. 점과 굵기는 폭이 SLIDE_WIDTH인 슬라이드의 것
+function tellLines(name, strokes) {
+  const slide = watching && /^slide (\d+)$/.exec(name)?.[1];
+  if (!slide) return;
+  const said = strokes.flatMap(({ lines, color, width, marker }) =>
+    lines.map((line) => ({ points: line.map(([x, y]) => [x * SLIDE_WIDTH, y]), color, width, marker })),
+  );
+  native('lines', Number(slide), said);
 }
 
 function report(...next) {
@@ -111,6 +136,13 @@ window.page = {
   turn(next) {
     if (deck) ask('turn', { next });
     else ask('scrollBy', { x: 0, y: innerHeight * (next ? 0.9 : -0.9) });
+  },
+  watchClass(on) {
+    watching = on;
+    // 떠난 슬라이드에 남은 판서도 알림
+    for (const [name, { strokes }] of others) tellLines(name, strokes);
+    tellLines(shown, ink.strokesNow());
+    ask('watch', { on });
   },
   scrollBy: (x, y) => ask('scrollBy', { x, y }),
   ...ink.COMMANDS,

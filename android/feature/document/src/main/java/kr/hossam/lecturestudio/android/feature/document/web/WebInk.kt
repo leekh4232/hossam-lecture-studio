@@ -8,6 +8,7 @@ import kr.hossam.lecturestudio.android.core.model.InkMath
 import kr.hossam.lecturestudio.android.core.model.InkTool
 import kr.hossam.lecturestudio.android.core.model.Pt
 import kr.hossam.lecturestudio.android.feature.document.ink.Handover
+import kr.hossam.lecturestudio.android.feature.document.ink.InkWatch
 import kr.hossam.lecturestudio.android.feature.document.ink.LiveStroke
 import kr.hossam.lecturestudio.android.feature.document.ink.LooseInk
 import kr.hossam.lecturestudio.android.feature.document.ink.PenPress
@@ -26,6 +27,8 @@ internal class WebInk(
     override val canUndo get() = page.canUndo
     override val canRedo get() = page.canRedo
     override val hasFading get() = true
+
+    var watch: InkWatch? = null
 
     override fun undo() = page.undo()
 
@@ -54,6 +57,7 @@ internal class WebInk(
         } else if (fading) {
             page.holdFading()
         }
+        stroke.passed(stroke.points.first(), press)
         return stroke
     }
 
@@ -62,7 +66,9 @@ internal class WebInk(
         at: Offset,
         press: PenPress,
     ) {
-        stroke.points += at.toCss()
+        val point = at.toCss()
+        stroke.points += point
+        stroke.passed(point, press)
     }
 
     override fun end(stroke: LiveStroke): Handover? {
@@ -73,6 +79,8 @@ internal class WebInk(
         }
         val points = InkMath.smooth(stroke.points, stroke.gap)
         val ink = WebStroke(points, style.color, style.width * CSS_PER_PT, style.opacity, marker = stroke.tool == InkTool.MARKER)
+        val fades = fading && stroke.tool == InkTool.PEN
+        watch?.wrote(stroke.page, stroke.drawn(points, style.copy(width = style.width * CSS_PER_PT)), fades)
         // 화면이 그리는 것과 판서 층이 넘기는 것 가운데 늦은 쪽에서 판서 층의 선을 지움
         var drawn = false
         var release: (() -> Unit)? = null
@@ -80,7 +88,7 @@ internal class WebInk(
             drawn = true
             release?.invoke()
         }
-        if (fading && stroke.tool == InkTool.PEN) page.addFading(ink, options.fadeSeconds, onDrawn) else page.addInk(ink, onDrawn)
+        if (fades) page.addFading(ink, options.fadeSeconds, onDrawn) else page.addInk(ink, onDrawn)
         return {
             release = it
             if (drawn) it()

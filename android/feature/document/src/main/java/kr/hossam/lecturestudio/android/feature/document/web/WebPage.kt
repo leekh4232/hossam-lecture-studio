@@ -28,6 +28,10 @@ import kr.hossam.lecturestudio.android.core.data.settings.Settings
 import kr.hossam.lecturestudio.android.core.model.AppError
 import kr.hossam.lecturestudio.android.core.model.DocumentKind
 import kr.hossam.lecturestudio.android.core.model.Pt
+import kr.hossam.lecturestudio.android.core.model.classroom.ClassLine
+import kr.hossam.lecturestudio.android.core.model.lesson.Spot
+import kr.hossam.lecturestudio.android.feature.document.classroom.DeckPlace
+import kr.hossam.lecturestudio.android.feature.document.classroom.DeckWatch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -117,6 +121,12 @@ internal class WebPage(
     /** html 문서의 입력 칸에 글을 쓰는 중. 이때는 앱의 단축키를 받지 않음 */
     var typing = false
         private set
+
+    /** 지워지는 펜의 선이 모두 사라짐(html) */
+    var onFaded: () -> Unit = {}
+
+    // 수업을 강의로 저장하는 동안만 있음
+    private var deckWatch: DeckWatch? = null
 
     // ---------- 화면에 붙이기 ----------
 
@@ -247,6 +257,14 @@ internal class WebPage(
             },
         )
 
+    // ---------- 수업을 강의로 저장하기 ----------
+
+    /** 이제부터 슬라이드와 판서를 [watch]에 알림. null이면 그만둠 */
+    fun watchDeck(watch: DeckWatch?) {
+        deckWatch = watch
+        run("watchClass(${watch != null})")
+    }
+
     // ---------- PDF로 내보내기 ----------
 
     /** 판서를 넣은 PDF를 [target]에 씀. 종이는 A4 비율이고 폭은 화면의 본문 폭에 맞춰 줄바꿈이 화면과 같음 */
@@ -338,6 +356,9 @@ internal class WebPage(
             "link" -> listener.onLink(args.getString(0))
             "blocked" -> blocked = true
             "typing" -> typing = args.getBoolean(0)
+            "at" -> deckWatch?.at(args.toDeckPlace())
+            "lines" -> deckWatch?.lines(args.getInt(0), args.getJSONArray(1).each { getJSONObject(it).toClassLine() })
+            "faded" -> onFaded()
         }
     }
 
@@ -457,6 +478,19 @@ internal class WebStroke(
         return "{points:${points.toJson()},color:'#$hex',width:$width,opacity:$opacity,marker:$marker}"
     }
 }
+
+private fun <T> JSONArray.each(read: JSONArray.(Int) -> T) = List(length()) { read(it) }
+
+private fun JSONArray.toDeckPlace() =
+    DeckPlace(getInt(0), getInt(1), getDouble(2), getDouble(3), getDouble(4), getDouble(5), ownWidth = getDouble(6))
+
+private fun JSONObject.toClassLine() =
+    ClassLine(
+        getJSONArray("points").each { getJSONArray(it).run { Spot(getDouble(0), getDouble(1)) } },
+        getString("color"),
+        getDouble("width"),
+        getBoolean("marker"),
+    )
 
 private fun WebPlace.toJson() = "{block:$block,offset:$offset}"
 

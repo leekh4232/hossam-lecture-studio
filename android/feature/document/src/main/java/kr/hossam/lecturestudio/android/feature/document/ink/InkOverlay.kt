@@ -78,7 +78,7 @@ private fun FadingInk(
         if (session.fadingInk.isEmpty() || session.drawingFading) return@LaunchedEffect
         delay(session.options.fadeSeconds * 1_000L)
         alpha.animateTo(0f, tween(FADE_OUT_MS))
-        session.fadingInk.clear()
+        session.dropFading()
     }
     Canvas(modifier) {
         val g = session.canvas.geometry ?: return@Canvas

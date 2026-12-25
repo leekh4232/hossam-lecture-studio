@@ -2,6 +2,7 @@ package kr.hossam.lecturestudio.android.feature.record
 
 import android.annotation.SuppressLint
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
@@ -110,8 +111,9 @@ private fun soundEncoder(): MediaCodec {
     }
 }
 
-/** 듣기 시작한 마이크. 권한이 없거나 다른 앱이 쓰고 있어 열지 못하면 null */
-internal fun openMic(): AudioRecord? = listen(AudioFormat.CHANNEL_IN_MONO) { setAudioSource(MediaRecorder.AudioSource.MIC) }
+/** 듣기 시작한 마이크. [device]가 null이면 시스템이 고른 것. 권한이 없거나 다른 앱이 쓰고 있어 열지 못하면 null */
+internal fun openMic(device: AudioDeviceInfo? = null): AudioRecord? =
+    listen(AudioFormat.CHANNEL_IN_MONO, device) { setAudioSource(MediaRecorder.AudioSource.MIC) }
 
 /** 다른 앱과 이 앱이 내는 소리. 녹음을 막은 앱의 소리는 시스템이 빼고 줌 */
 internal fun openDevice(projection: MediaProjection): AudioRecord? =
@@ -130,6 +132,7 @@ internal fun openDevice(projection: MediaProjection): AudioRecord? =
 @SuppressLint("MissingPermission")
 private fun listen(
     channels: Int,
+    device: AudioDeviceInfo? = null,
     from: AudioRecord.Builder.() -> Unit,
 ): AudioRecord? =
     try {
@@ -148,6 +151,7 @@ private fun listen(
                 .setBufferSizeInBytes(SAMPLE_RATE * format.channelCount * Short.SIZE_BYTES)
                 .apply(from)
                 .build()
+        record.preferredDevice = device
         record.startRecording()
         if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
             record

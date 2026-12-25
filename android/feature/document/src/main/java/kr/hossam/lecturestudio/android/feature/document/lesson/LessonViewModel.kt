@@ -397,12 +397,12 @@ class LessonViewModel(
         editor.work {
             val refusal = files.refusal(target, uri, openUris())
             if (refusal != null) return@work say(refusal)
-            val spare = File(app.cacheDir, "lesson-${UUID.randomUUID()}")
+            val work = File(app.cacheDir, "lesson-${UUID.randomUUID()}")
             val draft = editor.draft
             val done =
                 withContext(Dispatchers.IO) {
                     files.keepAccess(target, FOLDER_FLAGS or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                    saving.saveAs(uri, folder, draft.text, target, spare)
+                    saving.saveAs(uri, folder, draft.text, target, work)
                 }
             if (!done) return@work say(R.string.save_failed)
             this@LessonViewModel.editor = null

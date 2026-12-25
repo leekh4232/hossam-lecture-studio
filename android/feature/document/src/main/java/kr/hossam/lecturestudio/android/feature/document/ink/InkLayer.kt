@@ -261,10 +261,11 @@ internal class InkLayer(
         index: Int,
         past: Int? = null,
     ): PenPress {
-        if (event.getToolType(index) != MotionEvent.TOOL_TYPE_STYLUS) return PenPress()
+        val at = if (past != null) event.getHistoricalEventTime(past) else event.eventTime
+        if (event.getToolType(index) != MotionEvent.TOOL_TYPE_STYLUS) return PenPress(at = at)
         val read = { axis: Int -> if (past != null) event.getHistoricalAxisValue(axis, index, past) else event.getAxisValue(axis, index) }
         val tilt = Math.toDegrees(read(MotionEvent.AXIS_TILT).toDouble()).toFloat()
-        return PenPress(read(MotionEvent.AXIS_PRESSURE).coerceIn(0f, 1f), tilt.coerceIn(0f, 90f))
+        return PenPress(read(MotionEvent.AXIS_PRESSURE).coerceIn(0f, 1f), tilt.coerceIn(0f, 90f), at)
     }
 
     private fun isFinger(event: MotionEvent) = event.getToolType(event.actionIndex) == MotionEvent.TOOL_TYPE_FINGER

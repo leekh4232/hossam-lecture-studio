@@ -29,6 +29,7 @@ import kr.hossam.lecturestudio.android.core.model.BarEdge
 import kr.hossam.lecturestudio.android.core.model.Look
 import kr.hossam.lecturestudio.android.core.ui.ActionButton
 import kr.hossam.lecturestudio.android.core.ui.KEY_SIZE
+import kr.hossam.lecturestudio.android.core.ui.LocalClassStage
 import kr.hossam.lecturestudio.android.core.ui.R
 import kr.hossam.lecturestudio.android.feature.document.belowStatusBar
 import kr.hossam.lecturestudio.android.feature.document.ink.Separator
@@ -126,9 +127,17 @@ private fun ToolLines(
     val folded = bars.host.folded
     val handle = @Composable { BarHandle(kit, floats, onFold = { folded.value = true }.takeIf { holdsAll }) }
     val start = if (holdsAll) 1 + listOfNotNull(bars.onSide).size else 0
-    val end = if (holdsAll) 1 + listOfNotNull(bars.onFind, bars.more).size else 0
+    val end = if (holdsAll) listOfNotNull(bars.onFind, bars.more).size else 0
+    val record =
+        if (!holdsAll) {
+            0.dp
+        } else if (LocalClassStage.current.keeping) {
+            KEEPING_WIDTH
+        } else {
+            KEY_SIZE
+        }
     val steps = 2 + listOfNotNull(bars.save).size
-    val rest = KEY_SIZE * (1 + start + kit.toolCount + steps + end) + SEPARATOR
+    val rest = KEY_SIZE * (1 + start + kit.toolCount + steps + end) + record + SEPARATOR
     if (rest + KEY_SIZE > width) return TwoToolLines(bars, kit, handle, width, holdsAll)
     val fit = kit.fitInk(width - rest)
     Line {
@@ -276,6 +285,9 @@ internal fun BoxScope.CornerChip(
 }
 
 private val NAME_MIN = 120.dp
+
+/** 수업을 저장하는 동안의 시간(「1:03:07」까지)과 일시 정지, 끝내기가 차지하는 폭 */
+private val KEEPING_WIDTH = 154.dp
 
 /** 옮긴 도구 막대를 화면 끝에서 띄우는 폭 */
 private val MARGIN = 10.dp

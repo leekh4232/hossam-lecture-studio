@@ -179,7 +179,7 @@ private class LessonReader(
             return done(null)
         }
         known(value, TOP)
-        if (value["format"]?.text() != "hossam-lecture") wrong("format이 \"hossam-lecture\"가 아닙니다")
+        if (value["format"]?.text() != LessonFiles.FORMAT) wrong("format이 \"${LessonFiles.FORMAT}\"가 아닙니다")
         val version = value["version"]
         if (version?.numberOrNull() != 1.0) wrong("이 앱은 version 1만 엽니다. 파일의 version: ${version?.toJs() ?: "없음"}")
         val title = value["title"].filledText()

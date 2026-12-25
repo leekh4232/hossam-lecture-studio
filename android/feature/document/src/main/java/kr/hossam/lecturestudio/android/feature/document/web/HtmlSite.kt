@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kr.hossam.lecturestudio.android.core.data.files.DocumentFolder
+import kr.hossam.lecturestudio.android.core.model.classroom.callsFiles
 import java.io.IOException
 import java.io.InputStream
 import java.io.SequenceInputStream
@@ -28,10 +29,12 @@ internal class HtmlSite(
 
     // 아래 셋은 웹뷰의 다른 스레드에서도 읽음
     @Volatile
-    private var name = ""
+    var name = ""
+        private set
 
     @Volatile
-    private var document = ByteArray(0)
+    var document = ByteArray(0)
+        private set
 
     /** 문서를 열 경로. 하위 경로에 올리려고 빌드한 문서는 그 경로에서 열어야 제 쪽을 찾음 */
     @Volatile
@@ -64,6 +67,12 @@ internal class HtmlSite(
             needsFolder = false
         }
         return same
+    }
+
+    /** 문서가 고른 폴더의 다른 파일을 부르는지. 파일을 찾으므로 IO 스레드에서 부름 */
+    fun callsFiles(): Boolean {
+        val folder = folder ?: return false
+        return callsFiles(document.decodeToString(), base) { path -> path != listOf(name) && folder.open(path)?.use { true } == true }
     }
 
     // ---------- 요청에 답하기. 웹뷰의 다른 스레드에서 부름 ----------

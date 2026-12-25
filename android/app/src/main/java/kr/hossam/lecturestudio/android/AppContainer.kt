@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.hossam.lecturestudio.android.core.data.AppStores
+import kr.hossam.lecturestudio.android.core.data.files.ClassFolders
 import kr.hossam.lecturestudio.android.core.data.files.DocumentFiles
 import kr.hossam.lecturestudio.android.core.data.files.LessonSaving
 import kr.hossam.lecturestudio.android.core.data.files.SharedStorage
@@ -29,6 +30,7 @@ import kr.hossam.lecturestudio.android.feature.document.output.WorkFiles
 import kr.hossam.lecturestudio.android.feature.document.save.DocumentSaver
 import kr.hossam.lecturestudio.android.feature.document.save.withPdfExtension
 import kr.hossam.lecturestudio.android.feature.feedback.Feedback
+import kr.hossam.lecturestudio.android.feature.record.ClassKeeper
 import kr.hossam.lecturestudio.android.feature.record.ScreenRecorder
 import kr.hossam.lecturestudio.android.feature.update.Updater
 import java.io.File
@@ -51,10 +53,11 @@ class AppContainer(
     val saver = DocumentSaver(files, stores.pendingSaves, engine)
     val workFiles = WorkFiles(File(context.cacheDir, "work"))
     val recorder = ScreenRecorder(context)
+    val classKeeper = ClassKeeper(context, ClassFolders(storage, File(context.noBackupFilesDir, "class")))
     val lessons = LessonOpener(files, engine, WebStage(context, settings), File(context.cacheDir, "lesson"))
     val lessonSaving = LessonSaving(files, storage)
     val videoMaker = VideoMaker(context, lessons, CoroutineScope(SupervisorJob() + Dispatchers.Default))
-    val updater = Updater(context, settings) { recorder.state.value.busy || videoMaker.busy }
+    val updater = Updater(context, settings) { recorder.state.value.busy || classKeeper.busy || videoMaker.busy }
 
     /** 화면을 처음 열 때 만듦. 그 전에는 쓴 글과 로그인 정보를 읽지 않음 */
     val feedback by lazy { Feedback.create(context) }
@@ -88,6 +91,7 @@ class AppContainer(
         workFiles.clean()
         lessons.clean()
         updater.clean()
+        classKeeper.finishLeft()
         closeScope.launch {
             captures.clean()
             MovieFile.tidy(context.contentResolver)

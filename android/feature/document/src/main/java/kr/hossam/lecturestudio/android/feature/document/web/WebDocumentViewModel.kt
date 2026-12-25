@@ -29,6 +29,7 @@ import kr.hossam.lecturestudio.android.core.model.DocumentKind
 import kr.hossam.lecturestudio.android.core.model.Outcome
 import kr.hossam.lecturestudio.android.core.ui.R
 import kr.hossam.lecturestudio.android.feature.document.TabDocument
+import kr.hossam.lecturestudio.android.feature.document.classroom.DeckClass
 import kr.hossam.lecturestudio.android.feature.document.output.WorkFiles
 import kr.hossam.lecturestudio.android.feature.document.save.DocumentEvent
 import kr.hossam.lecturestudio.android.feature.document.save.DocumentSaver
@@ -64,6 +65,9 @@ class WebDocumentViewModel(
     internal val html = if (kind == DocumentKind.HTML) HtmlSite(context.assets) else null
     internal val page = WebPage(context.applicationContext, PageListener(), html)
     internal val ink = WebInk(page, settings, context.resources.displayMetrics.density, viewModelScope)
+
+    /** 수업을 강의로 저장하는 동안 이 덱에서 있던 일을 말함. html이 아니면 null */
+    internal val classroom = html?.let { DeckClass(page, it) }
 
     internal var name by mutableStateOf("")
         private set
@@ -102,6 +106,10 @@ class WebDocumentViewModel(
     internal val events: Flow<DocumentEvent> = mutableEvents.receiveAsFlow()
 
     init {
+        classroom?.let {
+            ink.watch = it
+            page.onFaded = it::faded
+        }
         viewModelScope.launch {
             follow(settings.all.first())
             open()
@@ -197,6 +205,7 @@ class WebDocumentViewModel(
 
     override fun onCleared() {
         savePlace()
+        classroom?.close()
         page.close()
     }
 
@@ -300,6 +309,7 @@ class WebDocumentViewModel(
         }
 
         override fun onRestarted() {
+            classroom?.close()
             // 죽은 화면의 답을 기다리지 않게 함
             exportJob?.cancel()
             // 글을 그리다 죽었으면 다시 해도 같으므로 열 수 없다고 알림

@@ -92,6 +92,7 @@ import kr.hossam.lecturestudio.android.core.ui.LocalRecordStage
 import kr.hossam.lecturestudio.android.core.ui.MessageHost
 import kr.hossam.lecturestudio.android.core.ui.Pill
 import kr.hossam.lecturestudio.android.core.ui.R
+import kr.hossam.lecturestudio.android.core.ui.ShownForClass
 import kr.hossam.lecturestudio.android.core.ui.SideLayout
 import kr.hossam.lecturestudio.android.core.ui.isWide
 import kr.hossam.lecturestudio.android.core.ui.label
@@ -169,6 +170,7 @@ fun DocumentScreen(
     DocumentEvents(viewModel, snackbar, host)
     val load = state.load
     val ready = load as? DocumentLoad.Ready
+    if (ready != null) ShownForClass(viewModel.classroom)
     val presenting = ready?.ink?.presenting != null
     var fullPage by rememberSaveable { mutableStateOf(false) }
     val full = fullPage && ready != null && !viewModel.organizer.on && !presenting

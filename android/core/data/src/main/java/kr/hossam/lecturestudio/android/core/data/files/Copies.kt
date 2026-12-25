@@ -11,6 +11,9 @@ import java.io.IOException
 /** 원래 자리에 쓸 수 없는 문서의 사본을 두는 폴더(내장 저장공간 안의 경로) */
 val COPY_FOLDER = "${Environment.DIRECTORY_DOCUMENTS}/Hossam Lecture Studio"
 
+/** 그 폴더의 이름 */
+val LECTURES_FOLDER = COPY_FOLDER.substringAfterLast('/')
+
 /** [folder]에 [name]으로 빈 파일을 만듦. 같은 이름이 있으면 번호를 붙임. 만들지 못했으면 null */
 internal fun createNumbered(
     folder: File,

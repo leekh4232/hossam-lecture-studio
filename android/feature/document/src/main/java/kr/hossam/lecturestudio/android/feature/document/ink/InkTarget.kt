@@ -67,10 +67,11 @@ internal interface InkTarget {
     fun settle()
 }
 
-/** 펜을 누르는 힘(0~1)과 눕힌 각도(°). 손가락처럼 잴 수 없으면 처음 값 */
+/** 펜을 누르는 힘(0~1)과 눕힌 각도(°). 손가락처럼 잴 수 없으면 처음 값. [at]은 그 자리에 있던 때(`SystemClock.uptimeMillis`) */
 internal data class PenPress(
     val pressure: Float = Pt.PRESSURE,
     val tilt: Float = 0f,
+    val at: Long = 0,
 )
 
 /** 판서 층이 다 그은 선을 넘김. 문서가 그 선을 그린 뒤에 받은 함수를 부르면 판서 층이 자기 선을 지움 */
