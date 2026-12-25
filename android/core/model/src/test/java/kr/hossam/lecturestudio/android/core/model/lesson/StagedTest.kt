@@ -69,6 +69,17 @@ class StagedTest {
         }
 
     @Test
+    fun `what the page could not show is told with its answer, and what it was kept from also when it failed`() {
+        val job = jobsOf(timed(LessonKind.FLOW, """"steps":[]""")).single()
+        val more = """"lost":[{"name":"가.png","seen":true},{"name":"나.png","seen":"true"},7],"blocked":["https://a.invalid/",7]"""
+        val said = """{"box":[0,0,100,50],"unit":1,"places":[],$more}"""
+        assertEquals(listOf(LostPicture("가.png", true), LostPicture("나.png", false)), job.read(said).lost)
+        assertEquals(listOf("https://a.invalid/"), blockedIn(said))
+        assertEquals(listOf("wss://a.invalid/"), blockedIn("""{"error":"없음","blocked":["wss://a.invalid/"]}"""))
+        for (none in listOf("7", "", """{"box":[],"blocked":7}""")) assertEquals(none, emptyList<String>(), blockedIn(none))
+    }
+
+    @Test
     fun `a part of the whole cannot be pointed at where the text flows`() {
         val place = { kind: LessonKind, where: String ->
             val scene = timed(kind, """$where"steps":[{"do":"box",$box}]""").single()

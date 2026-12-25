@@ -187,15 +187,23 @@ class OpenedLesson internal constructor(
         return 0.0
     }
 
-    /** 판서가 가리키는 자리를 장면마다 찾음 */
+    /** 판서가 가리키는 자리를 장면마다 찾고, 문서가 쓰지 못한 인터넷 주소와 그림을 알림 */
     private suspend fun placeMarks(shown: Shown) {
         // 동작마다 앞 장면에서 있던 자리
         val last = mutableMapOf<Step, LessonMark>()
+        val blocked = mutableSetOf<String>()
+        // 읽지 못한 그림마다 처음 보이는 장면. 없으면 null
+        val lost = mutableMapOf<String, String?>()
         for (timed in times.scenes) {
             val scene = timed.scene
             val wrong = { message: String? -> mutableErrors += Fault(scene.id, message.orEmpty()) }
             // 쪽을 잘못 적은 것은 이미 알렸음
             if (shown.hasPages && scene.page == 0) continue
+            for (url in shown.blocked(scene.view).filter(blocked::add)) {
+                // 흐르는 문서는 첫 장면부터 전부 들어 있어 장면을 가리지 않음
+                val where = scene.id.takeIf { shown.hasPages }
+                mutableWarnings += Fault(where, "인터넷의 파일은 쓰지 않습니다. 강의 폴더에 넣고 상대 경로로 적으세요: $url")
+            }
             val finder =
                 try {
                     shown.finder(scene.view)
@@ -203,6 +211,7 @@ class OpenedLesson internal constructor(
                     wrong(e.message)
                     continue
                 }
+            for ((name, seen) in (finder as? StagedView)?.lost.orEmpty()) lost[name] = lost[name] ?: scene.id.takeIf { seen }
             var scrolled = true
             try {
                 (finder as? StagedView)?.requireShown()
@@ -220,6 +229,10 @@ class OpenedLesson internal constructor(
                 }
                 last[mark.step] = mark
             }
+        }
+        for ((name, scene) in lost) {
+            val unseen = if (scene == null) " (이 그림이 보이는 장면은 없습니다)" else ""
+            mutableErrors += Fault(scene, "그림이 없거나, 문서가 있는 폴더 밖에 있거나, 읽을 수 없는 형식입니다: $name$unseen")
         }
     }
 

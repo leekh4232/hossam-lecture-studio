@@ -71,7 +71,7 @@
   - 웹뷰의 요청은 앱이 가로채 `assets/web`의 파일만 돌려줌. 나머지는 404
   - CSP: 스크립트와 스타일은 앱 자산만, 그림은 `data:`만 받음. 문서 HTML은 DOMPurify로 정리한 뒤에 넣음
   - 링크는 http, https, mailto만 바깥 앱으로 넘김. 문서 안 `#` 링크는 그 자리로 감
-  - 그림은 문서에 든 `data:` 그림만 보임. 바깥 주소와 같은 폴더의 그림은 대체 글로 보임(SAF로 파일 하나만 받으면 옆 파일을 읽을 수 없음). 강의의 md와 ipynb는 강의에 든 그림도 보임
+  - 그림은 문서에 든 `data:` 그림만 보임. 바깥 주소와 같은 폴더의 그림은 대체 글로 보임(SAF로 파일 하나만 받으면 옆 파일을 읽을 수 없음). 강의의 md와 ipynb는 문서가 있는 폴더의 그림도 보임
 - 읽던 자리: `recent` 표의 `page`에 맨 위 블록의 차례, `offsetInPage`에 그 블록 안 비율을 둠. 글자 크기나 폭이 달라져도 같은 글에서 이어짐. DB 판은 그대로임
 - 판서
   - 입력과 긋는 동안의 선은 PDF와 같은 `InkLayer`(Ink 저지연 선, S펜·손가락 나누기). `InkTarget`으로 PDF의 `InkSession`과 웹의 `WebInk`를 나눔
@@ -200,6 +200,8 @@
   - 검사할 때 장면마다의 화면을 한 번씩 그림으로 뽑아 `cache/lesson`에 두고, 재생과 영상이 그 그림을 씀. 웹뷰는 검사가 끝나면 바로 놓음
   - 웹뷰는 앱에만 보이는 가상 화면(`VirtualDisplay`와 `Presentation`)에 둠. 긴 변이 1280 CSS px이고 화소는 영상 크기라, 기기의 화면 크기, 방향, 꺼짐과 상관이 없음. 앱에 하나씩만 돌아 강의 여럿을 함께 열면 차례로 검사함
   - 문서에 묻고 옮기는 스크립트는 PC판의 `places.js`와 `stage.js`를 고치지 않고 옮긴 것. 고칠 때는 PC판을 먼저 고치고 다시 옮김
+  - 읽지 못한 그림(md, ipynb): 화면의 주소에 문서의 자리를 `?file=file:///lecture/…`로 붙여 PC판과 같은 방법으로 풂. `fragment.js`가 그림의 이름을 정리하기 전에 `data-src`로 옮기고, `page.js`가 문서가 있는 폴더의 그림만 읽어 보이며 읽지 못한 주소를 `hvLost`에 넣음. `stage.js`가 이름과 보이는지를 답함
+  - 막힌 인터넷 주소: CSP가 막을 때의 `securitypolicyviolation`을 `stage.js`가 모아 답함. 탭 아이콘의 것은 `icon.js`가 먼저 걸러 냄
   - 스크롤 막대: 웹뷰의 막대는 끔. html이 스스로 폭을 정한 막대(`::-webkit-scrollbar`)도 자리를 차지하지 않게, PC판의 `bare.js`를 모든 틀에서 문서보다 먼저 돌림(`addDocumentStartJavaScript`)
   - 그림을 뽑는 때: 스크립트가 화면이 멎었다고 답하고, 웹뷰가 그 모습을 실제로 내보낸 뒤(`postVisualStateCallback`, `registerFrameCommitCallback`)에 `PixelCopy`로 읽음
   - 화면 녹화는 이 가상 화면의 창을 문서를 덮은 창으로 세지 않음(`RecordStage`)

@@ -29,20 +29,45 @@ class StageJob internal constructor(
 
     /** 화면이 돌려준 답. 문서의 스크립트가 꾸몄을 수 있으므로 모양을 다시 봄. 보이지 못했으면 까닭을 던짐 */
     fun read(said: String): StagedView {
-        val answer =
-            try {
-                Json.parseToJsonElement(said) as? JsonObject
-            } catch (_: SerializationException) {
-                null
-            }
+        val answer = answerOf(said)
         answer?.get("error")?.text()?.let { throw LessonException(it) }
         val box = answer?.get("box")?.box()?.takeIf { it.width >= 1 && it.height >= 1 }
         val unit = answer?.get("unit")?.numberOrNull()?.takeIf { it.isFinite() && it > 0 }
         val places = (answer?.get("places") as? JsonArray)?.map(::placesOf)
         if (box == null || unit == null || places?.size != seek.size) throw LessonException("화면의 답을 읽지 못했습니다")
-        return StagedView(view, box, unit, (answer["shown"] as? JsonArray)?.let(::placesOf), seek.zip(places).toMap())
+        return StagedView(
+            view,
+            box,
+            unit,
+            (answer["shown"] as? JsonArray)?.let(::placesOf),
+            seek.zip(places).toMap(),
+            lostOf(answer["lost"]),
+        )
     }
 }
+
+private fun answerOf(said: String): JsonObject? =
+    try {
+        Json.parseToJsonElement(said) as? JsonObject
+    } catch (_: SerializationException) {
+        null
+    }
+
+/** 앞의 답 뒤로 문서가 부르다 막힌 인터넷 주소. 화면을 보이지 못한 답에도 있음 */
+fun blockedIn(said: String): List<String> = (answerOf(said)?.get("blocked") as? JsonArray).orEmpty().mapNotNull { it.text() }
+
+/** 문서가 [name]으로 부르지만 읽지 못한 그림 */
+data class LostPicture(
+    val name: String,
+    /** 지금 화면에 보이는 자리인지 */
+    val seen: Boolean,
+)
+
+private fun lostOf(told: JsonElement?): List<LostPicture> =
+    (told as? JsonArray).orEmpty().mapNotNull {
+        val picture = it as? JsonObject
+        LostPicture(picture?.get("name")?.text() ?: return@mapNotNull null, picture["seen"] == JsonPrimitive(true))
+    }
 
 /** 장면들이 보이는 곳마다 할 일 하나. 이어받은 판서도 그 장면에서 다시 찾음 */
 fun jobsOf(scenes: List<TimedScene>): List<StageJob> =
@@ -69,6 +94,7 @@ class StagedView internal constructor(
     val unit: Double,
     private val shown: List<FoundPlace>?,
     private val places: Map<JsonObject, List<FoundPlace>>,
+    val lost: List<LostPicture>,
 ) : PlaceFinder {
     override val whole = Box(0.0, 0.0, box.width, box.height)
     override val flows get() = view.page == 0
