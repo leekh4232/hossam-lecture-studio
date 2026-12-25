@@ -38,7 +38,12 @@ const START_WAIT: Duration = Duration::from_secs(180);
 
 /// The servers the app started, by the ids their tabs gave them.
 #[derive(Default)]
-pub struct Servers(Mutex<HashMap<String, Child>>);
+pub struct Servers(Mutex<HashMap<String, Server>>);
+
+struct Server {
+    child: Child,
+    port: u16,
+}
 
 /// What runs a deck: a Node good enough and the folder of a `@slidev/cli`, or what is missing.
 #[derive(Serialize, Clone)]
@@ -270,32 +275,49 @@ pub async fn slidev_find(app: AppHandle, path: PathBuf) -> Result<Found, String>
     .map_err(|e| e.to_string())?
 }
 
-/// A port of this computer no server listens on, from 3030 up, on both addresses `localhost` may be.
-fn free_port() -> Option<u16> {
-    (FIRST_PORT..FIRST_PORT + 200).find(|&port| {
-        let v6 = TcpListener::bind((Ipv6Addr::LOCALHOST, port));
-        TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
-            && !matches!(v6, Err(e) if e.kind() == std::io::ErrorKind::AddrInUse)
-    })
+/// A port of this computer no server listens on, from `from` up and none of
+/// `taken`, on both addresses `localhost` may be.
+fn free_port(from: u16, taken: &[u16]) -> Option<u16> {
+    let free = |address: SocketAddr| {
+        !matches!(TcpListener::bind(address), Err(e) if e.kind() == std::io::ErrorKind::AddrInUse)
+            // one that listens on every address leaves this one to be taken too
+            && TcpStream::connect_timeout(&address, Duration::from_millis(100)).is_err()
+    };
+    (from..FIRST_PORT + 200)
+        .find(|port| !taken.contains(port) && local(*port).into_iter().all(free))
 }
 
-/// Whether the server on `port` answers the deck's page.
-fn answers(port: u16) -> bool {
-    let addresses = [
+/// Both addresses `localhost` may be.
+fn local(port: u16) -> [SocketAddr; 2] {
+    [
         SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
         SocketAddr::from((Ipv6Addr::LOCALHOST, port)),
-    ];
-    addresses.iter().any(|address| {
+    ]
+}
+
+/// Whether the server `id` answers the deck's page on `port`: it says so by
+/// its hook, and another program's there does not.
+fn answers(port: u16, id: &str) -> bool {
+    local(port).iter().any(|address| {
         let Ok(mut stream) = TcpStream::connect_timeout(address, Duration::from_millis(500)) else {
             return false;
         };
         let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
         let asked =
             stream.write_all(b"GET / HTTP/1.0\r\nHost: localhost\r\nAccept: text/html\r\n\r\n");
-        let mut line = String::new();
+        let mut head = BufReader::new(stream)
+            .lines()
+            .map_while(Result::ok)
+            .take_while(|line| !line.is_empty());
         asked.is_ok()
-            && BufReader::new(stream).read_line(&mut line).is_ok()
-            && line.split_whitespace().nth(1) == Some("200")
+            && head
+                .next()
+                .is_some_and(|line| line.split_whitespace().nth(1) == Some("200"))
+            && head.any(|line| {
+                line.split_once(':').is_some_and(|(name, value)| {
+                    name.eq_ignore_ascii_case("hv-server") && value.trim() == id
+                })
+            })
     })
 }
 
@@ -359,33 +381,65 @@ pub fn start(app: &AppHandle, path: &Path, id: String, lecture: bool) -> Result<
     };
     // a tab starting its deck again lets go of the server it had
     stop(app, &id);
-    let port = free_port().ok_or("빈 포트를 찾지 못했습니다")?;
-    let mut command = Command::new(&node);
-    command
-        .arg("--require")
-        .arg(hook_file(store.root())?)
-        .arg(cli.join("bin").join("slidev.mjs"))
-        .arg(file.file_name().ok_or("no name")?)
-        .args(["--port", &port.to_string()])
-        .current_dir(folder)
-        .env("PATH", search_path())
-        .env("HV_SLIDEV_PORT", port.to_string())
-        .env("NO_COLOR", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    if lecture {
-        let csp = crate::html::csp_offline();
-        // Vite tells the page of changes by a WebSocket
-        let own = format!("connect-src 'self' ws://localhost:{port}");
-        command.env("HV_CSP", csp.replace("connect-src 'self'", &own));
+    let hook = hook_file(store.root())?;
+    let name = file.file_name().ok_or("no name")?;
+    let command = |port: u16| {
+        let mut command = Command::new(&node);
+        command
+            .arg("--require")
+            .arg(&hook)
+            .arg(cli.join("bin").join("slidev.mjs"))
+            .arg(name)
+            .args(["--port", &port.to_string()])
+            .current_dir(folder)
+            .env("PATH", search_path())
+            .env("HV_SLIDEV_PORT", port.to_string())
+            .env("HV_SLIDEV_ID", &id)
+            .env("NO_COLOR", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if lecture {
+            let csp = crate::html::csp_offline();
+            // Vite tells the page of changes by a WebSocket
+            let own = format!("connect-src 'self' ws://localhost:{port}");
+            command.env("HV_CSP", csp.replace("connect-src 'self'", &own));
+        }
+        // its own process group, so it ends with whatever it started
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        command
+    };
+    let mut from = FIRST_PORT;
+    loop {
+        let (port, said) = {
+            // held until the server is there with its port, which the decks
+            // opened with this one then leave to it
+            let mut servers = app.state::<Servers>().inner().0.lock().unwrap();
+            if from > FIRST_PORT && !servers.contains_key(&id) {
+                return Err("closed".into());
+            }
+            let taken: Vec<u16> = servers.values().map(|server| server.port).collect();
+            let port = free_port(from, &taken).ok_or("빈 포트를 찾지 못했습니다")?;
+            let mut child = quiet(&mut command(port))
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            #[cfg(windows)]
+            end_with_app(&child);
+            let said = said_by(&mut child);
+            servers.insert(id.clone(), Server { child, port });
+            (port, said)
+        };
+        if let Some(url) = answered(app, &id, port, &said)? {
+            return Ok(url);
+        }
+        // another program took the port first
+        from = port + 1;
     }
-    // its own process group, so it ends with whatever it started
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let mut child = quiet(&mut command).spawn().map_err(|e| e.to_string())?;
-    #[cfg(windows)]
-    end_with_app(&child);
+}
+
+/// The last lines `child` writes, as they come.
+fn said_by(child: &mut Child) -> Arc<Mutex<Vec<String>>> {
     let said = Arc::new(Mutex::new(Vec::new()));
     for out in [
         child
@@ -410,28 +464,44 @@ pub fn start(app: &AppHandle, path: &Path, id: String, lecture: bool) -> Result<
             }
         });
     }
+    said
+}
+
+/// Waits for the server `id` to answer on `port` and gives its address, or
+/// none when it ended as another program has the port.
+fn answered(
+    app: &AppHandle,
+    id: &str,
+    port: u16,
+    said: &Mutex<Vec<String>>,
+) -> Result<Option<String>, String> {
     let servers = app.state::<Servers>();
-    servers.0.lock().unwrap().insert(id.clone(), child);
     let started = Instant::now();
     loop {
-        let ended = match servers.0.lock().unwrap().get_mut(&id) {
+        let ended = match servers.0.lock().unwrap().get_mut(id) {
             // stopped while it started, as its tab closed
             None => return Err("closed".into()),
-            Some(child) => child.try_wait().ok().flatten(),
+            Some(server) => server.child.try_wait().ok().flatten(),
         };
         if let Some(status) = ended {
-            servers.0.lock().unwrap().remove(&id);
-            return Err(format!("Slidev가 끝났습니다({status}).\n{}", tail(&said)));
+            // what it wrote last may still be on its way
+            std::thread::sleep(Duration::from_millis(100));
+            let said = tail(said);
+            if said.contains("already in use") {
+                return Ok(None);
+            }
+            servers.0.lock().unwrap().remove(id);
+            return Err(format!("Slidev가 끝났습니다({status}).\n{said}"));
         }
-        if answers(port) {
-            return Ok(format!("http://localhost:{port}/"));
+        if answers(port, id) {
+            return Ok(Some(format!("http://localhost:{port}/")));
         }
         if started.elapsed() > START_WAIT {
-            stop(app, &id);
+            stop(app, id);
             return Err(format!(
                 "Slidev가 {}초 안에 답하지 않았습니다.\n{}",
                 START_WAIT.as_secs(),
-                tail(&said)
+                tail(said)
             ));
         }
         std::thread::sleep(Duration::from_millis(300));
@@ -440,7 +510,7 @@ pub fn start(app: &AppHandle, path: &Path, id: String, lecture: bool) -> Result<
 
 /// Ends the server `id` the app started, with what it started.
 pub fn stop(app: &AppHandle, id: &str) {
-    let Some(mut child) = app.state::<Servers>().0.lock().unwrap().remove(id) else {
+    let Some(Server { mut child, .. }) = app.state::<Servers>().0.lock().unwrap().remove(id) else {
         return;
     };
     #[cfg(unix)]
@@ -700,7 +770,7 @@ fn install_node(app: &AppHandle, data: &Path, work: &Path) -> Result<PathBuf, St
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{find_cli, left_of, let_run, lets};
+    use super::{find_cli, free_port, left_of, let_run, lets};
     use crate::store::Store;
 
     #[test]
@@ -727,6 +797,18 @@ mod tests {
         assert_eq!(find_cli(&one, None, &kept).as_ref(), Some(&cli));
         assert_ne!(find_cli(&other, None, &kept).as_ref(), Some(&cli));
         std::fs::remove_dir_all(top).unwrap();
+    }
+
+    #[test]
+    fn takes_no_port_another_has() {
+        let first = free_port(super::FIRST_PORT, &[]).unwrap();
+        let next = free_port(first, &[first]).unwrap();
+        assert!(next > first);
+        // on one address, and on every one
+        for address in ["127.0.0.1", "[::1]", "0.0.0.0", "[::]"] {
+            let _other = std::net::TcpListener::bind(format!("{address}:{next}")).unwrap();
+            assert!(free_port(next, &[]).unwrap() > next, "{address}");
+        }
     }
 
     #[test]

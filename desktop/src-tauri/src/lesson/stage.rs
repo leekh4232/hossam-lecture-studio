@@ -217,6 +217,7 @@ fn draw(
         .on_navigation(move |to| matches!(to.scheme(), "about" | "blob") || origin_of(to) == own)
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_download(|_, _| false)
+        .initialization_script_for_all_frames(include_str!("bare.js"))
         .initialization_script(SCRIPT);
     #[cfg(windows)]
     let window = window
