@@ -97,6 +97,15 @@ const noPdfExport = {
   },
 };
 
+// The system's questions answered by the automatic run (src/test/dialog.ts).
+const testDialog = {
+  name: 'test-dialog',
+  setup(b) {
+    const real = resolve('node_modules/@tauri-apps/plugin-dialog/dist-js/index.js');
+    b.onResolve({ filter: /^@tauri-apps\/plugin-dialog(-real)?$/ }, ({ path }) => ({ path: path.endsWith('-real') ? real : resolve('src/test/dialog.ts') }));
+  },
+};
+
 await build({
   entryPoints: {
     // HV_TEST=1: with the automatic run of src/test/, for an app built with --features test-driver
@@ -120,7 +129,7 @@ await build({
   format: 'esm',
   // Safari 17 and WebView2 (Chromium) are the oldest web views the app runs in
   target: ['safari17', 'chrome125'],
-  plugins: [mupdfCopy, appStore, noPdfExport],
+  plugins: [mupdfCopy, appStore, noPdfExport, ...(process.env.HV_TEST === '1' ? [testDialog] : [])],
   // the PDF viewer's page as text, whose toolbar the other viewers take (src/ink/toolbar.ts)
   loader: { '.html': 'text' },
   // Each tab's viewer is a frame of the window's page and reaches the app

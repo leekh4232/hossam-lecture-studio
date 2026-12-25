@@ -159,6 +159,14 @@
       {
         "file": "src/worker/engine.ts, src/worker/pdf-worker.ts, src/shared/protocol.ts",
         "why": "PC판 강의 편집: 판서를 놓을 글을 고르도록, 쪽의 낱말과 그 자리를 읽는 차례로 돌려주는 요청 words"
+      },
+      {
+        "file": "src/viewer/main.ts, src/viewer/markup.ts",
+        "why": "PC판 수업을 강의로 저장하기: 쪽이 바뀜, 판서가 바뀜, 획을 그음(점마다의 시각), 지워지는 펜의 획이 사라짐을 window.hvWatch(src/pdf/class.ts)에 알림. hvWatch가 없으면 전과 같음"
+      },
+      {
+        "file": "src/worker/engine.ts, src/worker/pdf-worker.ts, src/shared/protocol.ts",
+        "why": "PC판 수업을 강의로 저장하기: 요청 lecture. 파일에 아직 저장하지 않은 획과 글 표시를 뺀 문서의 바이트와, 뺀 것의 번호를 쪽마다 돌려줌. 열린 문서는 바꾸지 않음"
       }
     ],
     "swapped": "src/shared/db.ts: 빌드가 src/platform/db.ts로 바꿔 끼움(scripts/build.mjs, 앱 데이터 폴더 저장소)",

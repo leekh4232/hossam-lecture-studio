@@ -65,6 +65,7 @@ type Step =
   | { do: 'look'; look: Look; folded?: boolean }
   | { do: 'press'; on: string; settings?: boolean }
   | { do: 'lesson'; press?: string; at?: number; key?: string; menu?: string; type?: [string, string]; drag?: { from: [number, number]; to: [number, number]; corner?: number; alt?: boolean }; after?: number }
+  | { do: 'class'; press?: 'start' | 'pause' | 'end' | 'close'; menu?: string; tool?: 'pen' | 'marker' | 'eraser' | 'fade'; stroke?: [from: number, to: number, y: number]; after?: number }
   | { do: 'pen-down'; up?: boolean }
   | { do: 'drag'; from: [number, number]; to: number }
   | { do: 'size'; width: number; height: number }
@@ -79,6 +80,16 @@ type Plan = { log: string; steps: Step[] };
 type Entry = Record<string, unknown>;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** As `sleep`, for a moment only: a window out of sight has its timers slowed, but not its messages. */
+async function moment(ms: number): Promise<void> {
+  const { port1, port2 } = new MessageChannel();
+  for (const end = performance.now() + ms; performance.now() < end; ) {
+    await new Promise((resolve) => {
+      port1.onmessage = resolve;
+      port2.postMessage(null);
+    });
+  }
+}
 
 /** Where a long step got to, written beside the plan's log as it goes (`<log>.marks`). */
 let logPath = '';
@@ -403,7 +414,7 @@ async function stroke(layer: Element, x0: number, x1: number, y: number): Promis
     layer.dispatchEvent(new w.PointerEvent('pointerdown', init(points[0][0], points[0][1], 1)));
     for (const [x, y] of points.slice(1)) {
       layer.dispatchEvent(new w.PointerEvent('pointermove', init(x, y, 1)));
-      await sleep(16);
+      await moment(16);
     }
     layer.dispatchEvent(new w.PointerEvent('pointerup', init(points[19][0], points[19][1], 0)));
   } finally {
@@ -690,6 +701,39 @@ async function run(step: Step): Promise<Entry> {
         frame: doc.querySelectorAll('#marks .frame').length,
       };
       return { editing, asked: doc.querySelector('dialog h3')?.textContent, dirty: window.hvShell!.tabs().find(({ shown }) => shown)?.dirty, scene: (byId('scenes') as HTMLSelectElement).selectedIndex, time: text('time'), at: Number((byId('at') as HTMLInputElement).value), play: text('play'), quiz: text('quiz'), choices: byId('choices').children.length, asking: view().hvLesson!.asking() };
+    }
+    case 'class': {
+      // a class kept as a lecture: begun by the menu, a button of its panel, an item of the document's menu, or a tool drawn over the page shown in fractions of it; what the panel shows a while after, and what the user was told
+      const said: string[] = [];
+      window.hvAnswer = (what) => said.push(what) > 0;
+      const panel = document.querySelector('.hv-class')!;
+      let dialog: string | undefined;
+      if (step.press === 'start') {
+        await invoke('test_menu_click', { id: 'class' });
+        const pick = await until(() => document.querySelector<HTMLDialogElement>('.hv-rec-pick') ?? said.length > 0, 10_000);
+        if (pick !== true) {
+          dialog = pick.textContent!.replace(/\s+/g, ' ');
+          pick.querySelector<HTMLElement>('[value=start]')!.click();
+          await until(() => panel.checkVisibility() || said.length > 0, 10_000);
+        }
+      } else if (step.press === 'close') {
+        await invoke('test_menu_click', { id: 'quit' });
+      } else if (step.press) {
+        panel.querySelector<HTMLElement>(`[value=${step.press}]`)!.click();
+        if (step.press === 'end') await until(() => !panel.checkVisibility() && said.length > 1, 15_000);
+      }
+      const { document: doc, viewerMenu } = view();
+      if (step.menu) viewerMenu![step.menu]!();
+      if (step.tool) viewerMenu!.tool!(step.tool);
+      if (step.stroke) {
+        const layer = doc.querySelector('.hv-ink');
+        const page = layer ? doc.getElementById('stage')! : doc.querySelectorAll('#pages .page')[view().hvRead!.where().page! - 1];
+        const { left, top, width, height } = page.getBoundingClientRect();
+        const [from, to, y] = step.stroke;
+        await stroke(layer ?? page, left + width * from, left + width * to, top + height * y);
+      }
+      await sleep(step.after ?? 300);
+      return { dialog, said, panel: panel.checkVisibility() ? panel.textContent : null, level: panel.querySelector('u')!.style.width, where: view().hvRead?.where(), tabs: window.hvShell!.tabs().map(({ name }) => name) };
     }
     case 'pen-down': {
       // the pointer down on the document and held, or let go

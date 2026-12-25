@@ -34,3 +34,14 @@ html{overflow:hidden}
 .hv-making span{color:var(--label2);overflow-wrap:anywhere}
 .hv-making progress{width:100%}
 .hv-making .acts{display:flex;justify-content:flex-end;gap:8px}
+/* a class being kept as a lecture (class.ts), over the tabs in the corner the pages use least */
+.hv-class{position:fixed;left:12px;bottom:12px;z-index:20;display:flex;align-items:center;gap:8px;padding:6px 8px 6px 12px;border:1px solid var(--sep);background:var(--bg);box-shadow:0 2px 10px rgb(0 0 0/.18);font-size:12px}
+.hv-class[hidden]{display:none}
+.hv-class>i{width:8px;height:8px;border-radius:50%;background:#ff3b30}
+.hv-class.paused>i{background:var(--label2)}
+.hv-class .time{font-variant-numeric:tabular-nums}
+.hv-class .level{width:48px;height:6px;border-radius:3px;background:var(--fill);overflow:hidden}
+.hv-class .level u{display:block;width:0;height:100%;background:var(--green);transition:width .2s linear}
+.hv-rec-pick select{max-width:100%}
+/* the start of a class says more than a line or two */
+.sheet.hv-rec-pick:has(select) p{text-align:left}

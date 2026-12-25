@@ -13,7 +13,7 @@ import { ask, message } from '@tauri-apps/plugin-dialog';
 import { keepApp, readApp, type RecordSettings } from '../platform/app-settings.ts';
 import { loadSettings } from '../../upstream/pdf-viewer/src/shared/settings.ts';
 import { REC_INFO, RECORD_CHANNEL, type Levels, type RecControl, type RecInfo, type RecState, type Unheard } from '../platform/record-state.ts';
-import { drawLevels, METERS, OFF, type Off } from './meters.ts';
+import { drawLevels, METERS, MIC_METER, OFF, type Off } from './meters.ts';
 import type { RecKey } from './api.ts';
 
 const APP = 'Hossam Lecture Studio';
@@ -164,13 +164,13 @@ async function tellEnded({ path, error }: Ended): Promise<void> {
 }
 
 /** Tells what the system has not given, and opens its settings when asked. */
-async function tellPermission(what: 'screen' | 'mic'): Promise<void> {
+export async function tellPermission(what: 'screen' | 'mic', without = '마이크 없이 녹화하려면 설정 「녹화」에서 마이크를 끄세요.'): Promise<void> {
   const mac = navigator.userAgent.includes('Macintosh');
   const said =
     what === 'screen'
       ? '화면을 녹화하려면 화면 기록 권한이 필요합니다. 시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹음에서 Hossam Lecture Studio를 켠 뒤 앱을 다시 켜 주세요.'
       : mac
-        ? '마이크 권한이 없습니다. 시스템 설정 › 개인정보 보호 및 보안 › 마이크에서 Hossam Lecture Studio를 켜 주세요. 마이크 없이 녹화하려면 설정 「녹화」에서 마이크를 끄세요.'
+        ? '마이크 권한이 없습니다. 시스템 설정 › 개인정보 보호 및 보안 › 마이크에서 Hossam Lecture Studio를 켜 주세요. ' + without
         : '마이크가 꺼져 있습니다. Windows 설정 › 개인 정보 및 보안 › 마이크에서 앱의 마이크 사용을 켜 주세요.';
   if (await ask(said, { title: APP, kind: 'warning', okLabel: '설정 열기', cancelLabel: '닫기' })) {
     await invoke('rec_open_settings', { what });
@@ -193,21 +193,67 @@ function pickScope(settings: RecordSettings): Promise<'window' | 'display' | nul
     <label class="hv-choice"><input type="radio" name="scope" value="display"> 모니터 전체<small>이 창이 있는 모니터</small></label>${METERS}
     <div class="acts"><button type="button" class="btn main" value="start">녹화 시작</button><button type="button" class="btn" value="cancel">취소</button></div>`;
   dialog.querySelector<HTMLInputElement>(`input[value=${settings.scope}]`)!.checked = true;
+  let stopListening = async () => {};
+  return pick(dialog, () => dialog.querySelector<HTMLInputElement>('input:checked')!.value as 'window' | 'display', () => (stopListening = listen(dialog, settings)), () => stopListening());
+}
+
+/**
+ * Shows `dialog` until it is started or cancelled: what `picked` is then, or
+ * null. `opened` runs once it shows, and it answers once `closed` is done.
+ */
+function pick<T>(dialog: HTMLDialogElement, picked: () => T, opened: () => void, closed: () => Promise<void>): Promise<T | null> {
   document.body.append(dialog);
   moveByTitle(dialog);
   return new Promise((resolve) => {
-    const done = (scope: 'window' | 'display' | null) => {
+    const done = (value: T | null) => {
       dialog.close();
       dialog.remove();
-      void stopListening().finally(() => resolve(scope));
+      void closed().finally(() => resolve(value));
     };
     dialog.addEventListener('cancel', () => done(null));
     dialog.querySelector('[value=cancel]')!.addEventListener('click', () => done(null));
-    dialog.querySelector('[value=start]')!.addEventListener('click', () => done(dialog.querySelector<HTMLInputElement>('input:checked')!.value as 'window' | 'display'));
+    dialog.querySelector('[value=start]')!.addEventListener('click', () => done(picked()));
     dialog.showModal();
     dialog.querySelector<HTMLElement>('[value=start]')!.focus();
-    const stopListening = listen(dialog, settings);
+    opened();
   });
+}
+
+/** What a lecture copies of a deck's folder (src-tauri/src/class.rs). */
+export type Beside = { folder: string; files: number; bytes: number };
+
+const sizeOf = (bytes: number) => (bytes < 1 << 20 ? `${Math.ceil(bytes / 1024)}KB` : `${(bytes / (1 << 20)).toFixed(1)}MB`);
+
+/**
+ * Asks for the microphone of a class to keep as a lecture (class.ts), the one
+ * of 설정 「녹화」 first, saying what is kept, and shows how loud it comes in;
+ * its id, kept in 설정, or null when cancelled.
+ */
+export async function pickMicrophone(settings: RecordSettings, beside: Beside | null): Promise<string | null> {
+  const { mics } = await readInfo();
+  const dialog = Object.assign(document.createElement('dialog'), { className: 'sheet center hv-rec-pick' });
+  dialog.innerHTML = `
+    <h3>수업을 강의로 저장</h3>
+    <p>수업하는 동안의 목소리, 쪽 넘김, 펜과 형광펜 판서를 강의 파일로 만듭니다. 도형, 메모, 글 상자는 담지 않습니다.</p>
+    <p><b>마이크에 들어온 학생의 목소리도 함께 녹음됩니다.</b> 녹음은 이 컴퓨터의 문서 폴더에만 저장하고 앱이 밖으로 보내지 않습니다. 문서 폴더를 iCloud나 OneDrive로 동기화하면 그 서비스에는 올라갑니다.</p>
+    <p class="beside"></p>
+    <label class="hv-choice">마이크 <select></select></label>${MIC_METER}
+    <div class="acts"><button type="button" class="btn main" value="start">수업 시작</button><button type="button" class="btn" value="cancel">취소</button></div>`;
+  const copied = dialog.querySelector<HTMLElement>('.beside')!;
+  copied.hidden = !beside;
+  if (beside) copied.textContent = `「${beside.folder}」 폴더의 파일 ${beside.files.toLocaleString()}개(${sizeOf(beside.bytes)})를 강의 폴더에 복사합니다. 강의를 남에게 주면 이 파일들도 함께 갑니다.`;
+  const select = dialog.querySelector('select')!;
+  select.append(new Option('시스템 기본 마이크', ''), ...mics.map(({ id, name }) => new Option(name, id)));
+  select.value = settings.micId;
+  // one no longer there
+  if (select.selectedIndex < 0) select.value = '';
+  // one microphone after another, as one is let go of before the next opens
+  let listening = Promise.resolve(async () => {});
+  const hear = () => (listening = listening.then(async (stop) => (await stop(), listen(dialog, { ...settings, micOn: true, systemOn: false, micId: select.value }))));
+  select.addEventListener('change', hear);
+  const micId = await pick(dialog, () => select.value, hear, async () => (await listening)());
+  if (micId !== null && micId !== settings.micId) await keepApp('record', { ...settings, micId });
+  return micId;
 }
 
 /**

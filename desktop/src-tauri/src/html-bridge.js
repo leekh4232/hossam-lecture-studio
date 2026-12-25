@@ -40,6 +40,8 @@
   // The slide shown: the number in Slidev's route, /3 or #/3, also
   // /presenter/3; ?clicks= steps through the same slide.
   let slide;
+  /** Tells the slide and the click while a class is kept (watch below). */
+  let told = null;
   const route = () => {
     if (!slides()) return;
     const where = location.hash.startsWith('#/') ? location.hash.slice(1) : location.pathname;
@@ -53,6 +55,8 @@
     history[name] = function (...args) {
       const result = was.apply(this, args);
       route();
+      // once Slidev's own state follows its route: a timer alone tells it late in a window behind others
+      queueMicrotask(() => told?.());
       return result;
     };
   }
@@ -91,6 +95,26 @@
         up({ kind: 'went', how: `${how} error`, href: `${error?.name}: ${error?.message}` });
       }
     }, 300);
+  };
+
+  // The slide and the click shown, told while a class is kept (src/html/class.ts):
+  // Slidev's own, which its app gives its slides, also in a built deck.
+  let watching = 0;
+  const watch = (on) => {
+    clearInterval(watching);
+    told = null;
+    let said = '';
+    const place = () => {
+      const { provides } = document.getElementById('app')?.__vue_app__?._context ?? {};
+      const nav = provides?.['$$slidev-context']?.nav;
+      const now = { kind: 'place', page: nav?.currentSlideNo ?? null, click: Math.min(nav?.clicks ?? 0, nav?.clicksTotal ?? 0), box: slideBox() };
+      if (JSON.stringify(now) !== said) up(now);
+      said = JSON.stringify(now);
+    };
+    if (!on) return;
+    told = place;
+    watching = setInterval(place, 50);
+    place();
   };
 
   // the app's own keys, before the page's: Alt+숫자 for the tabs, and on
@@ -214,6 +238,7 @@
     }
     else if (e.data?.hv === 'read') up({ kind: 'read', id: e.data.id, ...read() });
     else if (e.data?.hv === 'seek') up({ kind: 'sought', id: e.data.id, places: places.list(drawnOn(), e.data.sought, scale(), [0, 0, innerWidth, innerHeight]) });
+    else if (e.data?.hv === 'watch') watch(e.data.on);
     else if (e.data?.hv === 'hold') hold(e.data);
     else if (e.data?.hv === 'drop') followed.delete(e.data.id);
     else if (e.data?.hv === 'reveal') reveal(e.data);

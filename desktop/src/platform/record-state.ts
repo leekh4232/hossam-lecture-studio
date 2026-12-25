@@ -38,7 +38,12 @@ export type RecInfo = {
 /** The time recorded, 04:07 or 1:02:03; none before it starts. */
 export function elapsed(state: RecState, now = Date.now()): string {
   if (state.phase !== 'recording' && state.phase !== 'paused') return '';
-  const seconds = Math.max(0, Math.floor(((state.pausedAt || now) - state.since - state.paused) / 1000));
+  return clockOf((state.pausedAt || now) - state.since - state.paused);
+}
+
+/** `ms` as 04:07 or 1:02:03. */
+export function clockOf(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
   const two = (n: number) => String(n).padStart(2, '0');
   const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
   return h ? `${h}:${two(m)}:${two(s)}` : `${two(m)}:${two(s)}`;

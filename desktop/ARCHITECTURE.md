@@ -910,5 +910,14 @@ object-src 'none';
   - Windows `win.rs`: 녹화와 같은 Media Foundation Sink Writer. 실제로 돌려 보지 않음
   - 녹화와 함께 쓰는 압축 설정: `swift/Mp4.swift`, `record/quality.rs`, `record/convert.rs`
 - 파일은 `.hv-lesson-<프로세스 번호>.mp4`로 쓰고 끝난 뒤에만 이름을 붙임
+- 수업을 강의로 저장하기
+  - 창 화면 `src/shell/class.ts`가 시작·멈춤·끝을 맡고, 보이는 뷰어의 `window.hvClass`(`src/pdf/class.ts`, `src/html/class.ts`)가 쪽과 획을 알림. 획의 시각은 뷰어의 시계로 오므로 창의 시계로 옮김
+  - 바뀐 뒤의 획 목록을 앞의 것과 견주어(`src/class/lines.ts`) 새 획과 사라진 획을 찾음. 지우개, 되돌리기, 옮기기를 따로 다루지 않음
+  - Rust `src-tauri/src/class.rs`가 강의 폴더의 `recording/`에 소리(`sound.pcm`)와 알림(`notes.jsonl`)을 오는 대로 씀. 끝낼 때와 꺼진 뒤 다시 켤 때 같은 계산(`src/class/score.ts`의 `lessonOf`)으로 장면과 자를 자리를 정함. `lesson.json`은 음성을 다 자른 뒤에 쓰고 `recording/`은 그 뒤에 지움
+  - 끝내지 못한 수업의 폴더는 앱 자료 폴더의 `class.json`에 적어 둠
+  - 소리는 벽시계에 맞춤(`Tape`). 10초를 보아 40ms 넘게 밀리거나 앞서면 빈 소리를 넣거나 덜어 냄. 섞기와 소음 억제는 녹화의 `mixer.rs`를 씀
+  - PDF의 바이트는 워커 요청 `lecture`가 줌. 저장하지 않은 획은 번호가 아니라 내용으로 가림. 저장하면 번호가 바뀔 수 있음
+  - 덱의 쪽과 클릭은 `html-bridge.js`가 50ms마다, 그리고 Slidev가 주소를 바꾼 바로 뒤에 알림. 가려진 창에서는 타이머가 느려 앞의 것만으로는 스친 쪽이 장면이 됨
+  - 덱이 한 파일인지는 html에 옆 파일을 가리키는 주소가 있는지로 봄(`calls_files`)
 - 재생 시계는 `AudioContext.currentTime`. 다음 장면의 음성은 앞 장면이 끝날 때 미리 예약해, 탭이 가려져도 끊기지 않음
 - 강의 폴더 안인지는 Rust가 링크를 다 따라간 실제 경로로 판정함. 묶음은 풀지 않고 `zip` 크레이트(9.10.0, deflate만)로 바로 읽음

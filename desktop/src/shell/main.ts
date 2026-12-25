@@ -15,6 +15,7 @@ import { APP_DEFAULTS, keepApp, readApp, type Look } from '../platform/app-setti
 import { fileUrl } from '../md/paths.ts';
 import { handDrop } from '../platform/drop.ts';
 import { talkToAi } from './ai.ts';
+import { endClass, followClass, keepingClass, toggleClass } from './class.ts';
 import { cancelLesson, makeLesson, makingLesson } from './lesson.ts';
 import { serveMcp } from './mcp.ts';
 import { castKey, castState, castStop, castToggle, followBroadcast } from './broadcast.ts';
@@ -586,6 +587,11 @@ void win.onCloseRequested(async (event) => {
     if (!close) return event.preventDefault();
     await castStop();
   }
+  if (keepingClass()) {
+    const close = await ask('수업을 저장하고 있습니다. 수업 저장을 끝내고 닫을까요?', { title: APP, kind: 'warning', okLabel: '끝내고 닫기', cancelLabel: '계속 수업' });
+    if (!close) return event.preventDefault();
+    await endClass('', true);
+  }
   if (makingLesson()) {
     const close = await ask('강의 영상을 만들고 있습니다. 취소하고 닫을까요?', { title: APP, kind: 'warning', okLabel: '취소하고 닫기', cancelLabel: '계속 만들기' });
     if (!close) return event.preventDefault();
@@ -641,6 +647,7 @@ await Promise.all([
     if (payload === 'settings') shell.openSettings();
     else if (payload === 'record') void toggleRecording();
     else if (payload === 'pause') void togglePause();
+    else if (payload === 'class') void toggleClass();
     else if (!settingsPanel.hidden) shell.closeSettings();
     else if (shown) viewOf(shown)?.hvMenu?.(payload);
   }),
@@ -652,5 +659,9 @@ await Promise.all([
 // any handed over before this page heard of them
 await takeHanded();
 serveMcp(() => tabs, () => shown, openLesson);
-await Promise.all([followRecording(() => shown?.name?.replace(DOCUMENT, '') ?? null), followBroadcast()]);
+const classShown = () => {
+  const frame = shown && viewOf(shown);
+  return frame && shown?.name && !shown.loading ? { frame, name: shown.name, path: shown.path } : null;
+};
+await Promise.all([followClass(classShown, (path) => void takeAll([{ path }])), followRecording(() => shown?.name?.replace(DOCUMENT, '') ?? null), followBroadcast()]);
 

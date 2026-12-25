@@ -253,14 +253,16 @@ extern "C" fn on_meter(
     samples: *const f32,
     frames: i32,
     channels: i32,
-    _: i32,
+    rate: i32,
     _: i64,
 ) {
     if samples.is_null() || frames <= 0 {
         return;
     }
     let heard = unsafe { &*(context as *const Heard) };
-    heard(unsafe { std::slice::from_raw_parts(samples, (frames * channels.max(1)) as usize) });
+    let channels = channels.max(1);
+    let samples = unsafe { std::slice::from_raw_parts(samples, (frames * channels) as usize) };
+    heard(samples, channels as usize, rate as u32);
 }
 
 /// Opens `source` (microphone `id`) for a meter, asking for the microphone the first time.

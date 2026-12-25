@@ -38,9 +38,9 @@ mod engine;
 // ---------- the files of a lecture ----------
 
 /// What a lecture's folder and its .lecture have at the top.
-const LESSON: &str = "lesson.json";
+pub const LESSON: &str = "lesson.json";
 /// The most a .lecture may unpack to, and one file of a lecture have, in bytes.
-const MOST: u64 = 2 << 30;
+pub const MOST: u64 = 2 << 30;
 /// The most files a .lecture may have.
 const MOST_FILES: usize = 10_000;
 

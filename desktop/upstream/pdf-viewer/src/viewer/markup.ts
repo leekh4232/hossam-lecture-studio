@@ -759,6 +759,7 @@ export class Markup {
       path.setAttribute('stroke-opacity', String(opacity));
     }
     const line = [from];
+    const times = [event.timeStamp];
     // grows by the new moves only, not written out again from the start at every move
     let d = pathOf([from, from]);
     path.setAttribute('d', d);
@@ -769,17 +770,25 @@ export class Markup {
       page,
       (_, e) => {
         const at = this.view.pointsOn(page);
-        const added = coalesced(e).map((c) => at(c.clientX, c.clientY));
+        const moves = coalesced(e);
+        const added = moves.map((c) => at(c.clientX, c.clientY));
         line.push(...added);
+        times.push(...moves.map((c) => c.timeStamp));
         d += lineTo(added);
         path.setAttribute('d', d);
       },
       (_, moved) => {
-        if (tool === 'fade') return this.fadeLater(svg);
+        // PC판: a class being kept hears of the line before its page has it (src/pdf/class.ts)
+        const wrote = (points: Point[]) => window.hvWatch?.wrote(page, { points, raw: line, at: times, color, width, pen: tool === 'marker' ? 'highlighter' : 'pen' }, tool === 'fade');
+        if (tool === 'fade') {
+          wrote(line);
+          return this.fadeLater(svg);
+        }
         const change: Change =
           tool === 'eraser'
             ? { op: 'erase', page, path: line, radius: width / 2, part: this.part }
             : { op: 'ink', page, strokes: [moved ? smooth(line, JITTER / (this.view.zoom * PX_PER_PT)) : [from, from]], color, width, opacity };
+        if (change.op === 'ink') wrote(change.strokes[0]);
         // one after another, as a line may join the drawing the line before it made
         this.inking = this.inking.then(() => this.addLine(change, `${tool} ${color} ${width} ${opacity}`, svg));
       },
@@ -812,6 +821,7 @@ export class Markup {
   private unfade(slowly: boolean): void {
     clearTimeout(this.fadeTimer);
     const lines = this.fadeLines.splice(0);
+    window.hvWatch?.faded(); // PC판
     if (!slowly) return lines.forEach((line) => line.remove());
     for (const line of lines) line.classList.add('gone');
     setTimeout(() => lines.forEach((line) => line.remove()), FADE_OUT);
