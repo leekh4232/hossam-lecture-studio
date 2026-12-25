@@ -53,7 +53,11 @@
   #read .row button { min-width: 112px; height: 36px; padding: 0 12px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; color: inherit; font: inherit; }
   #read .row button:hover:enabled { background: #ececf0; }
   #read .row button:disabled { opacity: .45; }
-  #read.on .row button:nth-child(2) { background: #d92d20; border-color: #d92d20; color: #fff; }
+  .clashes .each { max-height: 45vh; margin: 12px 0; overflow: auto; }
+  .clashes fieldset { margin: 0 0 8px; padding: 8px 12px; border: 1px solid #c9c9ce; }
+  .clashes legend { font-weight: 600; overflow-wrap: anywhere; }
+  .clashes label { display: inline-flex; align-items: center; gap: 6px; margin-right: 20px; }
+  #read.on .row button:first-child { background: #d92d20; border-color: #d92d20; color: #fff; }
   #read kbd { margin-left: 8px; font: 11px system-ui, sans-serif; opacity: .7; }
   #panel ol button[aria-current=true] { background: #ececf0; font-weight: 600; }
   #panel ol :is(span, small) { display: block; white-space: normal; }

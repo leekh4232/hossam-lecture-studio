@@ -186,12 +186,12 @@ $('voice').addEventListener('click', async () => {
       shown: (at: number) => void draw(at),
       changed: tell,
       close: closeReader,
-      open: (made: string) => shell.openFile(made),
+      unsaved: (lesson: string) => shell.tabs().some((tab) => tab.path === lesson && tab.dirty),
+      made: (lesson: string) => shell.reopen(lesson),
+      open: (lesson: string) => shell.openFile(lesson),
     };
     reader = new Reader(host, $('read'), $('scenes'), $('panel'));
-    if (await reader.start()) return;
-    closeReader();
-    await choose('이미 만든 강의가 있습니다', '이 초안으로 만든 강의를 다시 만드는 일은 아직 되지 않습니다.', ['확인']);
+    await reader.start();
   } catch (error) {
     if (reader) closeReader();
     void message(String(error), { title: '녹음을 시작하지 못했습니다', kind: 'error' });
@@ -328,7 +328,7 @@ async function reread(): Promise<void> {
 let last = '';
 /** Reads the files anew once another program changed them and is done, unless something here is not saved. */
 async function look(): Promise<void> {
-  if (reading || reader?.recording || !opened || opened.asks || document.querySelector('dialog[open]')) return;
+  if (reading || (reader && !reader.idle) || !opened || opened.asks || document.querySelector('dialog[open]')) return;
   const [stamp, files] = await Promise.all([invoke<string>('lesson_stamp', { path }), glance()]);
   const now = `${stamp} ${files}`;
   const same = now === last;

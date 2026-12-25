@@ -521,6 +521,7 @@ const shell: Shell = {
   askMicrophone,
   closeMicrophone: (path) => void invoke('voice_close', { path }),
   openFile: openPicked,
+  reopen: (path) => tabs.filter((tab) => tab.path === path).forEach((tab) => load(tab, { path })),
   talkToAi: () => void talkToAi(shown?.path ?? null, () => shell.openSettings()),
   async inOtherTab(frame, path) {
     const other = tabs.find((tab) => tab.path === path && viewOf(tab) !== frame);

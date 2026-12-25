@@ -117,7 +117,7 @@ fn repack(
     })
 }
 
-fn save(
+pub fn save(
     path: &Path,
     to: Option<&Path>,
     stamp: &str,
