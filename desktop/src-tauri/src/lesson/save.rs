@@ -25,7 +25,7 @@ const CHANGED: &str = "changed";
 /// What came of a save, with the lecture's stamp once it is written.
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "lowercase", tag = "state", content = "stamp")]
-pub enum Saved {
+pub enum Outcome {
     Saved(String),
     /// Another program changed it since it was opened.
     Changed,
@@ -108,7 +108,7 @@ fn save(
     stamp: &str,
     text: &str,
     force: bool,
-) -> Result<Saved, String> {
+) -> Result<Outcome, String> {
     let same = || {
         if force || to.is_some() || stamp_of(path).map_err(io::Error::other)? == stamp {
             Ok(())
@@ -124,15 +124,15 @@ fn save(
         }
     });
     match written {
-        Ok(()) => stamp_of(to.unwrap_or(path)).map(Saved::Saved),
-        Err(e) if e.to_string() == CHANGED => Ok(Saved::Changed),
+        Ok(()) => stamp_of(to.unwrap_or(path)).map(Outcome::Saved),
+        Err(e) if e.to_string() == CHANGED => Ok(Outcome::Changed),
         Err(e)
             if matches!(
                 e.kind(),
                 io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
             ) =>
         {
-            Ok(Saved::Denied)
+            Ok(Outcome::Denied)
         }
         Err(e) => Err(format!("강의 파일을 저장하지 못했습니다: {e}")),
     }
@@ -160,7 +160,7 @@ pub fn lesson_save(
     force: bool,
     picked: State<Picked>,
     store: State<Store>,
-) -> Result<Saved, String> {
+) -> Result<Outcome, String> {
     for each in [Some(&path), to.as_ref()].into_iter().flatten() {
         picked.check(&store, each)?;
     }
@@ -179,7 +179,7 @@ mod tests {
 
     fn stamp(saved: Saved) -> String {
         match saved {
-            Saved::Saved(stamp) => stamp,
+            Outcome::Saved(stamp) => stamp,
             other => panic!("{other:?}"),
         }
     }
@@ -197,7 +197,7 @@ mod tests {
         assert_eq!((read(LESSON), read(BEFORE)), ("three".into(), "one".into()));
 
         std::fs::write(&lesson, "theirs").unwrap();
-        assert_eq!(over(&lesson, &third, "mine"), Saved::Changed);
+        assert_eq!(over(&lesson, &third, "mine"), Outcome::Changed);
         assert_eq!(read(LESSON), "theirs");
         stamp(save(&lesson, None, &third, "mine", true).unwrap());
         assert_eq!((read(LESSON), read(BEFORE)), ("mine".into(), "one".into()));
@@ -250,7 +250,7 @@ mod tests {
 
         // another program wrote the same lesson with another voice
         pack(&path, &[(LESSON, "three"), ("audio/s01.wav", "new")], None);
-        assert_eq!(over(&path, &third, "mine"), Saved::Changed);
+        assert_eq!(over(&path, &third, "mine"), Outcome::Changed);
         assert_eq!(read(&path, "audio/s01.wav"), "new");
 
         // changed while it was written, or cut off: the first stays, and nothing is left
@@ -273,7 +273,7 @@ mod tests {
         };
         let opened = stamp_of(&path).unwrap();
         read_only(true);
-        assert_eq!(over(&path, &opened, "two"), Saved::Denied);
+        assert_eq!(over(&path, &opened, "two"), Outcome::Denied);
         assert_eq!(names(&folder), ["a.lecture"]);
         read_only(false);
         stamp(over(&path, &opened, "two"));
