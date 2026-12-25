@@ -1,0 +1,5 @@
+root = true
+
+[*.{kt,kts}]
+# Compose 관례: @Composable 함수 이름은 대문자로 시작함
+ktlint_function_naming_ignore_when_annotated_with = Composable

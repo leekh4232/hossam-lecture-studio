@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Hossam Viewer for Desktop</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="meters.css">
+<script type="module" src="shell.js"></script>
+</head>
+<body class="hpv shell">
+<div id="frames"></div>
+<div id="print-out"></div>
+<div id="settings" role="dialog" aria-label="설정" hidden>
+  <div class="head"><b>설정</b><button id="settings-close" class="x" type="button" aria-label="설정 닫기" title="닫기 (Esc)">✕</button></div>
+  <iframe id="settings-frame" title="설정"></iframe>
+</div>
+</body>
+</html>

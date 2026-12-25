@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "broadcast",
+  "description": "The broadcast window and the badge of the full screen (src/broadcast/mod.rs): core APIs, the state's event and closing themselves",
+  "windows": [
+    "broadcast",
+    "broadcast-badge"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-close"
+  ]
+}

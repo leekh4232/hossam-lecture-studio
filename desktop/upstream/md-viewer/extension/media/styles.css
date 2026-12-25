@@ -1,0 +1,269 @@
+/* GitHub-themed chrome layered on top of github-markdown.css */
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #ffffff;
+  color: #1f2328;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans",
+    Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+#capture-root {
+  background: #ffffff;
+  padding: 0;
+  width: var(--capture-width, 1024px);
+  box-sizing: border-box;
+  position: relative; /* anchors the optional watermark */
+}
+
+/* ---- Optional chrome driven by settings ---- */
+/* watermarkImage: pinned to the top-right corner of the first page, like nb_convert.py's --ssam mark */
+.jp-Watermark {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 10;
+}
+/* coverPage: one full content area (--cover-height); .jp-PageBreakAfter ends the page at its bottom */
+.pdf-cover {
+  height: var(--cover-height, 900px);
+  box-sizing: border-box;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+}
+.pdf-cover h1 {
+  font-size: 2.4em;
+  margin: 0 0 0.6em;
+  padding: 0;
+  border: 0;
+}
+.pdf-cover-subtitle {
+  font-size: 1.25em;
+  color: var(--np-muted, #6a737d);
+  margin: 0 0 2em;
+}
+.pdf-cover-author {
+  font-size: 1em;
+  margin: 0;
+}
+/* showLineNumbers: 'off' hides the gutter in every theme ('on' is handled per theme) */
+[data-line-numbers="off"] .jp-InputArea-editor pre.jp-LineNumbers {
+  display: none;
+}
+
+.jp-Notebook {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.jp-Cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.jp-Cell-inputWrapper,
+.jp-Cell-outputWrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Markdown cells — github-markdown-css does the heavy lifting via .markdown-body */
+.markdown-body {
+  background: #ffffff;
+  color: #1f2328;
+  font-size: 16px;
+  padding: 0;
+  box-sizing: border-box;
+}
+/* github-markdown.css adds a clearfix ::before/::after to .markdown-body.
+   html2canvas turns pseudo-elements into real children in its clone, which
+   breaks the :first-child/:last-child margin resets and makes every markdown
+   cell 40 px taller than in the live DOM, so page cuts drift. Not needed here. */
+.markdown-body::before,
+.markdown-body::after {
+  content: none !important;
+  display: none !important;
+}
+
+/* Fenced code in Markdown — the code theme's colours, like code cells */
+.markdown-body pre.hljs {
+  background: var(--code-bg, #282936);
+  color: var(--code-fg, #f8f8f2);
+  border: 1px solid var(--code-border, #44475a);
+}
+
+/* Code cell input — theme-driven via CSS variables */
+.jp-InputArea-editor {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  background: var(--code-bg, #282936);
+  border: 1px solid var(--code-border, #44475a);
+  border-radius: 6px;
+  padding: 12px 0;
+  overflow: hidden;
+}
+
+.jp-InputArea-editor pre {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--code-fg, #f8f8f2);
+}
+
+.jp-InputArea-editor pre code {
+  color: inherit;
+}
+
+.jp-InputArea-editor pre.jp-LineNumbers {
+  flex: 0 0 auto;
+  color: var(--line-number-color, #6272a4);
+  text-align: right;
+  padding: 0 16px 0 20px;
+  margin-right: 16px;
+  border-right: 1px solid var(--code-border, #44475a);
+  white-space: pre;
+  user-select: none;
+}
+
+.jp-InputArea-editor pre.hljs {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: 20px;
+  background: transparent;
+}
+
+/* Output area — flush left with the cell */
+.jp-OutputArea {
+  padding: 8px 16px;
+  background: #ffffff;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.jp-OutputArea-stderr {
+  background: #fff8c5;
+}
+
+.jp-OutputArea-error {
+  background: #ffebe9;
+  color: #82071e;
+}
+
+.jp-RenderedText {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #1f2328;
+}
+
+/* Images and inline SVGs (matplotlib's svg backend, graphviz, raw <svg> in
+   markdown) carry their own size; wider ones shrink to the content width. */
+.jp-OutputImage,
+.jp-OutputImage svg,
+.jp-RenderedHTML img,
+.jp-RenderedHTML svg,
+.markdown-body svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* HTML outputs (e.g. pandas DataFrames) — github-style tables.
+   html2canvas has no border-collapse (shared edges come out doubled), so the
+   1px grid is built from separate borders on one side of each cell. The same
+   applies to markdown tables, whose github-markdown.css grid is collapsed. */
+.jp-RenderedHTML table,
+.markdown-body table {
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 0; /* also drops the right/bottom outset border that <table border="1"> (pandas) adds */
+  border-top: 1px solid #d0d7de;
+  border-left: 1px solid #d0d7de;
+}
+
+.jp-RenderedHTML table {
+  margin: 6px 0;
+  font-size: 13px;
+}
+
+.jp-RenderedHTML tr,
+.markdown-body table tr {
+  border: 0;
+}
+
+.jp-RenderedHTML th,
+.jp-RenderedHTML td,
+.markdown-body table th,
+.markdown-body table td {
+  border: 0;
+  border-right: 1px solid #d0d7de;
+  border-bottom: 1px solid #d0d7de;
+}
+
+.jp-RenderedHTML th,
+.jp-RenderedHTML td {
+  padding: 6px 12px;
+  text-align: left;
+}
+
+.jp-RenderedHTML th {
+  background: #f6f8fa;
+  font-weight: 600;
+}
+
+/* tableNowrap setting (data-table-nowrap on <html>): 'first' keeps the first
+   column on one line, 'all' every cell, 'none' nothing. */
+[data-table-nowrap="first"] .markdown-body td:first-child,
+[data-table-nowrap="first"] .jp-RenderedHTML td:first-child,
+[data-table-nowrap="all"] .markdown-body th,
+[data-table-nowrap="all"] .markdown-body td,
+[data-table-nowrap="all"] .jp-RenderedHTML th,
+[data-table-nowrap="all"] .jp-RenderedHTML td {
+  white-space: nowrap;
+}
+
+/* Raw HTML boxes in markdown (<div style="padding…">): the heading or
+   paragraph that opens them keeps its document margin on top of the box's own
+   padding, which Jupyter does not show. Drop the outer margins of a box's
+   first and last child, as GitHub does for its alert boxes. */
+.markdown-body div > :first-child {
+  margin-top: 0;
+}
+.markdown-body div > :last-child {
+  margin-bottom: 0;
+}
+
+.jp-RenderedHTML tr:nth-child(even) td {
+  background: #f6f8fa;
+}
+
+.jp-RawCell pre {
+  background: #f6f8fa;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  padding: 12px 16px;
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+  font-size: 14px;
+}

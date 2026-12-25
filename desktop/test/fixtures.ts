@@ -1,0 +1,299 @@
+// PDFs made with mupdf for the tests. No real document is used.
+import * as mupdf from 'mupdf';
+
+export type PageSpec = { width: number; height: number; rotate?: mupdf.Rotate };
+
+const A4: PageSpec = { width: 595, height: 842 };
+
+/** Escapes text for a PDF string literal. */
+const pdfString = (text: string) => `(${text.replace(/[\\()]/g, '\\$&')})`;
+
+/**
+ * Builds a PDF with one page per spec; `draw` gives each page's content
+ * stream, and `finish` can add to the document before it is saved.
+ */
+function makePdf(
+  pages: PageSpec[],
+  draw: (index: number, page: PageSpec) => string,
+  saveOptions = '',
+  finish?: (doc: mupdf.PDFDocument) => void,
+): Uint8Array<ArrayBuffer> {
+  const doc = new mupdf.PDFDocument();
+  try {
+    const fonts = { F1: doc.addSimpleFont(new mupdf.Font('Helvetica')), F2: doc.addSimpleFont(new mupdf.Font('Helvetica-Bold')) };
+    pages.forEach((page, i) => {
+      doc.insertPage(-1, doc.addPage([0, 0, page.width, page.height], page.rotate ?? 0, { Font: fonts }, draw(i, page)));
+    });
+    finish?.(doc);
+    return saved(doc, saveOptions);
+  } finally {
+    doc.destroy();
+  }
+}
+
+export function saved(doc: mupdf.PDFDocument, options = ''): Uint8Array<ArrayBuffer> {
+  const buffer = doc.saveToBuffer(options);
+  try {
+    return buffer.asUint8Array().slice();
+  } finally {
+    buffer.destroy();
+  }
+}
+
+/**
+ * Pages with a blue square from (100, 100) to (300, 300) in PDF space, whose
+ * origin is the bottom left, and the page number in the top left corner.
+ */
+export function squaresPdf(pages: PageSpec[] = [A4, { width: 842, height: 595 }], saveOptions = ''): Uint8Array<ArrayBuffer> {
+  return makePdf(pages, (i, { height }) => `0 0 1 rg 100 100 200 200 re f BT /F1 24 Tf 72 ${height - 72} Td ${pdfString(`Page ${i + 1}`)} Tj ET`, saveOptions);
+}
+
+const SECTIONS = ['Getting started', 'Soil and compost', 'Watering', 'Crops by season', 'Tools', 'Pests', 'Harvest', 'Notes'];
+const SENTENCES = [
+  'A single planter box on a balcony is enough to start a small vegetable garden.',
+  'Look for a spot that gets more than four hours of sunlight a day.',
+  'Use pots that drain well and fill them with light, loose soil.',
+  'Vegetable peels can go back into the soil as compost.',
+  'Water in the morning so the leaves dry before the evening.',
+  'Leafy greens grow well even where the sun only reaches in the morning.',
+];
+
+type OutlineEntry = { title: string; page: number; children?: OutlineEntry[] };
+
+/** Adds an outline to `doc`; every entry leads 72 points below the top of its A4 page. */
+function addOutline(doc: mupdf.PDFDocument, entries: OutlineEntry[]): void {
+  const root = doc.addObject({ Type: 'Outlines' });
+  root.put('Count', addEntries(doc, root, entries));
+  doc.getTrailer().get('Root').put('Outlines', root);
+}
+
+/** Puts `entries` under `parent`, opened; gives how many entries that shows. */
+function addEntries(doc: mupdf.PDFDocument, parent: mupdf.PDFObject, entries: OutlineEntry[]): number {
+  const items = entries.map(({ title, page }) => doc.addObject({ Title: `(${title})`, Parent: parent, Dest: [doc.findPage(page), 'XYZ', 0, A4.height - 72, 0] }));
+  items.forEach((item, i) => {
+    if (i > 0) item.put('Prev', items[i - 1]);
+    if (i < items.length - 1) item.put('Next', items[i + 1]);
+  });
+  parent.put('First', items[0]);
+  parent.put('Last', items[items.length - 1]);
+  let shown = items.length;
+  entries.forEach(({ children }, i) => {
+    if (!children?.length) return;
+    const under = addEntries(doc, items[i], children);
+    items[i].put('Count', under);
+    shown += under;
+  });
+  return shown;
+}
+
+/** A4 pages with no text, only bars drawn where lines would be, as a page scanned into a picture has no text to select. */
+export function scanPdf(count = 1): Uint8Array<ArrayBuffer> {
+  return makePdf(Array.from({ length: count }, () => A4), (_, { height }) => Array.from({ length: 30 }, (_, k) => `0.35 g 72 ${height - 150 - k * 16} 420 7 re f`).join('\n'));
+}
+
+/**
+ * A text document of `count` A4 pages that looks like a short guide. Its
+ * outline has the first page's title with the other pages' titles under it.
+ * The first page has a link to the last page over 「Go to the last page」, a web
+ * link over 「www.example.org」, and a javascript: link the viewer must drop.
+ * `saveOptions` can lock it, as in 'encrypt=aes-256,user-password=…'.
+ */
+export function bookletPdf(count = 3, saveOptions = ''): Uint8Array<ArrayBuffer> {
+  const title = (i: number) => (i === 0 ? 'Urban Garden Guide' : SECTIONS[i % SECTIONS.length]);
+  return makePdf(
+    Array.from({ length: count }, () => A4),
+    (i, { width, height }) => {
+      const lines = Array.from({ length: 34 }, (_, k) => SENTENCES[(i + k) % SENTENCES.length]);
+      return [
+        `BT /F2 ${i === 0 ? 24 : 16} Tf 72 ${height - 90} Td ${pdfString(title(i))} Tj ET`,
+        `0.55 g BT /F1 11 Tf 72 ${height - 112} Td ${pdfString('Growing vegetables on a balcony or rooftop - sample document')} Tj ET`,
+        `0.17 g BT /F1 11 Tf 16 TL 72 ${height - 150} Td ${lines.map((line, k) => `${pdfString(line)} ${k ? "'" : 'Tj'}`).join(' ')} ET`,
+        `0.55 g BT /F1 9 Tf ${width / 2 - 3} 36 Td ${pdfString(String(i + 1))} Tj ET`,
+        i === 0 ? `0 0 0.8 rg BT /F1 11 Tf 72 60 Td ${pdfString('Go to the last page')} Tj 328 0 Td ${pdfString('www.example.org')} Tj ET` : '',
+      ].join('\n');
+    },
+    saveOptions,
+    (doc) => {
+      addOutline(doc, [{ title: title(0), page: 0, children: Array.from({ length: count - 1 }, (_, k) => ({ title: title(k + 1), page: k + 1 })) }]);
+      const first = doc.loadPage(0);
+      try {
+        // link boxes are in page space, from the top left
+        for (const [rect, uri] of LINKS(count)) first.createLink(rect, uri).destroy();
+      } finally {
+        first.destroy();
+      }
+    },
+  );
+}
+
+/**
+ * The three-page booklet with passwords, as in mockup S15: `user` opens it
+ * ('' for no open password), "owner" lifts its limits, and its maker allows
+ * filling forms (256) and accessibility (512) only.
+ */
+export function lockedPdf(method = 'aes-256', user = 'user'): Uint8Array<ArrayBuffer> {
+  return bookletPdf(3, `encrypt=${method},${user ? `user-password=${user},` : ''}owner-password=owner,permissions=768`);
+}
+
+/**
+ * The booklet's first page with annotations another program made, in page
+ * space from the top left: a highlight with a comment over the first body
+ * line, a square its maker locked, and a stamp.
+ */
+export function annotatedPdf(): Uint8Array<ArrayBuffer> {
+  return bookletWith(
+    [
+      'Highlight',
+      (annot) => {
+        annot.setQuadPoints([[72, 138, 300, 138, 72, 152, 300, 152]]);
+        annot.setContents('Check the light first');
+      },
+    ],
+    [
+      'Square',
+      (annot) => {
+        annot.setRect([72, 400, 200, 450]);
+        annot.setFlags(mupdf.PDFAnnotation.IS_PRINT | mupdf.PDFAnnotation.IS_LOCKED);
+      },
+    ],
+    ['Stamp', (annot) => annot.setRect([350, 400, 540, 450])],
+  );
+}
+
+/**
+ * The booklet's first page with a red pen drawing another program made: two
+ * lines 3 points wide across the empty space under the text, at 700 and 740
+ * points from the top, from 100 to 300 points from the left.
+ */
+export function inkedPdf(): Uint8Array<ArrayBuffer> {
+  return bookletWith([
+    'Ink',
+    (annot) => {
+      annot.setInkList([
+        [[100, 700], [300, 700]],
+        [[100, 740], [300, 740]],
+      ]);
+      annot.setColor([1, 0, 0]);
+      annot.setBorderWidth(3);
+    },
+  ]);
+}
+
+/**
+ * The booklet's first page with a drawing of 연필, the pen of earlier
+ * versions of the viewer: a dark line 2 points wide at 700 points from the
+ * top, from 100 to 300 points from the left, marked as those versions marked
+ * it and drawn plain, as mupdf draws it.
+ */
+export function pencilPdf(): Uint8Array<ArrayBuffer> {
+  return bookletWith([
+    'Ink',
+    (annot) => {
+      annot.setInkList([[[100, 700], [300, 700]]]);
+      annot.setColor([0.2, 0.2, 0.2]);
+      annot.setBorderWidth(2);
+      annot.getObject().put('HPVPencil', true);
+    },
+  ]);
+}
+
+/** Whether each annotation of the first page of `bytes` is drawn with the grain of 연필. */
+export function grained(bytes: Uint8Array): boolean[] {
+  const doc = new mupdf.PDFDocument(bytes);
+  try {
+    return doc
+      .loadPage(0)
+      .getAnnotations()
+      .map((annot) => annot.getObject().get('AP', 'N').readStream().asString().includes('/Grain SCN'));
+  } finally {
+    doc.destroy();
+  }
+}
+
+/** The kinds of the annotations of the first page of `bytes` whose appearance has no resource dictionary. */
+export function withoutResources(bytes: Uint8Array): string[] {
+  const doc = new mupdf.PDFDocument(bytes);
+  try {
+    return doc
+      .loadPage(0)
+      .getAnnotations()
+      .filter((annot) => !annot.getObject().get('AP', 'N').get('Resources').isDictionary())
+      .map((annot) => annot.getType());
+  } finally {
+    doc.destroy();
+  }
+}
+
+/** The booklet's first page with annotations another program made, each a new one of its kind set up by its function. */
+function bookletWith(...annots: [mupdf.PDFAnnotationType, (annot: mupdf.PDFAnnotation) => void][]): Uint8Array<ArrayBuffer> {
+  const doc = new mupdf.PDFDocument(bookletPdf(1));
+  try {
+    const page = doc.loadPage(0);
+    for (const [kind, edit] of annots) {
+      const annot = page.createAnnotation(kind);
+      edit(annot);
+      annot.update();
+    }
+    page.destroy();
+    return saved(doc);
+  } finally {
+    doc.destroy();
+  }
+}
+
+/**
+ * A one-page application form, as in mockup S26: text fields for a name
+ * (filled in) and a phone number of at most 13 characters, a read-only text
+ * field, a list to pick a plot from, a check box, two radio buttons of one
+ * field, and a signature field. Field boxes are in PDF space, from the bottom left.
+ */
+export function formPdf(): Uint8Array<ArrayBuffer> {
+  const { BTN_FIELD_IS_RADIO, BTN_FIELD_IS_NO_TOGGLE_TO_OFF, CH_FIELD_IS_COMBO, FIELD_IS_READ_ONLY } = mupdf.PDFWidget;
+  return makePdf([A4], (_, { height }) => `BT /F2 18 Tf 72 ${height - 72} Td ${pdfString('Garden plot application')} Tj ET`, '', (doc) => {
+    const page = doc.findPage(0);
+    const widget = (rect: number[], entries: Record<string, unknown>) => doc.addObject({ Type: 'Annot', Subtype: 'Widget', F: 4, P: page, Rect: rect, ...entries });
+    const form = (box: string) => doc.addStream(box, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 12, 12] });
+    // each radio button needs a name of its own for its on state
+    const size = doc.addObject({ FT: 'Btn', Ff: BTN_FIELD_IS_RADIO | BTN_FIELD_IS_NO_TOGGLE_TO_OFF, T: '(size)', V: 'Off' });
+    const radios = ['Small', 'Large'].map((on, i) =>
+      widget([72 + i * 60, 560, 84 + i * 60, 572], { Parent: size, AS: 'Off', AP: { N: { [on]: form('0 g 3 3 6 6 re f'), Off: form('') } } }),
+    );
+    size.put('Kids', radios);
+    const fields = [
+      widget([72, 700, 300, 722], { FT: 'Tx', T: '(name)', TU: '(Applicant name)', V: '(Kim)', DA: '(/Helv 12 Tf 0 g)' }),
+      widget([72, 660, 300, 682], { FT: 'Tx', T: '(phone)', MaxLen: 13, DA: '(/Helv 0 Tf 0 g)' }),
+      widget([72, 620, 300, 642], { FT: 'Tx', T: '(office)', Ff: FIELD_IS_READ_ONLY, V: '(Garden office)', DA: '(/Helv 12 Tf 0 g)' }),
+      widget([72, 590, 200, 608], { FT: 'Ch', Ff: CH_FIELD_IS_COMBO, T: '(plot)', Opt: ['(A-1)', '(B-12)', '(C-3)'], V: '(A-1)', DA: '(/Helv 11 Tf 0 g)' }),
+      widget([72, 530, 84, 542], { FT: 'Btn', T: '(agree)', V: 'Off', AS: 'Off' }),
+      widget([72, 470, 300, 510], { FT: 'Sig', T: '(signature)' }),
+    ];
+    page.put('Annots', [...fields, ...radios]);
+    const helv = doc.addObject({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding' });
+    doc.getTrailer().get('Root').put('AcroForm', { Fields: [...fields, size], DA: '(/Helv 0 Tf 0 g)', DR: { Font: { Helv: helv } } });
+  });
+}
+
+/** The links bookletPdf puts on its first page. */
+export const LINKS = (count: number): [mupdf.Rect, string][] => [
+  [[72, 770, 168, 786], `#page=${count}`],
+  [[400, 770, 490, 786], 'https://www.example.org/'],
+  [[250, 770, 300, 786], 'javascript:alert(1)'],
+];
+
+/** Bytes that are not a PDF. */
+export const notPdf = (): Uint8Array<ArrayBuffer> => new TextEncoder().encode('This is a text file, not a PDF.\n');
+
+/** A PNG `width` by `height` pixels, red in its top half and blue in its bottom half, to put in as a picture. */
+export function redOverBluePng(width = 40, height = 20): ArrayBuffer {
+  const pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, [0, 0, width, height], false);
+  try {
+    const pixels = pixmap.getPixels();
+    const stride = pixmap.getStride();
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) pixels.set(y < height / 2 ? [255, 0, 0] : [0, 0, 255], y * stride + x * 3);
+    }
+    return pixmap.asPNG().slice().buffer;
+  } finally {
+    pixmap.destroy();
+  }
+}

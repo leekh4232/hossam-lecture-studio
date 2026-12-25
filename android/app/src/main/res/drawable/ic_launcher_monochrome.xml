@@ -1,0 +1,16 @@
+<!-- 테마 아이콘. 색은 시스템이 칠함 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 줄을 뚫고 연필 자리를 비운 종이 -->
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M39 31.5h19l9 9v26l-1.6 -1.58l-12.8 -3.32l3.32 12.8l2.1 2.1h-19.02a3 3 0 0 1 -3 -3v-39a3 3 0 0 1 3 -3zM42 36.5h10a1.5 1.5 0 0 1 0 3h-10a1.5 1.5 0 0 1 0 -3zM41.6 44h18.8a1.2 1.2 0 0 1 0 2.4h-18.8a1.2 1.2 0 0 1 0 -2.4zM41.6 58.6h14.8a1.2 1.2 0 0 1 0 2.4h-14.8a1.2 1.2 0 0 1 0 -2.4zM40.5 49.5h22a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-22a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z" />
+    <!-- 연필 -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M55 64l9.33 3.39l9.9 9.9l-5.94 5.94l-9.9 -9.9z" />
+</vector>

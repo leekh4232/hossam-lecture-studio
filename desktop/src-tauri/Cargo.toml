@@ -1,0 +1,132 @@
+[package]
+name = "hossam-viewer"
+version = "0.9.12"
+description = "Hossam Viewer for Desktop"
+license = "AGPL-3.0-or-later"
+edition = "2021"
+
+[lib]
+name = "hossam_viewer_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+percent-encoding = "2"
+tauri-plugin-single-instance = "2.5.5"
+sha2 = "0.11.3"
+fontdb = { version = "0.24.0", default-features = false, features = ["std", "fs"] }
+serde = { version = "1.0.230", features = ["derive"] }
+# preserve_order: the AI settings files 「AI와 대화」 writes keep the order of their keys (src/ai.rs)
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+tauri-plugin-updater = "2.14.1"
+# the MCP connection key (src/mcp.rs); the version the app's crates already use
+getrandom = "0.3.4"
+# Codex's config.toml written by 「AI와 대화」 with its comments and layout kept (src/ai.rs); the version the app's crates already use
+toml_edit = "0.25.22"
+# the microphone's noise taken out in a recording (src/record/mixer.rs), RNNoise in Rust, BSD-3-Clause
+nnnoiseless = { version = "0.5.2", default-features = false }
+# the screen broadcast (src/broadcast/, docs/broadcast/CRATES.md): WebRTC to the
+# viewers' browsers (str0m, below by system for its DTLS and SRTP), the viewer page
+# and its signalling on the HTTP the app's crates already have, and the QR of the
+# viewers' address
+hyper = { version = "1.13.1", features = ["server", "http1"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
+http-body-util = "0.1.5"
+tokio = { version = "1.54.2", features = ["macros", "net", "rt", "sync", "time"] }
+qrcodegen = "1.8.0"
+# the broadcast's microphone as Opus, WebRTC's sound (libopus, BSD-3-Clause, built with CMake)
+opus = "0.4.0"
+# 「불편한 점 보내기」 to GitHub (src/feedback/github.rs): the HTTP client and the crypto
+# of its TLS that the updater already brings, with the features it has
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring"] }
+
+# Dock quit asks about changes not saved (src/quit.rs); the version tao already uses
+[target.'cfg(target_os = "macos")'.dependencies]
+# the broadcast's WebRTC with the system's crypto (CryptoKit); its "rust-crypto" brings
+# AWS-LC, in C, through dimpl's certificates (docs/broadcast/CRATES.md 「암호 백엔드」)
+str0m = { version = "0.26.0", default-features = false, features = ["apple-crypto"] }
+objc2 = "0.6.5"
+# the free space of a recording's disk (src/record/mod.rs); the version the app's crates already use
+libc = "0.2.191"
+# the picture of the web view for the MCP (src/snapshot.rs); the versions wry already uses
+block2 = "0.6.2"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSProcessInfo", "NSValue"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSImage", "NSImageRep", "NSBitmapImageRep"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKSnapshotConfiguration", "WKPDFConfiguration"] }
+# the sign-in to GitHub in the Keychain (src/feedback/credential.rs); the version rustls' verifier already uses
+security-framework = "3.7.0"
+# the pages of 「PDF로 내보내기」 made one PDF (src/export.rs); the version of the objc2 crates above, Zlib OR Apache-2.0 OR MIT
+objc2-pdf-kit = { version = "0.3.2", default-features = false, features = ["std", "PDFDocument", "PDFPage"] }
+
+# the paths of files dropped on Windows (src/drop_win.rs), the picture of the
+# web view for the MCP (src/snapshot.rs) and the text read in it (src/ocr.rs),
+# the PDF of 「PDF로 내보내기」 (src/export.rs) and the recording; the versions
+# wry already uses
+[target.'cfg(windows)'.dependencies]
+# the broadcast's WebRTC with Windows' CNG, no C to build (docs/broadcast/CRATES.md 「암호 백엔드」)
+str0m = { version = "0.26.0", default-features = false, features = ["wincrypto"] }
+webview2-com = "0.39.1"
+windows-core = "0.62.2"
+windows = { version = "0.62.2", features = [
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    # the recording (src/record/win.rs): Windows.Graphics.Capture, Media Foundation and WASAPI
+    "Foundation",
+    "Graphics",
+    "Graphics_Capture",
+    "Graphics_DirectX",
+    "Graphics_DirectX_Direct3D11",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_MediaFoundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
+    "Win32_System_Performance",
+    "Win32_System_Variant",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
+    "Win32_UI_Shell_PropertiesSystem",
+    # the text in the pictures for the MCP (src/ocr.rs): Windows.Media.Ocr
+    "Globalization",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
+    # the broadcast (src/broadcast/win.rs): monitors, the LAN adapters and
+    # whether Windows takes their network for a public one
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_NetworkListManager",
+    "Win32_Networking_WinSock",
+    "Win32_UI_WindowsAndMessaging",
+    # 「불편한 점 보내기」 (src/feedback/): the Credential Manager, and Windows' version
+    "Wdk_System_SystemServices",
+    "Win32_Security_Credentials",
+    "Win32_System_SystemInformation",
+] }
+
+[features]
+# the commands of the automatic run that checks the app; never in a release
+test-driver = []
+
+# smaller binary: the app is mostly the system web view, so size matters more than build time
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+# no `panic = "abort"`: wry catches the Objective-C exception of a page load
+# the web view stopped while its response was on the way (objc2's `catch`),
+# which only works when Rust frames may unwind; with abort the app ended
+# opening a tab (ARCHITECTURE 「0.2.0 판 결과」)
+strip = true

@@ -1,0 +1,31 @@
+/* 판서 층. md와 ipynb(page.html), html(html.html)이 함께 씀 */
+.v-ink {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.v-ink path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* 형광펜은 글자를 덮지 않고 비침. 어두운 종이에서는 곱하면 보이지 않으므로 그대로 겹침 */
+.v-marker {
+  mix-blend-mode: multiply;
+}
+:root[data-viewer-base="dark"] .v-marker {
+  mix-blend-mode: normal;
+}
+#v-ink-fading.v-gone {
+  opacity: 0;
+  transition: opacity 0.5s linear;
+}
+.v-eraser {
+  fill: rgba(255, 255, 255, 0.5) !important;
+  stroke: #888888;
+  stroke-width: 1px;
+}

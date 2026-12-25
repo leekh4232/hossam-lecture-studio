@@ -1,0 +1,26 @@
+{
+  "name": "hossam-viewer-desktop",
+  "version": "0.9.12",
+  "private": true,
+  "description": "Hossam Viewer for Desktop: desktop viewer for PDF reading, notes and pen markup",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "build:web": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-dialog": "2.9.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^22.20.8",
+    "esbuild": "^0.28.2",
+    "mupdf": "1.28.6",
+    "typescript": "^7.1.2"
+  }
+}

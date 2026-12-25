@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>녹화</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="meters.css">
+<style>
+/* the small window of a recording (rec-info.ts): small and plain, in the colors of the app */
+html,body{height:100%;overflow:hidden;user-select:none;cursor:default}
+body{display:flex;flex-direction:column;gap:7px;padding:10px 12px;border:1px solid var(--sep);background:var(--bg2)}
+header{display:flex;align-items:center;gap:7px;font-weight:600}
+header .dot{width:9px;height:9px;border-radius:50%;background:var(--red)}
+body.paused header .dot,body.counting header .dot{background:var(--label3)}
+header .time{margin-left:auto;font-variant-numeric:tabular-nums}
+/* no higher than the line, as the window's height is fixed */
+header .ibtn{min-width:24px;height:18px;padding:0;margin-right:-6px}
+.acts{display:flex;gap:6px;margin-top:auto}
+.acts .btn{flex:1}
+</style>
+<script type="module" src="rec-info.js"></script>
+</head>
+<body class="hpv counting">
+<header data-tauri-drag-region><span class="dot" data-tauri-drag-region></span><span id="phase" data-tauri-drag-region>녹화 준비</span><span id="time" class="time" data-tauri-drag-region></span><button type="button" class="ibtn" id="minimize" title="최소화" aria-label="최소화"><svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button></header>
+<div class="acts"><button type="button" class="btn" id="pause" disabled>일시 정지</button><button type="button" class="btn main" id="stop" title="녹화를 끝내고 저장합니다">중단</button></div>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "feedback",
+  "description": "The window 「불편한 점 보내기」 (src/feedback/mod.rs), the only one that may call its commands: they sign in to GitHub and register an issue. No window that shows a document has them",
+  "windows": [
+    "feedback"
+  ],
+  "permissions": [
+    "feedback:default",
+    "core:window:allow-close"
+  ]
+}

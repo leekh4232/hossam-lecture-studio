@@ -1,0 +1,49 @@
+<!--
+  Hossam Viewer for Desktop 로컬 MCP 평가(mcp-builder 4단계 형식). 질문 10개, 답은 문자열 비교로 확인함.
+  전제: 앱에서 AI 연결(MCP)을 켜고 시험 문서 다섯 개를 이 차례로 탭에 열어 둠
+  1 test.pdf(2쪽, 쪽마다 "Test page N"), 2 test.md, 3 test.ipynb, 4 test.html, 5 Slidev로 빌드한 index.html(3쪽)
+  답은 2026-12-20 이 Mac의 앱 실행에서 MCP 도구(viewer_now, viewer_read, viewer_tabs)로 읽은 값과 맞춤
+  API 키가 드는 평가 실행은 하지 않았음
+-->
+<evaluation>
+  <qa_pair>
+    <question>Hossam Viewer for Desktop에 열린 PDF 탭의 전체 쪽 수는 몇 쪽입니까? 숫자만 답하세요.</question>
+    <answer>2</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>열린 PDF의 마지막 쪽에 적힌 글은 무엇입니까?</question>
+    <answer>Test page 2</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>열린 Markdown 문서의 파이썬 코드 블록이 정의하는 함수 이름은 무엇입니까?</question>
+    <answer>add</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>열린 Markdown 문서의 표에서 이름이 「둘」인 줄의 값은 무엇입니까?</question>
+    <answer>2</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>열린 Markdown 문서에 「절 1」처럼 「절」과 번호로 된 제목은 모두 몇 개입니까? 숫자만 답하세요.</question>
+    <answer>15</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>열린 Jupyter 노트북의 코드 칸이 출력한 값은 무엇입니까?</question>
+    <answer>3</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>열린 Jupyter 노트북의 두 번째 제목(## 수준)은 무엇입니까?</question>
+    <answer>두 번째 절</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>열린 HTML 탭의 첫 제목은 무엇입니까?</question>
+    <answer>시험 HTML</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>열린 HTML 페이지에서 스크립트가 바꿔 넣은 문단의 글은 무엇입니까?</question>
+    <answer>외부 스크립트 실행됨</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Slidev로 빌드한 슬라이드 탭은 모두 몇 쪽입니까? 화면 아래 쪽 번호 표시를 보고 숫자만 답하세요.</question>
+    <answer>3</answer>
+  </qa_pair>
+</evaluation>

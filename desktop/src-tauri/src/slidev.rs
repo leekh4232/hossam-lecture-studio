@@ -1,0 +1,569 @@
+//! Slidev decks from their Markdown (DESIGN 「Slidev」 md 원본, 「Slidev 실행
+//! 환경」): the Node and the Slidev of this computer, found as Open with Slidev
+//! finds them, or those the app installs in its data folder when there are
+//! none, run a Slidev server for the deck on a free port from 3030, which
+//! the tab shows in a frame (src/html/entry.ts). Its pages are of another
+//! origin than the app's, so they have neither its commands nor its data, and
+//! they take the app's bridge first (slidev-hook.cjs). A server the app
+//! started ends with its tab, or with the app; no other process is touched.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::files::Picked;
+use crate::store::Store;
+
+/// The Node Slidev 53 needs (its `engines`, DESIGN 「찾기 규칙」).
+const NODE_LEAST: (u32, u32, u32) = (22, 22, 0);
+/// The Node the app installs when it finds none good enough (DESIGN 「설치할 것」).
+const NODE_VERSION: &str = "v26.15.1";
+/// The Slidev the app installs, fixed by its lock (DESIGN 「받은 파일 검증」).
+const SLIDEV_PACKAGE: &str = include_str!("../slidev-runtime/package.json");
+const SLIDEV_LOCK: &str = include_str!("../slidev-runtime/package-lock.json");
+const HOOK: &str = include_str!("slidev-hook.cjs");
+const BRIDGE: &str = include_str!("html-bridge.js");
+/// The first port tried, as Open with Slidev's `openWithSlidev.port`.
+const FIRST_PORT: u16 = 3030;
+/// How long a server may take to answer: the first run of a deck has Vite pre-bundle its dependencies.
+const START_WAIT: Duration = Duration::from_secs(180);
+
+/// The servers the app started, by the ids their tabs gave them.
+#[derive(Default)]
+pub struct Servers(Mutex<HashMap<String, Child>>);
+
+/// What runs a deck: a Node good enough and the folder of a `@slidev/cli`, or what is missing.
+#[derive(Serialize, Clone)]
+pub struct Found {
+    node: Option<PathBuf>,
+    cli: Option<PathBuf>,
+    /// Where the app puts what it installs, for the question before it does.
+    install_to: PathBuf,
+}
+
+/// The PATH of a program run from Finder lacks what a login shell adds
+/// (Homebrew, nvm); the login shell's PATH and the usual places are added to it.
+pub(crate) fn search_path() -> &'static String {
+    static PATH: OnceLock<String> = OnceLock::new();
+    PATH.get_or_init(|| {
+        let mut parts: Vec<String> = std::env::var("PATH")
+            .unwrap_or_default()
+            .split(if cfg!(windows) { ';' } else { ':' })
+            .map(str::to_string)
+            .collect();
+        #[cfg(not(windows))]
+        {
+            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+            if let Some(out) = output(Command::new(shell).args(["-l", "-c", "printf %s \"$PATH\""]))
+            {
+                parts.splice(0..0, out.split(':').map(str::to_string));
+            }
+            parts.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(String::from));
+        }
+        let mut seen = std::collections::HashSet::new();
+        parts.retain(|part| !part.is_empty() && seen.insert(part.clone()));
+        parts.join(if cfg!(windows) { ";" } else { ":" })
+    })
+}
+
+/// A command's standard output when it ends well, waited for at most 20 s.
+pub(crate) fn output(command: &mut Command) -> Option<String> {
+    let mut child = quiet(command)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().ok()? {
+            let mut out = String::new();
+            child.stdout.take()?.read_to_string(&mut out).ok()?;
+            return status.success().then_some(out.trim().to_string());
+        }
+        if started.elapsed() > Duration::from_secs(20) {
+            let _ = child.kill();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// No console window for a program run on Windows.
+fn quiet(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    command
+}
+
+/// The program `name` in the search path (`which`, or `where` on Windows).
+fn in_path(name: &str) -> Vec<PathBuf> {
+    let finder = if cfg!(windows) { "where" } else { "which" };
+    output(Command::new(finder).arg(name).env("PATH", search_path()))
+        .map(|out| out.lines().map(|line| PathBuf::from(line.trim())).collect())
+        .unwrap_or_default()
+}
+
+fn version_of(node: &Path) -> Option<(u32, u32, u32)> {
+    let out = output(Command::new(node).arg("-v"))?;
+    let mut parts = out
+        .trim_start_matches('v')
+        .split('.')
+        .map(|p| p.parse().ok());
+    Some((parts.next()??, parts.next()??, parts.next()??))
+}
+
+/// The app's own Node folder and program, where it installs one.
+fn own_node(data: &Path) -> (PathBuf, PathBuf) {
+    let dir = data.join("runtime").join(format!("node-{NODE_VERSION}"));
+    let program = if cfg!(windows) {
+        dir.join("node.exe")
+    } else {
+        dir.join("bin").join("node")
+    };
+    (dir, program)
+}
+
+/// A Node of this computer good enough for Slidev, else the app's own.
+fn find_node(data: &Path) -> Option<PathBuf> {
+    let name = if cfg!(windows) { "node.exe" } else { "node" };
+    in_path(name)
+        .into_iter()
+        .chain([own_node(data).1])
+        .find(|node| node.is_file() && version_of(node).is_some_and(|v| v >= NODE_LEAST))
+}
+
+/// A folder of `@slidev/cli` that runs: `bin/slidev.mjs` and `dist/index.mjs` (Open with Slidev's slidevPkgOk).
+fn cli_ok(dir: &Path) -> bool {
+    dir.join("bin").join("slidev.mjs").is_file() && dir.join("dist").join("index.mjs").is_file()
+}
+
+/// The `@slidev/cli` for the deck in `folder`, in Open with Slidev's order:
+/// a project's own above the deck, the one found last time, the global one
+/// of npm, the one of `slidev` in the search path, the app's own.
+fn find_cli(folder: &Path, node: Option<&Path>, store: &Store) -> Option<PathBuf> {
+    let local = folder
+        .ancestors()
+        .map(|dir| dir.join("node_modules").join("@slidev").join("cli"))
+        .find(|dir| cli_ok(dir));
+    let kept = store
+        .app("slidevCli")
+        .and_then(|value| value.as_str().map(PathBuf::from));
+    let global = || {
+        let npm = npm_of(node?)?;
+        let root = output(
+            Command::new(node?)
+                .arg(npm)
+                .args(["root", "-g"])
+                .env("PATH", search_path()),
+        )?;
+        Some(
+            PathBuf::from(root.lines().last()?)
+                .join("@slidev")
+                .join("cli"),
+        )
+    };
+    let from_path = || {
+        in_path(if cfg!(windows) {
+            "slidev.cmd"
+        } else {
+            "slidev"
+        })
+        .into_iter()
+        .flat_map(|line| {
+            let real = line.canonicalize().unwrap_or(line.clone());
+            [
+                real.parent().and_then(Path::parent).map(Path::to_path_buf),
+                line.parent()
+                    .map(|dir| dir.join("node_modules").join("@slidev").join("cli")),
+            ]
+        })
+        .flatten()
+        .find(|dir| cli_ok(dir))
+    };
+    let own = store
+        .root()
+        .join("slidev")
+        .join("node_modules")
+        .join("@slidev")
+        .join("cli");
+    local
+        .or_else(|| kept.filter(|dir| cli_ok(dir)))
+        .or_else(|| global().filter(|dir| cli_ok(dir)))
+        .or_else(from_path)
+        .or_else(|| cli_ok(&own).then_some(own))
+}
+
+/// npm's own script beside a Node: its `npm` in the search path needs `node` there too.
+fn npm_of(node: &Path) -> Option<PathBuf> {
+    let real = node.canonicalize().ok()?;
+    let dir = real.parent()?;
+    [
+        dir.join("../lib/node_modules/npm/bin/npm-cli.js"),
+        dir.join("node_modules/npm/bin/npm-cli.js"),
+    ]
+    .into_iter()
+    .find(|file| file.is_file())
+}
+
+fn find(store: &Store, folder: &Path) -> Found {
+    let node = find_node(store.root());
+    let cli = find_cli(folder, node.as_deref(), store);
+    Found {
+        node,
+        cli,
+        install_to: store.root().to_path_buf(),
+    }
+}
+
+/// What runs the deck at `path`, one the user picked; what is missing the app may install (slidev_install).
+#[tauri::command]
+pub async fn slidev_find(app: AppHandle, path: PathBuf) -> Result<Found, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Picked>().check(&app.state::<Store>(), &path)?;
+        let folder = path.parent().ok_or("no folder")?.to_path_buf();
+        Ok(find(&app.state::<Store>(), &folder))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A port of this computer no server listens on, from 3030 up, on both addresses `localhost` may be.
+fn free_port() -> Option<u16> {
+    (FIRST_PORT..FIRST_PORT + 200).find(|&port| {
+        let v6 = TcpListener::bind((Ipv6Addr::LOCALHOST, port));
+        TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
+            && !matches!(v6, Err(e) if e.kind() == std::io::ErrorKind::AddrInUse)
+    })
+}
+
+/// Whether the server on `port` answers the deck's page.
+fn answers(port: u16) -> bool {
+    let addresses = [
+        SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+        SocketAddr::from((Ipv6Addr::LOCALHOST, port)),
+    ];
+    addresses.iter().any(|address| {
+        let Ok(mut stream) = TcpStream::connect_timeout(address, Duration::from_millis(500)) else {
+            return false;
+        };
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let asked =
+            stream.write_all(b"GET / HTTP/1.0\r\nHost: localhost\r\nAccept: text/html\r\n\r\n");
+        let mut line = String::new();
+        asked.is_ok()
+            && BufReader::new(stream).read_line(&mut line).is_ok()
+            && line.split_whitespace().nth(1) == Some("200")
+    })
+}
+
+/// The hook the server is started with: the bridge, then slidev-hook.cjs.
+fn hook_file(data: &Path) -> Result<PathBuf, String> {
+    let file = data.join("slidev-hook.cjs");
+    let bridge = serde_json::to_string(BRIDGE).map_err(|e| e.to_string())?;
+    let text = format!("const HV_BRIDGE = {bridge};\n{HOOK}");
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
+        std::fs::create_dir_all(data).map_err(|e| e.to_string())?;
+        std::fs::write(&file, text).map_err(|e| e.to_string())?;
+    }
+    Ok(file)
+}
+
+/// The last lines a server wrote, said when it ends before it answers.
+fn tail(lines: &Mutex<Vec<String>>) -> String {
+    let lines = lines.lock().unwrap();
+    lines[lines.len().saturating_sub(12)..].join("\n")
+}
+
+/// Starts a Slidev server `id` for the deck at `path`, one the user picked,
+/// and waits for it to answer, giving the address the tab shows. What is
+/// missing to run it is an error that starts with `missing:`. The tab may
+/// stop it by its id while it starts.
+#[tauri::command]
+pub async fn slidev_start(app: AppHandle, path: PathBuf, id: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || start(&app, &path, id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn start(app: &AppHandle, path: &Path, id: String) -> Result<String, String> {
+    let store = app.state::<Store>();
+    app.state::<Picked>().check(&store, path)?;
+    let file = path.canonicalize().map_err(|e| e.to_string())?;
+    let folder = file.parent().ok_or("no folder")?;
+    let found = find(&store, folder);
+    let (Some(node), Some(cli)) = (found.node, found.cli) else {
+        return Err("missing: Node.js 또는 Slidev".into());
+    };
+    if !cli.starts_with(store.root()) {
+        let _ = store.put_app("slidevCli", cli.display().to_string().into());
+    }
+    // a tab starting its deck again lets go of the server it had
+    stop(app, &id);
+    let port = free_port().ok_or("빈 포트를 찾지 못했습니다")?;
+    let mut command = Command::new(&node);
+    command
+        .arg("--require")
+        .arg(hook_file(store.root())?)
+        .arg(cli.join("bin").join("slidev.mjs"))
+        .arg(file.file_name().ok_or("no name")?)
+        .args(["--port", &port.to_string()])
+        .current_dir(folder)
+        .env("PATH", search_path())
+        .env("HV_SLIDEV_PORT", port.to_string())
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // its own process group, so it ends with whatever it started
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = quiet(&mut command).spawn().map_err(|e| e.to_string())?;
+    let said = Arc::new(Mutex::new(Vec::new()));
+    for out in [
+        child
+            .stdout
+            .take()
+            .map(|o| Box::new(o) as Box<dyn Read + Send>),
+        child
+            .stderr
+            .take()
+            .map(|e| Box::new(e) as Box<dyn Read + Send>),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let said = said.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                let mut said = said.lock().unwrap();
+                said.push(line);
+                let over = said.len().saturating_sub(200);
+                said.drain(..over);
+            }
+        });
+    }
+    let servers = app.state::<Servers>();
+    servers.0.lock().unwrap().insert(id.clone(), child);
+    let started = Instant::now();
+    loop {
+        let ended = match servers.0.lock().unwrap().get_mut(&id) {
+            // stopped while it started, as its tab closed
+            None => return Err("closed".into()),
+            Some(child) => child.try_wait().ok().flatten(),
+        };
+        if let Some(status) = ended {
+            servers.0.lock().unwrap().remove(&id);
+            return Err(format!("Slidev가 끝났습니다({status}).\n{}", tail(&said)));
+        }
+        if answers(port) {
+            return Ok(format!("http://localhost:{port}/"));
+        }
+        if started.elapsed() > START_WAIT {
+            stop(app, &id);
+            return Err(format!(
+                "Slidev가 {}초 안에 답하지 않았습니다.\n{}",
+                START_WAIT.as_secs(),
+                tail(&said)
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
+/// Ends the server `id` the app started, with what it started.
+fn stop(app: &AppHandle, id: &str) {
+    let Some(mut child) = app.state::<Servers>().0.lock().unwrap().remove(id) else {
+        return;
+    };
+    #[cfg(unix)]
+    {
+        // the group of the server, which is its own id
+        let _ = Command::new("kill")
+            .args(["-TERM", &format!("-{}", child.id())])
+            .status();
+    }
+    #[cfg(windows)]
+    {
+        let _ = quiet(Command::new("taskkill").args(["/PID", &child.id().to_string(), "/T", "/F"]))
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Ends the server of a tab closing or showing another document.
+#[tauri::command]
+pub fn slidev_stop(app: AppHandle, id: String) {
+    stop(&app, &id);
+}
+
+/// Ends every server the app started, as it quits.
+pub fn stop_all(app: &AppHandle) {
+    let ids: Vec<String> = app
+        .state::<Servers>()
+        .0
+        .lock()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
+    for id in ids {
+        stop(app, &id);
+    }
+}
+
+// ---------- installing ----------
+
+/// A step of the install the tab shows.
+fn said(app: &AppHandle, step: &str) {
+    let _ = app.emit("slidev-install", step);
+}
+
+/// Runs `command`, which says what failed when it does.
+fn run(command: &mut Command, what: &str) -> Result<(), String> {
+    let out = quiet(command)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("{what}: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let text = String::from_utf8_lossy(&out.stderr);
+    let lines: Vec<&str> = text.lines().collect();
+    Err(format!(
+        "{what}: {}\n{}",
+        out.status,
+        lines[lines.len().saturating_sub(12)..].join("\n")
+    ))
+}
+
+/// Downloads `url` to `to` with the system's curl (macOS, Windows 10 and later).
+fn download(url: &str, to: &Path) -> Result<(), String> {
+    run(
+        Command::new(if cfg!(windows) { "curl.exe" } else { "curl" })
+            .args([
+                "--fail",
+                "--location",
+                "--silent",
+                "--show-error",
+                "--output",
+            ])
+            .arg(to)
+            .arg(url),
+        &format!("받기 실패 {url}"),
+    )
+}
+
+/// Installs in the app's data folder what is missing to run Slidev (DESIGN
+/// 「설치」): Node from nodejs.org, its SHA-256 checked against the release's
+/// SHASUMS256.txt, and Slidev by `npm ci` from the lock the app carries. Each
+/// goes to its place only once whole; a failed one leaves nothing behind.
+#[tauri::command]
+pub async fn slidev_install(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || install(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn install(app: &AppHandle) -> Result<(), String> {
+    let data = app.state::<Store>().root().to_path_buf();
+    let work = data.join("slidev-install");
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let done = install_in(app, &data, &work);
+    let _ = std::fs::remove_dir_all(&work);
+    done
+}
+
+fn install_in(app: &AppHandle, data: &Path, work: &Path) -> Result<(), String> {
+    let node = match find_node(data) {
+        Some(node) => node,
+        None => install_node(app, data, work)?,
+    };
+    let own = data.join("slidev");
+    if cli_ok(&own.join("node_modules").join("@slidev").join("cli")) {
+        return Ok(());
+    }
+    let npm = npm_of(&node).ok_or("npm을 찾지 못했습니다")?;
+    said(app, "Slidev 받는 중(npm ci)");
+    let staged = work.join("slidev");
+    std::fs::create_dir_all(&staged).map_err(|e| e.to_string())?;
+    std::fs::write(staged.join("package.json"), SLIDEV_PACKAGE).map_err(|e| e.to_string())?;
+    std::fs::write(staged.join("package-lock.json"), SLIDEV_LOCK).map_err(|e| e.to_string())?;
+    let node_dir = node.parent().ok_or("no folder")?;
+    let path = format!(
+        "{}{}{}",
+        node_dir.display(),
+        if cfg!(windows) { ";" } else { ":" },
+        search_path()
+    );
+    run(
+        Command::new(&node)
+            .arg(npm)
+            .args(["ci", "--no-audit", "--no-fund", "--prefix"])
+            .arg(&staged)
+            .current_dir(&staged)
+            .env("PATH", path),
+        "npm ci",
+    )?;
+    let _ = std::fs::remove_dir_all(&own);
+    std::fs::rename(&staged, &own).map_err(|e| e.to_string())?;
+    said(app, "설치 끝");
+    Ok(())
+}
+
+/// Node's release for this computer, checked and put in the app's runtime folder.
+fn install_node(app: &AppHandle, data: &Path, work: &Path) -> Result<PathBuf, String> {
+    let name = if cfg!(windows) {
+        format!("node-{NODE_VERSION}-win-x64.zip")
+    } else {
+        format!("node-{NODE_VERSION}-darwin-arm64.tar.xz")
+    };
+    let base = format!("https://nodejs.org/dist/{NODE_VERSION}");
+    said(app, "Node.js 받는 중");
+    let archive = work.join(&name);
+    download(&format!("{base}/{name}"), &archive)?;
+    let sums = work.join("SHASUMS256.txt");
+    download(&format!("{base}/SHASUMS256.txt"), &sums)?;
+    said(app, "Node.js 확인 중(SHA-256)");
+    let listed = std::fs::read_to_string(&sums)
+        .map_err(|e| e.to_string())?
+        .lines()
+        .find_map(|line| line.strip_suffix(&format!("  {name}")).map(str::to_string))
+        .ok_or("SHASUMS256.txt에 받은 파일이 없습니다")?;
+    let bytes = std::fs::read(&archive).map_err(|e| e.to_string())?;
+    let got: String = Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if got != listed {
+        return Err(format!("받은 Node.js의 SHA-256이 맞지 않습니다: {got}"));
+    }
+    said(app, "Node.js 푸는 중");
+    run(
+        Command::new("tar")
+            .arg("-xf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(work),
+        "압축 풀기",
+    )?;
+    let (dir, program) = own_node(data);
+    std::fs::create_dir_all(dir.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(&dir);
+    let unpacked = work.join(name.trim_end_matches(".zip").trim_end_matches(".tar.xz"));
+    std::fs::rename(unpacked, &dir).map_err(|e| e.to_string())?;
+    Ok(program)
+}

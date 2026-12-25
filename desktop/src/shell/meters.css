@@ -1,0 +1,7 @@
+/* the bars of how loud each source comes in (meters.ts): in the small window of a recording and in 「녹화 범위」 */
+.hv-meter{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--label2)}
+.hv-meter span{width:76px;flex:none}
+.hv-meter i{position:relative;flex:1;height:6px;border-radius:3px;background:var(--fill);overflow:hidden}
+.hv-meter b{position:absolute;inset:0 auto 0 0;width:0;background:var(--green);transition:width .08s linear}
+.hv-meter[data-off] i{visibility:hidden}
+.hv-meter[data-off]::after{content:attr(data-off);margin-left:auto}

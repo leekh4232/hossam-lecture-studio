@@ -1,0 +1,117 @@
+// html 문서 화면. 문서는 출처가 다른 틀(#doc) 안에 있고 여기서는 문서를 들여다볼 수 없음. 주고받는 것은 html-bridge.js의 메시지뿐임.
+// 앱(WebPage.kt)이 window.page의 함수를 부르고, 화면은 앱이 넘긴 메시지 통로(port)로 알림
+
+import * as ink from './ink.js';
+
+// 판서의 굵기와 세로 자리를 재는 슬라이드의 폭(px). 슬라이드가 커지고 작아지면 판서도 함께 바뀜
+const SLIDE_WIDTH = 980;
+
+const page = document.getElementById('v-page');
+let frame = document.getElementById('doc');
+let origin = ''; // 문서의 출처
+let base = '/'; // 문서를 연 경로
+let port = null;
+let deck = false;
+let size = ''; // 지금 쪽의 폭과 배율
+let shown = null; // 보고 있는 쪽의 이름. 덱은 슬라이드마다, 그 밖에는 문서 안에서 옮겨 간 파일마다 하나
+const others = new Map(); // 보고 있지 않은 쪽의 판서
+let start = 0; // 문서를 다 읽으면 갈 자리(문서 높이의 비율)
+let place = [0, 0];
+let reporting = 0;
+
+const native = (name, ...args) => port.postMessage(JSON.stringify({ name, args }));
+const ask = (kind, value) => frame.contentWindow.postMessage({ hv: kind, ...value }, origin);
+
+// ---------- 문서가 보낸 것. 문서가 꾸밀 수 있으므로 꼴을 검사함 ----------
+
+const isCount = (value) => Number.isInteger(value) && value > 0 && value < 1e5;
+
+const HEARD = {
+  page({ path, deck: isDeck, slide, total, box }) {
+    if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite) || typeof path !== 'string') return;
+    deck = isDeck === true;
+    const number = deck && isCount(slide) ? slide : null;
+    put(box);
+    show(number ? `slide ${number}` : path);
+    if (deck) native('slide', number ?? 0, isCount(total) ? total : 0);
+    // 옆 문서로 옮겨 갔으면 처음 문서의 자리를 그대로 둠
+    if (number) report(number, 0);
+    else if (!deck && path === base && !start) report(0, box[3] > 0 ? Math.min(1, Math.max(0, -box[1] / box[3])) : 0);
+  },
+  loaded() {
+    if (start && !deck) ask('scrollTo', { part: start });
+    start = 0;
+  },
+  // 사용자가 누르지 않았는데 문서가 다른 앱을 열지 못하게 함
+  link({ href }) {
+    if (typeof href === 'string' && navigator.userActivation.isActive) native('link', href);
+  },
+  blocked: () => native('blocked'),
+  typing: ({ on }) => native('typing', on === true),
+};
+
+addEventListener('message', ({ source, data, ports }) => {
+  if (source === frame.contentWindow) {
+    if (Object.hasOwn(HEARD, data?.hv)) HEARD[data.hv](data);
+  } else if (!port && ports.length) {
+    // 문서를 열기 전이므로 보낼 수 있는 것은 앱뿐임
+    port = ports[0];
+    ink.watchHistory((canUndo, canRedo) => native('history', canUndo, canRedo));
+    native('ready');
+  }
+});
+
+// ---------- 쪽과 판서 ----------
+
+// 판서를 붙인 빈 쪽을 문서의 자리에 맞춤. 폭과 배율이 그대로면 판서를 다시 그리지 않아도 함께 움직임
+function put([left, top, width, height]) {
+  page.style.left = `${left}px`;
+  page.style.top = `${top}px`;
+  page.style.width = `${width}px`;
+  page.style.height = `${height}px`;
+  const scale = deck && width > 0 ? width / SLIDE_WIDTH : 1;
+  if (size === `${width} ${scale}`) return;
+  size = `${width} ${scale}`;
+  ink.setScale(scale);
+  ink.draw();
+}
+
+function show(name) {
+  if (name === shown) return;
+  const left = ink.swap(others.get(name));
+  others.delete(name);
+  if (shown !== null && (left.done.length || left.undone.length)) others.set(shown, left);
+  shown = name;
+}
+
+function report(...next) {
+  place = next;
+  reporting ||= setTimeout(() => {
+    reporting = 0;
+    native('place', ...place);
+  }, 100);
+}
+
+// ---------- 앱이 부르는 것 ----------
+
+window.page = {
+  // 문서를 엶. block은 슬라이드 번호(덱이 아니면 0), offset은 문서 높이의 비율
+  open(from, at, { block, offset }) {
+    origin = from;
+    base = at;
+    start = block ? 0 : offset;
+    // 주소가 같으면 다시 읽지 않으므로 틀을 새로 만듦
+    const next = frame.cloneNode();
+    // Slidev는 주소의 경로나 해시에서 쪽을 읽음
+    next.src = block ? `${origin}${base}${block}#/${block}` : `${origin}${base}`;
+    frame.replaceWith(next);
+    frame = next;
+  },
+  // 덱은 쪽을 넘기고 그 밖에는 한 화면씩 움직임
+  turn(next) {
+    if (deck) ask('turn', { next });
+    else ask('scrollBy', { x: 0, y: innerHeight * (next ? 0.9 : -0.9) });
+  },
+  scrollBy: (x, y) => ask('scrollBy', { x, y }),
+  ...ink.COMMANDS,
+};

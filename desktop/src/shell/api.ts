@@ -1,0 +1,112 @@
+// What the window's page (main.ts) does for the viewer in each tab's frame,
+// as `top.hvShell`; the viewer's platform code calls it (src/platform/).
+import type { Look } from '../platform/app-settings.ts';
+import type { CastState } from '../platform/broadcast-state.ts';
+import type { RecState } from '../platform/record-state.ts';
+
+/** What of a key Alt+숫자 is told by. */
+export type TabKey = Pick<KeyboardEvent, 'code' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>;
+/** What of a key the recording's keys of 「단축키」 are told by. */
+export type RecKey = TabKey & Pick<KeyboardEvent, 'key'> & { repeat?: boolean };
+
+/** A tab as the viewers' top row shows it (platform/look.ts): its document's `name`, none for the first screen, and its file. */
+export type TabInfo = { id: number; name: string | null; path: string | null; dirty: boolean; shown: boolean };
+
+export interface Shell {
+  /** 「화면 모양」, and whether 한 줄 정리's row of tools is folded; both the same in every tab (platform/look.ts). */
+  readonly look: Look;
+  setLook(look: Look): void;
+  readonly folded: boolean;
+  setFolded(on: boolean): void;
+  /** The tabs in order, and what a press on one does: it shows, or closes as 문서 닫기. */
+  tabs(): TabInfo[];
+  showTab(id: number): void;
+  closeTab(id: number): void;
+  /** Whether the window is in full screen. */
+  readonly full: boolean;
+  setFull(on: boolean): Promise<void>;
+  /** Prints what the viewer `frame` put in its #print-out (macOS), back once the print sheet closes. */
+  print(frame: Window): Promise<void>;
+  /** What the viewer `frame` shows now: the document `name` or none, whether it failed to open, and whether it has changes not saved. */
+  report(frame: Window, state: { name: string | null; failed: boolean; dirty: boolean }): void;
+  /** The document of `frame` is the file at `path` now, as after 다른 이름으로 저장. */
+  moved(frame: Window, path: string): void;
+  /** Opens a file dropped on a viewer that the app knows no path of (Windows) in a tab. */
+  openHandle(handle: FileSystemFileHandle): void;
+  /** Opens the files dropped on a tab's page (Windows) as 열기 does: by their paths, which WebView2 gives the app (drop_win.rs), else the PDFs only by their handles (`handles`, asked for as the drop came); tells of the files it does not open. */
+  openDropped(files: File[], handles: Promise<FileSystemFileHandle[]>): void;
+  /** Shows the Markdown of `frame` as Slidev slides or as text again, remembered for the document (DESIGN 「Slidev」 md 원본). */
+  switchView(frame: Window, view: 'md' | 'slidev'): void;
+  /** Whether the file at `path` is the document of another tab, which the user is then told of: 다른 이름으로 저장 does not write it. */
+  inOtherTab(frame: Window, path: string): Promise<boolean>;
+  /** Alt+숫자: shows the tab of that number, as for a key pressed in a page of its own (html/entry.ts); true when it is that key. */
+  tabKey(event: TabKey): boolean;
+  /** The keys of 「단축키」 for the recording, pressed in a page of its own (html/entry.ts); true when it is one. */
+  recordKey(event: RecKey): boolean;
+  /** 녹화 시작·끝, 일시 정지·다시 시작, and where the recording is (src/shell/record.ts). */
+  recordToggle(): void;
+  recordPause(): void;
+  recordState(): RecState;
+  /** The screen broadcast's toolbar button, as the menu's 「화면 방송」, and its state (src/shell/broadcast.ts). */
+  castToggle(): void;
+  castState(): CastState;
+  /** The broadcast's key of `id` a page took on Windows (src/platform/os.ts); true when it is one. */
+  castKey(id: string): boolean;
+  /** 「AI와 대화」: opens an AI of this computer connected to the app's MCP (src/shell/ai.ts). */
+  talkToAi(): void;
+  /** The viewer `frame` has started. */
+  ready(frame: Window): void;
+  /** Shows 환경 설정 over the tabs: the app's, or `page`, as the md viewer's own (md/options.html). */
+  openSettings(page?: string): void;
+  /** Hides 환경 설정; the viewers take what changed. */
+  closeSettings(): void;
+}
+
+/**
+ * What the app's MCP reads of a viewer's document (src/shell/mcp.ts): the
+ * page shown and how many (1 first; null where a document has none), the
+ * text on screen, the text selected, and the whole text, of pages `from` to
+ * `to` where it has pages; a viewer of Markdown has none, the app reads its file.
+ * `pictures` are where the pictures on screen are, cut to what shows, in the
+ * viewer's own pixels, of which the app reads the text (src-tauri/src/ocr.rs).
+ */
+export type Read = {
+  where(): { page: number | null; pages: number | null; shownPages?: number[]; kind?: string };
+  shown(): Promise<string>;
+  selected(): Promise<string>;
+  all?(from?: number, to?: number): Promise<string>;
+  pictures?(): Promise<Picture[]>;
+};
+
+/** A picture on screen: left, top, width and height, and the page it is on where a document has pages. */
+export type Picture = { rect: [number, number, number, number]; page?: number };
+
+declare global {
+  interface Window {
+    hvShell?: Shell;
+    /** PC판: the kinds of document the viewer's 「파일 열기」 lists (platform/files.ts). */
+    hvDocTypes?: FilePickerTypes;
+    /** PC판: opens a picked file as the app opens documents (platform/window.ts). */
+    openApart?(handle: FileSystemFileHandle): Promise<unknown>;
+    /** PC판: what each item of the menu bar does in the viewer (upstream main.ts). */
+    viewerMenu?: Record<string, (arg?: string) => unknown>;
+    /** PC판: opens a file handle in this viewer (upstream main.ts). */
+    viewerOpen?(handle: FileSystemFileHandle): Promise<void>;
+    /** PC판: 문서 닫기, asking about changes not saved first; true when it closed (upstream main.ts). `toOpen` when another takes its place. */
+    viewerClose?(toOpen?: boolean): Promise<boolean>;
+    /**
+     * PC판: asks about changes not saved before the window closes, `asking`
+     * running before the question shows (upstream main.ts). Null when the
+     * document is kept open, else what to do once the window does close.
+     */
+    viewerLeave?(asking: () => void): Promise<(() => Promise<void>) | null>;
+    /** PC판: writes a file into the downloads folder; fails when it could not (platform/window.ts). */
+    saveDownload?(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<unknown>;
+    /** Does the menu bar's item `id` in this viewer (platform/menu.ts). */
+    hvMenu?(id: string): void;
+    /** Shows the look, the fold and the tabs as the window's page has them now (platform/look.ts). */
+    hvLook?(): void;
+    /** What the app's MCP reads of the document this viewer shows (src/shell/mcp.ts). */
+    hvRead?: Read;
+  }
+}

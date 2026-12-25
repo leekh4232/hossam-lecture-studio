@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- GitHub에서 새 판을 확인하고 받음. 문서에는 쓰지 않음(DESIGN 「보안」) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 받은 새 판을 시스템 설치 창에 넘김. 사용자가 「알 수 없는 앱 설치」를 따로 허락해야 함 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <receiver
+            android:name=".InstallReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

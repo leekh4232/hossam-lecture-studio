@@ -1,0 +1,9 @@
+{
+  "name": "hossam-viewer-slidev",
+  "private": true,
+  "description": "The Slidev that Hossam Viewer for Desktop installs in its data folder when no Slidev is found (DESIGN 「Slidev 실행 환경」)",
+  "dependencies": {
+    "@slidev/cli": "53.5.1",
+    "@slidev/theme-default": "0.25.0"
+  }
+}

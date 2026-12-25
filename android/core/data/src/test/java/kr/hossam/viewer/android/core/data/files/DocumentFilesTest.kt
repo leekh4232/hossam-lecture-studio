@@ -1,0 +1,129 @@
+package kr.hossam.viewer.android.core.data.files
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract.Document
+import androidx.test.core.app.ApplicationProvider
+import kr.hossam.viewer.android.core.model.AppError
+import kr.hossam.viewer.android.core.model.Outcome
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class DocumentFilesTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private lateinit var provider: FakeDocumentsProvider
+    private lateinit var files: DocumentFiles
+    private val resolver get() = ApplicationProvider.getApplicationContext<Context>().contentResolver
+
+    @Before
+    fun setUp() {
+        provider = Robolectric.buildContentProvider(FakeDocumentsProvider::class.java).create(AUTHORITY).get()
+        files = DocumentFiles(resolver, SharedStorage(ApplicationProvider.getApplicationContext(), { false }, { emptyList() }))
+    }
+
+    private fun DocumentFiles.opened(uri: Uri) = (open(uri) as Outcome.Ok).value
+
+    private fun doc(
+        name: String,
+        flags: Int?,
+        allowsReadWrite: Boolean,
+        lastModified: Long? = null,
+    ): Uri {
+        val file = folder.newFile(name).apply { writeBytes(ByteArray(100) { it.toByte() }) }
+        provider.docs[name] = FakeDocumentsProvider.Doc(file, flags, allowsReadWrite, lastModified)
+        return Uri.parse("content://$AUTHORITY/document/$name")
+    }
+
+    @Test
+    fun readWriteAndSupportsWriteIsWritable() {
+        files.opened(doc("a.pdf", Document.FLAG_SUPPORTS_WRITE, allowsReadWrite = true, lastModified = 42L)).use {
+            assertTrue(it.writable)
+            assertEquals("a.pdf", it.displayName)
+            assertEquals(100L, it.size)
+            assertEquals(42L, it.lastModified)
+        }
+    }
+
+    @Test
+    fun readOnlyDescriptorIsNotWritable() {
+        files.opened(doc("b.pdf", Document.FLAG_SUPPORTS_WRITE, allowsReadWrite = false)).use {
+            assertFalse(it.writable)
+            assertNull(it.lastModified)
+        }
+    }
+
+    @Test
+    fun missingSupportsWriteFlagIsNotWritable() {
+        files.opened(doc("c.pdf", Document.FLAG_SUPPORTS_DELETE, allowsReadWrite = true)).use { assertFalse(it.writable) }
+        files.opened(doc("d.pdf", null, allowsReadWrite = true)).use { assertFalse(it.writable) }
+    }
+
+    @Test
+    fun missingFileOrRealFileWithoutAccessIsLost() {
+        val lost = Outcome.Failed(AppError.Lost)
+        assertEquals(lost, files.open(Uri.parse("content://$AUTHORITY/document/none.pdf")))
+        assertEquals(lost, files.open(Uri.fromFile(folder.newFile("e.pdf"))))
+    }
+
+    @Test
+    fun fingerprintMatchesFileFingerprint() {
+        val uri = doc("f.pdf", null, allowsReadWrite = false)
+        val expected =
+            folder.root
+                .resolve("f.pdf")
+                .inputStream()
+                .use { FileFingerprint.of(it.channel) }
+        assertEquals(expected, files.fingerprint(uri))
+    }
+
+    @Test
+    fun keepAccessNeedsPersistableFlag() {
+        val uri = doc("g.pdf", null, allowsReadWrite = true)
+        assertFalse(files.keepAccess(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        assertTrue(resolver.persistedUriPermissions.isEmpty())
+
+        val all =
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        assertTrue(files.keepAccess(uri, all))
+        val held = resolver.persistedUriPermissions.single()
+        assertTrue(held.isReadPermission && held.isWritePermission)
+        assertTrue(files.hasKeptAccess(uri))
+
+        files.releaseAccess(uri)
+        assertTrue(resolver.persistedUriPermissions.isEmpty())
+        assertFalse(files.hasKeptAccess(uri))
+    }
+
+    @Test
+    fun reachableOnlyWhenProviderKnowsDocument() {
+        assertTrue(files.reachable(doc("h.pdf", null, allowsReadWrite = false)))
+        // 옮겨지거나 지워진 문서: 문서 제공자가 null을 돌려줌
+        assertFalse(files.reachable(Uri.parse("content://$AUTHORITY/document/gone.pdf")))
+    }
+
+    @Test
+    fun writableNeedsBothConditions() {
+        assertTrue(isWritable(true, Document.FLAG_SUPPORTS_WRITE or Document.FLAG_SUPPORTS_DELETE))
+        assertFalse(isWritable(false, Document.FLAG_SUPPORTS_WRITE))
+        assertFalse(isWritable(true, Document.FLAG_SUPPORTS_DELETE))
+        assertFalse(isWritable(true, null))
+    }
+
+    private companion object {
+        const val AUTHORITY = "kr.hossam.viewer.android.test.documents"
+    }
+}

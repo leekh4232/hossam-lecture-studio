@@ -1,0 +1,165 @@
+<!doctype html>
+<!--
+  The viewer's page of the screen broadcast (docs/broadcast/ARCHITECTURE.md
+  「시청자 페이지」, 「접속 제한」), served by the app (src/broadcast/http.rs):
+  the code asked for when the address has no token, then the picture and the
+  sound by WebRTC (POST /whep), muted at first as browsers want, with what
+  the broadcast says by its data channel: paused, the microphone, ended.
+-->
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>화면 방송</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; background: #000; color: #f5f5f7; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; }
+    video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+    .layer { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center; }
+    .card { background: rgba(28, 28, 30, .94); border-radius: 12px; padding: 22px 24px; max-width: 360px; width: 100%; }
+    .card h1 { font-size: 18px; margin: 0 0 10px; }
+    input { width: 100%; font: 700 28px/1.2 system-ui, sans-serif; letter-spacing: 8px; text-align: center; padding: 8px; border-radius: 8px; border: 1px solid #555; background: #111; color: #fff; }
+    button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 0; background: #0a66d8; color: #fff; cursor: pointer; margin-top: 12px; }
+    .bar { position: fixed; top: 10px; right: 10px; display: flex; gap: 8px; align-items: center; }
+    .bar span { background: rgba(28, 28, 30, .85); padding: 4px 10px; border-radius: 6px; font-size: 13px; }
+    .bar button { margin: 0; padding: 4px 12px; font-size: 13px; }
+    .error { color: #ff6b6b; min-height: 1.5em; margin: 8px 0 0; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <video id="video" autoplay playsinline muted></video>
+  <div class="bar" id="bar" hidden>
+    <span id="mic-state">마이크 꺼짐</span>
+    <button type="button" id="sound">소리 켜기</button>
+  </div>
+  <div class="layer" id="code-layer" hidden>
+    <form class="card" id="code-form">
+      <h1>입장 코드</h1>
+      <p>방송하는 분이 알려 준 6자리 코드를 넣으세요.</p>
+      <input id="code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" required aria-label="입장 코드">
+      <p class="error" id="code-error"></p>
+      <button type="submit">들어가기</button>
+    </form>
+  </div>
+  <div class="layer" id="message-layer" hidden>
+    <div class="card"><h1 id="message-title"></h1><p id="message-text"></p><button type="button" id="again" hidden>다시 연결</button></div>
+  </div>
+  <script>
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    const video = $('video');
+    let pc = null;
+    let leave = null;
+    let ended = false;
+    // ms the picture and the sound are held before they are shown, so that a
+    // packet lost has the time to be sent again (Chrome, Edge, Firefox)
+    const HOLD = 200;
+
+    function message(title, text, again) {
+      $('message-title').textContent = title;
+      $('message-text').textContent = text || '';
+      $('again').hidden = !again;
+      $('message-layer').hidden = !title;
+    }
+
+    function askCode(error) {
+      $('code-error').textContent = error || '';
+      $('code-layer').hidden = false;
+      $('code').focus();
+    }
+
+    $('code-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const response = await fetch('/code', { method: 'POST', body: $('code').value.trim() }).catch(() => null);
+      if (!response) return askCode('방송에 닿지 않습니다. 같은 네트워크인지 확인하세요.');
+      if (response.status === 429) return askCode('코드를 여러 번 틀려 이 기기는 더 넣을 수 없습니다.');
+      if (!response.ok) return askCode('코드가 맞지 않습니다.');
+      const { pass } = await response.json();
+      sessionStorage.setItem('hv-pass', pass);
+      $('code-layer').hidden = true;
+      void watch(pass);
+    });
+
+    function said(text) {
+      let state;
+      try { state = JSON.parse(text); } catch { return; }
+      if (state.ended) return stopped('방송이 끝났습니다', '방송하는 분이 방송을 껐습니다.');
+      if (state.kicked) return stopped('연결이 끊겼습니다', '방송하는 분이 이 기기의 연결을 끊었습니다.');
+      $('mic-state').textContent = state.mic ? '마이크 켜짐' : '마이크 꺼짐';
+      message(state.paused ? '일시 정지' : '', state.paused ? '방송하는 분이 잠시 멈췄습니다.' : '');
+    }
+
+    function stopped(title, text) {
+      ended = true;
+      leave = null;
+      pc?.close();
+      video.srcObject = null;
+      $('bar').hidden = true;
+      message(title, text, false);
+    }
+
+    async function watch(key) {
+      message('연결하는 중…', '');
+      pc?.close();
+      pc = new RTCPeerConnection();
+      for (const kind of ['video', 'audio']) {
+        const { receiver } = pc.addTransceiver(kind, { direction: 'recvonly' });
+        if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = HOLD;
+      }
+      const channel = pc.createDataChannel('state');
+      channel.onmessage = ({ data }) => said(String(data));
+      const stream = new MediaStream();
+      pc.ontrack = ({ track }) => {
+        stream.addTrack(track);
+        video.srcObject = stream;
+      };
+      pc.onconnectionstatechange = () => {
+        if (ended) return;
+        if (pc.connectionState === 'connected') {
+          message('');
+          $('bar').hidden = false;
+        } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+          message('연결이 끊겼습니다', '네트워크를 확인한 뒤 다시 연결하세요.', true);
+        }
+      };
+      await pc.setLocalDescription(await pc.createOffer());
+      const response = await fetch(`/whep?k=${encodeURIComponent(key)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/sdp' },
+        body: pc.localDescription.sdp,
+      }).catch(() => null);
+      if (!response) return message('방송에 닿지 않습니다', '같은 네트워크인지, 방송이 켜져 있는지 확인하세요.', true);
+      if (response.status === 503) return message('가득 찼습니다', '이 방송은 최대 30명까지 볼 수 있습니다. 잠시 뒤 다시 연결하세요.', true);
+      if (response.status === 403) {
+        sessionStorage.removeItem('hv-pass');
+        message('');
+        return askCode('입장할 수 없습니다. 주소나 코드를 확인하세요.');
+      }
+      if (!response.ok) return message('연결하지 못했습니다', '이 브라우저로는 볼 수 없을 수 있습니다. 최신 Chrome, Edge, Safari로 열어 보세요.', true);
+      const place = response.headers.get('Location');
+      leave = place ? new URL(place, location.href).href : null;
+      await pc.setRemoteDescription({ type: 'answer', sdp: await response.text() });
+    }
+
+    $('sound').addEventListener('click', () => {
+      video.muted = !video.muted;
+      $('sound').textContent = video.muted ? '소리 켜기' : '소리 끄기';
+      void video.play();
+    });
+    $('again').addEventListener('click', () => void start());
+    // the app lets the viewer go at once rather than when the connection times out
+    addEventListener('pagehide', () => {
+      if (leave) fetch(leave, { method: 'DELETE', keepalive: true });
+    });
+
+    function start() {
+      ended = false;
+      const key = new URLSearchParams(location.search).get('k') || sessionStorage.getItem('hv-pass');
+      if (key) void watch(key);
+      else askCode();
+    }
+    start();
+  </script>
+</body>
+</html>

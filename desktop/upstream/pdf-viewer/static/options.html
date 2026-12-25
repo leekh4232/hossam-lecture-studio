@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hossam PDF Viewer 설정</title>
+<link rel="stylesheet" href="app.css">
+<script type="module" src="options.js"></script>
+</head>
+<body class="hpv">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M15 4l5 5L9 20l-6 1 1-6z"/><path d="M13 6l5 5"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 15v4h14v-4"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.6L7 20z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
+  <symbol id="i-keys" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v.01M11 10v.01M15 10v.01M17 10v.01M8 14h8"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+</svg>
+
+<div class="app">
+  <header class="tb"><div class="title"><b>Hossam PDF Viewer 설정</b><small id="version"></small></div></header>
+  <div class="settings">
+    <nav id="nav" role="tablist" aria-label="설정" aria-orientation="vertical">
+      <button type="button" role="tab" aria-controls="sec-open" aria-selected="true"><svg class="ic sm" aria-hidden="true"><use href="#i-open"/></svg>여는 방식</button>
+      <button type="button" role="tab" aria-controls="sec-pen" aria-selected="false"><svg class="ic sm" aria-hidden="true"><use href="#i-pen"/></svg>펜과 메모</button>
+      <button type="button" role="tab" aria-controls="sec-keys" aria-selected="false"><svg class="ic sm" aria-hidden="true"><use href="#i-keys"/></svg>단축키</button>
+      <button type="button" role="tab" aria-controls="sec-save" aria-selected="false"><svg class="ic sm" aria-hidden="true"><use href="#i-save"/></svg>저장</button>
+      <button type="button" role="tab" aria-controls="sec-kept" aria-selected="false"><svg class="ic sm" aria-hidden="true"><use href="#i-bookmark"/></svg>북마크와 보관 자료</button>
+      <button type="button" role="tab" aria-controls="sec-about" aria-selected="false"><svg class="ic sm" aria-hidden="true"><use href="#i-info"/></svg>정보와 라이선스</button>
+    </nav>
+
+    <section id="sec-open" role="tabpanel">
+      <h3>여는 방식</h3>
+      <div class="group-h">내 컴퓨터의 PDF</div>
+      <div class="group">
+        <div class="lrow"><span class="l">주소창으로 연 PDF를 이 뷰어로 열기<small id="file-access"></small></span><button type="button" class="tog" role="switch" id="file-redirect" aria-label="주소창으로 연 PDF를 이 뷰어로 열기"></button></div>
+      </div>
+      <div class="group-h">웹의 PDF</div>
+      <div class="group">
+        <div class="lrow"><span class="l">주소가 .pdf로 끝나는 웹 문서를 자동으로 열기<small>켜면 모든 사이트에 대한 접근 권한을 묻습니다</small></span><button type="button" class="tog" role="switch" id="web-auto" aria-label="주소가 .pdf로 끝나는 웹 문서를 자동으로 열기"></button></div>
+        <div class="lrow"><span class="l">확장 아이콘으로만 열기<small>권한을 넓히지 않고 필요할 때만 엽니다</small></span><button type="button" class="tog" role="switch" id="web-icon" aria-label="확장 아이콘으로만 열기"></button></div>
+      </div>
+      <div class="group-h">처음 열 때</div>
+      <div class="group">
+        <div class="lrow">
+          <span class="l">쪽 표시</span>
+          <label class="pick plain"><select id="layout" aria-label="쪽 표시"><option value="single">한 쪽씩</option><option value="continuous">연속 스크롤</option><option value="two">두 쪽 나란히</option></select><svg class="ic sm" aria-hidden="true"><use href="#i-down"/></svg></label>
+        </div>
+        <div class="lrow">
+          <span class="l">사이드바</span>
+          <label class="pick plain"><select id="side" aria-label="사이드바"><option value="thumbs">작은 쪽</option><option value="outline">목차</option><option value="bookmarks">북마크</option><option value="notes">주석</option><option value="none">닫기</option></select><svg class="ic sm" aria-hidden="true"><use href="#i-down"/></svg></label>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-pen" role="tabpanel" hidden>
+      <h3>펜과 메모</h3>
+      <div class="group">
+        <div class="lrow"><span class="l">도구의 색과 굵기 기억하기<small>마지막에 쓴 색, 굵기, 도형을 다음 문서에서도 씁니다</small></span><button type="button" class="tog" role="switch" id="remember-tools" aria-label="도구의 색과 굵기 기억하기"></button></div>
+        <div class="lrow"><span class="l">처음 값으로 되돌리기<small>기억한 색과 굵기를 지웁니다</small></span><button type="button" class="btn" id="reset-tools">되돌리기</button></div>
+      </div>
+      <p>도구 줄에 이 순서로 보이는 색입니다. 숫자 키 1~9와 0으로 고르고, 10개까지 둘 수 있습니다. 동그라미를 누르면 색을 바꿉니다. 형광펜 색은 형광펜과 강조에, 펜 색은 그 밖의 도구에 씁니다.</p>
+      <div class="group-h">펜 색</div>
+      <div class="group colors" id="pen-colors"></div>
+      <div class="group-h">형광펜 색</div>
+      <div class="group colors" id="marker-colors"></div>
+      <div class="group">
+        <div class="lrow"><span class="l">처음 색으로 되돌리기<small>펜 색과 형광펜 색을 처음 목록으로 돌립니다</small></span><button type="button" class="btn" id="reset-colors">되돌리기</button></div>
+      </div>
+      <div class="group-h">발표 모드</div>
+      <div class="group">
+        <div class="lrow">
+          <span class="l">지워지는 펜이 사라지는 시간<small>마지막 선을 긋고 이만큼 지나면 그때까지 그은 선이 함께 사라집니다</small></span>
+          <label class="pick plain"><select id="fade-seconds" aria-label="지워지는 펜이 사라지는 시간"><option value="1">1초</option><option value="2">2초</option><option value="3">3초</option><option value="5">5초</option><option value="10">10초</option></select><svg class="ic sm" aria-hidden="true"><use href="#i-down"/></svg></label>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-keys" role="tabpanel" hidden>
+      <h3>단축키</h3>
+      <p>문서를 볼 때 누르는 키입니다. 메모나 글 상자, 입력 칸에 글을 쓰는 중에는 키가 글자로 들어가고 방향키는 커서를 움직입니다. 키 단추를 누른 뒤 새 키를 누르면 바뀌고, Backspace를 누르면 그 키를 뺍니다. + 단추로 한 기능에 키를 더 줄 수 있습니다. 영문자, 숫자, Esc, [ ], 방향키, Page Up, Page Down, Insert를 쓸 수 있습니다. 색 키는 메모·펜 모드에서 쓰는 도구의 색을 도구 줄의 순서대로 고릅니다. 지워지는 펜과 빈 칠판 쪽 키는 발표 모드에서만 씁니다.</p>
+      <div class="group-h">모드와 도구</div>
+      <div class="group" id="tool-keys"></div>
+      <div class="group-h">쪽 넘기기와 발표</div>
+      <div class="group" id="page-keys"></div>
+      <div class="group-h">색</div>
+      <div class="group" id="color-keys"></div>
+      <div class="group">
+        <div class="lrow"><span class="l">처음 키로 되돌리기</span><button type="button" class="btn" id="reset-keys">되돌리기</button></div>
+      </div>
+    </section>
+
+    <section id="sec-save" role="tabpanel" hidden>
+      <h3>저장</h3>
+      <div class="group">
+        <div class="lrow">
+          <span class="l">다른 이름으로 저장할 위치</span>
+          <label class="pick plain"><select id="save-to" aria-label="다른 이름으로 저장할 위치"><option value="downloads">내려받기</option><option value="pick">다른 곳 고르기</option></select><svg class="ic sm" aria-hidden="true"><use href="#i-down"/></svg></label>
+        </div>
+        <div class="lrow"><span class="l">저장하지 않은 변경 임시 보관<small>고친 뒤 10초가 지나면 이 브라우저에 보관하고, 저장하면 지웁니다</small></span><button type="button" class="tog" role="switch" id="drafts" aria-label="저장하지 않은 변경 임시 보관"></button></div>
+      </div>
+    </section>
+
+    <section id="sec-kept" role="tabpanel" hidden>
+      <h3>북마크와 보관 자료</h3>
+      <p>이 브라우저에만 있는 자료입니다. PDF 파일에는 들어가지 않습니다.</p>
+      <div class="group-h">북마크</div>
+      <div class="group" id="bookmark-docs"></div>
+      <p class="none" id="bookmarks-none" hidden>북마크를 붙인 문서가 없습니다.</p>
+      <div class="group-h">임시 보관한 변경</div>
+      <div class="group" id="draft-docs"></div>
+      <p class="none" id="drafts-none" hidden>임시 보관한 변경이 없습니다.</p>
+    </section>
+
+    <section id="sec-about" role="tabpanel" hidden>
+      <h3>정보와 라이선스</h3>
+      <div class="group">
+        <div class="lrow"><span class="l">버전</span><span id="about-version"></span></div>
+      </div>
+      <div class="group-h">이 확장 프로그램</div>
+      <div class="group">
+        <div class="lrow"><span class="l">Hossam PDF Viewer<small>© 2026 이광호 · GNU AGPL 3.0 이상</small></span><a class="btn plain" href="LICENSE.txt" target="_blank">라이선스</a></div>
+        <div class="lrow"><span class="l">소스 코드<small>github.com/leekh4232/hossam-pdf-viewer</small></span><a class="btn plain" href="https://github.com/leekh4232/hossam-pdf-viewer" target="_blank" rel="noopener">열기</a></div>
+      </div>
+      <p>이 프로그램은 자유 소프트웨어입니다. 자유 소프트웨어 재단이 펴낸 GNU Affero General Public License 3판 또는 (원하시면) 그 뒤의 판에 따라 다시 배포하거나 고칠 수 있습니다. 이 프로그램은 쓸모 있기를 바라며 배포하지만, 상품성이나 특정 목적에 맞는다는 묵시적 보증을 포함해 어떤 보증도 하지 않습니다. 자세한 내용은 라이선스 전문을 확인해 주세요.</p>
+      <div class="group-h">함께 쓰는 부품</div>
+      <div class="group">
+        <div class="lrow"><span class="l">MuPDF.js 1.28.6<small>PDF를 읽고 그리고 저장하는 엔진 · Artifex Software · GNU AGPL 3.0 이상</small></span><a class="btn plain" href="vendor/mupdf/LICENSE.txt" target="_blank">라이선스</a></div>
+        <div class="lrow"><span class="l">나눔고딕 Regular<small>한글 글 상자와 양식 칸에 쓰는 글꼴 · NHN · SIL Open Font License 1.1</small></span><a class="btn plain" href="fonts/OFL.txt" target="_blank">라이선스</a></div>
+      </div>
+    </section>
+  </div>
+  <footer class="about-meta">
+    <span>Hossam PDF Viewer <span id="footer-version"></span></span>
+    <span>개발자 <b>이광호</b></span>
+    <a href="https://hpv.hossam.kr" target="_blank" rel="noopener">홈페이지</a>
+    <a href="https://github.com/leekh4232/hossam-pdf-viewer" target="_blank" rel="noopener">GitHub</a>
+    <a href="https://github.com/leekh4232/hossam-pdf-viewer/issues" target="_blank" rel="noopener">문의</a>
+  </footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,26 @@
+// File URLs of paths and back, as the md viewer takes a document's place
+// (?file=) and the window's page gives it; no side effects.
+import { mac } from '../platform/os.ts';
+
+/** The \\?\ of a Windows path as the app keeps it (files.rs real): \\?\C:\… and \\?\UNC\server\…. */
+const VERBATIM = /^\\\\\?\\(UNC\\)?/i;
+
+/**
+ * The file URL of a path, as the viewer takes a document's place: file:///C:/…
+ * on Windows, file://server/share/… for a shared folder. The \\?\ of the
+ * app's paths stays out: WebView2 takes a file URL whose slashes are not three
+ * for one with a server's name, which makes file://///%3F/C:/… no URL.
+ */
+export function fileUrl(path: string): string {
+  const plain = (mac ? path : path.replace(VERBATIM, (_, unc) => (unc ? '\\\\' : ''))).replace(/\\/g, '/');
+  const head = mac ? 'file://' : plain.startsWith('//') ? 'file:' : 'file:///';
+  return head + plain.split('/').map((part) => (/^[A-Za-z]:$/.test(part) ? part : encodeURIComponent(part))).join('/');
+}
+
+/** The path of a file URL, with the separators of the system: \\server\… for one with a server's name. */
+export function pathOf(url: string): string {
+  const { host, pathname } = new URL(url);
+  const path = decodeURIComponent(pathname);
+  if (mac) return path;
+  return host ? `\\\\${host}${path.replace(/\//g, '\\')}` : path.slice(1).replace(/\//g, '\\');
+}

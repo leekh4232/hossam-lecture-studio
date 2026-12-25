@@ -1,0 +1,484 @@
+/* Colors and parts taken from the confirmed mockup (mockup/index.html).
+   Colors are set only on .hpv: light values, then dark values when the
+   computer is in dark mode. */
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+[hidden]{display:none!important}
+
+.hpv{--bg:#ffffff;--bg2:#f5f5f7;--side:#f0f0f3;--canvas:#e3e3e8;--label:#1d1d1f;--label2:rgba(60,60,67,.78);--label3:rgba(60,60,67,.45);
+  --sep:rgba(60,60,67,.18);--fill:rgba(120,120,128,.16);--fill2:rgba(120,120,128,.1);--accent:#0071ec;--accent-text:#0062ce;--on-accent:#fff;
+  --sel:rgba(0,113,236,.14);--red:#d70015;--orange:#c55300;--green:#1f7a35;--sheet:#ffffff;--dim:rgba(0,0,0,.22);--paper:#ffffff;
+  --shadow:0 1px 3px rgba(0,0,0,.12),0 8px 24px rgba(0,0,0,.08);
+  --font:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Segoe UI","Malgun Gothic",sans-serif;
+  color:var(--label);background:var(--bg);font:13px/18px var(--font)}
+@media (prefers-color-scheme:dark){
+  .hpv{--bg:#1e1e20;--bg2:#2a2a2d;--side:#232326;--canvas:#111113;--label:#f5f5f7;--label2:rgba(235,235,245,.72);--label3:rgba(235,235,245,.4);
+    --sep:rgba(84,84,88,.65);--fill:rgba(120,120,128,.32);--fill2:rgba(120,120,128,.2);--accent:#0a7cf0;--accent-text:#4aa3ff;--on-accent:#fff;
+    --sel:rgba(74,163,255,.2);--red:#ff6961;--orange:#ffb340;--green:#4cd964;--sheet:#2a2a2d;--dim:rgba(0,0,0,.45);--paper:#f7f7f5;
+    --shadow:0 1px 3px rgba(0,0,0,.5),0 10px 30px rgba(0,0,0,.4)}
+}
+.hpv :is(button,input,textarea,select){font:inherit;color:inherit}
+.hpv :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ic{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.ic.sm{width:14px;height:14px}
+
+/* ---------- viewer window ---------- */
+.app{display:flex;flex-direction:column;height:100vh}
+.tb{display:flex;align-items:center;gap:10px;height:52px;padding:0 12px;overflow:hidden;border-bottom:1px solid var(--sep);background:var(--bg2);flex:none;min-width:0}
+.tb .title{min-width:0;flex:0 1 auto;margin-right:auto}
+.tb .title b{display:flex;align-items:center;gap:6px;font-size:13px}
+.tb .title b>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb .title .dot-dirty{width:7px;height:7px;border-radius:50%;background:var(--label3);flex:none}
+.tb .title small{display:block;color:var(--label2);font-size:11px;line-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ibtn{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 6px;border:0;border-radius:6px;background:transparent;flex:none}
+.ibtn:hover{background:var(--fill2)}
+.ibtn:disabled{color:var(--label3);background:transparent}
+.ibtn[aria-pressed=true],body:has(#view-menu:popover-open) #view-btn,body:has(#more-menu:popover-open) #more-btn{background:var(--fill);color:var(--accent-text)}
+.ibtn[aria-disabled=true]{color:var(--label3)}
+.tools{display:flex;align-items:center;gap:10px;flex:none}
+/* 저장 stands out as a button with its name while there is something to save (S18); 인쇄 and 고른 글 번역 get a small lock when denied */
+#save-btn:not(.main) .lbl{display:none}
+#save-btn.main .ic{width:14px;height:14px}
+#print-btn,#tr-btn{position:relative}
+.lockb{position:absolute;right:1px;bottom:1px;width:11px;height:11px;stroke-width:2.2}
+.inp{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--sep);border-radius:6px;background:var(--bg);color:var(--label)}
+.inp:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+.inp input{flex:1;min-width:0;height:100%;padding:0;border:0;background:none}
+.inp input:focus-visible{outline:none} /* the box around it shows the ring */
+.inp input::placeholder{color:var(--label3)}
+#find-box{width:170px}
+.seg{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--fill2);flex:none}
+.seg button{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 10px;border:0;border-radius:6px;background:transparent;white-space:nowrap}
+.seg button:is([aria-selected=true],[aria-pressed=true]){background:var(--bg);box-shadow:0 1px 2px rgba(0,0,0,.14);font-weight:600}
+@media (prefers-color-scheme:dark){.seg button:is([aria-selected=true],[aria-pressed=true]){background:#5a5a5f}}
+.seg button[aria-disabled=true]{color:var(--label3)}
+.tsep{width:1px;height:20px;background:var(--sep);flex:none}
+@media (max-width:820px){.tb .seg .lbl,.tb .hide-n,.strip .hide-n{display:none}}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 12px;border:1px solid var(--sep);border-radius:7px;background:var(--bg);white-space:nowrap;flex:none}
+.btn.main{border-color:transparent;background:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.plain{border-color:transparent;background:transparent;color:var(--accent-text)}
+.btn:disabled{opacity:.5}
+
+/* above a restricted document (S15) */
+.banner{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--sep);background:var(--bg2);flex:none;min-width:0;anchor-name:--banner}
+.banner p{margin:0;flex:1;min-width:0}
+.banner small{display:block;color:var(--label2)}
+
+.body{position:relative;flex:1;min-height:0;display:flex}
+
+/* The scroll area. .main is the offset parent of the page boxes, so their
+   offsetTop and the scrollTop of .main use the same coordinates. */
+.main{position:relative;isolation:isolate;flex:1;min-width:0;overflow:auto;scrollbar-gutter:stable;background:var(--canvas)}
+.main:focus{outline:none}
+.pages{display:flex;flex-direction:column;align-items:center;gap:18px;width:max-content;min-width:100%;padding:22px 16px;user-select:none}
+.page{position:relative;flex:none;background:var(--paper);box-shadow:0 1px 3px rgba(0,0,0,.18);cursor:text}
+.page canvas,.thumb .mini canvas{display:block;width:100%;height:100%}
+/* two pages to a row, meeting in the middle; one page at a time */
+.pages.two{display:grid;grid-template-columns:repeat(2,max-content);justify-content:center;align-items:start}
+.pages.two .page:nth-child(odd){justify-self:end}
+.pages.two .page:nth-child(even){justify-self:start}
+.pages.single .page:not(.shown){display:none}
+/* reading themes change the page pictures only */
+/* PC판: the small pages of the sidebar and of 「쪽」 take the theme as the pages do */
+.pages[data-theme=sepia] .page,body:has(.pages[data-theme=sepia]) .thumb .mini{background:#f4ecd8}
+.pages[data-theme=sepia] canvas,body:has(.pages[data-theme=sepia]) .thumb .mini canvas{filter:url(#sepia)}
+.pages[data-theme=dark] .page,body:has(.pages[data-theme=dark]) .thumb .mini{background:#1f1f1f}
+.pages[data-theme=dark] canvas,body:has(.pages[data-theme=dark]) .thumb .mini canvas{filter:invert(.88) hue-rotate(180deg)}
+
+/* Layers over a page: links, find marks and the selection. The layers of
+   marks multiply with the page as a whole, so the words under them stay readable. */
+.page .layer{position:absolute;inset:0;pointer-events:none}
+.page .layer>*{position:absolute}
+.layer.links a{pointer-events:auto;cursor:pointer}
+.layer.finds,.layer.sel{mix-blend-mode:multiply}
+.pages[data-theme=dark] :is(.layer.finds,.layer.sel){mix-blend-mode:screen}
+.findhit{background:rgba(255,159,10,.5);border-radius:2px}
+.findhit.cur{background:#ff9f0a}
+.layer.sel>*{background:rgba(0,113,236,.22)}
+/* 영역 캡처: a cross over the pages, and the rectangle being dragged */
+body[data-capture] .page,body[data-capture] .page *{cursor:crosshair}
+.layer.capture>*{border:1px dashed var(--accent);background:rgba(0,113,236,.08)}
+
+/* ---------- notes and marks (S6, S7, S9, S26) ----------
+   The tool strip under the toolbar, and over the pages the boxes that take
+   clicks on annotations, the form fields, and on the layer .boxes the viewer's
+   own boxes: a picked annotation's frame, the bars, a note's card and a text
+   box. Those marked .ui take their own clicks. Sizes in points go through
+   --k, the CSS pixels of one point at the zoom. */
+.strip{display:flex;align-items:center;gap:6px;height:42px;padding:0 12px;border-bottom:1px solid var(--sep);background:var(--bg);flex:none;overflow:hidden}
+.strip .grow{flex:1}
+.sw{width:18px;height:18px;padding:0;border-radius:50%;border:0;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.sw[aria-pressed=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
+#shape-btn{anchor-name:--shape-btn}
+#shape-menu{position-anchor:--shape-btn;inset:auto;top:anchor(bottom);left:anchor(left);min-width:150px}
+/* the size of the text of a text box, new or being typed in */
+#texts{display:flex;align-items:center;gap:6px}
+#size-btn{display:inline-flex;align-items:center;gap:2px;anchor-name:--size-btn;font-variant-numeric:tabular-nums}
+#size-menu{position-anchor:--size-btn;inset:auto;top:anchor(bottom);left:anchor(left);min-width:110px;max-height:min(70vh,460px);overflow:auto}
+/* the font of a text box (글꼴): the fonts of this computer, each named in itself */
+#font-btn{display:inline-flex;align-items:center;gap:2px;max-width:200px;anchor-name:--font-btn}
+#font-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#font-menu{position-anchor:--font-btn;inset:auto;top:anchor(bottom);left:anchor(left);width:290px}
+#font-menu .inp{margin:3px 3px 5px}
+#font-note{margin:2px 8px 6px;color:var(--label2);font-size:12px;line-height:1.45}
+#font-list{max-height:min(50vh,320px);overflow:auto}
+#font-list .l,#font-faces .l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+#font-faces{max-height:150px;margin-top:5px;padding-top:5px;border-top:1px solid var(--sep);overflow:auto}
+/* the pens (S8): their sliders in the strip and in the card under a pen's button; the width card of a picked line (S9) */
+.slider{display:inline-flex;align-items:center;gap:6px;color:var(--label2);font-size:12px;flex:none}
+input[type=range]{width:72px;height:4px;margin:0;border-radius:2px;appearance:none;background:linear-gradient(90deg,var(--accent) var(--v,40%),var(--fill) var(--v,40%))}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.3),0 1px 3px rgba(0,0,0,.3)}
+.strip [popovertarget=pen-pop][aria-pressed=true]{anchor-name:--pen-btn}
+#pen-pop{position-anchor:--pen-btn;inset:auto;top:anchor(bottom);left:anchor(left);width:250px;margin-top:4px}
+.minibar .width{anchor-name:--width-btn}
+#width-pop{position-anchor:--width-btn;inset:auto;top:anchor(bottom);left:anchor(left);width:230px;margin-top:4px}
+/* the eraser has no color and no opacity; the marker marks text or draws freely, and on text it has no width or opacity */
+[data-markup-tool=eraser] :is(.strip .sw,.pen-only){display:none}
+#pens{display:flex;align-items:center;gap:6px}
+body:not([data-markup-tool=marker],[data-markup-tool=marker-text]) .marker-only,[data-markup-tool=marker-text] #pens :is(.slider,.presets){display:none}
+.layer.links{z-index:1}
+.layer.annots{z-index:2}
+.layer.fields{z-index:3}
+.layer.boxes{z-index:4}
+.layer.capture{z-index:5}
+[data-no-forms] .layer.fields{display:none}
+.page .ui,.layer.annots .hit.note,[data-markup] .layer.annots .hit.edit{pointer-events:auto}
+.layer.annots .hit{cursor:pointer}
+[data-markup] .layer.links a,.selbox.still{pointer-events:none}
+[data-markup]:not([data-markup-tool=hl],[data-markup-tool=ul],[data-markup-tool=st],[data-markup-tool=marker-text]) .page{cursor:crosshair}
+/* the pointers of the tools that draw (cursors.ts): a pencil for the pens, a highlighter, a sticky note, a bar as tall as a line of text, a ring for the eraser */
+[data-markup]:is([data-markup-tool=pen],[data-markup-tool=fade]) .page{cursor:var(--pen-cursor)}
+[data-markup]:is([data-markup-tool=marker],[data-markup-tool=marker-text]) .page{cursor:var(--marker-cursor)}
+[data-markup][data-markup-tool=note] .page{cursor:var(--note-cursor)}
+[data-markup][data-markup-tool=text] .page{cursor:var(--text-cursor)}
+[data-markup][data-markup-tool=eraser] .page{cursor:var(--eraser-cursor)}
+/* the ring of an eraser too wide for a pointer, which the page draws where the pointer is (markup.ts) */
+.ring{position:fixed;z-index:4;left:0;top:0;display:none;box-sizing:border-box;border:1px solid #1d1d1f;border-radius:50%;box-shadow:0 0 0 1.5px #fff,inset 0 0 0 1.5px #fff;transform:translate(-50%,-50%);pointer-events:none}
+[data-markup][data-markup-tool=eraser][data-ring] .ring.over{display:block}
+/* a pen draws over annotations too, and on a touch screen a drag draws instead of scrolling */
+[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .page{touch-action:none}
+[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .layer.annots .hit{pointer-events:none}
+/* the text tool takes text boxes only, and opens a new one over the rest; a note still opens */
+[data-markup][data-markup-tool=text] .layer.annots .hit:not([data-kind=FreeText],.note){pointer-events:none}
+/* in 보기 a press picks a text box or a picture, or a drawing near its lines (markup.ts), where the document allows 메모·펜 (주인 요청 묶음 G) */
+body:not([data-markup],[data-no-annotate]) .layer.annots .hit.view:not([data-kind=Ink]){pointer-events:auto}
+body:not([data-markup],[data-no-annotate]) .layer.annots .hit.view path{pointer-events:stroke}
+.hit svg{display:block;width:100%;height:100%;overflow:visible}
+/* the lines take no press in the 메모·펜 mode, where the box around them does */
+.hit path{fill:none;stroke:transparent;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.preview{inset:0;width:100%;height:100%;overflow:visible}
+.preview path{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.preview .erase{stroke:rgba(120,120,128,.4)}
+/* the lines of 지워지는 펜 fade away together (FADE_OUT in markup.ts) */
+.preview.gone{opacity:0;transition:opacity .5s}
+@media (prefers-reduced-motion:reduce){.preview.gone{transition:none}}
+/* a bar or card beside what it is for: under it, or over it (.up), from its right edge (.end) */
+.float{margin-top:8px}
+.float.up{margin-top:-8px;translate:0 -100%}
+.float.end{translate:-100% 0}
+.float.end.up{translate:-100% -100%}
+.minibar{display:flex;align-items:center;gap:2px;padding:4px;border-radius:9px;background:var(--sheet);border:1px solid var(--sep);box-shadow:var(--shadow);color:var(--label);white-space:nowrap;cursor:default}
+.minibar .what{padding:0 6px;color:var(--label2)}
+.minibar .sw{margin:0 2px}
+.note-pin{display:grid;place-items:center;border-radius:3px;background:#ffd60a;box-shadow:0 1px 2px rgba(0,0,0,.25);color:#5c4400}
+.note-pop{width:200px;padding:10px 12px;border-radius:8px;background:#fff7c2;color:#3a2f00;box-shadow:0 2px 10px rgba(0,0,0,.2);font-size:12px;line-height:17px;cursor:default}
+.note-pop b{display:block;font-size:11px;color:#6b5a00}
+.note-pop textarea{display:block;width:100%;min-height:51px;margin:2px 0 0;padding:0;border:0;background:none;resize:none;field-sizing:content;line-height:inherit;outline:none}
+/* the text of a text box starts at its place on the page; padding and border lie outside it */
+.tbox{box-sizing:content-box;min-width:2em;margin:-5.5px 0 0 -9.5px;padding:4px 8px;border:1.5px solid #0071ec;background:rgba(255,255,255,.7);font-family:Helvetica,Arial,var(--font);line-height:1.2;white-space:pre;outline:none;cursor:text}
+.tbox.fixed{white-space:pre-wrap;background:#fff}
+.selbox{border:1px solid var(--accent);background:rgba(0,113,236,.04);cursor:move}
+.selbox i{position:absolute;width:8px;height:8px;border:1.5px solid var(--accent);background:#fff;border-radius:2px}
+.selbox i:nth-child(1){left:-5px;top:-5px;cursor:nwse-resize}
+.selbox i:nth-child(2){right:-5px;top:-5px;cursor:nesw-resize}
+.selbox i:nth-child(3){left:-5px;bottom:-5px;cursor:nesw-resize}
+.selbox i:nth-child(4){right:-5px;bottom:-5px;cursor:nwse-resize}
+/* a picture's handle to turn it, on a stem above its top edge */
+.selbox .turn{left:calc(50% - 5.5px);top:-27px;border-radius:50%;cursor:grab}
+.selbox .turn::after{content:"";position:absolute;left:calc(50% - .5px);top:100%;width:1px;height:17px;background:var(--accent)}
+/* form fields, in the mockup's colors whatever the theme, as they lie on paper */
+.field{display:flex;align-items:center;padding:0 .4em;border:1px solid #b9c7e8;border-radius:3px;background:#eef3ff;color:#1d1d1f;font-family:Helvetica,Arial,var(--font)}
+.field:focus{border-color:#0071ec;box-shadow:0 0 0 3px rgba(0,113,236,.25);outline:none}
+.field.cb{justify-content:center;padding:0;line-height:1}
+textarea.field{padding:.2em .4em;resize:none}
+
+/* ---------- sidebar ---------- */
+.side{width:212px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--sep);background:var(--side);min-height:0}
+.side .seg{margin:10px auto 6px}
+.side .seg button{padding:0 9px}
+.side h4{margin:8px 14px 4px;font-size:11px;color:var(--label2);font-weight:600}
+.side .panel{flex:1;min-height:0;display:flex;flex-direction:column}
+.side .none{margin:4px 14px;color:var(--label2)}
+.side .foot{padding:8px 12px;border-top:1px solid var(--sep);color:var(--label2);font-size:11px}
+.side .foot button{padding:0;border:0;background:none;color:inherit}
+.side .foot button[aria-pressed=true]{color:var(--accent-text)}
+.slist{flex:1;min-height:0;overflow:auto;padding:2px 8px;margin:0;list-style:none}
+.slist li{display:flex;align-items:center;gap:6px;min-height:28px;padding:4px 8px;border-radius:6px}
+.slist li.on{background:var(--sel)}
+.slist li>button{border:0;padding:0;background:none;text-align:left}
+.slist .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slist .n{color:var(--label2);font-size:11px;font-variant-numeric:tabular-nums}
+.slist .two{display:block;flex:1;min-width:0}
+.slist .two small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.outline li{padding-left:calc(8px + 14px * var(--depth))}
+.outline li.deep{color:var(--label2)}
+.outline .tw{display:grid;place-items:center;width:14px;height:14px;flex:none;color:var(--label2)}
+.outline .tw[aria-expanded=true] .ic{transform:rotate(90deg)}
+.slist .go{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
+.thumbs{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:10px;padding:6px 0}
+.thumb{display:flex;flex-direction:column;align-items:center;gap:3px;padding:0;border:0;background:none;font-size:11px;color:var(--label2)}
+.thumb .mini{position:relative;display:block;width:84px;border-radius:3px;background:var(--paper);box-shadow:0 0 0 1px var(--sep);overflow:hidden}
+/* the ribbon of a page with a bookmark (S1, S10) */
+.thumb.marked .mini::after{content:"";position:absolute;right:6px;top:-1px;width:9px;height:13px;background:var(--red);clip-path:polygon(0 0,100% 0,100% 100%,50% 75%,0 100%)}
+.thumb[aria-current=page] .mini{box-shadow:0 0 0 3px var(--accent)}
+.thumb[aria-current=page]{color:var(--accent-text);font-weight:600}
+/* bookmarks (S4): a row goes to its page, its button deletes it, a double click renames it, a drag puts it before another */
+.marks li.add .go{color:var(--accent-text)}
+.marks .del{min-width:22px;height:22px;padding:0 3px;color:var(--label2);visibility:hidden}
+.marks li:is(:hover,:focus-within) .del{visibility:visible}
+.marks li.over{box-shadow:inset 0 2px 0 var(--accent)}
+.marks .rename{flex:1;min-width:0;height:22px;padding:0 4px;border:1px solid var(--accent);border-radius:4px;background:var(--bg);outline:none}
+/* the 주석 list (S5): the chips leave one color */
+.chips{display:flex;gap:6px;padding:4px 14px 6px}
+.chips button{width:20px;height:20px;padding:0;border-radius:50%;border:2px solid transparent}
+.chips button[aria-pressed=true]{border-color:var(--label)}
+.side .notes{flex:1;min-height:0;overflow:auto}
+.slist .mk{width:9px;height:9px;border-radius:50%;flex:none;background:var(--label3)}
+
+/* ---------- the 「쪽」 mode (S10, S11, S12) ----------
+   The pages in a grid over the document area (--doc), the bar of the picked
+   pages under it, and while a PDF is dragged in, the line where it would go
+   and what it would do. The strip shows the page tools (.pt) in this mode and
+   the others in 「메모·펜」; its undo buttons serve both. */
+body[data-pages] .strip>:not(.pt,.grow,#undo-btn,#redo-btn),body:not([data-pages]) .strip>.pt{display:none}
+.organizer{position:absolute;z-index:2;position-anchor:--doc;top:anchor(top);left:anchor(left);right:anchor(right);bottom:anchor(bottom);background:var(--canvas)}
+.grid{position:absolute;inset:0;overflow:auto;padding:18px 20px 64px;display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:20px 16px;align-content:start}
+.grid .thumb{position:relative;gap:6px}
+.grid .thumb[aria-pressed=true] .mini{box-shadow:0 0 0 3px var(--accent)}
+.grid .thumb[aria-pressed=true]{color:var(--accent-text);font-weight:600}
+.grid .thumb.new .mini{box-shadow:0 0 0 2px #34c759}
+.grid .badge{position:absolute;z-index:1;top:-8px;padding:0 6px;border-radius:8px;background:#34c759;color:#fff;font-size:10px;line-height:16px;font-weight:600}
+.dropbar{position:absolute;left:-11px;top:-4px;bottom:22px;width:3px;border-radius:2px;background:var(--accent);pointer-events:none}
+.dropbar.after{left:auto;right:-11px}
+.dropbar::before,.dropbar::after{content:"";position:absolute;left:-3px;width:9px;height:9px;border-radius:50%;background:var(--accent)}
+.dropbar::before{top:-4px}
+.dropbar::after{bottom:-4px}
+/* in the sidebar's one column the line of a place between pages lies across, above or below its page */
+.thumbs .thumb{position:relative}
+.thumbs .dropbar{left:-8px;right:-8px;top:-7px;bottom:auto;width:auto;height:3px}
+.thumbs .dropbar.after{top:auto;bottom:-7px}
+.thumbs .dropbar::before,.thumbs .dropbar::after{top:-3px;bottom:auto}
+.thumbs .dropbar::before{left:-4px}
+.thumbs .dropbar::after{left:auto;right:-4px}
+/* pages cut, which stay where they are until they are pasted; the menus of a page and of a place between pages, at the pointer */
+.thumb.cut .mini{opacity:.35}
+#page-menu,#gap-menu{inset:auto;min-width:150px;margin:0}
+.gbar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:6px;padding:8px 14px;border-top:1px solid var(--sep);background:var(--bg2)}
+.gbar>span:first-child{color:var(--label2)}
+.gbar .grow{flex:1}
+.btn.danger{color:var(--red)}
+.hint{position:absolute;z-index:3;left:50%;bottom:16px;transform:translateX(-50%);padding:6px 12px;border-radius:8px;background:var(--accent);color:var(--on-accent);font-weight:600;white-space:nowrap;pointer-events:none}
+/* the hint and the note at the bottom stand above the bar */
+.gbar:not([hidden])~.hint{bottom:60px}
+body:has(#gbar:not([hidden])) .toast{bottom:62px}
+
+/* ---------- empty viewer ---------- */
+.empty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;padding:24px;text-align:center}
+.dropzone{display:grid;justify-items:center;gap:8px;width:360px;max-width:100%;padding:34px 24px;border:2px dashed var(--label3);border-radius:16px;color:var(--label2)}
+.dropzone.over{border-color:var(--accent)}
+.dropzone>.ic{width:40px;height:40px;stroke-width:1.2;color:var(--label3)}
+.dropzone b{color:var(--label);font-size:15px}
+.recent{width:360px;max-width:100%;text-align:left}
+.recent h4{margin:10px 4px 4px;font-size:11px;color:var(--label2)}
+.group{border-radius:10px;background:var(--bg2)}
+.group .lrow{padding:8px 12px;border-bottom:1px solid var(--sep)}
+.group .lrow:last-child{border-bottom:0}
+
+/* ---------- popovers ----------
+   Cards in the top layer, placed with anchor positioning: the view menu under
+   its button, the permission list (S15) under the banner. */
+.pop{margin:0;padding:10px;border-radius:10px;border:1px solid var(--sep);background:var(--sheet);color:var(--label);box-shadow:var(--shadow)}
+.pop h4{margin:2px 4px 8px;font-size:12px;color:var(--label2)}
+.pop hr{border:0;border-top:1px solid var(--sep);margin:6px 0}
+.pop p{margin:4px;color:var(--label2);font-size:12px}
+.pop .r{display:flex;align-items:center;gap:8px;min-height:28px;padding:2px 4px}
+.pop .r .l{flex:1;min-width:0}
+.pop output{width:34px;text-align:right;font-variant-numeric:tabular-nums}
+/* the values a width or an opacity is often set to, beside its slider; in the strip only while there is room */
+.presets button{justify-content:center;min-width:28px;padding:0 6px;font-variant-numeric:tabular-nums}
+.pop .presets{flex:1}
+.pop .presets button{flex:1}
+@media (max-width:1240px){.strip .presets{display:none}}
+.pop .seg{margin:0 4px}
+#view-btn{anchor-name:--view-btn}
+#view-menu{position-anchor:--view-btn;inset:auto;top:anchor(bottom);right:anchor(right)}
+#more-btn{anchor-name:--more-btn}
+#more-menu{position-anchor:--more-btn;inset:auto;top:anchor(bottom);right:anchor(right)}
+.menu{min-width:210px;margin:4px 0 0;padding:5px}
+.menu .hd{padding:4px 8px 2px;font-size:11px;color:var(--label2);font-weight:600}
+.menu .r{display:flex;align-items:center;gap:8px;width:100%;min-height:28px;padding:2px 8px;border:0;border-radius:5px;background:transparent;text-align:left}
+.menu .r:hover,.menu .r:focus-visible{background:var(--accent);color:var(--on-accent);outline:none}
+.menu .r .ck{width:14px;flex:none}
+.menu .r[aria-checked=false] .ck .ic{visibility:hidden}
+.menu .r .kbd{color:var(--label2)}
+.menu .r:hover .kbd,.menu .r:focus-visible .kbd{color:inherit}
+/* a row the document denies (인쇄…) stays grey; choosing it says why */
+.menu .r[aria-disabled=true],.menu .r[aria-disabled=true] .kbd{color:var(--label3)}
+.menu .r[aria-disabled=true]:is(:hover,:focus-visible){background:var(--fill2)}
+
+/* ---------- sheets ----------
+   Modal <dialog>s. A plain sheet hangs from the toolbar; a centered one sits in
+   the middle. The backdrop is the mockup's .dim layer. */
+.sheet{width:400px;max-width:calc(100% - 32px);margin:52px auto auto;padding:20px;border:0;border-radius:0 0 12px 12px;background:var(--sheet);color:var(--label);box-shadow:var(--shadow)}
+.sheet::backdrop{background:var(--dim)}
+.sheet.center{width:300px;margin:auto;border-radius:12px;text-align:center}
+/* behind a sheet the window is empty, as in the mockup (S28) */
+body:has(> .sheet[open]) .empty{visibility:hidden}
+.sheet h3{margin:0 0 6px;font-size:14px}
+.sheet p{margin:0 0 12px;color:var(--label2)}
+.sheet .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.sheet.center .acts{flex-direction:column;gap:6px}
+.sheet.center .acts .btn{width:100%}
+.sheet .inp input{text-align:left}
+.inp.err{border-color:var(--red);box-shadow:0 0 0 3px rgba(215,0,21,.18)}
+.sheet .errtxt{margin:6px 0 0;color:var(--red);font-size:12px}
+.sheet progress{display:block;width:100%;accent-color:var(--accent)}
+.sheet .appicon{width:48px;height:48px;margin:0 auto 10px;border-radius:12px;display:grid;place-items:center;background:var(--fill2);color:var(--accent-text)}
+.sheet .appicon.warn{color:var(--orange)}
+.sheet .appicon .ic{width:26px;height:26px}
+/* the forms of 다른 이름으로 저장, 인쇄 and 암호와 권한 (S20, S23, S24) */
+.form-row{display:flex;align-items:center;gap:10px;margin:0 0 10px}
+.form-row>.k{width:96px;flex:none;color:var(--label2);text-align:right}
+.form-row .inp{flex:1}
+.form-row .sub{color:var(--label2)}
+.pick{position:relative}
+.pick select{min-width:0;padding:0;border:0;background:none;appearance:none;color:inherit;color-scheme:light dark;outline:none}
+.inp.pick select{position:absolute;inset:0;width:100%;padding:0 28px 0 8px}
+.inp.pick .ic{position:absolute;right:8px;pointer-events:none;color:var(--label2)}
+.pick.plain{display:inline-flex;align-items:center;gap:4px;color:var(--label2)}
+.pick:has(:disabled){opacity:.5}
+.sheet .acts .apart{margin-right:auto}
+.sheet .group{margin:0}
+.sheet .group-h{margin:12px 0 6px 4px}
+.group-h{margin:0 0 6px 4px;font-size:11px;color:var(--label2);font-weight:600}
+.lrow.box{padding:8px 10px;border-radius:8px;background:var(--bg2)}
+.tog{position:relative;width:32px;height:19px;padding:0;border:0;border-radius:10px;background:var(--fill);flex:none}
+.tog::after{content:"";position:absolute;left:2px;top:2px;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.tog[aria-checked=true]{background:#34c759}
+.tog[aria-checked=true]::after{left:15px}
+.tog:disabled{opacity:.5}
+/* the signature pad (S25), and the signatures saved before */
+.pad{position:relative;border:1px solid var(--sep);border-radius:8px;background:var(--bg2);touch-action:none;cursor:crosshair}
+.pad svg{position:absolute;inset:0;width:100%;height:100%}
+.pad path,.sig path{fill:none;stroke:var(--label);stroke-linecap:round;stroke-linejoin:round}
+.pad .base{stroke:var(--label3);stroke-width:1;stroke-dasharray:4 4}
+.pad+.lrow{margin-top:8px}
+.pad+.lrow .l{color:var(--label2)}
+.sigs{display:flex;flex-wrap:wrap;gap:6px}
+.sigs:empty{display:none}
+.sig{display:inline-flex;align-items:center;border:1px solid var(--sep);border-radius:8px}
+.sig .use{width:96px;height:40px;padding:4px 6px;border:0;background:none}
+.sig .use svg{display:block;width:100%;height:100%}
+
+/* ---------- toolbar popup ---------- */
+.popup{width:340px}
+.popup header{display:flex;align-items:center;gap:10px;padding:14px 16px}
+.popup header b{display:block}
+.popup header small{color:var(--label2)}
+.logo{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;background:linear-gradient(160deg,#3a8dff,#0059c9);color:#fff;flex:none}
+.logo .ic{width:19px;height:19px;stroke-width:1.8}
+/* a line above each shown section, so a hidden last one leaves no line at the bottom */
+.popup .sec{padding:12px 16px;border-top:1px solid var(--sep)}
+.popup .wide{width:100%}
+.popup .warnbox{display:flex;gap:8px;padding:10px;border-radius:8px;background:rgba(255,149,0,.14)}
+.popup .warnbox .ic{color:var(--orange)}
+.popup .warnbox p{margin:0 0 6px}
+.popup .warnbox .sub{color:var(--label2)}
+.lrow{display:flex;align-items:center;gap:10px;width:100%;min-height:30px;padding:0;border:0;background:none;text-align:left}
+.lrow .l{flex:1;min-width:0}
+.lrow .n{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lrow small,.slist .two small{display:block;color:var(--label2);font-size:11px;line-height:15px}
+
+/* ---------- permission list (S15) ---------- */
+#perm-pop{position-anchor:--banner;inset:auto;top:calc(anchor(bottom) + 8px);right:calc(anchor(right) + 16px);width:270px}
+.perm{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}
+.perm span{min-height:24px;display:flex;align-items:center;gap:6px}
+.state{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600}
+.state.ok{color:var(--green)}
+.state.low{color:var(--orange)}
+.state.no{color:var(--red)}
+
+/* ---------- 고른 글 번역 ----------
+   No mockup board has it: a card like the others at the top right of the
+   document area, with the translation in a box its text can be chosen from. */
+#tr-pop{position-anchor:--doc;inset:auto;top:calc(anchor(top) + 12px);right:calc(anchor(right) + 16px);width:320px}
+#tr-out{display:block;width:100%;max-height:240px;margin:4px 0 0;padding:6px 8px;border:1px solid var(--sep);border-radius:6px;background:var(--bg);resize:none;field-sizing:content;line-height:18px}
+#tr-pop .acts{display:flex;justify-content:flex-end;gap:8px;margin:10px 0 0}
+
+/* ---------- note at the bottom (S12) ----------
+   Centered under the document area (--doc), whether or not the sidebar shows. */
+#main{anchor-name:--doc}
+.toast{position:absolute;z-index:3;position-anchor:--doc;left:anchor(center,50%);bottom:18px;transform:translateX(-50%);display:flex;width:max-content;align-items:center;gap:12px;max-width:calc(anchor-size(width,100%) - 32px);padding:8px 10px 8px 14px;border-radius:10px;background:#2c2c2e;color:#fff;box-shadow:var(--shadow)}
+.toast:not(:has(button)){padding-right:14px}
+.toast .btn.plain{color:#6cb4ff}
+
+/* ---------- printing (S23) ----------
+   The pages drawn for printing go in #print-out, which only printing shows,
+   one picture to a sheet of paper; the sheet's size comes with them.
+   The browser's own 인쇄… and ⌥⌘P print the page as it is and cannot be
+   stopped, so their paper gets #print-note in place of the viewer screen. */
+#print-out,#print-note{display:none}
+@media print{
+  body.printing>:not(#print-out),body:not(.printing)>:not(#print-note){display:none!important}
+  body.printing #print-out,body:not(.printing) #print-note{display:block}
+  body:not(.printing){background:#fff}
+  #print-note{margin:24mm 20mm;color:#000;font-size:14pt;line-height:1.6}
+  #print-out>div{display:flex;align-items:center;justify-content:center;width:100%;height:100vh;break-after:page;break-inside:avoid}
+  #print-out img{display:block;max-width:100%;max-height:100%;object-fit:contain}
+}
+
+/* ---------- 발표 모드 ---------- */
+/* one page at a time, fit to a black screen without the bars around it */
+body[data-present] :is(.tb,.banner,.side){display:none}
+body[data-present] .main{background:#000;scrollbar-width:none}
+body[data-present] .pages{min-height:100%;justify-content:center;padding:0}
+/* in the 메모·펜 mode the strip shrinks to a mark of the tool and its color in a corner;
+   #pens is named too, as its own display outweighs the rule for the rest */
+body[data-present] .strip{position:fixed;z-index:3;left:16px;bottom:16px;height:auto;padding:5px 10px;border:0;border-radius:999px;background:rgba(28,28,30,.72);color:#fff;backdrop-filter:blur(12px);pointer-events:none}
+body[data-present] .strip>:not([data-tool][aria-pressed=true],.sw[aria-pressed=true]),body[data-present] #pens{display:none}
+body[data-present] .strip .ibtn{background:none;color:inherit}
+body[data-present] .strip .sw{box-shadow:inset 0 0 0 1px rgba(255,255,255,.45)}
+/* 지워지는 펜 is of 발표 모드 only */
+body:not([data-present]) .strip [data-tool=fade]{display:none}
+/* Alt held brings the toolbar and the sidebar, if open, over the page (main.ts) */
+body[data-present][data-peek] .tb{display:flex;position:fixed;z-index:5;top:0;left:0;right:0;box-shadow:var(--shadow)}
+body[data-present][data-peek] .side{display:flex;position:fixed;z-index:5;top:52px;bottom:0;left:0;box-shadow:var(--shadow)}
+
+/* ---------- 환경 설정 (S31) ---------- */
+.settings{flex:1;min-height:0;display:flex}
+.settings nav{width:190px;flex:none;padding:12px 8px;border-right:1px solid var(--sep);background:var(--side)}
+.settings nav button{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 10px;border:0;border-radius:6px;background:none;text-align:left}
+.settings nav button[aria-selected=true]{background:var(--sel);font-weight:600}
+.settings section{flex:1;min-width:0;padding:18px 24px;overflow:auto}
+.settings h3{margin:0 0 12px;font-size:17px}
+.settings p{margin:0 0 12px;color:var(--label2)}
+.settings .group{margin:0 0 16px}
+/* 단축키: an action's keys and a + to add one; a key's button waits for the new key while pressed, and what is wrong shows under its name */
+.settings .keys{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.settings .key{min-width:44px}
+.settings .key[aria-pressed=true]{border-color:var(--accent);color:var(--accent-text)}
+.settings .errtxt{color:var(--red)}
+/* who made it, at the foot of every part of 환경 설정, in the words of Hossam MD Viewer */
+.about-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;flex:none;padding:8px 16px;border-top:1px solid var(--sep);background:var(--bg2);color:var(--label2);font-size:12px}
+.about-meta b{color:var(--label);font-weight:500}
+.about-meta a{color:var(--accent-text);text-decoration:none}
+.about-meta a:hover{text-decoration:underline}
+/* the color lists: a swatch to change, its button to take it out, and one to add */
+.colors{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px}
+.colors .chip{position:relative;display:inline-grid}
+.colors input[type=color]{width:28px;height:28px;padding:0;border:0;border-radius:50%;background:none}
+.colors input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+.colors input[type=color]::-webkit-color-swatch{border:0;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.colors .x{position:absolute;right:-7px;top:-7px;display:grid;place-items:center;width:17px;height:17px;padding:0;border:0;border-radius:50%;background:var(--label2);color:var(--bg)}
+.colors .x .ic{width:10px;height:10px;stroke-width:2.6}
+a.btn{text-decoration:none}

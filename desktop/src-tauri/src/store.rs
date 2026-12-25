@@ -1,0 +1,390 @@
+//! What the viewer keeps between runs, in the app's data folder instead of
+//! the web view's storage (ARCHITECTURE 「크롬 의존 대체표」): the recent
+//! documents, signatures, bookmarks, the viewer's settings and the app's own
+//! (`app`, DESIGN 「환경 설정」) as JSON lists of records with an `id`, and the
+//! changes kept until they are saved (임시 보관) as files of their own, as they
+//! are whole PDFs.
+
+use std::collections::HashMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::{json, Value};
+use tauri::ipc::{Request, Response};
+use tauri::{AppHandle, Manager, State};
+
+use crate::files::{body, header, replace, Picked};
+
+const STORES: [&str; 6] = ["recent", "signatures", "bookmarks", "settings", "app", "md"];
+/// Recent documents kept, as in the extension; older ones are dropped. 최근
+/// 문서 개수 (the app's `recentCount`, 0 to this) is how many of them are shown
+/// and written to the file; the others stay for this run only.
+const RECENT_KEPT: usize = 20;
+
+pub struct Store {
+    folder: PathBuf,
+    lists: Mutex<HashMap<&'static str, Vec<Value>>>,
+}
+
+fn store_name(name: &str) -> Result<&'static str, String> {
+    STORES
+        .into_iter()
+        .find(|s| *s == name)
+        .ok_or_else(|| format!("no store {name}"))
+}
+
+fn id_of(value: &Value) -> Option<&str> {
+    value.get("id")?.as_str()
+}
+
+impl Store {
+    pub fn new(folder: PathBuf) -> Self {
+        Self {
+            folder,
+            lists: Mutex::default(),
+        }
+    }
+
+    /// Runs `with` on the list of store `name`, read from its file the first time.
+    fn with<T>(&self, name: &'static str, with: impl FnOnce(&mut Vec<Value>) -> T) -> T {
+        let mut lists = self.lists.lock().unwrap();
+        let list = lists.entry(name).or_insert_with(|| {
+            std::fs::read(self.file(name))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default()
+        });
+        with(list)
+    }
+
+    /// The app's data folder, which holds the store and what the app installs (slidev.rs).
+    pub fn root(&self) -> &Path {
+        self.folder.parent().unwrap_or(&self.folder)
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.folder.join(format!("{name}.json"))
+    }
+
+    /// Changes the list of store `name` with `change` and writes it to its file.
+    fn change(
+        &self,
+        name: &'static str,
+        change: impl FnOnce(&mut Vec<Value>),
+    ) -> Result<(), String> {
+        // read before the lock, which `recent_count` takes too
+        let count = (name == "recent").then(|| self.recent_count());
+        self.with(name, |list| {
+            change(list);
+            std::fs::create_dir_all(&self.folder).map_err(|e| e.to_string())?;
+            let bytes = match count {
+                Some(count) => serde_json::to_vec(&shown(list, count)),
+                None => serde_json::to_vec(list),
+            }
+            .map_err(|e| e.to_string())?;
+            replace(&self.file(name), |out| out.write_all(&bytes)).map_err(|e| e.to_string())
+        })
+    }
+
+    /// The app's setting `id`, none when it was never changed.
+    pub fn app(&self, id: &str) -> Option<Value> {
+        self.with("app", |list| {
+            list.iter()
+                .find(|v| id_of(v) == Some(id))
+                .and_then(|v| v.get("value").cloned())
+        })
+    }
+
+    /// Sets the app's setting `id` to `value`.
+    pub fn put_app(&self, id: &str, value: Value) -> Result<(), String> {
+        self.change("app", |list| {
+            list.retain(|v| id_of(v) != Some(id));
+            list.push(json!({ "id": id, "value": value }));
+        })
+    }
+
+    /// 최근 문서 개수: how many recent documents are shown and kept.
+    fn recent_count(&self) -> usize {
+        self.app("recentCount")
+            .and_then(|v| v.as_u64())
+            .map_or(RECENT_KEPT, |n| (n as usize).min(RECENT_KEPT))
+    }
+
+    /// The recent documents shown and kept, the last opened first.
+    fn shown_recent(&self) -> Vec<Value> {
+        let count = self.recent_count();
+        self.with("recent", |list| shown(list, count))
+    }
+
+    pub fn recent_has(&self, path: &Path) -> bool {
+        let path = path.to_string_lossy();
+        self.with("recent", |list| {
+            list.iter().any(|entry| same_path(entry, &path))
+        })
+    }
+
+    /// The files of the recent list and their names, the last opened first.
+    pub fn recent_files(&self) -> Vec<(PathBuf, String)> {
+        self.shown_recent()
+            .iter()
+            .filter_map(|entry| {
+                let path = entry.get("path")?.as_str()?;
+                let name = entry.get("name").and_then(Value::as_str).unwrap_or(path);
+                Some((PathBuf::from(path), name.to_string()))
+            })
+            .collect()
+    }
+
+    /// Puts the document at `path` first in the recent list, as the viewer
+    /// does when it shows one, and gives the id of its entry.
+    pub fn remember(&self, path: &Path) -> Result<String, String> {
+        let path_text = path.to_string_lossy().into_owned();
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let opened_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        let mut id = String::new();
+        self.change("recent", |list| {
+            let same = list.iter().position(|entry| same_path(entry, &path_text));
+            let mut entry = match same {
+                Some(i) => list.remove(i),
+                None => json!({ "id": format!("{opened_at:x}-{:x}", rand_part()) }),
+            };
+            id = id_of(&entry).unwrap_or_default().to_string();
+            entry["name"] = json!(name);
+            entry["path"] = json!(path_text);
+            entry["openedAt"] = json!(opened_at);
+            list.insert(0, entry);
+            sort_recent(list);
+            list.truncate(RECENT_KEPT);
+        })?;
+        Ok(id)
+    }
+
+    fn kept_folder(&self) -> PathBuf {
+        self.folder.join("kept")
+    }
+}
+
+/// The first `count` of the recent documents, the last opened first.
+fn shown(list: &[Value], count: usize) -> Vec<Value> {
+    let mut shown = list.to_vec();
+    sort_recent(&mut shown);
+    shown.truncate(count);
+    shown
+}
+
+/// Puts the recent documents in the order they were last opened, the latest first.
+fn sort_recent(list: &mut [Value]) {
+    let opened = |entry: &Value| entry.get("openedAt").and_then(Value::as_u64).unwrap_or(0);
+    list.sort_by_key(|entry| std::cmp::Reverse(opened(entry)));
+}
+
+/// A number that differs from run to run, for ids made in the same millisecond.
+fn rand_part() -> u64 {
+    use std::hash::{BuildHasher, RandomState};
+    RandomState::new().hash_one(std::process::id())
+}
+
+#[tauri::command]
+pub fn store_all(store: State<Store>, name: String) -> Result<Vec<Value>, String> {
+    let name = store_name(&name)?;
+    Ok(if name == "recent" {
+        store.shown_recent()
+    } else {
+        store.with(name, |list| list.clone())
+    })
+}
+
+#[tauri::command]
+pub fn store_get(store: State<Store>, name: String, id: String) -> Result<Option<Value>, String> {
+    Ok(store.with(store_name(&name)?, |list| {
+        list.iter().find(|v| id_of(v) == Some(&id)).cloned()
+    }))
+}
+
+/// Puts `value` in store `name` in place of the record of the same id. A
+/// recent document must be a file the user picked, so the list only ever
+/// holds files the page may read again.
+#[tauri::command]
+pub fn store_put(
+    app: AppHandle,
+    store: State<Store>,
+    picked: State<Picked>,
+    name: String,
+    value: Value,
+) -> Result<(), String> {
+    let name = store_name(&name)?;
+    let id = id_of(&value).ok_or("a record needs an id")?.to_string();
+    if name == "recent" {
+        let path = PathBuf::from(
+            value
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or("a recent document needs a path")?,
+        );
+        picked.check(&store, &path)?;
+    }
+    store.change(name, |list| {
+        match list.iter_mut().find(|v| id_of(v) == Some(&id)) {
+            Some(old) => *old = value,
+            None => list.push(value),
+        }
+    })?;
+    // the recent list's file keeps no more than 최근 문서 개수 from now
+    if name == "app" && id == "recentCount" {
+        store.change("recent", |_| {})?;
+    }
+    refresh_menu(&app, name);
+    Ok(())
+}
+
+/// The menu shows the recent documents, as many as 최근 문서 개수 (an app setting) says.
+fn refresh_menu(app: &AppHandle, name: &str) {
+    if name == "recent" || name == "app" {
+        crate::menu::refresh(app);
+    }
+}
+
+#[tauri::command]
+pub fn store_delete(
+    app: AppHandle,
+    store: State<Store>,
+    name: String,
+    id: String,
+) -> Result<(), String> {
+    let name = store_name(&name)?;
+    store.change(name, |list| list.retain(|v| id_of(v) != Some(&id)))?;
+    refresh_menu(&app, name);
+    Ok(())
+}
+
+/// Whether recent entry `entry` is of the file at `path`.
+fn same_path(entry: &Value, path: &str) -> bool {
+    entry.get("path").and_then(Value::as_str) == Some(path)
+}
+
+/// The files of the changes kept for the file of fingerprint `id`: its bytes and what is known of them.
+fn kept_files(store: &Store, id: &str) -> Result<(PathBuf, PathBuf), String> {
+    if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("not a fingerprint: {id}"));
+    }
+    let folder = store.kept_folder();
+    Ok((
+        folder.join(format!("{id}.pdf")),
+        folder.join(format!("{id}.json")),
+    ))
+}
+
+/// Keeps the raw request body as the changes of the file whose fingerprint is
+/// the `id` header, with the record in the `record` header (percent-encoded
+/// JSON: name, keptAt, size).
+#[tauri::command]
+pub fn kept_put(store: State<Store>, request: Request<'_>) -> Result<(), String> {
+    let (id, record) = (header(&request, "id")?, header(&request, "record")?);
+    serde_json::from_str::<Value>(&record).map_err(|e| e.to_string())?;
+    let (data, info) = kept_files(&store, &id)?;
+    std::fs::create_dir_all(store.kept_folder()).map_err(|e| e.to_string())?;
+    let bytes = body(&request)?;
+    replace(&data, |out| out.write_all(bytes)).map_err(|e| e.to_string())?;
+    replace(&info, |out| out.write_all(record.as_bytes())).map_err(|e| e.to_string())
+}
+
+/// What is known of the changes kept for file `id`, without their bytes; None when there are none.
+#[tauri::command]
+pub fn kept_info(store: State<Store>, id: String) -> Result<Option<Value>, String> {
+    let (_, info) = kept_files(&store, &id)?;
+    Ok(std::fs::read(info)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok()))
+}
+
+/// The bytes of the changes kept for file `id`, sent raw.
+#[tauri::command]
+pub fn kept_get(store: State<Store>, id: String) -> Result<Response, String> {
+    let (data, _) = kept_files(&store, &id)?;
+    std::fs::read(data)
+        .map(Response::new)
+        .map_err(|e| e.to_string())
+}
+
+/// What is known of every file's kept changes, with their fingerprints as `id`.
+#[tauri::command]
+pub fn kept_list(store: State<Store>) -> Vec<Value> {
+    let Ok(entries) = std::fs::read_dir(store.kept_folder()) else {
+        return vec![];
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+                return None;
+            }
+            let id = path.file_stem()?.to_str()?.to_string();
+            let mut record: Value = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
+            record["id"] = json!(id);
+            Some(record)
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn kept_delete(store: State<Store>, id: String) -> Result<(), String> {
+    let (data, info) = kept_files(&store, &id)?;
+    for file in [data, info] {
+        if let Err(e) = std::fs::remove_file(file) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                return Err(e.to_string());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The store in the app's data folder, or in `data` beside the program for
+/// the Windows portable zip.
+pub fn init(app: &tauri::App) -> Result<Store, Box<dyn std::error::Error>> {
+    let folder = match portable() {
+        Some(dir) => dir.clone(),
+        None => app.path().app_data_dir()?,
+    };
+    Ok(Store::new(folder.join("store")))
+}
+
+/// The folder `data` beside the program on Windows, when it is there: the
+/// portable zip comes with it, and the app keeps all its data in it
+/// (DESIGN 「배포」). Found once, so the store, the web view and the updater
+/// all go by the same answer.
+pub fn portable() -> Option<&'static PathBuf> {
+    static PORTABLE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    PORTABLE
+        .get_or_init(|| {
+            if !cfg!(windows) {
+                return None;
+            }
+            let dir = std::env::current_exe().ok()?.parent()?.join("data");
+            dir.is_dir().then_some(dir)
+        })
+        .as_ref()
+}
+
+/// Why the portable program cannot keep its data in `dir`, as in a folder
+/// only an administrator writes (Program Files) or on a read-only drive: a
+/// file written there and removed again.
+pub fn unwritable(dir: &Path) -> Option<String> {
+    let probe = dir.join(".write-check");
+    match std::fs::write(&probe, b"") {
+        Ok(()) => {
+            let _ = std::fs::remove_file(probe);
+            None
+        }
+        Err(error) => Some(error.to_string()),
+    }
+}

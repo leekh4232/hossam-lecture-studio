@@ -1,0 +1,30 @@
+/* The window's page: the viewer of the tab shown (main.ts), whose top row has
+   the tabs (platform/look.ts). */
+/* the page never scrolls, also while its size changes going to full screen */
+html{overflow:hidden}
+.shell{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+#frames{position:relative;flex:1;min-height:0}
+/* each tab keeps its size and place when not shown, so its viewer keeps its zoom and scroll */
+#frames iframe{position:absolute;inset:0;width:100%;height:100%;border:0;visibility:hidden}
+#frames iframe.shown{visibility:visible}
+/* 환경 설정 over the tabs (main.ts) */
+#settings{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;background:var(--bg)}
+#settings[hidden]{display:none}
+#settings .head{display:flex;align-items:center;justify-content:space-between;height:40px;padding:0 8px 0 16px;border-bottom:1px solid var(--sep);background:var(--side);flex:none}
+#settings .x{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--label2)}
+#settings .x:hover{background:var(--fill)}
+#settings iframe{flex:1;width:100%;border:0}
+/* the recording (record.ts): 3·2·1 large and see-through in the middle of the
+   window, over everything and never in the way of the pointer, and the
+   choice of 앱 화면 or 모니터 전체, and that of an AI (ai.ts) */
+.hv-count{position:fixed;inset:0;z-index:30;display:grid;place-items:center;pointer-events:none;font-size:min(40vw,40vh);font-weight:700;line-height:1;color:rgb(255 255 255/.6);text-shadow:0 0 .08em rgb(0 0 0/.45);font-variant-numeric:tabular-nums}
+.hv-count.tick{animation:hv-count 1s ease-out}
+@keyframes hv-count{from{transform:scale(.6);opacity:0}25%{transform:scale(1);opacity:1}to{opacity:.85}}
+.hv-rec-pick,.hv-pick{text-align:left}
+.hv-rec-pick h3,.hv-pick h3{text-align:center}
+/* the title up to the edges of the dialog, which is dragged by it (record.ts) */
+.hv-rec-pick h3{margin:-20px -20px 0;padding:20px 20px 6px;cursor:move;user-select:none;touch-action:none}
+.hv-choice{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:8px;cursor:default}
+.hv-choice:hover{background:var(--fill2)}
+.hv-choice small{flex-basis:100%;margin-left:24px;color:var(--label2)}
+.hv-rec-pick .hv-meter{padding:4px 10px}

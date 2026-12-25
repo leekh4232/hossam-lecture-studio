@@ -1,0 +1,1605 @@
+// The viewer page: renders a .ipynb / .md file with NotePDF's renderer and
+// sheets, and adds the outline sidebar, the minimap, theme and font controls
+// and PDF export (plain or with a password).
+import { renderMarkdown, renderNotebook } from './vendor/render.js';
+import { sanitizeHtml } from './vendor/sanitize.js';
+import { DEFAULTS, PAPER_SIZES, loadSettings, saveSettings, splitTags } from './settings.js';
+import { THEMES, CODE_VARS, DOC_STYLES, themeById, styleById } from './themes.js';
+
+const $ = (id) => document.getElementById(id);
+const root = document.documentElement;
+const viewer = $('v-viewer');
+const doc = $('v-doc');
+const toc = $('v-toc');
+const filter = $('v-toc-filter');
+const minimap = $('v-minimap');
+const mmContent = $('v-mm-content');
+const mmView = $('v-mm-view');
+const bookmarks = $('v-bookmarks');
+
+const FONT_STEPS = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.75, 2];
+const RUNNING = "color:#8a919c;font-family:'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif;";
+
+let settings = { ...DEFAULTS };
+let source = null; // { name, kind: 'ipynb' | 'md', url?: file URL, text }
+let headings = [];
+let links = [];
+let current = -1;
+const imageCache = new Map(); // file URL -> blob URL
+const imageSigs = new Map(); // file URL -> size:sha1, to notice a changed image
+
+// ---------- settings ----------
+
+function applyTheme(id) {
+  const theme = themeById(id);
+  root.dataset.viewerTheme = theme.id;
+  root.dataset.viewerBase = theme.base;
+  root.dataset.npTone = theme.base;
+  const [bg, fg, border, lineNumber] = CODE_VARS[theme.code];
+  root.style.setProperty('--code-bg', bg);
+  root.style.setProperty('--code-fg', fg);
+  root.style.setProperty('--code-border', border);
+  root.style.setProperty('--line-number-color', lineNumber);
+  const link = $('v-code-theme');
+  const href = `media/themes/${theme.code}.css`;
+  if (link.getAttribute('href') !== href) {
+    link.dataset.loading = '1';
+    link.onload = link.onerror = () => delete link.dataset.loading;
+    link.setAttribute('href', href);
+  }
+  $('v-theme-name').textContent = theme.label;
+  $('v-theme-swatch').querySelectorAll('i').forEach((i, n) => (i.style.background = theme.swatch[n]));
+  themeMenu.querySelectorAll('[data-theme-id]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.themeId === theme.id)));
+}
+
+function applyStyle(id) {
+  const style = styleById(id);
+  root.dataset.docStyle = style.id;
+  $('v-style-name').textContent = style.label;
+  styleMenu.querySelectorAll('[data-style-id]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.styleId === style.id)));
+  fitTables();
+}
+
+// `shrink` px comes off both sizes: the PDF prints one level (PDF_SHRINK)
+// smaller than the screen.
+const PDF_SHRINK = 2;
+function applyFont(scale, shrink = 0) {
+  root.style.fontSize = `${(settings.baseFontSize - shrink) * scale}px`;
+  root.style.setProperty('--v-code-size', `${(settings.codeFontSize - shrink) * scale}px`);
+  const width = { normal: settings.docWidth, wide: settings.wideWidth }[settings.widthMode];
+  root.style.setProperty('--v-doc-w', width ? `${Math.round(width * Math.min(scale, 1.6))}px` : '100%');
+  document.querySelectorAll('#v-width [data-width]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.width === settings.widthMode)));
+  $('v-font-reset').textContent = scale === 1 ? '원본' : `${Math.round(scale * 100)}%`;
+  $('v-font-down').disabled = scale <= FONT_STEPS[0];
+  $('v-font-up').disabled = scale >= FONT_STEPS[FONT_STEPS.length - 1];
+  fitTables();
+}
+
+// A table that fits on one line per cell gets snug leading columns and a last
+// column that takes the spare width (.v-fit in viewer.css); a wider table
+// keeps the browser's automatic widths and wraps.
+function fitTables() {
+  doc.querySelectorAll('table').forEach((table) => {
+    table.classList.remove('v-fit');
+    const room = table.parentElement.clientWidth;
+    table.style.width = 'max-content';
+    table.style.maxWidth = 'none';
+    const natural = table.offsetWidth;
+    table.style.width = '';
+    table.style.maxWidth = '';
+    if (natural > 0 && natural <= room) table.classList.add('v-fit');
+  });
+}
+
+function applyPanels() {
+  root.style.setProperty('--v-left-w', `${settings.leftWidth}px`);
+  // The bookmark list needs more room than the minimap's narrowest widths.
+  const onBookmarks = settings.rightTab === 'bookmarks';
+  root.style.setProperty('--v-right-w', `${onBookmarks ? Math.max(settings.rightWidth, BOOKMARKS_MIN_WIDTH) : settings.rightWidth}px`);
+  minimap.hidden = onBookmarks;
+  bookmarks.hidden = !onBookmarks;
+  document.querySelectorAll('#v-right [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === settings.rightTab)));
+  document.body.classList.toggle('v-left-open', settings.leftOpen);
+  document.body.classList.toggle('v-right-open', settings.rightOpen);
+  $('v-toggle-left').setAttribute('aria-pressed', String(settings.leftOpen));
+  $('v-toggle-right').setAttribute('aria-pressed', String(settings.rightOpen));
+}
+
+// Options-page settings that only need CSS: fonts, line numbers, table cells
+// and the PDF's forced page starts.
+function applyDocumentOptions() {
+  root.dataset.tableNowrap = settings.tableNowrap;
+  if (settings.showLineNumbers === 'auto') delete root.dataset.lineNumbers;
+  else root.dataset.lineNumbers = settings.showLineNumbers;
+  const breakAt = { h1: 'h1', 'h1-h2': 'h1, .np-document h2' }[settings.pageBreakBefore];
+  const css = [
+    settings.bodyFontFamily && `body .np-document, .np-document .markdown-body { font-family: ${settings.bodyFontFamily} !important; }`,
+    settings.codeFontFamily &&
+      `.np-document pre, .np-document code, .np-document .jp-RenderedText { font-family: ${settings.codeFontFamily} !important; }`,
+    breakAt && `@media print { .np-document ${breakAt} { break-before: page; } }`,
+  ].filter(Boolean);
+  let style = $('v-user-css');
+  if (!style) {
+    style = document.createElement('style');
+    style.id = 'v-user-css';
+    document.head.appendChild(style);
+  }
+  style.textContent = css.join('\n');
+}
+
+function applyAll() {
+  applyDocumentOptions();
+  applyTheme(settings.theme);
+  applyStyle(settings.docStyle);
+  applyFont(settings.fontScale);
+  applyPanels();
+}
+
+function update(values) {
+  Object.assign(settings, values);
+  void saveSettings(values);
+}
+
+// Keeps the reading position when the layout width changes.
+function keepPlace(change) {
+  const ratio = viewer.scrollHeight > viewer.clientHeight ? viewer.scrollTop / (viewer.scrollHeight - viewer.clientHeight) : 0;
+  change();
+  requestAnimationFrame(() => {
+    viewer.scrollTop = ratio * (viewer.scrollHeight - viewer.clientHeight);
+    refreshMinimap();
+  });
+}
+
+// Theme menu: light themes first, then dark ones, each with its swatch.
+const themeMenu = $('v-theme-menu');
+themeMenu.innerHTML = ['light', 'dark']
+  .map(
+    (base) =>
+      `<div class="v-menu-title">${base === 'light' ? '라이트' : '다크'}</div>` +
+      THEMES.filter((t) => t.base === base)
+        .map(
+          (t) =>
+            `<button role="menuitemradio" data-theme-id="${t.id}"><span class="v-swatch">${t.swatch
+              .map((c) => `<i style="background:${c}"></i>`)
+              .join('')}</span><span>${t.label}</span></button>`
+        )
+        .join('')
+  )
+  .join('');
+themeMenu.querySelectorAll('[data-theme-id]').forEach((button) =>
+  button.addEventListener('click', () => {
+    closeMenus();
+    update({ theme: button.dataset.themeId });
+    applyTheme(settings.theme);
+    refreshMinimap();
+  })
+);
+// Style menu: each style with a one-line description of its look.
+const styleMenu = $('v-style-menu');
+styleMenu.innerHTML =
+  '<div class="v-menu-title">스타일 테마</div>' +
+  DOC_STYLES.map(
+    (s) =>
+      `<button role="menuitemradio" data-style-id="${s.id}"><span class="v-style-text"><span>${s.label}</span><small>${s.desc}</small></span></button>`
+  ).join('');
+styleMenu.querySelectorAll('[data-style-id]').forEach((button) =>
+  button.addEventListener('click', () => {
+    closeMenus();
+    update({ docStyle: button.dataset.styleId });
+    keepPlace(() => applyStyle(settings.docStyle));
+  })
+);
+
+const MENUS = [
+  [$('v-theme'), themeMenu],
+  [$('v-style'), styleMenu],
+];
+function closeMenus() {
+  for (const [button, menu] of MENUS) {
+    menu.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+  }
+}
+for (const [button, menu] of MENUS) {
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const open = menu.hidden;
+    closeMenus();
+    menu.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+  });
+}
+document.addEventListener('click', (event) => {
+  if (!MENUS.some(([, menu]) => menu.contains(event.target))) closeMenus();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closeMenus();
+});
+$('v-font-down').addEventListener('click', () => stepFont(-1));
+$('v-font-up').addEventListener('click', () => stepFont(1));
+$('v-font-reset').addEventListener('click', () => setFont(1));
+
+function stepFont(direction) {
+  const at = FONT_STEPS.indexOf(settings.fontScale);
+  const index = at < 0 ? FONT_STEPS.indexOf(1) : at;
+  setFont(FONT_STEPS[Math.max(0, Math.min(FONT_STEPS.length - 1, index + direction))]);
+}
+
+function setFont(scale) {
+  if (scale === settings.fontScale) return;
+  update({ fontScale: scale });
+  keepPlace(() => applyFont(scale));
+}
+
+document.querySelectorAll('#v-width [data-width]').forEach((b) =>
+  b.addEventListener('click', () => {
+    update({ widthMode: b.dataset.width });
+    keepPlace(() => applyFont(settings.fontScale));
+  })
+);
+// Dragging a sidebar's inner edge sets its width; a double click resets it.
+const PANEL_LIMITS = { leftWidth: [180, 560], rightWidth: [80, 320] };
+const BOOKMARKS_MIN_WIDTH = 220;
+function makeResizer(handle, key, fromLeft) {
+  handle.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    document.body.classList.add('v-resizing');
+    const [min, max] = PANEL_LIMITS[key];
+    const move = (e) => {
+      const width = Math.round(Math.min(max, Math.max(min, fromLeft ? e.clientX : window.innerWidth - e.clientX)));
+      settings[key] = width;
+      applyPanels();
+    };
+    const up = () => {
+      handle.removeEventListener('pointermove', move);
+      document.body.classList.remove('v-resizing');
+      void saveSettings({ [key]: settings[key] });
+      refreshMinimap();
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up, { once: true });
+    handle.addEventListener('pointercancel', up, { once: true });
+  });
+  handle.addEventListener('dblclick', () => update({ [key]: DEFAULTS[key] }));
+}
+makeResizer($('v-left-resize'), 'leftWidth', true);
+makeResizer($('v-right-resize'), 'rightWidth', false);
+
+$('v-toggle-left').addEventListener('click', () => {
+  update({ leftOpen: !settings.leftOpen });
+  keepPlace(applyPanels);
+});
+$('v-toggle-right').addEventListener('click', () => {
+  update({ rightOpen: !settings.rightOpen });
+  keepPlace(applyPanels);
+});
+document.querySelectorAll('#v-right [data-tab]').forEach((b) =>
+  b.addEventListener('click', () => {
+    if (b.dataset.tab === settings.rightTab) return;
+    update({ rightTab: b.dataset.tab });
+    keepPlace(applyPanels);
+  })
+);
+
+// The popup changes the same settings.
+// Settings that change what is rendered, not only how it looks.
+const RENDER_KEYS = ['hideCodeCells', 'hideOutputs', 'excludeCellTags', 'breakBeforeTags', 'tocDepth'];
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  // A cleared storage (options page reset) reports the old values only.
+  for (const [key, change] of Object.entries(changes)) settings[key] = 'newValue' in change ? change.newValue : DEFAULTS[key];
+  applyAll();
+  if (source && Object.keys(changes).some((k) => RENDER_KEYS.includes(k))) show(source, false);
+  if (['liveReload', 'pollSeconds', 'watchDropped', 'watchImages'].some((k) => k in changes)) startPolling();
+  refreshMinimap();
+});
+
+// ---------- loading ----------
+
+// file:// URLs are read with XHR: fetch() does not support the file scheme.
+function readFileUrl(url, type = 'text') {
+  // PC판: the app reads the file (src/md/entry.ts)
+  if (window.hvReadFileUrl) return window.hvReadFileUrl(url, type);
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', url);
+    xhr.responseType = type;
+    xhr.onload = () => (xhr.status === 0 || xhr.status === 200 ? resolve(xhr.response) : reject(new Error(`HTTP ${xhr.status}`)));
+    xhr.onerror = () => reject(new Error('읽을 수 없음'));
+    xhr.send();
+  });
+}
+
+// A document on a web server (http/https). It is read once and not watched,
+// and it cannot be written back, so the highlight toolbar stays closed.
+function isRemote(url) {
+  return /^https?:/i.test(url ?? '');
+}
+
+// 'no-cache' asks the server again on every open, so a reload shows the
+// current text rather than a cached copy.
+async function readRemote(url) {
+  const response = await fetch(url, { cache: 'no-cache' });
+  if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
+  return response.text();
+}
+
+function kindOf(name) {
+  return /\.ipynb$/i.test(name) ? 'ipynb' : 'md';
+}
+
+async function openUrl(url) {
+  const name = decodeURIComponent(new URL(url).pathname.split('/').pop() || url);
+  const remote = isRemote(url);
+  try {
+    const text = remote ? await readRemote(url) : await readFileUrl(url);
+    show({ name, kind: kindOf(name), url, text }, true);
+    startPolling();
+  } catch (error) {
+    if (remote) {
+      // fetch() rejects with a TypeError when the server cannot be reached or
+      // does not allow the request (CORS); an HTTP error carries its status.
+      const reason = error instanceof TypeError ? '서버에 연결하지 못했거나 서버가 이 확장의 읽기를 허용하지 않았습니다' : error.message;
+      showEmpty(`${url} 을(를) 읽지 못했습니다. ${reason}`);
+      return;
+    }
+    const allowed = await chrome.extension.isAllowedFileSchemeAccess();
+    showEmpty(
+      allowed
+        ? `${name} 파일을 읽지 못했습니다. 경로를 확인해 주세요`
+        : '파일을 열려면 chrome://extensions 에서 이 확장의 「세부정보 → 파일 URL에 대한 액세스 허용」을 켜 주세요. 그 전에는 파일을 이 창에 끌어다 놓아 볼 수 있습니다'
+    );
+  }
+}
+
+// A file from a drop or the picker. With a file handle (watchDropped) it can
+// be read again later, so it is watched like a file:// URL.
+async function openLocalFile(file, handle = null) {
+  stopPolling();
+  const text = await file.text();
+  show({ name: file.name, kind: kindOf(file.name), text, handle, stamp: `${file.lastModified}:${file.size}` }, false);
+  startPolling();
+}
+
+function showEmpty(hint = '') {
+  document.body.classList.add('v-no-doc');
+  $('v-empty').hidden = false;
+  $('v-hint').textContent = hint;
+  $('v-pdf').disabled = true;
+  $('v-pdf-lock').disabled = true;
+  buildToc();
+  buildBookmarks();
+  refreshMinimap();
+}
+
+// ---------- rendering ----------
+
+function show(next, restoreScroll) {
+  closeMarker();
+  const sameFile = Boolean(source && ((next.url && source.url === next.url) || (next.handle && source.handle === next.handle)));
+  const scroll = sameFile ? viewer.scrollTop : restoreScroll ? savedScroll(next.url) : 0;
+  source = next;
+  document.title = next.name;
+  $('v-filename').textContent = next.name;
+  const kind = $('v-kind');
+  kind.hidden = false;
+  kind.textContent = next.kind === 'ipynb' ? 'Notebook' : 'Markdown';
+  kind.classList.toggle('is-md', next.kind === 'md');
+  updateLiveBadge();
+
+  let meta = [];
+  try {
+    let html;
+    if (next.kind === 'ipynb') {
+      const nb = JSON.parse(next.text);
+      notebook = nb;
+      html = renderNotebook(nb, {
+        sourceMap: true,
+        hideCodeCells: settings.hideCodeCells,
+        hideOutputs: settings.hideOutputs,
+        excludeCellTags: splitTags(settings.excludeCellTags),
+        breakBeforeTags: splitTags(settings.breakBeforeTags),
+      });
+      meta = notebookMeta(nb);
+    } else {
+      html = renderMarkdown(next.text, { sourceMap: true });
+      meta = markdownMeta(next.text);
+    }
+    doc.replaceChildren(holdImages(html));
+  } catch (error) {
+    doc.innerHTML = `<h2>파일을 그리지 못했습니다</h2><pre>${escapeHtml(String(error?.message ?? error))}</pre>`;
+  }
+  $('v-meta').innerHTML = meta.map(([label, value]) => `<span class="v-chip">${label} <b>${value}</b></span>`).join('');
+
+  document.body.classList.remove('v-no-doc');
+  $('v-empty').hidden = true;
+  $('v-pdf').disabled = false;
+  $('v-pdf-lock').disabled = false;
+
+  fixLinks();
+  fitTables();
+  buildToc();
+  buildBookmarks();
+  viewer.scrollTop = scroll;
+  onScroll();
+  refreshMinimap();
+  void resolveImages().then(refreshMinimap);
+}
+
+function notebookMeta(nb) {
+  const cells = nb.cells ?? [];
+  const count = (type) => cells.filter((c) => c.cell_type === type).length;
+  const kernel = nb.metadata?.kernelspec?.display_name ?? nb.metadata?.language_info?.name;
+  return [
+    ['마크다운', count('markdown')],
+    ['코드', count('code')],
+    ...(kernel ? [['커널', escapeHtml(kernel)]] : []),
+  ];
+}
+
+function markdownMeta(text) {
+  const chars = text.replace(/\s/g, '').length;
+  return [
+    ['글자', chars.toLocaleString('ko-KR')],
+    ['읽는 시간', `약 ${Math.max(1, Math.round(chars / 500))}분`],
+  ];
+}
+
+// Headings get GitHub-style ids so in-document links (#제목) work; links to
+// other .ipynb / .md files open in the viewer.
+function fixLinks() {
+  const used = new Map();
+  doc.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((h) => {
+    if (h.id) return;
+    const base =
+      h.textContent
+        .trim()
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+        .replace(/\s+/g, '-') || 'section';
+    const n = used.get(base) ?? 0;
+    used.set(base, n + 1);
+    h.id = n ? `${base}-${n}` : base;
+  });
+  doc.querySelectorAll('a[href]').forEach((a) => {
+    const href = a.getAttribute('href');
+    if (href.startsWith('#')) return;
+    if (/^(https?:|mailto:)/i.test(href)) {
+      a.target = '_blank';
+      a.rel = 'noopener';
+      return;
+    }
+    if (!source.url) return;
+    try {
+      const url = new URL(href, source.url);
+      if (url.protocol === 'file:' && /\.(ipynb|md|markdown)$/i.test(url.pathname)) {
+        a.href = `viewer.html?file=${encodeURIComponent(url.href.split('#')[0])}`;
+      } else {
+        a.href = url.href;
+      }
+    } catch {
+      // leave it
+    }
+  });
+}
+
+doc.addEventListener('click', (event) => {
+  const a = event.target.closest?.('a[href^="#"]');
+  if (!a) return;
+  event.preventDefault();
+  const id = decodeURIComponent(a.getAttribute('href').slice(1));
+  const target = document.getElementById(id) ?? document.getElementById(id.toLowerCase());
+  if (target && doc.contains(target)) scrollToElement(target);
+});
+
+// Parsed in a <template> so relative image paths are not requested from the
+// extension's own folder; they wait in data-src until resolveImages. Every
+// render passes here, so a web document is cleaned here too.
+function holdImages(html) {
+  const template = document.createElement('template');
+  template.innerHTML = isRemote(source?.url) ? sanitizeHtml(html) : html;
+  template.content.querySelectorAll('img[src]').forEach((img) => {
+    const raw = img.getAttribute('src');
+    if (/^(data:|blob:|https?:)/i.test(raw)) return;
+    // Next to a web document the image is on the same server: load it there.
+    if (isRemote(source?.url)) {
+      try {
+        img.setAttribute('src', new URL(raw, source.url).href);
+      } catch {
+        // not a URL; leave it
+      }
+      return;
+    }
+    const cached = source?.url ? cachedImage(raw) : null;
+    img.dataset.src = raw;
+    if (cached) img.setAttribute('src', cached);
+    else img.removeAttribute('src');
+  });
+  return template.content;
+}
+
+function cachedImage(raw) {
+  try {
+    return imageCache.get(new URL(raw, source.url).href) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Images next to the file: an extension page may not load file:// URLs
+// directly, so they are read with XHR and shown as blob: URLs.
+async function resolveImages() {
+  if (!source?.url) return;
+  const jobs = [...doc.querySelectorAll('img[data-src]')].map(async (img) => {
+    const raw = img.dataset.src;
+    let url;
+    try {
+      url = new URL(raw, source.url);
+    } catch {
+      return;
+    }
+    if (url.protocol !== 'file:') return;
+    try {
+      if (!imageCache.has(url.href)) {
+        const blob = await readFileUrl(url.href, 'blob');
+        imageCache.set(url.href, URL.createObjectURL(blob));
+        imageSigs.set(url.href, await blobSignature(blob));
+      }
+      img.src = imageCache.get(url.href);
+      await img.decode().catch(() => {});
+    } catch {
+      img.alt = img.alt || raw;
+    }
+  });
+  await Promise.all(jobs);
+}
+
+// ---------- live reload ----------
+
+// Every pollSeconds the open file is read again (file:// URL by XHR, a
+// dropped or picked file through its handle) and, when watchImages is on, the
+// image files it links. A change re-renders in place.
+let poll = 0;
+let checking = false;
+
+function watching() {
+  if (!settings.liveReload || !source) return false;
+  return Boolean((source.url && !isRemote(source.url)) || (source.handle && settings.watchDropped));
+}
+
+function updateLiveBadge() {
+  $('v-live').hidden = !watching();
+}
+
+function startPolling() {
+  stopPolling();
+  updateLiveBadge();
+  if (!watching()) return;
+  poll = setInterval(() => void checkOnce(), Math.max(0.5, settings.pollSeconds) * 1000);
+}
+function stopPolling() {
+  clearInterval(poll);
+}
+
+async function checkOnce() {
+  if (checking || !watching() || document.hidden) return;
+  checking = true;
+  try {
+    const text = await readChanged();
+    if (text !== null && text !== source.text) {
+      show({ ...source, text }, false);
+      flashLive();
+    } else if (source.url && settings.watchImages && (await refreshChangedImages())) {
+      flashLive();
+    }
+  } catch {
+    // the file may be mid-save; try again next time
+  } finally {
+    checking = false;
+  }
+}
+
+// The file's text when it may have changed, else null.
+async function readChanged() {
+  if (source.url) return readFileUrl(source.url);
+  const file = await source.handle.getFile();
+  const stamp = `${file.lastModified}:${file.size}`;
+  if (stamp === source.stamp) return null;
+  source.stamp = stamp;
+  return file.text();
+}
+
+// Reads the linked images again; a changed one gets a new blob URL in the
+// document and the minimap. Returns whether any changed.
+async function refreshChangedImages() {
+  const urls = new Set();
+  for (const img of doc.querySelectorAll('img[data-src]')) {
+    try {
+      const url = new URL(img.dataset.src, source.url);
+      if (url.protocol === 'file:' && imageCache.has(url.href)) urls.add(url.href);
+    } catch {
+      // not a URL
+    }
+  }
+  let changed = false;
+  for (const href of urls) {
+    const blob = await readFileUrl(href, 'blob').catch(() => null);
+    if (!blob) continue;
+    const sig = await blobSignature(blob, imageSigs.get(href));
+    if (sig === imageSigs.get(href)) continue;
+    const old = imageCache.get(href);
+    const next = URL.createObjectURL(blob);
+    imageCache.set(href, next);
+    imageSigs.set(href, sig);
+    document.querySelectorAll(`img[src="${old}"]`).forEach((img) => (img.src = next));
+    URL.revokeObjectURL(old);
+    changed = true;
+  }
+  return changed;
+}
+
+// Size plus a SHA-1 of the bytes. The hash is skipped when the size alone
+// already differs from the previous signature.
+async function blobSignature(blob, previous = '') {
+  if (previous && !previous.startsWith(`${blob.size}:`)) return `${blob.size}:`;
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-1', await blob.arrayBuffer()));
+  return `${blob.size}:${Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function flashLive() {
+  const live = $('v-live');
+  live.classList.remove('is-flash');
+  void live.offsetWidth;
+  live.classList.add('is-flash');
+}
+
+// A tab in the background is not checked; look at once when it comes back.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) void checkOnce();
+});
+
+function savedScroll(url) {
+  try {
+    return Number(sessionStorage.getItem(`scroll:${url}`)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+// ---------- outline (left) ----------
+
+const CHEVRON = '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
+let parents = []; // index of each heading's parent heading, -1 at the top
+const folded = new Set(); // headings whose children are hidden
+
+function buildToc() {
+  toc.textContent = '';
+  current = -1;
+  folded.clear();
+  const levels = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].slice(0, settings.tocDepth).join(', ');
+  headings = source ? [...doc.querySelectorAll(levels)].filter((h) => h.textContent.trim()) : [];
+  const minLevel = headings.reduce((m, h) => Math.min(m, Number(h.tagName[1])), 6);
+  const stack = [];
+  parents = headings.map((h) => {
+    const level = Number(h.tagName[1]);
+    while (stack.length && Number(headings[stack[stack.length - 1]].tagName[1]) >= level) stack.pop();
+    const parent = stack.length ? stack[stack.length - 1] : -1;
+    stack.push(headings.indexOf(h));
+    return parent;
+  });
+  links = headings.map((h, i) => {
+    const level = Number(h.tagName[1]);
+    const a = document.createElement('a');
+    a.className = 'v-node';
+    a.title = h.textContent.trim();
+    a.dataset.level = String(level - minLevel + 1);
+    a.dataset.depth = String(level - minLevel);
+    a.style.setProperty('--depth', a.dataset.depth);
+    const hasChildren = parents.includes(i);
+    const twist = document.createElement(hasChildren ? 'button' : 'span');
+    twist.className = 'v-twist';
+    if (hasChildren) {
+      twist.innerHTML = CHEVRON;
+      twist.title = '접기/펴기';
+      twist.setAttribute('aria-expanded', 'true');
+      twist.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (folded.has(i)) folded.delete(i);
+        else folded.add(i);
+        twist.setAttribute('aria-expanded', String(!folded.has(i)));
+        applyFilter();
+      });
+    }
+    const label = document.createElement('span');
+    label.className = 'v-label';
+    label.textContent = a.title;
+    a.append(twist, label);
+    a.addEventListener('click', () => scrollToElement(h));
+    toc.appendChild(a);
+    return a;
+  });
+  $('v-toc-count').textContent = String(headings.length);
+  if (links.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'v-toc-empty';
+    empty.textContent = source ? '제목이 없습니다' : '문서를 열면 목차가 보입니다';
+    toc.appendChild(empty);
+  }
+  applyFilter();
+}
+
+function isFolded(i) {
+  for (let p = parents[i]; p >= 0; p = parents[p]) if (folded.has(p)) return true;
+  return false;
+}
+
+// A search shows the matching headings flat; otherwise folded branches hide.
+function applyFilter() {
+  const query = filter.value.trim().toLowerCase();
+  toc.classList.toggle('is-searching', Boolean(query));
+  links.forEach((a, i) => {
+    const label = a.querySelector('.v-label');
+    const text = a.title;
+    const at = query ? text.toLowerCase().indexOf(query) : -1;
+    a.hidden = query ? at < 0 : isFolded(i);
+    if (at >= 0) {
+      label.innerHTML = `${escapeHtml(text.slice(0, at))}<mark>${escapeHtml(text.slice(at, at + query.length))}</mark>${escapeHtml(text.slice(at + query.length))}`;
+    } else {
+      label.textContent = text;
+    }
+  });
+  current = -1;
+  markCurrent();
+}
+filter.addEventListener('input', applyFilter);
+filter.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    filter.value = '';
+    applyFilter();
+  } else if (event.key === 'Enter') {
+    const first = links.find((a) => !a.hidden);
+    first?.click();
+  }
+});
+
+function scrollToElement(el) {
+  const top = el.getBoundingClientRect().top - viewer.getBoundingClientRect().top + viewer.scrollTop;
+  viewer.scrollTo({ top: Math.max(0, top - 16), behavior: 'instant' });
+  el.classList.remove('v-flash-target');
+  void el.offsetWidth;
+  el.classList.add('v-flash-target');
+}
+
+// The current heading is the last one whose top has passed the top quarter of
+// the viewer; at the very bottom it is the last visible heading. Its parent
+// headings are marked as the trail.
+function markCurrent() {
+  if (headings.length === 0) return;
+  const viewTop = viewer.getBoundingClientRect().top;
+  const line = viewTop + Math.min(140, viewer.clientHeight / 4);
+  let index = 0;
+  headings.forEach((h, i) => {
+    if (h.getBoundingClientRect().top <= line) index = i;
+  });
+  if (viewer.scrollTop + viewer.clientHeight >= viewer.scrollHeight - 2) {
+    for (let i = headings.length - 1; i > index; i--) {
+      if (headings[i].getBoundingClientRect().top < viewTop + viewer.clientHeight) {
+        index = i;
+        break;
+      }
+    }
+  }
+  if (index === current) return;
+  current = index;
+  links.forEach((a) => a.classList.remove('is-current', 'is-trail'));
+  // Inside a folded branch, the visible ancestor stands in for the heading.
+  let shown = index;
+  while (links[shown].hidden && parents[shown] >= 0 && !filter.value.trim()) shown = parents[shown];
+  links[shown].classList.add('is-current');
+  for (let p = parents[shown]; p >= 0; p = parents[p]) links[p].classList.add('is-trail');
+  keepInView(links[shown]);
+}
+
+// Scrolls the outline only as far as needed to keep the current row inside
+// the middle half of the panel, so it follows the page instead of jumping.
+function keepInView(a) {
+  if (a.hidden) return;
+  const box = toc.getBoundingClientRect();
+  const row = a.getBoundingClientRect();
+  const band = toc.clientHeight / 4;
+  let delta = 0;
+  if (row.top < box.top + band) delta = row.top - (box.top + band);
+  else if (row.bottom > box.bottom - band) delta = row.bottom - (box.bottom - band);
+  if (delta) toc.scrollBy({ top: delta, behavior: Math.abs(delta) > toc.clientHeight / 2 ? 'auto' : 'smooth' });
+}
+
+// ---------- minimap (right) ----------
+
+let mmScale = 0;
+let mmOffset = 0;
+
+// A scaled copy of the document. Rebuilt after each render and layout change.
+function refreshMinimap() {
+  if (!source || !settings.rightOpen || settings.rightTab !== 'minimap') {
+    mmContent.textContent = '';
+    mmView.hidden = true;
+    mmScale = 0;
+    return;
+  }
+  const width = doc.offsetWidth;
+  if (!width) return;
+  mmContent.innerHTML = `<article class="np-document">${doc.innerHTML}</article>`;
+  mmContent.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+  mmContent.style.width = `${width}px`;
+  mmScale = minimap.clientWidth / width;
+  mmContent.style.transform = `scale(${mmScale})`;
+  mmView.hidden = false;
+  syncMinimap();
+}
+
+function docBox() {
+  const top = doc.getBoundingClientRect().top - viewer.getBoundingClientRect().top + viewer.scrollTop;
+  return { top, height: doc.offsetHeight };
+}
+
+function syncMinimap() {
+  if (!mmScale || mmView.hidden) return;
+  const { top, height } = docBox();
+  const mapH = height * mmScale;
+  const room = minimap.clientHeight;
+  const range = viewer.scrollHeight - viewer.clientHeight;
+  const progress = range > 0 ? viewer.scrollTop / range : 0;
+  mmOffset = mapH > room ? progress * (mapH - room) : 0;
+  mmContent.style.top = `${-mmOffset}px`;
+  mmView.style.top = `${(viewer.scrollTop - top) * mmScale - mmOffset}px`;
+  mmView.style.height = `${viewer.clientHeight * mmScale}px`;
+}
+
+function minimapToScroll(y) {
+  const { top } = docBox();
+  return (y + mmOffset) / mmScale + top - viewer.clientHeight / 2;
+}
+
+minimap.addEventListener('pointerdown', (event) => {
+  if (!mmScale) return;
+  event.preventDefault();
+  const rect = minimap.getBoundingClientRect();
+  const onView = event.target === mmView;
+  if (!onView) viewer.scrollTop = minimapToScroll(event.clientY - rect.top);
+  const startY = event.clientY;
+  const startScroll = viewer.scrollTop;
+  const { height } = docBox();
+  const mapH = height * mmScale;
+  const room = minimap.clientHeight;
+  const range = viewer.scrollHeight - viewer.clientHeight;
+  // Dragging the frame moves the document as if the whole map fit the panel.
+  const perPx = mapH > room ? range / Math.max(1, room - viewer.clientHeight * mmScale) : 1 / mmScale;
+  minimap.classList.add('is-dragging');
+  minimap.setPointerCapture(event.pointerId);
+  const move = (e) => {
+    viewer.scrollTop = startScroll + (e.clientY - startY) * perPx;
+  };
+  const up = () => {
+    minimap.classList.remove('is-dragging');
+    minimap.removeEventListener('pointermove', move);
+    minimap.removeEventListener('pointerup', up);
+    minimap.removeEventListener('pointercancel', up);
+  };
+  minimap.addEventListener('pointermove', move);
+  minimap.addEventListener('pointerup', up);
+  minimap.addEventListener('pointercancel', up);
+});
+minimap.addEventListener('wheel', (event) => {
+  viewer.scrollTop += event.deltaY;
+}, { passive: true });
+
+// ---------- bookmarks (right) ----------
+
+// Every highlighter mark in the document, in reading order. One drag across
+// bold or linked text leaves several <mark> tags side by side; marks of one
+// colour with nothing but spaces between them, in one block, are one bookmark.
+function buildBookmarks() {
+  bookmarks.textContent = '';
+  const items = []; // { first, last, block, color, text }
+  for (const mark of source ? doc.querySelectorAll('mark') : []) {
+    const text = mark.textContent.trim();
+    if (!text) continue;
+    const block = mark.closest(BLOCKS);
+    const color = getComputedStyle(mark).backgroundColor;
+    const prev = items[items.length - 1];
+    if (prev && prev.block === block && prev.color === color) {
+      const gap = document.createRange();
+      gap.setStartAfter(prev.last);
+      gap.setEndBefore(mark);
+      if (!gap.toString().trim()) {
+        prev.text += gap.toString() + mark.textContent;
+        prev.last = mark;
+        continue;
+      }
+    }
+    items.push({ first: mark, last: mark, block, color, text: mark.textContent });
+  }
+  $('v-bm-count').textContent = String(items.length);
+  if (items.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'v-toc-empty';
+    empty.textContent = source ? '형광펜으로 강조한 곳이 없습니다. 본문 글자를 끌어 형광펜을 고르면 여기에 모입니다' : '문서를 열면 북마크가 보입니다';
+    bookmarks.appendChild(empty);
+    return;
+  }
+  for (const item of items) {
+    const a = document.createElement('a');
+    a.className = 'v-bm';
+    a.style.setProperty('--bm-color', item.color);
+    const label = document.createElement('span');
+    label.className = 'v-bm-text';
+    label.textContent = item.text.replace(/\s+/g, ' ').trim();
+    a.title = label.textContent;
+    a.appendChild(label);
+    // The section the mark sits in, for context.
+    const heading = headings.findLast((h) => h.compareDocumentPosition(item.first) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (heading && !heading.contains(item.first)) {
+      const where = document.createElement('span');
+      where.className = 'v-bm-where';
+      where.textContent = heading.textContent.trim();
+      a.appendChild(where);
+    }
+    a.addEventListener('click', () => scrollToMark(item.first));
+    bookmarks.appendChild(a);
+  }
+}
+
+// Puts the mark a third of the way down the viewer and rings it for a moment.
+function scrollToMark(mark) {
+  const top = mark.getBoundingClientRect().top - viewer.getBoundingClientRect().top + viewer.scrollTop;
+  viewer.scrollTo({ top: Math.max(0, top - viewer.clientHeight / 3), behavior: 'instant' });
+  mark.classList.remove('v-flash-mark');
+  void mark.offsetWidth;
+  mark.classList.add('v-flash-mark');
+}
+
+// ---------- scrolling ----------
+
+let ticking = false;
+function onScroll() {
+  const range = viewer.scrollHeight - viewer.clientHeight;
+  $('v-progress').firstElementChild.style.width = `${range > 0 ? (viewer.scrollTop / range) * 100 : 0}%`;
+  markCurrent();
+  syncMinimap();
+  if (source?.url) {
+    try {
+      sessionStorage.setItem(`scroll:${source.url}`, String(Math.round(viewer.scrollTop)));
+    } catch {
+      // storage may be unavailable
+    }
+  }
+}
+viewer.addEventListener('scroll', () => {
+  if (ticking) return;
+  ticking = true;
+  requestAnimationFrame(() => {
+    ticking = false;
+    onScroll();
+  });
+});
+let resizeTimer = 0;
+new ResizeObserver(() => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    fitTables();
+    refreshMinimap();
+  }, 120);
+}).observe(viewer);
+
+// ---------- PDF ----------
+
+$('v-pdf').addEventListener('click', () => void exportPdf());
+$('v-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
+$('v-pdf-lock').addEventListener('click', () => void exportWithPassword());
+
+// Asks for the password (remembered one filled in), then converts.
+const pwDialog = $('v-pw');
+async function exportWithPassword() {
+  if (!source) return;
+  const { pdfPassword } = await chrome.storage.local.get({ pdfPassword: '' });
+  const input = $('v-pw-input');
+  input.value = pdfPassword;
+  input.type = 'password';
+  $('v-pw-remember').checked = Boolean(pdfPassword);
+  $('v-pw-desc').textContent = `이 비밀번호를 알아야 PDF를 열 수 있습니다. ${permissionText()}`;
+  const password = await new Promise((resolve) => {
+    const done = (value) => {
+      pwDialog.removeEventListener('close', onClose);
+      resolve(value);
+    };
+    const onClose = () => done(pwDialog.returnValue === 'ok' ? input.value : null);
+    pwDialog.addEventListener('close', onClose);
+    pwDialog.returnValue = '';
+    pwDialog.showModal();
+    input.select();
+  });
+  if (!password) return;
+  await chrome.storage.local.set({ pdfPassword: $('v-pw-remember').checked ? password : '' });
+  await exportPdf(password);
+}
+function permissionText() {
+  const names = { 'annot-forms': '메모·양식 입력', print: '인쇄', copy: '복사', modify: '편집' };
+  const allowed = Object.keys(names).filter((k) => settings.pdfPermissions.includes(k));
+  const blocked = Object.keys(names).filter((k) => !allowed.includes(k));
+  if (blocked.length === 0) return '열고 나면 모든 작업을 허용합니다';
+  return `${blocked.map((k) => names[k]).join('·')}은 막고${allowed.length ? ` ${allowed.map((k) => names[k]).join('·')}만 허용합니다` : ' 아무 작업도 허용하지 않습니다'}`;
+}
+$('v-pw-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!$('v-pw-input').value) return;
+  pwDialog.close('ok');
+});
+$('v-pw-cancel').addEventListener('click', () => pwDialog.close(''));
+$('v-pw-show').addEventListener('click', () => {
+  const input = $('v-pw-input');
+  input.type = input.type === 'password' ? 'text' : 'password';
+  input.focus();
+});
+
+// The PDF is paper: NotePDF's light look (unless pdfLook is 'screen') one
+// level under the base font size, whatever the screen shows. Returns a function that puts
+// the screen settings back.
+function paperMode() {
+  const theme = settings.theme;
+  const scale = settings.fontScale;
+  if (settings.pdfLook !== 'screen') applyTheme('light');
+  applyFont(1, PDF_SHRINK);
+  return () => {
+    applyTheme(theme);
+    applyFont(scale);
+  };
+}
+let restorePrint = null;
+window.addEventListener('beforeprint', () => {
+  restorePrint ??= paperMode();
+});
+window.addEventListener('afterprint', () => {
+  restorePrint?.();
+  restorePrint = null;
+});
+
+async function exportPdf(password = '') {
+  if (!source) return;
+  const title = source.name.replace(/\.(ipynb|md|markdown)$/i, '');
+  $('v-busy').hidden = false;
+  const restore = paperMode();
+  try {
+    await codeThemeLoaded();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await resolveImages();
+    const page = pageSetup();
+    const vars = { file: escapeHtml(title), date: localDate(), page: '<span class="pageNumber"></span>', total: '<span class="totalPages"></span>' };
+    const band = (text, align, fontPx) =>
+      `<div style="box-sizing:border-box;width:100%;padding:0 ${page.margin}in;${RUNNING}font-size:${fontPx}px;text-align:${align};">${text}</div>`;
+    // Like NotePDF, no running text when the margin cannot hold it.
+    const room = settings.pdfPageMargin >= settings.headerFooterFontSize * 2;
+    const header = band(room ? fill(settings.headerText, vars) : '', settings.headerAlign, settings.headerFooterFontSize);
+    const footer = band(room ? fill(settings.footerText, vars) : '', settings.footerAlign, settings.headerFooterFontSize);
+    const result = await chrome.runtime.sendMessage({
+      type: 'print',
+      options: {
+        paperWidth: page.width,
+        paperHeight: page.height,
+        marginTop: page.margin,
+        marginBottom: page.margin,
+        marginLeft: page.margin,
+        marginRight: page.margin,
+        headerTemplate: header,
+        footerTemplate: footer,
+      },
+    });
+    if (!result?.ok) throw new Error(result?.error ?? '알 수 없는 오류');
+    let bytes = Uint8Array.from(atob(result.data), (c) => c.charCodeAt(0));
+    if (password) {
+      const { encryptPdf } = await import('./vendor/encrypt.js');
+      bytes = await encryptPdf(bytes, password, {
+        ownerPassword: settings.ownerPassword || password,
+        permissions: settings.pdfPermissions,
+      });
+    }
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    const base = fill(settings.outputFileName || '{name}', { name: title, date: localDate() }).trim() || title;
+    const filename = `${base}.pdf`.replace(/[\\/:*?"<>|]/g, '_');
+    await chrome.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: settings.saveAs });
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    toast(`${filename} 을(를) 다운로드 폴더에 저장했습니다${password ? ' (비밀번호 걸림)' : ''}`);
+  } catch (error) {
+    const message = String(error?.message ?? error);
+    if (/already attached|Another debugger/i.test(message)) {
+      toast('개발자 도구가 열려 있으면 PDF를 바로 만들 수 없습니다. 개발자 도구를 닫고 다시 시도해 주세요', true);
+    } else {
+      toast(`PDF를 만들지 못했습니다: ${message}`, true);
+    }
+  } finally {
+    restore();
+    $('v-busy').hidden = true;
+  }
+}
+
+// Paper size in inches from the options (NotePDF's table, in mm).
+function pageSetup() {
+  const [short, long] = PAPER_SIZES[settings.pdfPageSize] ?? PAPER_SIZES.A4;
+  const [w, h] = settings.pdfPageOrientation === 'landscape' ? [long, short] : [short, long];
+  return { width: w / 25.4, height: h / 25.4, margin: settings.pdfPageMargin / 96 };
+}
+
+function fill(template, vars) {
+  return String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? vars[key] : whole));
+}
+
+function localDate() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// The code theme sheet swapped back to the PDF's must be in before printing.
+function codeThemeLoaded() {
+  const link = $('v-code-theme');
+  if (!link.dataset.loading) return Promise.resolve();
+  return new Promise((resolve) => link.addEventListener('load', resolve, { once: true }));
+}
+
+// ---------- drop and file picker ----------
+
+$('v-file').addEventListener('change', (event) => {
+  const file = event.target.files?.[0];
+  if (file) void openLocalFile(file);
+});
+// With watchDropped, the picker that hands out a file handle is used instead
+// of the plain file input, so the file can be read again when it changes.
+$('v-file').closest('label').addEventListener('click', async (event) => {
+  if (!settings.watchDropped || !window.showOpenFilePicker) return;
+  event.preventDefault();
+  try {
+    const [handle] = await window.showOpenFilePicker({
+      types: [{ description: 'Notebook · Markdown', accept: { 'text/plain': ['.ipynb', '.md', '.markdown'] } }],
+    });
+    void openLocalFile(await handle.getFile(), handle);
+  } catch {
+    // cancelled
+  }
+});
+let dragDepth = 0;
+window.addEventListener('dragenter', (event) => {
+  event.preventDefault();
+  dragDepth++;
+  $('v-drop').classList.add('is-over');
+});
+window.addEventListener('dragleave', () => {
+  if (--dragDepth <= 0) $('v-drop').classList.remove('is-over');
+});
+window.addEventListener('dragover', (event) => event.preventDefault());
+window.addEventListener('drop', (event) => {
+  event.preventDefault();
+  dragDepth = 0;
+  $('v-drop').classList.remove('is-over');
+  const files = [...(event.dataTransfer?.files ?? [])];
+  const index = files.findIndex((f) => /\.(ipynb|md|markdown)$/i.test(f.name));
+  if (index < 0) {
+    toast('.ipynb 또는 .md 파일만 열 수 있습니다', true);
+    return;
+  }
+  // The handle must be asked for while the drop event is still running.
+  const item = [...event.dataTransfer.items].filter((i) => i.kind === 'file')[index];
+  const pending = settings.watchDropped && item?.getAsFileSystemHandle ? item.getAsFileSystemHandle().catch(() => null) : null;
+  void (async () => openLocalFile(files[index], (await pending) ?? null))();
+});
+
+// ---------- text marks ----------
+
+// Bold, italic, underline and highlighter for dragged text. A mark is written
+// into the file itself, as a <b> / <i> / <u> / <mark> tag around the text, so
+// it shows in any Markdown viewer and the browser keeps nothing about it. The
+// renderer's source map (parseMapped in src/render.ts) says where each piece
+// of text sits in the Markdown. Code cells and outputs have no Markdown source
+// and cannot be marked.
+const marker = $('v-marker');
+const MARK_TAGS = 'b[data-o], i[data-o], u[data-o], mark[data-o]';
+const HL = { yellow: '', green: '#b9f0c2', blue: '#b3daff', pink: '#ffc2dc' };
+const BLOCKS = 'p, li, td, th, dd, dt, h1, h2, h3, h4, h5, h6, summary';
+let notebook = null; // the parsed .ipynb on screen
+let picked = null; // the selection the toolbar acts on: { range, units, covered }
+let saving = false;
+
+// The Markdown a node was rendered from: the file, or its notebook cell.
+function markdownOf(node) {
+  if (source.kind === 'md') return { cell: -1, text: source.text };
+  const cell = Number(node.parentElement.closest('[data-cell]')?.dataset.cell ?? -1);
+  const text = notebook?.cells[cell]?.source ?? '';
+  return { cell, text: Array.isArray(text) ? text.join('') : text };
+}
+
+// The selected text as units that can be wrapped in the source: a text run
+// (the part selected, without the spaces around it), or a whole code span or
+// escaped character. `a` and `b` are the unit's offsets in its Markdown.
+function pick(range) {
+  const root = range.commonAncestorContainer;
+  const nodes = [];
+  if (root.nodeType === Node.TEXT_NODE) {
+    nodes.push(root);
+  } else {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) if (range.intersectsNode(walker.currentNode)) nodes.push(walker.currentNode);
+  }
+  const units = [];
+  const covered = new Map(); // text node -> whether all of it is selected
+  const add = (node, top, cell, a, b) => units.push({ node, cell, a, b, parent: top.parentElement, block: top.parentElement.closest(BLOCKS) });
+  for (const node of nodes) {
+    const from = node === range.startContainer ? range.startOffset : 0;
+    const to = node === range.endContainer ? range.endOffset : node.length;
+    if (from >= to) continue;
+    covered.set(node, from === 0 && to === node.length);
+    const note = node.previousSibling;
+    if (note?.nodeType !== Node.COMMENT_NODE || !/^[ta]:/.test(note.data)) continue;
+    const at = note.data.slice(2).split(',').map(Number);
+    const { cell, text } = markdownOf(node);
+    if (note.data[0] === 'a') {
+      add(node, node.parentElement.tagName === 'CODE' ? node.parentElement : node, cell, at[0], at[1]);
+      continue;
+    }
+    const part = node.data.slice(from, to);
+    const start = from + part.length - part.trimStart().length;
+    const end = to - (part.length - part.trimEnd().length);
+    if (start >= end) continue;
+    const offset = (index) => {
+      const lines = node.data.slice(0, index).split('\n');
+      return at[lines.length - 1] + lines[lines.length - 1].length;
+    };
+    // What is on screen must be what is in the file; "&amp;" shown as "&" is not.
+    let index = start;
+    const same = node.data.slice(start, end).split('\n').every((line) => {
+      const ok = text.startsWith(line, offset(index));
+      index += line.length + 1;
+      return ok;
+    });
+    if (same) add(node, node, cell, offset(start), offset(end));
+  }
+  return { range, units, covered };
+}
+
+// The stretches to wrap, each within one element so the tags nest properly:
+// from a unit to the last one in the same block that shares its parent.
+// "a **b** c" becomes one piece; "a **b" becomes two.
+function pieces(units) {
+  const out = [];
+  for (let i = 0; i < units.length; ) {
+    let last = i;
+    for (let k = i; k < units.length && units[k].block === units[i].block; k++) if (units[k].parent === units[i].parent) last = k;
+    out.push({ cell: units[i].cell, a: units[i].a, b: units[last].b });
+    i = last + 1;
+  }
+  return out;
+}
+
+function holder(node, tag) {
+  const el = node.parentElement.closest(`${tag}[data-o]`);
+  return el && doc.contains(el) ? el : null;
+}
+
+function colorOf(el) {
+  const hex = /background(?:-color)?\s*:\s*(#[0-9a-f]+)/i.exec(el.getAttribute('style') ?? '')?.[1].toLowerCase() ?? '';
+  return Object.keys(HL).find((name) => HL[name] === hex) ?? 'other';
+}
+
+// Whether all of the selection already has the mark.
+function isOn(tag, color) {
+  return picked.units.every((unit) => {
+    const el = holder(unit.node, tag);
+    return el && (tag !== 'mark' || colorOf(el) === color);
+  });
+}
+
+// The file's new text for a toolbar button: the mark goes on, or comes off
+// when the whole selection has it. No tag: every mark on the selection goes.
+function marked(tag, color) {
+  const { units, covered } = picked;
+  const edits = []; // { cell, at, cut } or { cell, at, add }
+  let gone;
+  if (!tag) {
+    gone = units.flatMap((unit) => {
+      const all = [];
+      for (let el = unit.node.parentElement.closest(MARK_TAGS); el && doc.contains(el); el = el.parentElement.closest(MARK_TAGS)) all.push(el);
+      return all;
+    });
+  } else if (isOn(tag, color)) {
+    gone = units.map((unit) => holder(unit.node, tag));
+  } else {
+    // The same mark lying wholly inside the selection is replaced.
+    gone = [...doc.querySelectorAll(`${tag}[data-o]`)].filter((el) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let any = false;
+      while (walker.nextNode()) {
+        if (!covered.get(walker.currentNode)) return false;
+        any = true;
+      }
+      return any;
+    });
+    const open = tag === 'mark' && HL[color] ? `<mark style="background-color:${HL[color]}">` : `<${tag}>`;
+    const todo = units.filter((unit) => {
+      const el = holder(unit.node, tag);
+      return !el || gone.includes(el) || (tag === 'mark' && colorOf(el) !== color);
+    });
+    for (const { cell, a, b } of pieces(todo)) edits.push({ cell, at: a, add: open }, { cell, at: b, add: `</${tag}>` });
+  }
+  for (const el of new Set(gone)) {
+    const { cell, text } = markdownOf(el);
+    const [a, b] = el.dataset.o.split(',').map(Number);
+    if (!new RegExp(`^<${el.tagName}[\\s>]`, 'i').test(text.slice(a, b))) continue;
+    edits.push({ cell, at: a, cut: b - a });
+    const close = el.lastChild?.nodeType === Node.COMMENT_NODE && /^x:(\d+),(\d+)$/.exec(el.lastChild.data);
+    if (close && new RegExp(`^</${el.tagName}\\s*>$`, 'i').test(text.slice(close[1], close[2]))) {
+      edits.push({ cell, at: Number(close[1]), cut: close[2] - close[1] });
+    }
+  }
+  if (edits.length === 0) return null;
+  if (source.kind === 'md') return edited(source.text, edits);
+  // A notebook: only the source of the cells that changed is rewritten, from
+  // the last cell so the earlier ones stay where they are in the file.
+  let json = source.text;
+  for (const cell of [...new Set(edits.map((edit) => edit.cell))].sort((p, q) => q - p)) {
+    const span = cellSourceSpan(json, cell);
+    if (!span) return null;
+    const lines = notebook.cells[cell].source;
+    const text = edited(Array.isArray(lines) ? lines.join('') : lines, edits.filter((edit) => edit.cell === cell));
+    json = json.slice(0, span[0]) + sourceLiteral(json.slice(span[0], span[1]), text) + json.slice(span[1]);
+  }
+  return json;
+}
+
+// Applies the edits from the end, so the offsets before each one stay true.
+// At one offset a cut goes first, then the insert made last: a piece's
+// opening tag goes in before the closing tag of the piece that ends there.
+function edited(text, edits) {
+  const order = edits.map((edit, n) => ({ ...edit, n })).sort((p, q) => q.at - p.at || (p.cut ? 0 : 1) - (q.cut ? 0 : 1) || q.n - p.n);
+  for (const { at, cut = 0, add = '' } of order) text = text.slice(0, at) + add + text.slice(at + cut);
+  return text;
+}
+
+// Where cells[index].source stands in the notebook's JSON text, as [start,
+// end), so only that value is replaced and the rest of the file keeps its
+// exact bytes. The text has already been through JSON.parse.
+function cellSourceSpan(json, index) {
+  let i = 0;
+  let span = null;
+  const space = () => {
+    while (/\s/.test(json[i])) i++;
+  };
+  const string = () => {
+    const start = i++;
+    while (json[i] !== '"') i += json[i] === '\\' ? 2 : 1;
+    return JSON.parse(json.slice(start, ++i));
+  };
+  const skip = () => {
+    if (json[i] === '"') string();
+    else if (json[i] === '{') object(skip);
+    else if (json[i] === '[') array(skip);
+    else while (!/[,\]}\s]/.test(json[i])) i++;
+  };
+  // Calls each(key) / each(n) with i at the start of the value; each consumes it.
+  const object = (each) => {
+    i++;
+    for (space(); json[i] !== '}'; space()) {
+      if (json[i] === ',') {
+        i++;
+        space();
+      }
+      const key = string();
+      space();
+      i++; // the colon
+      space();
+      each(key);
+    }
+    i++;
+  };
+  const array = (each) => {
+    i++;
+    let n = 0;
+    for (space(); json[i] !== ']'; space()) {
+      if (json[i] === ',') {
+        i++;
+        space();
+      }
+      each(n++);
+    }
+    i++;
+  };
+  space();
+  object((key) => {
+    if (key !== 'cells') return skip();
+    array((n) => {
+      if (n !== index) return skip();
+      object((name) => {
+        const start = i;
+        skip();
+        if (name === 'source') span = [start, i];
+      });
+    });
+  });
+  return span;
+}
+
+// The cell source as JSON in the shape it had: one string, or a list of
+// lines with the same indentation.
+function sourceLiteral(was, text) {
+  if (!was.startsWith('[')) return JSON.stringify(text);
+  const lines = text.split(/(?<=\n)/).map((line) => JSON.stringify(line));
+  const indent = /\n[ \t]*(?=")/.exec(was)?.[0];
+  if (indent === undefined) return `[${lines.join(', ')}]`;
+  return `[${lines.map((line) => indent + line).join(',')}${/\n[ \t]*(?=\]$)/.exec(was)?.[0] ?? ''}]`;
+}
+
+// A file opened by its file:// URL has no handle to write through, so the
+// user picks it once in this tab. The handle is kept in memory only.
+async function sourceHandle() {
+  // PC판: the app writes the file it opened by its URL (src/md/entry.ts)
+  if (!source.handle && window.hvHandleOf && source.url) source.handle = window.hvHandleOf(source.url);
+  if (source.handle) return source.handle;
+  const dialog = $('v-grant');
+  $('v-grant-name').textContent = source.name;
+  dialog.returnValue = '';
+  dialog.showModal();
+  await new Promise((resolve) => dialog.addEventListener('close', resolve, { once: true }));
+  if (dialog.returnValue !== 'ok') return null;
+  let handle;
+  try {
+    [handle] = await window.showOpenFilePicker({
+      types: [{ description: 'Notebook · Markdown', accept: { 'text/plain': ['.ipynb', '.md', '.markdown'] } }],
+    });
+  } catch {
+    return null; // cancelled
+  }
+  const file = await handle.getFile();
+  if (file.name !== source.name || (await file.text()) !== source.text) {
+    toast(`지금 보고 있는 ${source.name} 파일이 아닙니다. 같은 파일을 골라 주세요`, true);
+    return null;
+  }
+  source.handle = handle;
+  return handle;
+}
+
+// Writes the file's new text. False when it was not written.
+async function writeSource(text) {
+  try {
+    const handle = await sourceHandle();
+    if (!handle) return false;
+    if ((await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') {
+      toast('쓰기를 허용하지 않아 원본에 저장하지 못했습니다', true);
+      return false;
+    }
+    const file = await handle.getFile();
+    if ((await file.text()) !== source.text) {
+      toast('파일이 그사이 바뀌었습니다. 다시 그린 뒤에 강조해 주세요', true);
+      void checkOnce();
+      return false;
+    }
+    // file.text() drops a byte order mark; it is put back.
+    const head = new Uint8Array(await file.slice(0, 3).arrayBuffer());
+    const bom = head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? '﻿' : '';
+    const out = await handle.createWritable();
+    await out.write(bom + text);
+    await out.close();
+    return true;
+  } catch (error) {
+    // Chrome asks for write access only right after a click; picking the
+    // file can use that click up.
+    if (['NotAllowedError', 'SecurityError'].includes(error?.name)) toast('쓰기 허용이 필요합니다. 강조 단추를 한 번 더 눌러 주세요', true);
+    else toast(`원본에 저장하지 못했습니다: ${error?.message ?? error}`, true);
+    return false;
+  }
+}
+
+// Characters of document text before a point, and the selection put back
+// from two such counts: marks change the tags, never the text.
+function textBefore(node, offset) {
+  const range = document.createRange();
+  range.selectNodeContents(doc);
+  range.setEnd(node, offset);
+  return range.toString().length;
+}
+function selectText(start, end) {
+  const range = document.createRange();
+  const walker = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT);
+  let seen = 0;
+  let begun = false;
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (!begun && start < seen + node.length) {
+      range.setStart(node, start - seen);
+      begun = true;
+    }
+    if (begun && end <= seen + node.length) {
+      range.setEnd(node, end - seen);
+      break;
+    }
+    seen += node.length;
+  }
+  getSelection().removeAllRanges();
+  getSelection().addRange(range);
+}
+
+// Shows the toolbar over the selection when some of it can be marked.
+function openMarker() {
+  if (isRemote(source?.url)) return closeMarker();
+  const selection = getSelection();
+  const range = selection.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : null;
+  picked = range && source && doc.contains(range.commonAncestorContainer) ? pick(range) : null;
+  if (!picked?.units.length) return closeMarker();
+  marker.querySelectorAll('[data-tag]').forEach((b) => b.setAttribute('aria-pressed', String(isOn(b.dataset.tag, b.dataset.color))));
+  $('v-marker-clear').disabled = !picked.units.some((unit) => unit.node.parentElement.closest(MARK_TAGS));
+  marker.hidden = false;
+  // Above the selection; below it when there is no room; inside the viewer.
+  const frame = viewer.getBoundingClientRect();
+  const box = range.getBoundingClientRect();
+  const height = marker.offsetHeight;
+  let top = box.top - frame.top - height - 8;
+  if (top < 4) top = Math.max(4, Math.min(box.bottom - frame.top + 8, viewer.clientHeight - height - 8));
+  const left = box.left - frame.left + box.width / 2 - marker.offsetWidth / 2;
+  marker.style.top = `${top + viewer.scrollTop}px`;
+  marker.style.left = `${Math.max(8, Math.min(left, viewer.clientWidth - marker.offsetWidth - 8)) + viewer.scrollLeft}px`;
+}
+
+function closeMarker() {
+  picked = null;
+  marker.hidden = true;
+}
+
+marker.addEventListener('mousedown', (event) => event.preventDefault()); // keeps the selection
+marker.addEventListener('click', async (event) => {
+  const button = event.target.closest('button');
+  if (!button || !picked || saving) return;
+  const text = marked(button.dataset.tag, button.dataset.color);
+  if (text === null) return;
+  const { range } = picked;
+  const start = textBefore(range.startContainer, range.startOffset);
+  const end = textBefore(range.endContainer, range.endOffset);
+  saving = true;
+  const written = await writeSource(text);
+  saving = false;
+  if (!written) return;
+  show({ ...source, text }, false);
+  selectText(start, end);
+  openMarker();
+});
+// After a drag the toolbar opens on the selection; a click on a mark selects it.
+document.addEventListener('mouseup', (event) => {
+  if (marker.contains(event.target) || event.target.closest?.('dialog')) return;
+  setTimeout(() => {
+    const el = getSelection().isCollapsed && event.target.closest?.(MARK_TAGS);
+    if (el && doc.contains(el)) getSelection().selectAllChildren(el);
+    openMarker();
+  });
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closeMarker();
+});
+window.addEventListener('resize', closeMarker);
+
+// ---------- misc ----------
+
+let toastTimer = 0;
+function toast(message, error = false) {
+  const el = $('v-toast');
+  el.textContent = message;
+  el.classList.toggle('is-error', error);
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), error ? 6000 : 3200);
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+// ---------- start ----------
+
+settings = await loadSettings();
+applyAll();
+const fileParam = new URLSearchParams(location.search).get('file');
+if (fileParam) await openUrl(fileParam);
+else showEmpty();

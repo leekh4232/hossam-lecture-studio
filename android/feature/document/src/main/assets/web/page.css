@@ -1,0 +1,167 @@
+/*
+ * 문서 화면의 틀. md-viewer 폴더의 스타일 뒤에 읽음.
+ * 「Hossam MD Viewer」라고 적은 묶음은 hossam-md-viewer 478f9b2의 extension/viewer.css에서 옮김(MIT, Copyright (c) 2026 이광호)
+ */
+
+/* ---- Hossam MD Viewer: 코드 색, 어두운 색 ---- */
+:root {
+  --v-doc-w: 860px;
+  --v-top: 0px;
+  --v-bottom: 80px;
+  --code-bg: #1c212c;
+  --code-fg: #c8cdda;
+  --code-border: #333947;
+  --line-number-color: #9aa0ac;
+  --v-active: #ebebeb;
+}
+:root[data-page-theme="indigo"][data-viewer-base="dark"] {
+  --indigo-ink: #f0f0f0;
+  --indigo-sub: #acacac;
+  --indigo-line: #2a2a2a;
+  --indigo-dots: #555555;
+  --indigo-soft: #1c1c1c;
+  --indigo-chip-line: #2e2e2e;
+  --indigo-accent: #8c9cff;
+  --indigo-note-bg: #29230f;
+  --indigo-note-bar: #d9a514;
+  --indigo-danger-bg: #331b1c;
+  --indigo-danger-bar: #ef5350;
+  --indigo-info-bg: #18203a;
+  --indigo-info-bar: #6f8ff0;
+  --indigo-ok-bg: #12291f;
+  --indigo-ok-bar: #2fb38a;
+  --np-accent: #8c9cff;
+  --np-line: #2a2a2a;
+  --np-ink: #f0f0f0;
+  --np-paper: #0a0a0a;
+  --v-active: #2a2a2a;
+}
+
+/* ---- 세피아. 종이와 글자는 PDF 쪽의 세피아와 같은 색 ---- */
+:root[data-page-theme="indigo"][data-viewer-base="sepia"] {
+  --indigo-ink: #4a3b28;
+  --indigo-sub: #75654e;
+  --indigo-line: #d8c9a8;
+  --indigo-dots: #c4b492;
+  --indigo-soft: #eadfc4;
+  --indigo-chip-line: #d8c9a8;
+  --indigo-accent: #7a4b1e;
+  --indigo-note-bg: #f1e2b4;
+  --indigo-danger-bg: #f0d6c4;
+  --indigo-info-bg: #e2e0d2;
+  --indigo-ok-bg: #dfe5cd;
+  --np-paper: #f4ecd8;
+  --v-active: #e4d7b8;
+}
+
+/* ---- Hossam MD Viewer: 코드 글자, 종이, 표 ---- */
+.np-document .jp-InputArea-editor pre,
+.np-document .markdown-body pre {
+  font-size: var(--v-code-size, 0.765rem) !important;
+}
+.np-document .jp-InputArea-editor pre > code,
+.np-document .markdown-body pre > code {
+  font-family: inherit !important;
+  font-size: inherit !important;
+}
+.np-document .jp-InputArea-editor pre.hljs,
+.np-document .markdown-body pre,
+.np-document .markdown-body pre.hljs {
+  background: var(--code-bg);
+  color: var(--code-fg);
+  border-color: var(--code-border);
+}
+#v-paper {
+  position: relative; /* 판서 층의 원점 */
+  width: min(var(--v-doc-w), calc(100% - 48px));
+  margin: 8px auto 0;
+  padding: var(--v-top) 32px calc(var(--v-bottom) + 40px); /* 겹쳐 뜬 도구가 처음과 마지막 줄을 가리지 않게 비움 */
+  box-sizing: border-box;
+}
+#v-paper #capture-root {
+  width: auto;
+  background: transparent;
+}
+.v-flash-target {
+  animation: v-target 1.2s ease-out;
+}
+@keyframes v-target {
+  from { background: var(--v-active); }
+  to { background: transparent; }
+}
+@media (max-width: 640px) {
+  #v-paper {
+    padding-inline: 16px;
+    width: calc(100% - 16px);
+  }
+}
+.np-document table.v-fit :is(th, td):not(:last-child) {
+  width: 1%;
+  white-space: nowrap;
+}
+
+/* ---- 노트북. notebook.js가 실행 번호(data-count)와 터미널 색(--ansi)을 붙임 ---- */
+.jp-InputArea-editor::before {
+  content: "[" attr(data-count) "]";
+  flex: none;
+  margin-right: 14px;
+  color: var(--line-number-color);
+  font-family: var(--np-code-font);
+  font-size: var(--v-code-size);
+  line-height: 1.55;
+  white-space: pre;
+}
+/* 코드 셀은 넘치는 것을 자르므로 PDF에서 판서가 잘리지 않게 함 */
+.jp-InputArea-editor.v-inked {
+  overflow: visible;
+}
+.jp-RenderedText .v-bold {
+  font-weight: 700;
+}
+.jp-RenderedText [data-ansi] {
+  color: var(--ansi);
+}
+/* 남색 같은 짙은 색이 어두운 종이에 묻히지 않게 밝힘 */
+:root[data-viewer-base="dark"] .jp-RenderedText [data-ansi] {
+  color: color-mix(in srgb, var(--ansi) 55%, white);
+}
+/* 출력 html이 스스로 적은 줄바꿈 모양은 정리할 때 사라짐. 본문 밖으로 넘치지 않게 함 */
+.np-document .jp-RenderedHTML pre {
+  font-size: 0.7225rem;
+  line-height: 1.35;
+  white-space: pre-wrap;
+}
+
+/* ---- 그리지 않는 그림의 대체 글 ---- */
+.v-no-image {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px dashed var(--indigo-line);
+  border-radius: 4px;
+  color: var(--indigo-sub);
+}
+
+/* ---- PDF로 내보내기. page.js의 beforePrint가 블록 안에 판서를 넣고 v-printing을 붙임 ---- */
+.v-printing #v-paper > .v-ink {
+  display: none;
+}
+.v-inked {
+  position: relative;
+}
+@media print {
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  #v-paper {
+    width: var(--v-print-w) !important; /* 화면과 같은 폭이라 줄바꿈이 같음 */
+    margin: 0;
+    padding: 0;
+  }
+  .np-document :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+  }
+  .np-document :is(img, svg, figure, tr, blockquote, .v-inked) {
+    break-inside: avoid;
+  }
+}

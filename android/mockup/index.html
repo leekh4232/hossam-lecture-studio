@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hossam Viewer 시안</title>
+<!--
+  Hossam Viewer(안드로이드 태블릿) 화면 시안. 한 파일로 끝나고 외부 주소를 부르지 않는다.
+  - 화면 하나 = <figure class="board"> 하나. 번호(S1, S2 …)로 고칠 곳을 말한다.
+  - 앱 색은 Material 3 색 역할(primary, surface …)로만 쓴다. 구현할 때 Compose MaterialTheme 색표로 옮긴다.
+  - Compose와 Material 3로 만들 수 없는 효과(흐림 유리, 복잡한 그림자 겹침)는 넣지 않는다.
+  - 파일 이름과 내용은 개인 정보가 없는 예시다.
+-->
+<style>
+:root{--page:#dfe3e2;--page-ink:#1d2423;--page-sub:#55605e}
+.screen{
+  --primary:#006a6a;--on-primary:#fff;--primary-c:#9cf1f0;--on-primary-c:#002020;
+  --secondary-c:#cce8e7;--on-secondary-c:#051f1f;--tertiary-c:#d3e4ff;--on-tertiary-c:#001c38;
+  --surface:#f4fbfa;--s-low:#eef5f4;--s-mid:#e9efee;--s-high:#e3e9e8;--s-top:#dde4e3;
+  --on-surface:#161d1d;--on-sv:#3f4948;--outline:#6f7979;--outline-v:#bec9c8;
+  --error:#ba1a1a;--error-c:#ffdad6;--on-error-c:#410002;--scrim:rgba(0,0,0,.32);
+  --canvas:#d5dbda;--paper:#fff;--ink-text:#c9cfce;--ink-title:#7d8786;
+  --font:Roboto,"Noto Sans KR","Noto Sans CJK KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+.screen[data-theme=dark]{
+  --primary:#80d5d4;--on-primary:#003737;--primary-c:#004f4f;--on-primary-c:#9cf1f0;
+  --secondary-c:#324b4b;--on-secondary-c:#cce8e7;--tertiary-c:#2f4865;--on-tertiary-c:#d3e4ff;
+  --surface:#0e1514;--s-low:#161d1d;--s-mid:#1a2121;--s-high:#252b2b;--s-top:#2f3636;
+  --on-surface:#dde4e3;--on-sv:#bec9c8;--outline:#889392;--outline-v:#3f4948;
+  --error:#ffb4ab;--error-c:#93000a;--on-error-c:#ffdad6;--scrim:rgba(0,0,0,.5);
+  --canvas:#080d0d;--paper:#fff;--ink-text:#c9cfce;--ink-title:#7d8786}
+.screen[data-read=dark]{--paper:#1e2222;--ink-text:#4a5352;--ink-title:#8d9796}
+.screen[data-read=sepia]{--paper:#f4ecd8;--ink-text:#d8ccb0;--ink-title:#8a7a5c}
+*{box-sizing:border-box}
+body{margin:0;padding:32px;background:var(--page);color:var(--page-ink);font:15px/1.5 Roboto,"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+h1{margin:0;font-size:24px}
+h2{margin:40px 0 12px;font-size:18px}
+body>p,.intro li{color:var(--page-sub)}
+.intro{max-width:1100px}
+.intro ul{margin:6px 0;padding-left:20px}
+.toc{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0 0;padding:0;list-style:none;font-size:13px}
+.toc a{color:var(--page-ink)}
+.boards{display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start}
+.board{margin:0;max-width:100%}
+.board figcaption{margin-bottom:4px;font-weight:600}
+.board .note{margin:0 0 8px;max-width:1000px;font-size:13px;color:var(--page-sub)}
+
+/* 화면 틀: 가로 1280×800dp 태블릿을 0.78배로, 세로는 그 반대 */
+.screen{position:relative;width:1000px;height:625px;max-width:100%;display:flex;flex-direction:column;overflow:hidden;border-radius:18px;border:6px solid #1b1f1f;background:var(--surface);color:var(--on-surface);font:14px/20px var(--font)}
+.screen.portrait{width:625px;height:1000px}
+.screen button,.screen input{font:inherit;color:inherit}
+.status{height:22px;flex:none;display:flex;justify-content:space-between;align-items:center;padding:0 16px;font-size:12px;color:var(--on-sv);background:var(--s-mid)}
+.status.hidden{display:none}
+.ic{width:24px;height:24px;flex:none;fill:currentColor}
+.ic.s{width:18px;height:18px}
+
+/* 위 막대 */
+.top{flex:none;display:flex;align-items:center;gap:4px;height:64px;padding:0 8px;background:var(--s-mid)}
+.portrait .top{flex-wrap:wrap;height:auto;padding:4px 8px 8px}
+.ib{width:48px;height:48px;display:grid;place-items:center;border:0;border-radius:24px;background:transparent;color:var(--on-sv)}
+.ib.on{background:var(--secondary-c);color:var(--on-secondary-c)}
+.ib.off{opacity:.38}
+.title{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:0 4px;font-size:18px;line-height:24px}
+.title b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.title .dot{width:8px;height:8px;border-radius:4px;background:var(--primary);flex:none}
+.title .tag{flex:none;padding:2px 8px;border-radius:8px;font-size:12px;background:var(--error-c);color:var(--on-error-c)}
+.seg{display:flex;height:40px;border:1px solid var(--outline);border-radius:20px;overflow:hidden;flex:none}
+.seg span{display:flex;align-items:center;gap:6px;padding:0 16px;font-weight:500;font-size:14px;border-left:1px solid var(--outline)}
+.seg span:first-child{border-left:0}
+.seg span.on{background:var(--secondary-c);color:var(--on-secondary-c)}
+.portrait .seg{order:9;margin:4px auto 0}
+.btn{height:40px;padding:0 20px;display:inline-flex;align-items:center;gap:8px;border:0;border-radius:20px;font-weight:500;background:transparent;color:var(--primary);white-space:nowrap}
+.btn.fill{background:var(--primary);color:var(--on-primary)}
+.btn.tonal{background:var(--secondary-c);color:var(--on-secondary-c)}
+.btn.line{border:1px solid var(--outline)}
+.btn.err{color:var(--error)}
+.btn.sm{height:32px;padding:0 14px;font-size:13px}
+
+/* 본문 */
+.body{flex:1;min-height:0;display:flex;position:relative}
+.side{width:280px;flex:none;display:flex;flex-direction:column;background:var(--s-low);border-right:1px solid var(--outline-v)}
+.portrait .side{position:absolute;left:0;top:0;bottom:0;z-index:4;width:320px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.stabs{display:flex;border-bottom:1px solid var(--outline-v)}
+.stabs span{flex:1;text-align:center;padding:12px 0 10px;font-size:13px;font-weight:500;color:var(--on-sv);border-bottom:3px solid transparent}
+.stabs span.on{color:var(--primary);border-color:var(--primary)}
+.slist{flex:1;overflow:hidden;padding:8px 12px}
+.row{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 12px;border-radius:24px}
+.row.on{background:var(--secondary-c);color:var(--on-secondary-c)}
+.row .grow{flex:1;min-width:0}
+.row .grow span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sub{font-size:12px;line-height:16px;color:var(--on-sv)}
+.row .n{font-size:12px;color:var(--on-sv)}
+.ind{padding-left:28px}
+.thumbs{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px}
+.thumbs div{text-align:center;font-size:12px;color:var(--on-sv)}
+.thumbs i{display:block;aspect-ratio:.707;background:var(--paper);border:1px solid var(--outline-v);border-radius:2px;margin-bottom:4px;background-image:repeating-linear-gradient(transparent 0 7px,var(--ink-text) 7px 9px);background-size:70% 100%;background-repeat:no-repeat;background-position:center 14px}
+.thumbs .on i{outline:3px solid var(--primary);outline-offset:1px}
+
+.canvas{flex:1;min-width:0;position:relative;overflow:hidden;background:var(--canvas);display:flex;flex-direction:column;align-items:center;gap:16px;padding:20px 0}
+.canvas.two{flex-direction:row;justify-content:center;align-items:flex-start}
+.pg{position:relative;flex:none;background:var(--paper);box-shadow:0 1px 3px rgba(0,0,0,.25);padding:7% 9%;overflow:hidden}
+.pg h3{margin:0 0 14px;height:14px;width:55%;background:var(--ink-title);border-radius:2px}
+.pg p{margin:0 0 9px;height:7px;background:var(--ink-text);border-radius:2px}
+.pg .gap{height:14px;background:none}
+.pg .fig{height:70px;margin:12px 0;background:linear-gradient(135deg,var(--ink-text),transparent);opacity:.6}
+.chip{position:absolute;right:16px;bottom:16px;z-index:3;padding:6px 14px;border-radius:8px;background:var(--s-high);color:var(--on-surface);font-size:13px;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.fab{position:absolute;right:16px;bottom:16px;z-index:3;height:56px;padding:0 20px;display:flex;align-items:center;gap:10px;border-radius:16px;background:var(--primary-c);color:var(--on-primary-c);font-weight:500;box-shadow:0 3px 8px rgba(0,0,0,.25)}
+
+/* 주석 */
+.hl{position:absolute;background:rgba(255,242,0,.55);mix-blend-mode:multiply}
+.ul{position:absolute;height:2px;background:#0a84ff}
+.ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.tbox{position:absolute;padding:4px 6px;border:1px solid #0a84ff;color:#0a3d91;font-size:12px;line-height:16px;background:rgba(255,255,255,.6)}
+.sticky{position:absolute;width:22px;height:22px;border-radius:3px;background:#ffd60a;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.sel{position:absolute;border:2px solid var(--primary)}
+.sel i{position:absolute;width:14px;height:14px;border-radius:7px;background:var(--surface);border:2px solid var(--primary)}
+.sel .a{left:-8px;top:-8px}.sel .b{right:-8px;top:-8px}.sel .c{left:-8px;bottom:-8px}.sel .d{right:-8px;bottom:-8px}
+.sel .r{left:calc(50% - 7px);top:-34px}
+.sel .r::after{content:"";position:absolute;left:4px;top:12px;width:2px;height:18px;background:var(--primary)}
+.found{position:absolute;background:rgba(255,149,0,.45);outline:2px solid #ff9500}
+
+/* 떠 있는 막대와 메뉴 */
+.float{position:absolute;z-index:3;display:flex;align-items:center;gap:2px;padding:6px;border-radius:28px;background:var(--s-high);box-shadow:0 3px 10px rgba(0,0,0,.22)}
+.float.bottom{left:50%;bottom:16px;transform:translateX(-50%)}
+.float .sep{width:1px;height:28px;margin:0 6px;background:var(--outline-v)}
+.sw{width:28px;height:28px;border-radius:14px;margin:0 3px;border:2px solid transparent}
+.sw.on{outline:2px solid var(--on-surface);outline-offset:2px}
+.wd{width:36px;height:36px;display:grid;place-items:center;border-radius:18px}
+.wd.on{background:var(--secondary-c)}
+.wd i{display:block;background:var(--on-surface);border-radius:50%}
+.opts{position:absolute;z-index:3;left:50%;bottom:84px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:20px;background:var(--s-high);box-shadow:0 2px 8px rgba(0,0,0,.18);font-size:13px;white-space:nowrap}
+.opts .pill{padding:4px 12px;border-radius:14px;border:1px solid var(--outline-v)}
+.opts .pill.on{background:var(--secondary-c);border-color:transparent;color:var(--on-secondary-c)}
+.menu{position:absolute;z-index:5;min-width:200px;padding:8px 0;border-radius:4px;background:var(--s-mid);box-shadow:0 3px 12px rgba(0,0,0,.25)}
+.menu div{display:flex;align-items:center;gap:12px;height:44px;padding:0 16px}
+.menu .ic{width:20px;height:20px;color:var(--on-sv)}
+.menu hr{margin:6px 0;border:0;border-top:1px solid var(--outline-v)}
+.menu .dim{opacity:.38}
+.menu .pill{padding:4px 10px;border-radius:14px;border:1px solid var(--outline-v);font-size:12px}
+.menu .pill.on{background:var(--secondary-c);border-color:transparent;color:var(--on-secondary-c)}
+.menu .k{margin-left:auto;font-size:12px;color:var(--on-sv)}
+.tbar{position:absolute;z-index:5;display:flex;padding:4px;border-radius:8px;background:var(--s-high);box-shadow:0 3px 10px rgba(0,0,0,.25)}
+.tbar span{padding:8px 12px;font-size:13px;font-weight:500;white-space:nowrap}
+.banner{flex:none;display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--error-c);color:var(--on-error-c);font-size:13px}
+.banner.info{background:var(--tertiary-c);color:var(--on-tertiary-c)}
+.banner .grow{flex:1}
+.snack{position:absolute;z-index:6;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:16px;min-width:340px;padding:4px 8px 4px 16px;border-radius:4px;background:#2d3131;color:#eff1f0;box-shadow:0 3px 8px rgba(0,0,0,.3);font-size:14px;min-height:48px}
+.snack .btn{color:#80d5d4}
+.searchbar{position:absolute;z-index:4;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:520px;height:56px;padding:0 8px 0 16px;border-radius:28px;background:var(--s-high);box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.searchbar .q{flex:1}
+.searchbar .n{font-size:13px;color:var(--on-sv)}
+
+/* 창 */
+.scrim{position:absolute;inset:0;z-index:7;background:var(--scrim);display:grid;place-items:center}
+.dlg{width:460px;max-width:92%;padding:24px;border-radius:28px;background:var(--s-high);color:var(--on-surface)}
+.dlg.wide{width:560px}
+.dlg .hd{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}
+.dlg .hd.left{align-items:flex-start;text-align:left}
+.dlg h4{margin:0;font-size:22px;line-height:28px;font-weight:400}
+.dlg .tx{margin:16px 0 0;color:var(--on-sv)}
+.dlg .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:24px;flex-wrap:wrap}
+.field{position:relative;margin-top:20px;height:56px;padding:0 16px;display:flex;align-items:center;border:1px solid var(--outline);border-radius:4px}
+.field.focus{border:2px solid var(--primary)}
+.field label{position:absolute;top:-9px;left:12px;padding:0 4px;font-size:12px;background:var(--s-high);color:var(--on-sv)}
+.field.focus label{color:var(--primary)}
+.field.err{border:2px solid var(--error)}
+.field.err label{color:var(--error)}
+.help{margin:4px 16px 0;font-size:12px;color:var(--on-sv)}
+.help.err{color:var(--error)}
+.radio{display:flex;align-items:center;gap:14px;min-height:44px}
+.radio i{width:20px;height:20px;border-radius:10px;border:2px solid var(--on-sv);flex:none}
+.radio i.on{border-color:var(--primary);background:radial-gradient(var(--primary) 0 4px,transparent 5px)}
+.grp{margin-top:18px;font-size:13px;font-weight:500;color:var(--primary)}
+.prog{height:4px;border-radius:2px;background:var(--s-top);overflow:hidden;margin-top:20px}
+.prog b{display:block;height:100%;background:var(--primary);border-radius:2px}
+.spin{width:48px;height:48px;border-radius:24px;border:4px solid var(--s-top);border-top-color:var(--primary);border-right-color:var(--primary)}
+.toggle{width:52px;height:32px;border-radius:16px;background:var(--s-top);border:2px solid var(--outline);position:relative;flex:none}
+.toggle::after{content:"";position:absolute;left:6px;top:6px;width:16px;height:16px;border-radius:8px;background:var(--outline)}
+.toggle.on{background:var(--primary);border-color:var(--primary)}
+.toggle.on::after{left:24px;top:2px;width:24px;height:24px;border-radius:12px;background:var(--on-primary)}
+
+/* 첫 화면 */
+.home{flex:1;min-height:0;display:flex}
+.rail{width:88px;flex:none;display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px 0;background:var(--s-low)}
+.rail .it{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;font-weight:500;color:var(--on-sv)}
+.rail .it i{width:56px;height:32px;display:grid;place-items:center;border-radius:16px}
+.rail .it.on i{background:var(--secondary-c);color:var(--on-secondary-c)}
+.rail .fabsm{width:56px;height:56px;display:grid;place-items:center;border-radius:16px;background:var(--primary-c);color:var(--on-primary-c);margin-bottom:12px}
+.main{flex:1;min-width:0;padding:24px 32px;overflow:hidden}
+.main h5{margin:0 0 16px;font-size:22px;line-height:28px;font-weight:400}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:16px}
+.card{border-radius:12px;background:var(--s-low);border:1px solid var(--outline-v);overflow:hidden}
+.card .cv{height:150px;background:var(--canvas);display:grid;place-items:center}
+.card .cv i{display:block;width:84px;height:118px;background:var(--paper);background-image:repeating-linear-gradient(transparent 0 7px,var(--ink-text) 7px 9px);background-size:70% 100%;background-repeat:no-repeat;background-position:center 14px;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.card .ct{padding:10px 12px}
+.card .ct b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card.lost .cv{opacity:.4}
+.card.lost .ct .sub{color:var(--error)}
+.empty{flex:1;display:grid;place-content:center;justify-items:center;gap:12px;padding:24px;text-align:center;color:var(--on-sv)}
+.empty .big{width:96px;height:96px;display:grid;place-items:center;border-radius:48px;background:var(--s-high);color:var(--primary)}
+.empty .big .ic{width:48px;height:48px}
+.empty h5{margin:8px 0 0;font-size:22px;font-weight:400;color:var(--on-surface)}
+
+/* 쪽 정리 */
+.grid{flex:1;min-width:0;display:grid;grid-template-columns:repeat(auto-fill,120px);gap:28px 24px;align-content:start;justify-content:center;padding:24px;background:var(--canvas);position:relative}
+.gp{text-align:center;font-size:12px;color:var(--on-sv);position:relative}
+.gp i{display:block;width:120px;height:170px;background:var(--paper);box-shadow:0 1px 3px rgba(0,0,0,.25);background-image:repeating-linear-gradient(transparent 0 8px,var(--ink-text) 8px 10px);background-size:72% 100%;background-repeat:no-repeat;background-position:center 18px;margin-bottom:6px}
+.gp.on i{outline:3px solid var(--primary);outline-offset:2px}
+.gp.cut i{opacity:.35}
+.gp.blank i{background-image:none}
+.gp .chk{position:absolute;right:-6px;top:-6px;width:24px;height:24px;border-radius:12px;background:var(--primary);color:var(--on-primary);display:grid;place-items:center}
+.gp.rot i{transform:rotate(90deg) scale(.7)}
+.drop{position:absolute;width:4px;height:170px;background:var(--primary);border-radius:2px}
+
+/* 설정 */
+.set{flex:1;min-height:0;display:flex}
+.setnav{width:300px;flex:none;padding:8px 12px;background:var(--s-low);border-right:1px solid var(--outline-v)}
+.setmain{flex:1;min-width:0;padding:16px 32px;overflow:hidden}
+.setmain h5{margin:8px 0 8px;font-size:22px;font-weight:400}
+.srow{display:flex;align-items:center;gap:16px;min-height:64px;padding:8px 0;border-bottom:1px solid var(--outline-v)}
+.srow .grow{flex:1;min-width:0}
+.srow .val{color:var(--on-sv);font-size:13px}
+.colors{display:flex;gap:6px;flex-wrap:wrap}
+
+/* 발표 */
+.present{flex:1;background:#000;display:grid;place-items:center;position:relative}
+.present .pg{width:700px;height:495px;padding:44px 60px}
+.present .hud{position:absolute;left:16px;bottom:16px;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:16px;background:rgba(255,255,255,.12);color:#fff;font-size:13px}
+.present .num{position:absolute;right:20px;bottom:16px;color:rgba(255,255,255,.6);font-size:13px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></symbol>
+  <symbol id="i-side" viewBox="0 0 24 24"><path d="M3 4h18v16H3zm2 2v12h4V6zm6 0v12h8V6z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></symbol>
+  <symbol id="i-bm" viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2zm0 15-5-2.2L7 18V5h10z"/></symbol>
+  <symbol id="i-bmf" viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M12.5 8c-2.6 0-5 1-6.9 2.6L2 7v9h9l-3.6-3.6A8 8 0 0 1 20.2 16l2.4-.8A10.5 10.5 0 0 0 12.5 8z"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M18.4 10.6A10.5 10.5 0 0 0 1.4 15.2l2.4.8a8 8 0 0 1 12.8-3.6L13 16h9V7z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M3 17.2V21h3.8L17.8 10 14 6.2zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.7 3.7z"/></symbol>
+  <symbol id="i-marker" viewBox="0 0 24 24"><path d="m6 14 3 3-4 4H2v-1zm12.4-10.6 2.2 2.2a1.5 1.5 0 0 1 0 2.1L11 17.3 6.7 13 16.3 3.4a1.5 1.5 0 0 1 2.1 0z"/></symbol>
+  <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m16.2 3.6 5.2 5.2a2 2 0 0 1 0 2.8L13 20h7v2H8.5l-5.9-5.9a2 2 0 0 1 0-2.8L13.4 3.6a2 2 0 0 1 2.8 0zM4 15.4 8.6 20H10l3.5-3.5-5.6-5.6z"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 4v3h5.5v12h3V7H19V4z"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10l6-6V5a2 2 0 0 0-2-2zM7 8h10v2H7zm0 4h7v2H7zm7 7v-4h4z"/></symbol>
+  <symbol id="i-shape" viewBox="0 0 24 24"><path d="M11 13H3v8h8zm-2 6H5v-4h4zM17 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 8a3 3 0 1 1 0-6 3 3 0 0 1 0 6zM2 10 6.5 2 11 10z"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><path d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3 3.5-4.5 4.5 6H5z"/></symbol>
+  <symbol id="i-sign" viewBox="0 0 24 24"><path d="M3 17c3-6 5-9 7-9 3 0-1 8 2 8 1.5 0 3-3 4-3s0 3 2 3 2-1 3-1v2c-1 0-1.5 1-3 1-2.5 0-2-2.5-2-2.5S14.5 18 12 18c-4 0-1.5-7-2-7-1 0-3 3-5 7zM3 20h18v1.5H3z"/></symbol>
+  <symbol id="i-hl" viewBox="0 0 24 24"><path d="M4 18h16v3H4zM7 4h10v9l-3 3h-4l-3-3z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16c0 1.1.9 2 2 2h12a2 2 0 0 0 2-2V8zm-1 7V3.5L18.5 9z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9zm3 11a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M1 21h22L12 2zm12-3h-2v-2h2zm0-4h-2v-4h2z"/></symbol>
+  <symbol id="i-err" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-2h2zm0-4h-2V7h2z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M15.6 5.6 11 1v3.1A8 8 0 0 0 11 20v-2a6 6 0 0 1 0-11.9V10zM19.9 11a8 8 0 0 0-1.6-3.9l-1.4 1.4c.5.8.9 1.6 1 2.5zM13 17.9v2a8 8 0 0 0 3.9-1.6l-1.4-1.4c-.8.5-1.6.9-2.5 1zm3.9-2.4 1.4 1.4a8 8 0 0 0 1.6-3.9h-2c-.1.9-.5 1.7-1 2.5z"/></symbol>
+  <symbol id="i-del" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></symbol>
+  <symbol id="i-cut" viewBox="0 0 24 24"><path d="M9.6 7.6A4 4 0 1 0 8 9.2L10.8 12 8 14.8a4 4 0 1 0 1.6 1.6L12 14l7 7h3v-1zM6 8a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0 12a2 2 0 1 1 0-4 2 2 0 0 1 0 4zM19 3l-6 6 2 2 7-7V3z"/></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24"><path d="M19 2h-4.2A3 3 0 0 0 9.2 2H5a2 2 0 0 0-2 2v16c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-7 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm7 18H5V4h2v3h10V4h2z"/></symbol>
+  <symbol id="i-add" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></symbol>
+  <symbol id="i-present" viewBox="0 0 24 24"><path d="M21 3H3a2 2 0 0 0-2 2v11c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 13H3V5h18zM10 7v7l5-3.5z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L14.9 3h-4l-.4 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.4 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.9h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM12.9 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></symbol>
+  <symbol id="i-print" viewBox="0 0 24 24"><path d="M19 8H5a3 3 0 0 0-3 3v6h4v4h12v-4h4v-6a3 3 0 0 0-3-3zm-3 11H8v-5h8zm3-7a1 1 0 1 1 0-2 1 1 0 0 1 0 2zM18 3H6v4h12z"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M17 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V7zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M18 16a3 3 0 0 0-2 .8L8.9 12.7a3 3 0 0 0 0-1.4l7-4.1A3 3 0 1 0 15 5c0 .2 0 .5.1.7L8 9.8a3 3 0 1 0 0 4.4l7.1 4.2-.1.6a3 3 0 1 0 3-3z"/></symbol>
+  <symbol id="i-crop" viewBox="0 0 24 24"><path d="M17 15h2V7a2 2 0 0 0-2-2H9v2h8zM7 17V1H5v4H1v2h4v10a2 2 0 0 0 2 2h10v4h2v-4h4v-2z"/></symbol>
+  <symbol id="i-zip" viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm-2 6h-2v2h2v2h-2v2h-2v-2h2v-2h-2v-2h2v-2h-2V8h2v2h2z"/></symbol>
+  <symbol id="i-palm" viewBox="0 0 24 24"><path d="M13 1.5a1.5 1.5 0 0 0-1.5 1.5v7h-1V4.5a1.5 1.5 0 0 0-3 0V14L5 11.8a1.6 1.6 0 0 0-2.3 2.2L8 20a5 5 0 0 0 4 2h3a6 6 0 0 0 6-6V7a1.5 1.5 0 0 0-3 0v3h-1V3.5a1.5 1.5 0 0 0-3 0V10h-1V3A1.5 1.5 0 0 0 13 1.5z"/></symbol>
+  <symbol id="i-stylus" viewBox="0 0 24 24"><path d="M19.6 2.4a2 2 0 0 0-2.8 0L6 13.2 10.8 18 21.6 7.2a2 2 0 0 0 0-2.8zM5 14.6 3 21l6.4-2z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2 4.9l-1.4 1.5A9 9 0 1 0 13 3zm-1 5v5l4.3 2.5.7-1.2-3.5-2.1V8z"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm-1 8h-3v3h-2v-3h-3v-2h3V9h2v3h3z"/></symbol>
+  <symbol id="i-toc" viewBox="0 0 24 24"><path d="M3 9h14V7H3zm0 4h14v-2H3zm0 4h14v-2H3zm16 0h2v-2h-2zm0-10v2h2V7zm0 6h2v-2h-2z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></symbol>
+</svg>
+
+<h1>Hossam Viewer 시안</h1>
+<div class="intro">
+  <p>안드로이드 태블릿 화면 시안입니다. 고칠 곳은 화면 번호(S1, S2 …)로 알려 주세요. 파일 이름과 내용은 개인 정보가 없는 예시입니다.</p>
+  <ul>
+    <li>Material 3 관례를 따르고 Jetpack Compose로 만들 수 있는 모양만 썼습니다. 화면은 1280×800dp 태블릿을 줄여 그렸습니다</li>
+    <li>조작: 손가락은 스크롤·두 손가락 확대·누르기·길게 누르기, S펜은 「메모·펜」 모드에서 그리기입니다. 펜으로 그리는 동안 손바닥과 손가락은 그리지 않습니다</li>
+    <li>주인 결정 반영: 고른 글 번역은 넣지 않음(S10), 글 상자 글꼴은 1차에 나눔고딕 하나(S15), 저장은 주석만 바꾸면 증분 저장·쪽 구조나 암호를 바꾸면 전체 저장(S20·S21)입니다</li>
+  </ul>
+  <ul class="toc" id="toc"></ul>
+</div>
+
+<h2>첫 화면과 파일 열기</h2>
+<div class="boards" id="g1"></div>
+<h2>보기와 옆 칸</h2>
+<div class="boards" id="g2"></div>
+<h2>메모·펜</h2>
+<div class="boards" id="g3"></div>
+<h2>저장</h2>
+<div class="boards" id="g4"></div>
+<h2>오류와 진행 중</h2>
+<div class="boards" id="g5"></div>
+<h2>쪽 정리, 발표, 설정</h2>
+<div class="boards" id="g6"></div>
+
+<script>
+// 화면은 아래 작은 부품을 엮어 그린다. 같은 보기 화면을 상태만 바꿔 여러 번 쓰기 때문이다.
+const I = (n, c = '') => `<svg class="ic ${c}"><use href="#i-${n}"/></svg>`;
+const ib = (n, c = '') => `<span class="ib ${c}">${I(n)}</span>`;
+const FILE = '회로이론_강의노트.pdf';
+
+function statusBar(hidden) { return `<div class="status${hidden ? ' hidden' : ''}"><span>오전 10:24</span><span>배터리 82%</span></div>`; }
+
+function topBar({ title = FILE, dirty = false, mode = '보기', tag = '', back = true, actions } = {}) {
+  const seg = ['보기', '쪽', '메모·펜'].map(m => `<span class="${m === mode ? 'on' : ''}">${m === mode ? I('check', 's') : ''}${m}</span>`).join('');
+  const acts = actions ?? `${ib('search')}${ib('bm')}${ib('undo', dirty ? '' : 'off')}${ib('redo', 'off')}<span class="btn ${dirty ? 'fill' : 'tonal'}">${I('save', 's')}저장</span>${ib('more')}`;
+  return `<div class="top">${back ? ib('back') : ''}${ib('side')}<div class="title"><b>${title}</b>${dirty ? '<span class="dot" title="저장하지 않은 변경"></span>' : ''}${tag ? `<span class="tag">${tag}</span>` : ''}</div><div class="seg">${seg}</div>${acts}</div>`;
+}
+
+// 가짜 PDF 쪽. w는 화면 px 폭, ann은 쪽 위 주석 HTML
+function page(w, ann = '', h = Math.round(w * 1.414)) {
+  const lines = n => Array.from({ length: n }, (_, i) => `<p style="width:${[100, 96, 99, 88, 100, 93, 72][i % 7]}%"></p>`).join('');
+  const body = `<h3></h3>${lines(6)}<p class="gap"></p>${lines(4)}<div class="fig"></div>${lines(9)}<p class="gap"></p>${lines(8)}`;
+  return `<div class="pg" style="width:${w}px;height:${h}px">${body}${ann}</div>`;
+}
+
+function side(tab, style = '') {
+  const tabs = [['thumbs', '작은 쪽'], ['toc', '목차'], ['bm', '북마크'], ['notes', '주석']]
+    .map(([k, n]) => `<span class="${k === tab ? 'on' : ''}">${n}</span>`).join('');
+  let inner = '';
+  if (tab === 'thumbs') inner = `<div class="thumbs">${[11, 12, 13, 14, 15, 16].map(n => `<div class="${n === 12 ? 'on' : ''}"><i></i>${n}</div>`).join('')}</div>`;
+  if (tab === 'toc') inner = `<div class="slist">${[
+    ['1장 회로의 기본 법칙', 1], ['1.1 전압과 전류', 2, 1], ['1.2 키르히호프 법칙', 6, 1], ['2장 저항 회로', 11], ['2.1 직렬과 병렬', 12, 1, 'on'], ['2.2 전압 분배', 17, 1], ['3장 교류 회로', 25], ['4장 과도 응답', 41]]
+    .map(([t, p, ind, on]) => `<div class="row ${on || ''} ${ind ? 'ind' : ''}"><div class="grow"><span>${t}</span></div><span class="n">${p}</span></div>`).join('')}</div>`;
+  if (tab === 'bm') inner = `<div class="slist">${[
+    ['12쪽', '2.1 직렬과 병렬', 'on'], ['27쪽', '페이저 예제'], ['44쪽', 'RC 회로 시정수']]
+    .map(([t, s, on]) => `<div class="row ${on || ''}">${I('bmf')}<div class="grow"><span>${t}</span><span class="sub">${s}</span></div></div>`).join('')}<div class="row" style="color:var(--primary)">${I('add')}<div class="grow"><span>지금 쪽 북마크</span></div></div></div>`;
+  if (tab === 'notes') inner = `<div class="slist">${[
+    ['hl', '강조', '등가 저항은 각 저항의 합…', 12], ['pen', '펜 판서 3획', '', 12], ['text', '글 상자', '시험 범위', 12], ['note', '붙임 메모', '예제 2-3 다시 풀기', 14]]
+    .map(([i, t, s, p]) => `<div class="row">${I(i)}<div class="grow"><span>${t}</span>${s ? `<span class="sub">${s}</span>` : ''}</div><span class="n">${p}쪽</span></div>`).join('')}</div>`;
+  return `<aside class="side" style="${style}"><div class="stabs">${tabs}</div>${inner}</aside>`;
+}
+
+// 12쪽 위 주석 예시: 강조, 밑줄, 펜 판서, 글 상자, 붙임 메모
+const ANN = `<span class="hl" style="left:9%;top:23.2%;width:62%;height:2.2%"></span>
+<span class="ul" style="left:9%;top:31.6%;width:48%"></span>
+<svg class="ink" viewBox="0 0 100 141" preserveAspectRatio="none"><path d="M70 47c4-3 9-3 11 1s-3 8-8 7m-6 9c6 2 14 1 18-2" fill="none" stroke="#ff3b30" stroke-width=".7" stroke-linecap="round"/><path d="M8 60q20 4 40 0" fill="none" stroke="#0a84ff" stroke-width=".6" stroke-linecap="round"/></svg>
+<span class="tbox" style="left:64%;top:9%">시험 범위</span>
+<span class="sticky" style="right:4%;top:58%"></span>`;
+
+function viewer({ theme, portrait, sideTab, dirty, mode = '보기', tag, extra = '', over = '', two, banner = '', read, pw, chip = '12 / 248', topOpts = {} } = {}) {
+  const w = pw ?? (portrait ? (sideTab ? 430 : 500) : (two ? 300 : (sideTab ? 520 : 600)));
+  const pages = two ? page(w, ANN) + page(w) : page(w, ANN) + page(w);
+  return `<div class="screen ${portrait ? 'portrait' : ''}" ${theme ? `data-theme="${theme}"` : ''} ${read ? `data-read="${read}"` : ''}>
+    ${statusBar()}${topBar({ dirty, mode, tag, ...topOpts })}${banner}
+    <div class="body">${sideTab ? side(sideTab) : ''}<div class="canvas ${two ? 'two' : ''}">${pages}</div>${chip ? `<span class="chip">${chip}</span>` : ''}${extra}</div>${over}</div>`;
+}
+
+function penBar(tool = 'pen', colorIdx = 1, style = '') {
+  const tools = [['pen', '펜'], ['marker', '형광펜'], ['eraser', '지우개'], ['text', '글 상자'], ['note', '메모'], ['shape', '도형'], ['image', '그림'], ['sign', '서명']]
+    .map(([k]) => ib(k, k === tool ? 'on' : '')).join('');
+  const colors = (tool === 'marker' ? ['#33ccff', '#ff5c8a', '#66ee55', '#fff200'] : ['#1d1d1f', '#0a84ff', '#ff6b6b', '#34c759', '#ffd60a'])
+    .map((c, i) => `<span class="sw ${i === colorIdx ? 'on' : ''}" style="background:${c}"></span>`).join('');
+  const widths = [4, 6, 9, 13].map((d, i) => `<span class="wd ${i === 1 ? 'on' : ''}"><i style="width:${d}px;height:${d}px"></i></span>`).join('');
+  const right = tool === 'text' || tool === 'note' || tool === 'image' || tool === 'sign' ? '' : `<span class="sep"></span>${colors}<span class="sep"></span>${widths}`;
+  return `<div class="float bottom" style="${style}">${tools}${right}<span class="sep"></span>${ib('undo')}${ib('redo', 'off')}</div>`;
+}
+const opts = (items, style = '') => `<div class="opts" style="${style}">${items}</div>`;
+const pill = (t, on) => `<span class="pill ${on ? 'on' : ''}">${t}</span>`;
+
+function dialog({ icon, title, text, body = '', acts, wide, left }) {
+  return `<div class="scrim"><div class="dlg ${wide ? 'wide' : ''}"><div class="hd ${left ? 'left' : ''}">${icon ? I(icon) : ''}<h4>${title}</h4></div>${text ? `<p class="tx">${text}</p>` : ''}${body}<div class="acts">${acts}</div></div></div>`;
+}
+const B = (t, c = '') => `<span class="btn ${c}">${t}</span>`;
+const radio = (t, on, sub) => `<div class="radio"><i class="${on ? 'on' : ''}"></i><div>${t}${sub ? `<div class="sub">${sub}</div>` : ''}</div></div>`;
+
+// 첫 화면
+const RECENT = [
+  ['회로이론_강의노트.pdf', '12쪽 · 오늘'], ['2026_사업계획서.pdf', '3쪽 · 어제'], ['데이터분석_교재.pdf', '88쪽 · 12월 16일'],
+  ['학회_발표자료.pdf', '1쪽 · 12월 15일'], ['제품_설명서_v2.pdf', '5쪽 · 12월 11일'], ['지난학기_시험지.pdf', '파일을 찾을 수 없음', 'lost']];
+function home({ theme, portrait, empty } = {}) {
+  const cards = RECENT.map(([n, s, lost]) => `<div class="card ${lost || ''}"><div class="cv"><i></i></div><div class="ct"><b>${n}</b><span class="sub">${s}</span></div></div>`).join('');
+  const main = empty
+    ? `<div class="empty"><div class="big">${I('file')}</div><h5>아직 연 문서가 없습니다</h5><div>기기의 PDF를 고르거나 다른 앱에서 「Hossam Viewer로 열기」를 고르세요.</div><span class="btn fill">${I('folder', 's')}파일 열기</span></div>`
+    : `<div class="main"><h5>최근 문서</h5><div class="cards">${cards}</div></div>`;
+  return `<div class="screen ${portrait ? 'portrait' : ''}" ${theme ? `data-theme="${theme}"` : ''}>${statusBar()}
+    <div class="top">${ib('menu')}<div class="title"><b>Hossam Viewer</b></div>${ib('search')}${ib('gear')}</div>
+    <div class="home"><nav class="rail"><span class="fabsm">${I('open')}</span>
+      <span class="it on"><i>${I('history')}</i>최근</span><span class="it"><i>${I('bm')}</i>북마크</span><span class="it"><i>${I('gear')}</i>설정</span></nav>${main}</div></div>`;
+}
+
+const SCREENS = [];
+const add = (g, id, title, note, html) => SCREENS.push({ g, id, title, note, html });
+
+add('g1', 'S1', '첫 화면, 최근 문서', '왼쪽 탐색 막대 위 단추가 「파일 열기」(안드로이드 문서 고르기)입니다. 카드를 누르면 읽던 쪽에서 열고, 오른쪽 아래 ⋮에 「공유」·「목록에서 빼기」가 있습니다. 길게 누르면 여러 개를 골라 함께 열거나 공유하거나 목록에서 뺍니다(0.1.9, 그림에는 없음). 옮겨지거나 지워진 파일은 흐리게 두고 「파일을 찾을 수 없음」으로 표시합니다.', home());
+add('g1', 'S2', '첫 화면, 어두운 모드', '앱 색은 시스템 어두운 모드를 따릅니다. 문서 쪽은 흰 종이 그대로이고 읽기 테마(S12)에서 따로 바꿉니다.', home({ theme: 'dark' }));
+add('g1', 'S3', '빈 상태(처음 실행)', '처음 실행하거나 최근 문서를 모두 뺐을 때입니다.', home({ empty: true }));
+add('g1', 'S4', '다른 앱에서 열기', '파일 관리자·메일·메신저의 「열기」나 「공유」로 PDF를 받으면 바로 엽니다. 쓰기 권한까지 받으면 같은 파일에 저장하고, 읽기만 받으면 S18처럼 읽기 전용으로 엽니다. 이 창은 처음 한 번만 뜨는 안드로이드 기본 고르기 창의 예입니다.',
+  `<div class="screen">${statusBar()}<div class="top">${ib('back')}<div class="title"><b>내 파일 · 다운로드</b></div></div><div class="body"><div class="main" style="padding:16px 24px">${['회로이론_강의노트.pdf', '2026_사업계획서.pdf', '사진_모음.zip'].map(n => `<div class="row">${I('file')}<div class="grow"><span>${n}</span><span class="sub">다운로드</span></div></div>`).join('')}</div></div>
+  <div class="scrim" style="place-items:end center"><div class="dlg wide" style="border-radius:28px 28px 0 0;margin-bottom:-6px"><div class="hd"><h4>다음으로 열기</h4></div><div style="display:flex;gap:28px;justify-content:center;margin-top:20px">${[['Hossam Viewer', 'file', 'on'], ['드라이브', 'folder'], ['다른 PDF 앱', 'file']].map(([n, i, on]) => `<div style="text-align:center;font-size:13px"><span class="ib ${on || ''}" style="width:64px;height:64px;border-radius:20px;background:${on ? 'var(--primary-c)' : 'var(--s-top)'};color:var(--on-primary-c)">${I(i)}</span><div style="margin-top:6px">${n}</div></div>`).join('')}</div><div class="acts">${B('한 번만')}${B('항상', 'fill')}</div></div></div></div>`);
+
+add('g2', 'S5', '보기 화면, 가로', '연속 스크롤입니다. 두 손가락으로 벌려 확대하고, 두 번 누르면 그 자리를 2배로 확대합니다. 오른쪽 아래 쪽 번호를 누르면 쪽 번호를 넣어 이동합니다. 「보기」 모드에서 S펜은 손가락과 같이 스크롤만 합니다.', viewer());
+add('g2', 'S6', '보기 화면, 세로, 어두운 모드', '세로로 들면 모드 단추가 위 막대 아래 줄로 내려갑니다.', viewer({ theme: 'dark', portrait: true }));
+add('g2', 'S7', '옆 칸: 작은 쪽', '왼쪽 위 옆 칸 단추로 엽니다. 가로에서는 문서를 밀어내고, 세로에서는 문서 위에 겹쳐 열립니다. 작은 쪽은 낮은 해상도로 뒤에서 그립니다.', viewer({ sideTab: 'thumbs' }));
+add('g2', 'S8', '옆 칸: 목차, 세로', '목차는 PDF에 든 것을 보여 주고, 지금 읽는 장을 칠해 둡니다.', viewer({ sideTab: 'toc', portrait: true }));
+add('g2', 'S9', '옆 칸: 북마크와 주석 목록', '북마크는 앱 안에만 두고 파일에 넣지 않습니다. 주석 탭은 파일 안 메모·판서를 쪽 순서로 보여 주고, 누르면 그 자리로 갑니다.',
+  viewer({ sideTab: 'bm', extra: side('notes', 'position:absolute;right:0;top:0;bottom:0;border-left:1px solid var(--outline-v);border-right:0') }));
+add('g2', 'S10', '글 고르기와 길게 누르기 메뉴', '「보기」에서 글을 길게 누르면 고르기 손잡이와 메뉴가 나옵니다. 고른 글 번역은 넣지 않습니다(주인 결정). 복사를 막은 PDF는 「복사」가 흐리게 나옵니다.',
+  viewer({ extra: `<div class="tbar" style="left:200px;top:100px"><span>복사</span><span>강조</span><span>밑줄</span><span>취소선</span><span>메모</span><span>공유</span><span>${I('more', 's')}</span></div>
+    <span class="found" style="left:268px;top:150px;width:300px;height:14px;background:rgba(0,106,106,.25);outline:0"></span>` }));
+add('g2', 'S11', '문서 안 찾기', '위 막대의 찾기 단추로 엽니다. 찾은 곳은 주황으로 칠하고, 옆 화살표로 앞뒤로 옮깁니다. 큰 파일은 찾는 동안 몇 쪽까지 찾았는지 보여 줍니다.',
+  viewer({ extra: `<div class="searchbar">${I('search')}<span class="q">키르히호프</span><span class="n">3 / 17 · 120쪽까지 찾는 중</span>${ib('back')}${ib('close')}</div>
+    <span class="found" style="left:258px;top:186px;width:90px;height:12px"></span><span class="found" style="left:340px;top:248px;width:90px;height:12px;background:rgba(255,149,0,.2)"></span>` }));
+add('g2', 'S12', '「더 보기」 메뉴와 두 쪽 보기, 세피아', '쪽 보기 방식(연속·한 쪽·두 쪽), 읽기 테마(밝게·세피아·어둡게), 인쇄·공유 등을 둡니다.',
+  viewer({ two: true, read: 'sepia', extra: `<div class="menu" style="right:8px;top:0">${[['present', '발표 모드'], ['print', '인쇄…'], ['share', '공유'], ['crop', '영역 캡처'], ['zip', '파일 크기 줄이기…'], ['lock', '암호와 권한…'], 0, ['save', '다른 이름으로 저장…'], ['close', '문서 닫기'], 0, ['gear', '설정']].map(x => x ? `<div>${I(x[0])}${x[1]}</div>` : '<hr>').join('')}
+    <hr><div style="height:auto;padding:4px 16px;gap:6px;flex-wrap:wrap">${pill('연속')}${pill('한 쪽')}${pill('두 쪽', 1)}</div><div style="height:auto;padding:4px 16px;gap:6px">${pill('밝게')}${pill('세피아', 1)}${pill('어둡게')}</div></div>` }));
+
+add('g3', 'S13', '메모·펜 모드: 펜', '「메모·펜」을 고르면 아래에 도구 막대가 뜹니다. S펜으로만 그리고, 손가락은 스크롤·확대만 합니다(손바닥 무시). 색 다섯 가지와 굵기 프리셋 네 가지(1·2·4·6pt)를 바로 고릅니다. 고른 도구를 한 번 더 누르면 투명도와 색 목록 고치기가 열립니다.',
+  viewer({ mode: '메모·펜', dirty: true, chip: '', extra: penBar('pen', 1) + `<span class="chip" style="bottom:84px">12 / 248</span>` }));
+add('g3', 'S14', '형광펜 옵션과 지우개, 세로', '형광펜은 「글자에 맞춰」·「자유롭게」, 지우개는 「획 전체」·「지나간 부분」을 막대 위 띠에서 고릅니다. S펜 옆 단추를 누르고 있는 동안은 지우개가 됩니다.',
+  viewer({ portrait: true, mode: '메모·펜', dirty: true, chip: '', extra: opts(`${I('marker', 's')}${pill('글자에 맞춰', 1)}${pill('자유롭게')}<span class="sep" style="width:1px;height:20px;background:var(--outline-v)"></span>투명도 ${pill('20')}${pill('35', 1)}${pill('50')}${pill('75')}`) + penBar('marker', 3, 'transform:translateX(-50%) scale(.82)') }));
+add('g3', 'S15', '글 상자 쓰기, 화면 자판', '글 상자 도구로 쪽을 누르면 그 자리에 글 상자가 열리고 화면 자판이 올라옵니다. 글자 크기는 8~72pt 15가지, 글꼴은 1차에 함께 넣은 나눔고딕 하나입니다(주인 결정).',
+  `<div class="screen portrait">${statusBar()}${topBar({ mode: '메모·펜', dirty: true })}${opts(`${I('text', 's')} 나눔고딕 ${pill('10')}${pill('12', 1)}${pill('14')}${pill('18')}${pill('더 보기')}`, 'top:140px;bottom:auto')}
+  <div class="body"><div class="canvas">${page(500, ANN + `<span class="tbox" style="left:12%;top:40%;border-width:2px;font-size:13px;min-width:180px;background:#fff">키르히호프 전압 법칙 정리|</span>`)}</div></div>
+  <div style="flex:none;height:300px;background:var(--s-high);display:grid;grid-template-rows:repeat(4,1fr);gap:8px;padding:12px">${['ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ', 'ㅁㄴㅇㄹㅎㅗㅓㅏㅣ', 'ㅋㅌㅊㅍㅠㅜㅡ', '!#1 , 간격 . 완료'].map(r => `<div style="display:flex;gap:6px">${[...r.split(' ').length > 1 ? r.split(' ') : r].map(k => `<span style="flex:${k === '간격' ? 5 : 1};display:grid;place-items:center;border-radius:8px;background:var(--surface)">${k}</span>`).join('')}</div>`).join('')}</div></div>`);
+add('g3', 'S16', '그린 것 고르기와 고치기', '「보기」나 「메모·펜」에서 그린 것·글 상자·그림을 누르면 고릅니다. 모서리를 끌어 크기를 바꾸고, 위 손잡이로 돌리고, 막대에서 색·굵기를 바꾸거나 지웁니다. 길게 누르면 잘라내기·복사·붙여넣기 메뉴가 나옵니다.',
+  viewer({ dirty: true, extra: `<div class="sel" style="left:618px;top:140px;width:80px;height:70px"><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i><i class="r"></i></div>
+   <div class="float" style="left:560px;top:224px">${['#1d1d1f', '#0a84ff', '#ff6b6b'].map((c, i) => `<span class="sw ${i === 2 ? 'on' : ''}" style="background:${c}"></span>`).join('')}<span class="sep"></span><span class="wd on"><i style="width:6px;height:6px"></i></span><span class="wd"><i style="width:10px;height:10px"></i></span><span class="sep"></span>${ib('rotate')}${ib('del')}</div>` }));
+add('g3', 'S17', '손글씨 서명', '도구 막대의 서명 단추로 엽니다. 저장한 서명은 앱 안에 두고, 고르면 지금 쪽 가운데에 넣습니다. 인증서 전자 서명은 아닙니다.',
+  viewer({ mode: '메모·펜', dirty: true, over: dialog({ title: '서명', left: 1, wide: 1,
+    body: `<div style="display:flex;gap:12px;margin-top:16px">${[0, 1].map(i => `<div style="flex:1;height:70px;border-radius:12px;border:${i ? 2 : 1}px solid ${i ? 'var(--primary)' : 'var(--outline-v)'};display:grid;place-items:center;background:#fff"><svg viewBox="0 0 120 40" width="110"><path d="M6 30c10-22 18-26 20-14s-6 16 2 8 10-18 16-6 4 10 12 2 14-8 20-2 10 4 20-4" fill="none" stroke="#1d1d1f" stroke-width="2"/></svg></div>`).join('')}<div style="flex:1;height:70px;border-radius:12px;border:1px dashed var(--outline);display:grid;place-items:center;color:var(--primary)">${I('add')}</div></div>
+    <div style="margin-top:16px;height:150px;border-radius:12px;background:#fff;border:1px solid var(--outline-v);position:relative"><svg viewBox="0 0 400 150" style="width:100%;height:100%"><path d="M40 110c30-70 60-80 66-40s-20 50 8 24 30-56 50-18 14 32 40 6 46-24 64-6" fill="none" stroke="#0a84ff" stroke-width="3"/><path d="M30 128h340" stroke="#bec9c8"/></svg><span class="sub" style="position:absolute;left:12px;bottom:6px">S펜으로 여기에 쓰세요</span></div>`,
+    acts: B('지우기') + B('취소') + B('저장하고 넣기', 'fill') }) }));
+
+add('g4', 'S18', '저장하지 않은 변경 알림', '저장하지 않은 채 문서를 닫거나 다른 문서를 열면 뜹니다. 바뀐 것을 종류별로 셉니다. 「저장하지 않고 닫기」는 원래 파일에 아무것도 쓰지 않습니다.',
+  viewer({ dirty: true, over: dialog({ icon: 'save', title: '저장하지 않은 변경이 있습니다', text: '메모 2개와 펜 판서 5획을 저장하지 않았습니다. 10:21에 임시 보관했습니다.', acts: B('취소') + B('저장하지 않고 닫기', 'err') + B('저장', 'fill') }) }));
+add('g4', 'S19', '다른 이름으로 저장', '「더 보기」 메뉴에서 엽니다. 「저장 위치 고르기」를 누르면 안드로이드 저장 창이 열립니다. 저장하면 문서는 새 파일을 따릅니다. 쪽에 굳혀 저장한 사본은 따르지 않습니다.',
+  viewer({ dirty: true, over: dialog({ title: '다른 이름으로 저장', left: 1, wide: 1,
+    body: `<div class="field focus"><label>파일 이름</label>회로이론_강의노트-메모.pdf</div>
+    <div class="grp">메모·판서</div>${radio('함께 저장', 1, '다른 PDF 앱에서도 고칠 수 있습니다')}${radio('쪽에 굳혀 저장', 0, '고칠 수 없게 쪽 내용에 그려 넣습니다')}
+    <div class="grp">암호와 권한</div>${radio('원래대로 유지', 1)}${radio('새 암호 걸기…', 0)}`,
+    acts: B('취소') + B(I('folder', 's') + '저장 위치 고르기', 'fill') }) }));
+add('g4', 'S20', '저장함, 세로', '같은 파일에 저장하면 아래에 알림이 잠깐 뜹니다. 주석만 바꿨으면 원래 파일 뒤에 바뀐 것만 덧붙여 큰 파일도 빨리 저장합니다(주인 결정). 저장한 뒤에는 저장 전으로 실행 취소할 수 없을 것으로 봅니다(추정).',
+  viewer({ portrait: true, extra: `<div class="snack">같은 파일에 저장했습니다<span style="flex:1"></span>${B('파일 정보')}</div>` }));
+add('g4', 'S21', '저장 중, 큰 파일', '쪽 순서를 바꿨거나 암호를 바꿔 파일 전체를 다시 쓸 때입니다. 먼저 앱 임시 폴더에 다 쓰고 확인한 뒤 원래 파일을 바꿉니다. 그 전까지는 「취소」해도 원래 파일이 그대로입니다.',
+  viewer({ dirty: true, over: dialog({ title: '저장하는 중', left: 1, text: '쪽 순서를 바꿔 파일 전체를 다시 씁니다. 1.2GB 가운데 740MB를 썼습니다.', body: `<div class="prog"><b style="width:62%"></b></div><div class="help" style="margin:6px 0 0">1단계 임시 파일 쓰기 · 2단계 확인 · 3단계 원래 파일 바꾸기</div>`, acts: B('취소') }) }));
+add('g4', 'S22', '임시 보관본 되살리기', '저장하지 않고 앱이 꺼졌던 문서를 다시 열면 뜹니다. 임시 보관본은 앱 안에만 있습니다.',
+  viewer({ over: dialog({ icon: 'history', title: '저장하지 않은 변경이 남아 있습니다', text: '12월 19일 10:21에 보관한 변경(메모 2개, 펜 판서 5획)이 있습니다. 되살리면 저장할 변경이 있는 상태로 엽니다.', acts: B('취소') + B('버리기', 'err') + B('되살리기', 'fill') }) }));
+
+add('g5', 'S23', '읽기 전용 파일', '메일 첨부처럼 쓰기 권한 없이 받은 파일입니다. 빨간 띠로 알리고, 「저장」은 다른 이름으로 저장(S19)으로 이어집니다.',
+  viewer({ dirty: true, tag: '읽기 전용', banner: `<div class="banner">${I('lock', 's')}<span class="grow">이 파일은 받은 앱이 쓰기를 허락하지 않아 같은 자리에 저장할 수 없습니다.</span>${B('다른 이름으로 저장', 'sm')}</div>` }));
+add('g5', 'S24', '암호가 걸린 PDF', '열기 암호를 넣는 창입니다. 암호는 저장하지 않고 문서를 닫으면 버립니다. 틀리면 칸 아래에 알립니다.',
+  `<div class="screen">${statusBar()}${topBar({ title: '2026_사업계획서.pdf', actions: '' })}<div class="body"><div class="canvas"></div></div>${dialog({ icon: 'lock', title: '암호가 걸린 문서입니다', text: '「2026_사업계획서.pdf」를 열려면 암호를 넣어 주세요.', body: `<div class="field err" style="text-align:left"><label>암호</label>••••••</div><div class="help err" style="text-align:left">암호가 맞지 않습니다. 다시 넣어 주세요.</div>`, acts: B('취소') + B('열기', 'fill') })}</div>`);
+add('g5', 'S25', '파일을 열 수 없음', '파일이 옮겨지거나 지워져 권한이 사라졌을 때, 또는 PDF가 아니거나 깨졌을 때입니다. 깨진 파일은 MuPDF가 고칠 수 있으면 「고쳐서 열기」를 줍니다.',
+  `<div class="screen" data-theme="dark">${statusBar()}${topBar({ title: '지난학기_시험지.pdf', actions: '' })}<div class="body"><div class="canvas" style="background:var(--surface)"><div class="empty"><div class="big" style="color:var(--error)">${I('err')}</div><h5>파일을 열 수 없습니다</h5><div>파일이 다른 곳으로 옮겨졌거나 지워졌습니다.<br>파일 관리자에서 다시 골라 주세요.</div><div style="display:flex;gap:8px">${B('목록에서 빼기', 'line')}${B(I('folder', 's') + '다시 찾기', 'fill')}</div></div></div></div></div>`);
+add('g5', 'S26', '큰 파일 여는 중', '목차와 쪽 수를 먼저 읽고, 보이는 쪽부터 그립니다. 첫 쪽이 그려지면 바로 읽을 수 있고 나머지 작은 쪽은 뒤에서 그립니다. 열기 시간이 길면 취소할 수 있습니다.',
+  `<div class="screen">${statusBar()}${topBar({ title: '데이터분석_교재.pdf', actions: ib('more') })}<div class="body"><div class="canvas"><div class="pg" style="width:600px;height:848px;display:grid;place-items:center;padding:0;align-content:start;padding-top:200px;gap:16px;background:var(--paper)"><div class="spin"></div><div style="color:#3f4948">여는 중 · 1.2GB · 1,840쪽</div><div class="prog" style="width:320px;margin:0"><b style="width:35%"></b></div><span class="btn">취소</span></div></div></div></div>`);
+add('g5', 'S27', '권한이 막힌 기능', '문서가 복사나 주석을 막았으면 그 기능에 자물쇠를 붙이고, 누르면 까닭을 알립니다. 소유자 암호를 넣으면 이 문서를 닫을 때까지 풀립니다.',
+  viewer({ mode: '메모·펜', chip: '', extra: penBar('pen', 0, 'opacity:.45') + `<div class="snack" style="bottom:90px">${I('lock', 's')}이 문서는 메모·주석 달기를 막았습니다<span style="flex:1"></span>${B('소유자 암호로 풀기')}</div>` }));
+
+// 쪽 정리
+function organizer({ theme, menu, portrait } = {}) {
+  const ps = Array.from({ length: portrait ? 12 : 14 }, (_, i) => i + 1);
+  const cell = n => `<div class="gp ${[5, 6].includes(n) ? 'on' : ''} ${n === 9 ? 'cut' : ''} ${n === 11 ? 'blank' : ''} ${n === 3 ? 'rot' : ''}"><i></i>${[5, 6].includes(n) ? `<span class="chk">${I('check', 's')}</span>` : ''}${n}</div>`;
+  return `<div class="screen ${portrait ? 'portrait' : ''}" ${theme ? `data-theme="${theme}"` : ''}>${statusBar()}${topBar({ mode: '쪽', dirty: true, actions: `${ib('undo')}${ib('redo', 'off')}<span class="btn fill">${I('save', 's')}저장</span>${ib('more')}` })}
+   <div class="banner info"><span class="grow"><b>2쪽 고름</b> · 길게 눌러 끌면 순서를 바꿉니다</span>${ib('rotate')}${ib('cut')}${ib('del')}${B('추출', 'sm')}${ib('close')}</div>
+   <div class="body"><div class="grid">${ps.map(cell).join('')}${menu ? menu : ''}</div>
+   <span class="fab">${I('add')}쪽 넣기</span></div></div>`;
+}
+add('g6', 'S28', '쪽 정리', '「쪽」 모드입니다. 눌러 고르고, 길게 눌러 끌어 옮깁니다. 위 띠에서 회전·잘라내기·삭제·추출을 합니다. 잘라낸 쪽(9)은 붙여넣을 때까지 흐리게 남습니다. 오른쪽 아래 단추로 빈 쪽이나 다른 PDF를 넣습니다. 두 번 누르면 그 쪽을 「보기」로 엽니다.', organizer());
+add('g6', 'S29', '쪽 사이 길게 누르기, 어두운 모드', '쪽 사이를 길게 누르면 넣을 자리에 세로 선이 나오고 메뉴가 뜹니다. 「붙여넣기」는 잘라낸 쪽이 있을 때만 나옵니다.',
+  organizer({ theme: 'dark', menu: `<span class="drop" style="left:452px;top:222px"></span><div class="menu" style="left:462px;top:300px">${[['paste', '붙여넣기 (1쪽)'], ['add', '빈 쪽 넣기'], ['file', '다른 PDF 넣기…']].map(x => `<div>${I(x[0])}${x[1]}</div>`).join('')}</div>` }));
+add('g6', 'S30', '발표 모드', '「더 보기」에서 켜면 시스템 막대를 숨기고 한 쪽씩 화면 가득 띄웁니다. 손가락으로 밀어 넘기고 S펜으로 바로 판서합니다. 화면 가장자리를 밀면 도구 막대가 잠깐 나옵니다. 지워지는 펜은 3초 뒤 사라집니다.',
+  `<div class="screen">${statusBar(true)}<div class="present">${page(700, '', 495)}
+   <svg style="position:absolute;inset:0;width:100%;height:100%"><path d="M330 280c40-20 90-20 120 10" fill="none" stroke="rgba(255,59,48,.55)" stroke-width="4" stroke-linecap="round"/></svg>
+   <div class="hud">${I('pen', 's')}지워지는 펜 <span class="sw" style="width:14px;height:14px;background:#ff6b6b"></span></div><span class="num">12 / 248</span></div></div>`);
+
+function settings({ theme, portrait } = {}) {
+  const nav = [['open', '여는 방식'], ['pen', '펜과 S펜'], ['palette', '색 목록'], ['save', '저장과 임시 보관'], ['info', '키보드 단축키'], ['bm', '북마크와 보관 자료'], ['info', '정보와 라이선스']];
+  const navHtml = nav.map(([i, n], k) => `<div class="row ${k === 1 ? 'on' : ''}">${I(i === 'palette' ? 'marker' : i)}<div class="grow"><span>${n}</span></div></div>`).join('');
+  const rows = [
+    ['S펜으로만 그리기', '손가락과 손바닥은 그리지 않고 스크롤·확대만 합니다', 1],
+    ['손가락으로도 그리기', '켜면 한 손가락은 그리고 두 손가락은 스크롤합니다', 0],
+    ['S펜 옆 단추', '누르고 있는 동안 지우개', 'v'],
+    ['도구의 색과 굵기 기억하기', '다음에 열 때도 마지막 값을 씁니다', 1],
+    ['지워지는 펜이 사라지는 시간', '3초', 'v'],
+    ['굵기 프리셋', '펜 1·2·4·6pt · 형광펜 8·12·16·20pt', 'v']];
+  const rowHtml = rows.map(([t, s, v]) => `<div class="srow"><div class="grow"><div>${t}</div><div class="sub">${s}</div></div>${v === 'v' ? `<span class="val">${I('more', 's')}</span>` : `<span class="toggle ${v ? 'on' : ''}"></span>`}</div>`).join('');
+  const body = portrait
+    ? `<div class="setmain" style="padding:8px 24px"><h5>펜과 S펜</h5>${rowHtml}<div class="srow"><div class="grow"><div>펜 색 목록</div><div class="colors" style="margin-top:6px">${['#1d1d1f', '#0a84ff', '#ff6b6b', '#34c759', '#ffd60a'].map(c => `<span class="sw" style="background:${c}"></span>`).join('')}<span class="sw" style="border:1px dashed var(--outline);display:grid;place-items:center">${I('add', 's')}</span></div></div></div></div>`
+    : `<div class="setnav">${navHtml}</div><div class="setmain"><h5>펜과 S펜</h5>${rowHtml}</div>`;
+  return `<div class="screen ${portrait ? 'portrait' : ''}" ${theme ? `data-theme="${theme}"` : ''}>${statusBar()}<div class="top">${ib('back')}<div class="title"><b>설정</b></div></div><div class="set">${body}</div></div>`;
+}
+add('g6', 'S31', '설정, 가로', '왼쪽에 묶음, 오른쪽에 그 묶음의 항목을 둡니다. 바꾼 값은 앱 안에만 둡니다. 「정보와 라이선스」에는 MuPDF(AGPL)와 나눔고딕(OFL) 라이선스를 둡니다.', settings());
+add('g6', 'S32', '설정, 세로, 어두운 모드', '세로에서는 묶음 목록과 항목 화면을 차례로 엽니다. 이 화면은 「펜과 S펜」을 연 모습입니다.', settings({ theme: 'dark', portrait: true }));
+add('g6', 'S33', '파일 크기 줄이기', '화질은 그대로 두고(무손실) 다시 압축해 새 파일로 저장합니다. 원본은 덮어쓰지 않습니다. 크기가 줄지 않으면 알리기만 합니다.',
+  viewer({ over: dialog({ icon: 'zip', title: '파일 크기 줄이기', text: '248MB → 181MB (27% 줄어듦). 메모·판서·목차·암호는 그대로 남습니다.', body: `<div class="prog"><b style="width:100%"></b></div><div class="field" style="text-align:left"><label>새 파일 이름</label>회로이론_강의노트-압축.pdf</div>`, acts: B('취소') + B(I('folder', 's') + '저장 위치 고르기', 'fill') }) }));
+add('g6', 'S34', '인쇄', '범위와 메모·판서를 함께 찍을지 고른 뒤 안드로이드 인쇄 화면으로 넘깁니다. 인쇄를 막은 문서는 메뉴가 흐리게 나옵니다.',
+  viewer({ portrait: true, over: dialog({ icon: 'print', title: '인쇄', body: `<div style="text-align:left"><div class="grp">범위</div>${radio('전체 248쪽', 1)}${radio('지금 쪽 (12쪽)', 0)}${radio('고른 쪽', 0)}<div class="srow" style="border:0"><div class="grow">메모·판서 함께 인쇄</div><span class="toggle on"></span></div></div>`, acts: B('취소') + B('다음', 'fill') }) }));
+
+// 그리기와 목차
+const toc = document.getElementById('toc');
+for (const s of SCREENS) {
+  const f = document.createElement('figure');
+  f.className = 'board'; f.id = s.id;
+  f.innerHTML = `<figcaption>${s.id} ${s.title}</figcaption><p class="note">${s.note}</p>${s.html}`;
+  document.getElementById(s.g).append(f);
+  toc.insertAdjacentHTML('beforeend', `<li><a href="#${s.id}">${s.id} ${s.title}</a></li>`);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,629 @@
+// The window's page (DESIGN 「창과 탭」): a tab for each document, each the
+// extension's viewer in a frame of its own, so a document keeps its page,
+// zoom, pen strokes and undo history while another tab is shown. The tabs show
+// in the top row of the viewer shown (platform/look.ts). With tabs off (설정), a document opens in
+// place of the one shown, after the viewer asks about changes not saved. The
+// page has what is the window's: the documents the app hands it to open, the
+// menu bar's items, 환경 설정, full screen, printing on macOS, the question
+// before the window closes, and a file dragged over it. The frames reach the app through this page's Tauri
+// (scripts/build.mjs) and reach the page as `hvShell` (api.ts).
+import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { ask, message } from '@tauri-apps/plugin-dialog';
+import { APP_DEFAULTS, keepApp, readApp, type Look } from '../platform/app-settings.ts';
+import { fileUrl } from '../md/paths.ts';
+import { handDrop } from '../platform/drop.ts';
+import { talkToAi } from './ai.ts';
+import { serveMcp } from './mcp.ts';
+import { castKey, castState, castStop, castToggle, followBroadcast } from './broadcast.ts';
+import { followRecording, readRecordKeys, recordKey, recState, togglePause, toggleRecording } from './record.ts';
+import { mac, windowsKey } from '../platform/os.ts';
+import type { Shell, TabKey } from './api.ts';
+
+const APP = 'Hossam Viewer for Desktop';
+const win = getCurrentWebviewWindow();
+
+/**
+ * A tab: its frame, the document it shows (its
+ * name, none for a tab showing none) and the file of that document when the
+ * app knows it. A tab given a document is `loading` until its viewer tells
+ * what it shows; `failed` when it could not open it, `dirty` with changes
+ * not saved.
+ * `ready` once its viewer has started (`started`), `next` while its document
+ * closes for another to take its place.
+ */
+type Tab = {
+  id: number;
+  /** What its frame shows: the PDF viewer (also the first screen), the md viewer, an HTML apart or a Slidev deck's slides (src/html/). */
+  view: View;
+  frame: HTMLIFrameElement;
+  name: string | null;
+  path: string | null;
+  loading: boolean;
+  failed: boolean;
+  dirty: boolean;
+  ready: boolean;
+  next: boolean;
+  started: Promise<void>;
+  start: () => void;
+};
+/** A document the app hands over, by its file. */
+type Opening = { path: string };
+type View = 'pdf' | 'md' | 'html' | 'slidev';
+
+const frames = document.getElementById('frames')!;
+const tabs: Tab[] = [];
+let shown: Tab | null = null;
+let lastId = 0;
+
+const viewOf = (tab: Tab) => tab.frame.contentWindow as (Window & typeof globalThis) | null;
+const tabOf = (frame: Window) => tabs.find((tab) => tab.frame.contentWindow === frame);
+const showsNone = (tab: Tab) => !tab.loading && tab.name === null;
+const baseName = (path: string) => path.split(/[\\/]/).at(-1) ?? path;
+/** The keys go to the document shown. */
+const focusShown = () => shown && viewOf(shown)?.focus();
+
+// ---------- 설정 of the window ----------
+
+/** 「화면 모양」 and whether 한 줄 정리's tools are folded, which every viewer shows (platform/look.ts). */
+let look: Look = APP_DEFAULTS.look;
+let folded = APP_DEFAULTS.toolsFolded;
+/** Whether documents open in tabs, and how many at most (설정 「창과 탭」, kept by the app as `app`). */
+let tabsOn = false;
+let maxTabs = 5;
+/** The Markdown documents seen as Slidev slides (「Slidev로 보기」), by path. */
+let slidevDocs: string[] = [];
+
+async function readSettings(): Promise<void> {
+  const app = await readApp();
+  ({ look, toolsFolded: folded } = app);
+  tabsOn = app.tabs === true;
+  maxTabs = Math.min(10, Math.max(2, Number(app.maxTabs) || 5));
+  slidevDocs = Array.isArray(app.slidevDocs) ? app.slidevDocs.filter((each): each is string => typeof each === 'string') : [];
+  await readRecordKeys();
+}
+
+/** The kinds of document the app opens, by their names (DESIGN 「범위」, docs.rs KINDS). */
+const DOCUMENT = /\.(pdf|md|markdown|ipynb|html?)$/i;
+
+/** How the document at `path` is shown, by its kind (DESIGN 「범위」), a Markdown as its slides once the user chose so. */
+function viewOfPath(path: string): View {
+  if (/\.(md|markdown)$/i.test(path)) return slidevDocs.includes(path) ? 'slidev' : 'md';
+  return /\.ipynb$/i.test(path) ? 'md' : /\.html?$/i.test(path) ? 'html' : 'pdf';
+}
+
+/** The page of `view` showing the document at `path`, of entry `recent` in the recent list. */
+function pageOf(view: View, path: string, recent: string): string {
+  if (view === 'md') return `md/viewer.html?file=${encodeURIComponent(fileUrl(path))}&path=${encodeURIComponent(path)}`;
+  if (view === 'html') return `html.html?path=${encodeURIComponent(path)}`;
+  if (view === 'slidev') return `html.html?slidev=${encodeURIComponent(path)}`;
+  return `viewer.html?recent=${encodeURIComponent(recent)}`;
+}
+
+/** Has every viewer show the look, the fold and the tabs as they are now. */
+function tellViewers(): void {
+  for (const tab of tabs) viewOf(tab)?.hvLook?.();
+}
+
+let telling = false;
+
+/** Tells the app the tabs, for the title and 열린 문서, and the viewers, once for all changes of a task. */
+function changed(): void {
+  if (telling) return;
+  telling = true;
+  queueMicrotask(() => {
+    telling = false;
+    tellViewers();
+    void invoke('tabs_changed', { tabs: tabs.map(({ id, name, view }) => ({ id, name, view })), shown: shown?.id ?? null, dirty: tabs.some((tab) => tab.dirty) });
+  });
+}
+
+/** What a tab showing no document has. */
+const NO_DOC: Pick<Tab, 'name' | 'path' | 'loading' | 'failed' | 'dirty'> = { name: null, path: null, loading: false, failed: false, dirty: false };
+
+/** The tab is to show the document `name`, of the file at `path` when the app knows it, by name until its viewer shows it. */
+function given(tab: Tab, name: string, path: string | null): void {
+  Object.assign(tab, NO_DOC, { name, path, loading: true });
+}
+
+/**
+ * Loads a new viewer in the tab, with the document `opening` or none; it takes
+ * 설정 anew. Only now does the document go in the recent list, so one not
+ * opened stays out of it; the viewer opens it by the id of its entry.
+ */
+function load(tab: Tab, opening?: Opening): void {
+  tab.ready = false;
+  const started = (tab.started = new Promise<void>((resolve) => (tab.start = resolve)));
+  tab.view = opening ? viewOfPath(opening.path) : 'pdf';
+  if (!opening) {
+    tab.frame.src = 'viewer.html';
+    return;
+  }
+  given(tab, baseName(opening.path), opening.path);
+  // a later load of the tab takes its place
+  const go = (src: string) => {
+    if (tab.started === started) tab.frame.src = src;
+  };
+  void invoke<string>('remember_opening', { path: opening.path }).then(
+    (recent) => go(pageOf(tab.view, opening.path, recent)),
+    (error) => {
+      console.error('cannot open', error);
+      tab.view = 'pdf';
+      go('viewer.html');
+    },
+  );
+}
+
+/**
+ * Alt+1~9 (⌥ on macOS, the key in the same place): the tab of that number
+ * from the left, while tabs are on (DESIGN 「창과 탭」). Fixed, not one of
+ * 「단축키」; true when it is the key, so the document does nothing with it.
+ */
+function tabKey(event: TabKey): boolean {
+  const n = /^Digit([1-9])$/.exec(event.code)?.[1];
+  if (!n || !tabsOn || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !settingsPanel.hidden) return false;
+  const tab = tabs[Number(n) - 1];
+  if (tab) show(tab);
+  return true;
+}
+
+/** Whether `target` takes typing, where a letter is a letter and not a key of 「단축키」. */
+const typing = (target: EventTarget | null) => !!(target as Element | null)?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable=false])');
+
+/** tabKey and the recording's keys for a key pressed in this page or in a tab's viewer, ahead of their own keys. */
+function onTabKey(event: KeyboardEvent): void {
+  const recording = settingsPanel.hidden && !event.defaultPrevented && !typing(event.target) && recordKey(event);
+  if (!recording && !tabKey(event)) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}
+
+/** A new tab with the viewer, given the document `opening` or none. */
+function add(opening?: Opening): Tab {
+  const frame = document.createElement('iframe');
+  // load() gives it its own `started`
+  const tab: Tab = { id: ++lastId, view: 'pdf', frame, ...NO_DOC, ready: false, next: false, started: Promise.resolve(), start: () => {} };
+  load(tab, opening);
+  frame.addEventListener('load', () => frame.contentWindow?.addEventListener('keydown', onTabKey, true));
+  frames.append(frame);
+  tabs.push(tab);
+  return tab;
+}
+
+function show(tab: Tab): void {
+  shown = tab;
+  for (const each of tabs) each.frame.classList.toggle('shown', each === tab);
+  focusShown();
+  changed();
+}
+
+/**
+ * Takes the tab away: its viewer, worker and memory go with its frame. The
+ * last tab stays, as the first screen.
+ */
+function remove(tab: Tab): void {
+  const at = tabs.indexOf(tab);
+  if (at < 0) return;
+  if (tabs.length === 1) {
+    Object.assign(tab, NO_DOC);
+    // the first screen is the PDF viewer's
+    if (tab.view !== 'pdf') load(tab);
+    return changed();
+  }
+  tabs.splice(at, 1);
+  tab.frame.src = 'about:blank'; // the engine lets go of the document sooner
+  tab.frame.remove();
+  tab.start(); // a viewer that never started lets go of what waits for it
+  if (shown === tab) show(tabs[Math.min(at, tabs.length - 1)]);
+  else {
+    changed();
+    focusShown();
+  }
+}
+
+/**
+ * The tab's 닫기 button: as 문서 닫기, shown first, as the viewer asks there
+ * about changes not saved; the tab goes once its document closed. One whose
+ * viewer has not started goes at once.
+ */
+async function close(tab: Tab): Promise<void> {
+  if (await closeShown(tab)) remove(tab);
+}
+
+/** Shows the tab and closes its document there; true when it closed, or its viewer has not started. */
+async function closeShown(tab: Tab): Promise<boolean> {
+  show(tab);
+  const closeDoc = viewOf(tab)?.viewerClose;
+  return !closeDoc || closeDoc(tab.next);
+}
+
+/**
+ * With tabs off: the document shown closes, its viewer asking about changes
+ * not saved, and `then` opens another in its tab. False when the user kept it.
+ */
+async function replace(tab: Tab, then: () => void): Promise<boolean> {
+  tab.next = true;
+  try {
+    if (!(await closeShown(tab))) return false;
+  } finally {
+    tab.next = false;
+  }
+  then();
+  show(tab);
+  return true;
+}
+
+/** Opens a file the app knows no path of, as a dropped one on Windows: the tab showing it already, or one of its own (place). */
+async function openIn(handle: FileSystemFileHandle, batch: Batch): Promise<void> {
+  const same = await tabWith(handle);
+  if (same) return show(same);
+  await place(handle.name, (tab) => {
+    given(tab, handle.name, null);
+    void tab.started.then(() => viewOf(tab)?.viewerOpen?.(handle));
+  }, batch);
+}
+
+/** Tells of the files dropped that the app does not open. */
+async function tellUnopened(names: string[]): Promise<void> {
+  await message(`열 수 없는 파일입니다. PDF · md · ipynb · html을 엽니다.\n\n열지 않은 파일: ${names.join(', ')}`, { title: APP, kind: 'info' });
+}
+
+/** Tells which documents did not open as no more tabs could. */
+async function tellLeft(names: string[]): Promise<void> {
+  if (names.length) await message(`탭을 더 열 수 없습니다. 탭은 ${maxTabs}개까지 엽니다.\n\n열지 않은 문서: ${names.join(', ')}`, { title: APP, kind: 'info' });
+}
+
+/**
+ * Where a document opens (DESIGN 「창과 탭」): the tab shown if it shows
+ * none, else with tabs on a new tab while there are fewer than the most,
+ * with tabs off the tab shown in place of its document, never refused.
+ * `put` gives the tab its document. The names of those over the most go to
+ * `left`; once the user keeps the document shown (취소), the rest of the
+ * batch does not open either.
+ */
+type Batch = { left: string[]; kept: boolean };
+async function place(name: string, put: (tab: Tab) => void, batch: Batch): Promise<void> {
+  if (batch.kept) return;
+  if (shown && showsNone(shown)) {
+    put(shown);
+    show(shown);
+  } else if (tabsOn && tabs.length >= maxTabs) {
+    batch.left.push(name);
+  } else if (tabsOn) {
+    const tab = add();
+    put(tab);
+    show(tab);
+  } else batch.kept = !(await replace(shown!, () => put(shown!)));
+}
+
+/** One opening after another, so a question about one is answered before the next. */
+let taking = Promise.resolve();
+const queued = (task: () => Promise<void>) => (taking = taking.then(task).catch((error) => console.error('cannot open', error)));
+
+/** Opens documents one batch after another, and tells of those not opened. */
+const inBatch = (open: (batch: Batch) => Promise<void>) =>
+  queued(async () => {
+    const batch: Batch = { left: [], kept: false };
+    await open(batch);
+    await tellLeft(batch.left);
+  });
+
+/** Opens the documents the app handed over. */
+const takeAll = (openings: Opening[]) =>
+  inBatch(async (batch) => {
+    for (const opening of openings) {
+      const showing = tabs.find((tab) => tab.path === opening.path);
+      // one that failed to open is read again; one being read or asking (a password) is only shown
+      if (showing?.failed) load(showing, opening);
+      if (showing) show(showing);
+      else await place(baseName(opening.path), (tab) => load(tab, opening), batch);
+    }
+  });
+const takeHanded = async () => takeAll(await invoke<Opening[]>('take_openings'));
+
+/** The SHA-256 of `data` in hex, as the app's hash_file gives it. */
+async function sha256(data: ArrayBuffer): Promise<string> {
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** The tab showing the file of `handle`, one the app knows no path of: the same name, size and content (DESIGN 「창과 탭」). */
+async function tabWith(handle: FileSystemFileHandle): Promise<Tab | undefined> {
+  const named = tabs.filter((tab) => tab.path && baseName(tab.path) === handle.name);
+  if (!named.length) return;
+  const file = await handle.getFile();
+  const id = await sha256(await file.arrayBuffer());
+  for (const tab of named) {
+    if (tab.path && (await invoke<string>('hash_file', { path: tab.path }).catch(() => null)) === id) return tab;
+  }
+}
+
+// ---------- full screen ----------
+
+// The window's full screen is the viewers' (platform/window.ts). They hear of
+// it as of the browser's, also when the system's button ends it.
+let full = false;
+
+async function fullChanged(): Promise<void> {
+  const now = await win.isFullscreen();
+  if (now === full) return;
+  full = now;
+  window.scrollTo(0, 0); // the page never scrolls; the tab shown takes all of it
+  for (const tab of tabs) {
+    const view = viewOf(tab);
+    view?.document.dispatchEvent(new view.Event('fullscreenchange'));
+  }
+}
+// macOS goes to full screen with an animation, after which the size changes
+void win.onResized(() => void fullChanged());
+
+// ---------- printing (macOS) ----------
+
+// WKWebView does nothing for window.print(), so the app opens the system's
+// print sheet for the window, which prints this page: the pages the viewer
+// drew for printing come here for it. It tells nothing when the sheet closes;
+// the window losing focus to the sheet and getting it back, in the viewer or
+// in this page, is taken for that, or the sheet's not taking it within
+// PRINT_WAIT (unconfirmed, ARCHITECTURE 「확인하지 못한 것」).
+const PRINT_WAIT = 3000;
+const printOut = document.getElementById('print-out')!;
+
+async function print(frame: Window): Promise<void> {
+  // moved, not copied: the viewer empties its own once printing is over
+  printOut.replaceChildren(...(frame.document.getElementById('print-out')?.children ?? []));
+  // waits for the pages still loading only: decoding them all ahead takes the memory the viewer saves by drawing one at a time
+  const loading = [...printOut.querySelectorAll('img')].filter((img) => !img.complete);
+  await Promise.all(loading.map((img) => new Promise((resolve) => ['load', 'error'].forEach((type) => img.addEventListener(type, resolve, { once: true })))));
+  document.body.classList.add('printing');
+  /** The first `type` event in the viewer or this page. */
+  const either = (type: 'blur' | 'focus') => new Promise((resolve) => [window, frame].forEach((each) => each.addEventListener(type, resolve, { once: true })));
+  try {
+    const blurred = Promise.race([either('blur').then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), PRINT_WAIT))]);
+    await invoke('print_window');
+    if (await blurred) await either('focus');
+  } finally {
+    document.body.classList.remove('printing');
+    printOut.replaceChildren();
+  }
+}
+
+// ---------- what the viewers ask of the window ----------
+
+const shell: Shell = {
+  get look() {
+    return look;
+  },
+  setLook(next) {
+    look = next;
+    void keepApp('look', look);
+    tellViewers();
+  },
+  get folded() {
+    return folded;
+  },
+  setFolded(on) {
+    folded = on;
+    void keepApp('toolsFolded', folded);
+    tellViewers();
+  },
+  tabs: () => tabs.map((tab) => ({ id: tab.id, name: tab.name, path: tab.path, dirty: tab.dirty, shown: tab === shown })),
+  showTab(id) {
+    const tab = tabs.find((each) => each.id === id);
+    if (tab) show(tab);
+  },
+  closeTab(id) {
+    const tab = tabs.find((each) => each.id === id);
+    if (tab) void close(tab);
+  },
+  get full() {
+    return full;
+  },
+  setFull: async (on) => {
+    await win.setFullscreen(on);
+    await fullChanged();
+  },
+  print,
+  report(frame, { name, failed, dirty }) {
+    const tab = tabOf(frame);
+    if (!tab) return;
+    tab.dirty = dirty;
+    // the empty screen a viewer starts with, before it reads the document it was given
+    if (tab.loading && name === null && !tab.ready) return changed();
+    // also an md or HTML that did not open, now closed: the PDF viewer's failed screen is its first screen
+    const had = !tab.loading && (tab.name !== null || (tab.failed && !failed && tab.view !== 'pdf'));
+    Object.assign(tab, { loading: false, failed });
+    if (name !== null) tab.name = name;
+    else {
+      // also a document that did not open: the tab no longer holds its file
+      Object.assign(tab, { name: null, path: null });
+      // 문서 닫기 takes its tab away while others are open, but not one closing for another
+      if (had && tabs.length > 1 && !tab.next) return remove(tab);
+      // an md or HTML closed in the last tab leaves the first screen, which is the PDF viewer's
+      if (had && tab.view !== 'pdf' && !tab.next) load(tab);
+    }
+    changed();
+  },
+  moved(frame, path) {
+    const tab = tabOf(frame);
+    if (tab && tab.name !== null && tab.path !== path) {
+      tab.path = path;
+      changed();
+    }
+  },
+  openHandle(handle) {
+    void inBatch((batch) => openIn(handle, batch));
+  },
+  async openDropped(files, handles) {
+    // WebView2 gives the files' paths to the app, which opens them as on macOS (drop_win.rs)
+    const webview = (window as { chrome?: { webview?: { postMessageWithAdditionalObjects?(message: string, objects: File[]): void } } }).chrome?.webview;
+    if (webview?.postMessageWithAdditionalObjects && files.length) {
+      try {
+        webview.postMessageWithAdditionalObjects('hv-drop', files);
+        return;
+      } catch {} // it failed: as below
+    }
+    // a file handle has no path: only a PDF opens without one; the others are
+    // read by their path and folder (DESIGN 「끌어 놓기」)
+    const all = await handles;
+    const names = (keep: (name: string) => boolean) => all.map(({ name }) => name).filter(keep);
+    const pdf = (name: string) => /\.pdf$/i.test(name);
+    const others = names((name) => !DOCUMENT.test(name));
+    const pathless = names((name) => DOCUMENT.test(name) && !pdf(name));
+    if (others.length) void tellUnopened(others);
+    if (pathless.length) void message(`Windows에서는 PDF만 끌어 놓아 엽니다. 다른 형식은 「열기」(Ctrl+O)로 여세요.\n\n열지 않은 파일: ${pathless.join(', ')}`, { title: APP, kind: 'info' });
+    const pdfs = all.filter(({ name }) => pdf(name));
+    // with tabs off a document takes the place of the one shown: the first of them only
+    void inBatch(async (batch) => {
+      for (const handle of tabsOn ? pdfs : pdfs.slice(0, 1)) await openIn(handle, batch);
+    });
+  },
+  switchView(frame, view) {
+    const tab = tabOf(frame);
+    if (!tab?.path) return;
+    const path = tab.path;
+    slidevDocs = view === 'slidev' ? [...new Set([...slidevDocs, path])] : slidevDocs.filter((each) => each !== path);
+    void keepApp('slidevDocs', slidevDocs);
+    load(tab, { path });
+  },
+  recordKey: (event) => settingsPanel.hidden && recordKey(event),
+  recordToggle: () => void toggleRecording(),
+  recordPause: () => void togglePause(),
+  recordState: recState,
+  castToggle: () => void castToggle(),
+  castState,
+  castKey,
+  talkToAi: () => void talkToAi(shown?.path ?? null, () => shell.openSettings()),
+  async inOtherTab(frame, path) {
+    const other = tabs.find((tab) => tab.path === path && viewOf(tab) !== frame);
+    if (other) await message('다른 탭에 열려 있는 파일입니다. 다른 이름을 고르거나 그 탭을 닫은 뒤 다시 저장해 주세요.', { title: baseName(path), kind: 'warning' });
+    return !!other;
+  },
+  tabKey,
+  ready(frame) {
+    const tab = tabOf(frame);
+    if (!tab) return;
+    tab.ready = true;
+    tab.start();
+  },
+  openSettings(page = 'options.html') {
+    if (!settingsPanel.hidden) return;
+    // anew each time, with the settings as they are now
+    settingsFrame.src = page;
+    settingsPanel.hidden = false;
+    settingsFrame.focus();
+  },
+  closeSettings() {
+    if (settingsPanel.hidden) return;
+    settingsPanel.hidden = true;
+    settingsFrame.src = 'about:blank';
+    // each viewer takes 환경 설정 again as it shows again (upstream main.ts)
+    for (const tab of tabs) {
+      const view = viewOf(tab);
+      view?.document.dispatchEvent(new view.Event('visibilitychange'));
+    }
+    void readSettings();
+    focusShown();
+  },
+};
+window.hvShell = shell;
+
+// ---------- 환경 설정 ----------
+
+// The extension's options page with the app's own (src/pdf/options-entry.ts), over the tabs.
+const settingsPanel = document.getElementById('settings')!;
+const settingsFrame = document.getElementById('settings-frame') as HTMLIFrameElement;
+document.getElementById('settings-close')!.addEventListener('click', () => shell.closeSettings());
+
+/** The tab whose question about changes not saved the closing window waits for. */
+let asking: Tab | null = null;
+
+// The window asks before it closes about each document with changes not
+// saved, showing it, with the viewer's own question as 문서 닫기 has.
+void win.onCloseRequested(async (event) => {
+  // closed again while a question is there: it stays to be answered
+  if (asking && tabs.includes(asking) && viewOf(asking)?.document.querySelector('.sheet[open]')) {
+    show(asking);
+    return event.preventDefault();
+  }
+  const letGo: (() => Promise<void>)[] = [];
+  for (const tab of [...tabs]) {
+    const leave = viewOf(tab)?.viewerLeave;
+    if (!leave) continue;
+    const left = await leave(() => {
+      asking = tab;
+      shell.closeSettings(); // it lies over the tabs
+      show(tab);
+    });
+    asking = null;
+    if (!left) return event.preventDefault();
+    letGo.push(left);
+  }
+  // a broadcast going on ends only once asked (docs/broadcast/ARCHITECTURE.md 「스스로 바뀌는 경우」)
+  if (castState().stage !== 'off') {
+    const close = await ask('방송 중입니다. 방송을 끄고 닫을까요?', { title: APP, kind: 'warning', okLabel: '방송 끄고 닫기', cancelLabel: '취소' });
+    if (!close) return event.preventDefault();
+    await castStop();
+  }
+  await Promise.all(letGo.map((each) => each()));
+});
+
+// The app opens a file dropped on the window itself (macOS), so the viewer
+// shown only shows that one is over it, as its own drop handling would.
+void getCurrentWebview().onDragDropEvent(({ payload }) => {
+  const zone = shown && viewOf(shown)?.document.getElementById('dropzone');
+  zone?.classList.toggle('over', payload.type === 'enter' || payload.type === 'over');
+});
+
+window.addEventListener('keydown', onTabKey, true);
+
+// A key pressed while this page has the focus (the settings panel's head) does what it does in a viewer, and the keys go back to it.
+document.addEventListener('keydown', (event) => {
+  if (!settingsPanel.hidden) {
+    if (event.key === 'Escape') shell.closeSettings();
+    return;
+  }
+  const id = windowsKey(event);
+  if (id) event.preventDefault();
+  // 설정 keeps the keys
+  if (id === 'settings') return shell.openSettings();
+  if (id && !castKey(id) && shown) viewOf(shown)?.hvMenu?.(id);
+  focusShown();
+});
+
+// A file dropped on this page and not on a viewer (the settings panel's head): the web
+// view would go to the file in place of the page, losing every tab. On macOS
+// the app takes drops itself; on Windows the page opens the file.
+document.addEventListener('dragover', (event) => event.preventDefault());
+document.addEventListener('drop', (event) => {
+  event.preventDefault();
+  if (mac) return;
+  handDrop(event, (files, handles) => shell.openDropped(files, handles));
+});
+
+// ---------- start ----------
+
+// the documents the app was given to start with: the first in the first tab,
+// the others as any opened after (DESIGN 「창과 탭」)
+const [, first] = await Promise.all([readSettings(), invoke<Opening[]>('take_openings')]);
+show(add(first[0]));
+void takeAll(first.slice(1));
+// the items of the menu bar for the document go to the tab shown (platform/menu.ts), 설정 to this page
+await Promise.all([
+  // while 설정 shows, an item for the document closes it first, rather than acting on a document out of sight
+  win.listen<string>('menu', ({ payload }) => {
+    if (payload === 'settings') shell.openSettings();
+    else if (payload === 'record') void toggleRecording();
+    else if (payload === 'pause') void togglePause();
+    else if (!settingsPanel.hidden) shell.closeSettings();
+    else if (shown) viewOf(shown)?.hvMenu?.(payload);
+  }),
+  win.listen<number>('show-tab', ({ payload }) => shell.showTab(payload)),
+  win.listen('opening', () => void takeHanded()),
+  // files dropped on the window (macOS) that the app does not open (docs.rs open_dropped)
+  win.listen<string[]>('unopened', ({ payload }) => void tellUnopened(payload)),
+]);
+// any handed over before this page heard of them
+await takeHanded();
+serveMcp(() => tabs, () => shown);
+await Promise.all([followRecording(() => shown?.name?.replace(DOCUMENT, '') ?? null), followBroadcast()]);
+

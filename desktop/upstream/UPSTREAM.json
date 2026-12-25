@@ -1,0 +1,198 @@
+{
+  "pdf-viewer": {
+    "repo": "https://github.com/leekh4232/hossam-pdf-viewer",
+    "commit": "64ee14ec7f927ba8037256f4e42e345e0ca717cf",
+    "copied": "2026-12-19",
+    "paths": [
+      "src/viewer",
+      "src/worker",
+      "src/shared",
+      "src/fs-access.d.ts",
+      "src/keyboard-lock.d.ts",
+      "src/local-fonts.d.ts",
+      "src/translator.d.ts",
+      "static/viewer.html",
+      "static/app.css",
+      "static/fonts",
+      "src/options.ts",
+      "static/options.html"
+    ],
+    "left out": "src/background.ts, src/popup.ts, static/manifest.json, static/popup.html, static/icons: the extension's own background, popup and icons",
+    "license": "AGPL-3.0-or-later",
+    "patches": [
+      {
+        "file": "static/app.css",
+        "why": "「파일 열기」 단추 안 아이콘이 .dropzone .ic(40px)를 받아 단추가 넘치고 스크롤 막대처럼 보이던 결함: 큰 아이콘 규칙을 .dropzone>.ic로 좁힘"
+      },
+      {
+        "file": "src/worker/engine.ts",
+        "why": "제자리 저장 때 바뀐 부분만 파일 뒤에 덧붙임(saveToBuffer incremental). 덧붙인 뒤 저장한 바이트로 문서를 다시 열어, 다음 저장도 쓴 파일 뒤에 붙게 함"
+      },
+      {
+        "file": "src/shared/protocol.ts",
+        "why": "save 요청의 inPlace와 덧붙임 결과(Appended) 타입"
+      },
+      {
+        "file": "src/worker/pdf-worker.ts",
+        "why": "save 요청의 inPlace를 엔진에 넘김"
+      },
+      {
+        "file": "src/viewer/save.ts",
+        "why": "덧붙임 결과를 createWritable(keepExistingData)의 seek·write·truncate로 파일 뒤에 씀. 지문은 파일을 다시 읽지 않고 핸들에서 받음"
+      },
+      {
+        "file": "src/shared/kept.ts",
+        "why": "fileFingerprint: 핸들이 지문을 줄 수 있으면 파일 바이트를 페이지로 읽지 않음"
+      },
+      {
+        "file": "src/viewer/worker-client.ts",
+        "why": "문서마다 작업자를 새로 띄우고 release로 끝냄. WASM 메모리는 작업자가 살아 있는 동안 줄지 않음. 글꼴은 새 작업자에게 다시 줌"
+      },
+      {
+        "file": "src/viewer/main.ts",
+        "why": "문서 닫기 뒤 작업자를 끝냄. 「파일 열기」와 최근 문서 클릭은 window.openApart가 있으면 앱의 문서 창 열기로 보냄. 앱 메뉴바 항목이 부르는 window.viewerMenu(도구 막대·단축키와 같은 함수)를 두고, ⌘S·⌘P 처리를 saveOrPrint로 묶어 메뉴와 함께 씀. 끌어 놓은 파일도 window.openApart가 있으면 그쪽으로 보내 앱이 탭으로 열게 하고, 다른 탭에 떨어진 파일을 이 뷰어가 열 수 있게 window.viewerOpen(openHandle)을 둠(탭 단계). 문서 닫기가 닫았는지(true)를 돌려주고 window.viewerClose로 둠(탭 닫기·바꿔 열기가 저장 질문 뒤에 이어 감). 처음 확대(settings.zoom)와 처음 읽기 테마(settings.theme)를 씀(설정 단계). 읽던 자리를 화면 맨 위 지점으로 남기고(at: 0) 맨 위 기준으로 되살림. at이 없는 옛 값은 가운데 기준으로 되살림. 단축키로 지우개도 고름(pickTool의 eraser, 단축키 단계)"
+      },
+      {
+        "file": "src/viewer/markup.ts",
+        "why": "pickTool이 지우개(eraser)도 받음(단축키 D, 단축키 단계)"
+      },
+      {
+        "file": "src/viewer/print.ts",
+        "why": "window.print()가 Promise를 돌려주면 인쇄 시트가 닫힐 때까지 기다림(macOS의 앱 인쇄)"
+      },
+      {
+        "file": "src/shared/settings.ts",
+        "why": "PC판 설정 theme(처음 읽기 테마: light·sepia·dark, 기본 light)과 zoom(처음 확대: width·page·actual, 기본 width)을 더함. 기본값은 고치기 전 동작과 같음. 단축키에 지우개(eraser, 처음 키 D)를 더함(주인 결정 2026-12-20). 전에 남긴 단축키에는 withAllActions가 D를 다른 동작이 쓰지 않을 때만 줌"
+      },
+      {
+        "file": "src/shared/recent.ts",
+        "why": "Place에 px(쪽 밖 픽셀 거리)와 at(0이면 화면 맨 위 기준, 없으면 옛 값인 가운데 기준)을 더함. PC판 최근 문서는 앱 저장소에만 있어 크롬 확장과 값을 나누지 않음"
+      },
+      {
+        "file": "src/viewer/pages.ts",
+        "why": "창 크기가 바뀌어 맞춤을 다시 할 때 화면 맨 위의 자리를 지킴(spotAt, page·spot이 함께 씀, setFit·applyZoom의 at, 쪽 맞춤의 줄도 맨 위 쪽으로 고름). ResizeObserver가 불릴 때 화면은 이미 새 높이인데 쪽 자리는 옛 확대라, 가운데 기준으로 재면 전체 화면에 들어갈 때 다음 쪽으로 넘어가던 결함. 사용자가 바꾸는 확대는 그대로 가운데를 지킴. 지키는 지점이 쪽 밖(위 여백, 쪽 사이 간격, 아래 여백)이면 쪽 비율 대신 쪽 가장자리에서의 픽셀 거리(Spot.px)로 지킴: 여백은 확대와 함께 커지지 않아, 비율로 재면 전체 화면에서 돌아온 뒤 맨 위가 내려가던 결함. spot은 화면 맨 위 지점이고 goToSpot은 그 지점을 둘 높이(at)를 받음. 맞춤은 마지막으로 맞춘 크기일 때 남긴 맨 위 자리(keptTop, fitted)로 지킴: 화면이 커지면 브라우저가 옛 확대의 쪽 끝에 맞춰 스크롤을 먼저 줄여, 짧은 문서의 끝 가까이에서 전체 화면에 들면 1쪽으로 돌아가던 결함(Windows 확인)"
+      },
+      {
+        "file": "src/viewer/main.ts",
+        "why": "PC판 「파일 열기」가 PDF만이 아니라 md·ipynb·html도 고르게 함: pickFile의 types를 window.hvDocTypes(src/platform/files.ts)로, 없으면 원래 PDF_TYPES"
+      },
+      {
+        "file": "src/viewer/main.ts",
+        "why": "PC판 판서 지우기(주인 결정 2026-12-20): 「단축키」의 clear(C) 글쇠와 viewerMenu.clear가 현재 쪽의 판서를 지움(clearPage → markup.clearPage). viewerMenu에 zoom-reset(원래 크기 100%)을 더함: 앱 메뉴 「보기 > 원래 크기」(⌘/Ctrl+0)"
+      },
+      {
+        "file": "src/viewer/markup.ts",
+        "why": "clearPage: 지우개(D)가 지울 수 있는 것(편집할 수 있는 Ink 주석: 펜, 자유 형광펜)을 현재 쪽에서 한 번에 지움. 쪽 전체를 덮는 지우개 한 번(change op erase)이라 실행 취소 한 번으로 돌아옴. 지울 것이 없으면 알림"
+      },
+      {
+        "file": "src/shared/settings.ts",
+        "why": "KEY_ACTIONS에 clear(판서 지우기, 기본 C)를 더함: 설정 「단축키」에서 바꿀 수 있고 앱 메뉴가 그 글쇠를 표시함"
+      },
+      {
+        "file": "src/viewer/main.ts",
+        "why": "PC판 AI 연결(MCP, 주인 결정 2026-12-20): window.hvRead가 보이는 쪽, 쪽의 글, 선택한 글을 앱 창 화면(src/shell/mcp.ts)에 줌. 읽기만 함"
+      },
+      {
+        "file": "src/worker/engine.ts, src/worker/pdf-worker.ts, src/shared/protocol.ts",
+        "why": "PC판 AI 연결(MCP): 쪽의 글을 돌려주는 요청 pageText(찾기가 쓰는 쪽 글 캐시 plain을 함께 씀)"
+      },
+      {
+        "file": "src/shared/settings.ts",
+        "why": "PC판 녹화의 단축키 두 개(녹화 시작·끝 R, 녹화 일시 정지·다시 시작 K)를 KEY_ACTIONS에 더함. 창 화면이 먼저 받아 처리함(src/shell/record.ts)"
+      },
+      {
+        "file": "src/viewer/main.ts",
+        "why": "녹화 단축키(record, pause)는 뷰어가 도구로 다루지 않고 넘김. 창 화면이 처리함"
+      },
+      {
+        "file": "src/viewer/main.ts, src/viewer/pages.ts",
+        "why": "PC판 0.5.0: 넓은 문서(100%에서 쪽 폭이 쓸 수 있는 폭보다 큼)는 읽던 위치가 없을 때 한쪽씩 보기와 100%로 엶. 폭맞춤·쪽맞춤이 아래 여백을 위와 같게 남기고 반올림으로 스크롤 막대가 생기지 않게 1px을 남김"
+      },
+      {
+        "file": "src/viewer/access.ts, src/viewer/main.ts, static/viewer.html",
+        "why": "PC판 0.5.0: 권한 제한 알림의 닫기(×). 그 문서를 보는 동안만 숨기고, 다른 문서나 다시 열면 다시 알림. 제한은 그대로"
+      },
+      {
+        "file": "static/app.css",
+        "why": "PC판 0.5.0: 옆 막대와 「쪽」의 작은 쪽 그림도 쪽 화면의 읽기 테마(세피아·어둡게)를 따름"
+      },
+      {
+        "file": "src/viewer/main.ts, src/viewer/save.ts, static/viewer.html",
+        "why": "PC판 0.5.0: 툴바의 다른 이름으로 저장 단추, 쓰지 못했을 때 변경이 남아 있다는 것과 사본 저장 안내"
+      },
+      {
+        "file": "src/viewer/markup.ts, src/viewer/pages.ts",
+        "why": "PC판 0.6.0: 원본 0.1.2(ea1d4cc, 2b81f69)의 펜 미리보기를 가져옴. 그리는 선은 새로 움직인 만큼만 이어 붙이고, 미리보기 SVG는 쪽 상자에 맞춰 늘림(preserveAspectRatio none), 한 이벤트의 움직임은 쪽을 한 번만 재서 바꿈(pointsOn). 예측 이벤트는 그리지 않음"
+      },
+      {
+        "file": "src/shared/settings.ts, src/options.ts, src/viewer/main.ts, src/viewer/organizer.ts, static/app.css, static/viewer.html",
+        "why": "PC판 0.6.0: 원본 0.1.2(2b81f69)의 빈 쪽 추가(Insert, 보이는 쪽이나 옆 막대에서 포커스 받은 쪽 뒤)와 옆 막대 작은 쪽의 우클릭 쪽 메뉴·쪽 사이 메뉴를 가져옴. 빈 칠판 쪽은 W만 남고 저장된 단축키는 keySet 3으로 한 번 옮김. 원본 useSettings의 메뉴 단축키 표시는 가져오고, 띠 단추 툴팁 표시는 이 사본의 useSettings에 그 반복문이 없어 가져오지 않음"
+      },
+      {
+        "file": "src/viewer/main.ts, src/worker/engine.ts, src/worker/pdf-worker.ts, src/shared/protocol.ts",
+        "why": "PC판 0.8.0 AI 연결(MCP, 주인 결정 2026-12-21): 쪽 넘기기 도구가 N쪽으로 가는 viewerMenu.page, 보이는 쪽의 그림 위치를 주는 hvRead.pictures와 그 요청 pageImages(mupdf 구조 글 preserve-images의 그림 블록). 앱이 그 그림의 글자를 운영체제 글자 인식으로 읽음"
+      },
+      {
+        "file": "src/worker/engine.ts, src/shared/protocol.ts, src/viewer/organizer.ts",
+        "why": "PC판 0.9.3(주인 결정 2026-12-23): PDF 끼워 넣기에서 판서·메모·강조·글 상자·도형·그림·웹 링크가 알림 없이 빠지던 결함. mupdf의 graftPage가 쪽의 Annots를 옮기지 않아 graftAnnots가 따로 옮기고, 메모의 Popup과 답글(IRT)을 새 쪽 안에서 다시 이음. 양식 칸과 웹 주소가 아닌 링크는 빼고 그 수(LeftOut)를 알림에 덧붙임"
+      },
+      {
+        "file": "src/shared/settings.ts",
+        "why": "사이드바의 처음 값(side)을 none으로 함(화면 모양 단계 2026-12-25). 문서를 창 폭 가득 보이게 하기 위함임. 사용자가 고르거나 남긴 값은 그대로 씀"
+      },
+      {
+        "file": "src/viewer/organizer.ts",
+        "why": "sidePlace가 높이 대신 포인터의 자리를 받아, 쪽 그림이 가로로 놓인 「무대」에서는 왼쪽·오른쪽으로 쪽 사이 자리를 고름. 세로로 놓인 화면에서는 전과 같음"
+      },
+      {
+        "file": "src/viewer/save.ts, src/viewer/keeper.ts, src/viewer/main.ts",
+        "why": "PC판 저장 물음 창(주인 지시 2026-12-25): 단추를 「저장하고 닫기」·「저장하지 않고 닫기」·「취소」로 나눔. 다른 문서로 바꿔 열 때는 「열기」로 끝남. 창을 닫을 때도 앱이 window.viewerLeave로 같은 창을 띄우고, 임시 보관은 창이 실제로 닫힐 때 버림(keeper.drop이 끝을 알림). 입력 중인 메모·글 상자는 묻기 전에 마침. 사본의 내려받기 저장은 window.saveDownload가 있으면 쓴 것을 확인한 뒤 닫음"
+      },
+      {
+        "file": "src/worker/engine.ts, src/shared/ink.ts, src/shared/protocol.ts, src/viewer/markup.ts",
+        "why": "PC판 지우개(주인 지시 2026-12-25): 글자 강조(Highlight)도 지움. 획 전체는 통째로, 지나간 부분은 닿은 글자만 뺌(글자가 없으면 2pt 조각). 판서 지우기(clearPage)는 erase의 drawn으로 글자 강조를 남김"
+      }
+    ],
+    "swapped": "src/shared/db.ts: 빌드가 src/platform/db.ts로 바꿔 끼움(scripts/build.mjs, 앱 데이터 폴더 저장소)",
+    "added": "src/options.ts·static/options.html은 고치지 않고 가져옴. 앱 쪽 src/platform/options.ts가 크롬 대용품을 주고 「창과 탭」·처음 읽기 테마·처음 확대·앱 정보를 더하며 브라우저 전용 항목을 숨김(설정 단계, 같은 커밋 64ee14e)"
+  },
+  "md-viewer": {
+    "repo": "https://github.com/leekh4232/hossam-md-viewer",
+    "commit": "b37cf91392736bf065922e4e9a3e881141237577",
+    "copied": "2026-12-20",
+    "paths": [
+      "LICENSE",
+      "src/render.ts",
+      "src/sanitize.ts",
+      "src/notebook.ts",
+      "extension/viewer.html",
+      "extension/viewer.css",
+      "extension/viewer.js",
+      "extension/settings.js",
+      "extension/themes.js",
+      "extension/options.html",
+      "extension/options.css",
+      "extension/options.js",
+      "extension/THIRD_PARTY_NOTICES.md",
+      "extension/media",
+      "extension/vendor/render.js",
+      "extension/vendor/sanitize.js"
+    ],
+    "left out": "extension/background.js, popup.*, web-source.js, manifest.json, vendor/encrypt.js, src/encrypt.ts, scripts/, store/, docs/: the extension's background, popup, web address reading and PDF export with a password, which the app does not have (DESIGN 「1차에서 뺌」). vendor/render.js and sanitize.js are the extension's own builds of src/ (marked 12.0.2, highlight.js 11.11.1, DOMPurify 3.5.1), copied as built",
+    "license": "MIT",
+    "patches": [
+      {
+        "file": "extension/viewer.js",
+        "why": "readFileUrl: 파일 URL 읽기를 앱 명령으로(window.hvReadFileUrl, src/md/chrome.ts). 크롬의 XHR file:// 읽기가 웹뷰에 없음"
+      },
+      {
+        "file": "extension/viewer.js",
+        "why": "sourceHandle: 텍스트 강조를 원본 md에 쓸 때 파일을 다시 고르게 하지 않고 앱이 연 파일의 핸들을 씀(window.hvHandleOf)"
+      },
+      {
+        "file": "extension/media/page-themes/indigo.css, extension/viewer.css",
+        "why": "PC판 0.9.5(주인 결정 2026-12-23): 기본 스타일의 3수준 제목 아래 연한 회색 점선과 여백. 원본 3ea130d의 두 파일 변경만 옮김, 그 사이 다른 변경은 가져오지 않음"
+      }
+    ]
+  }
+}

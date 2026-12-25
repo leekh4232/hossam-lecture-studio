@@ -1,0 +1,41 @@
+package kr.hossam.viewer.android.core.model
+
+/** 앱이 여는 문서 종류(ARCHITECTURE 「문서 종류 확장점」). [mimes]는 받는 형식이고 첫 값([mime])으로 다른 앱에 보냄 */
+enum class DocumentKind(
+    val mimes: List<String>,
+    private val extensions: Set<String>,
+) {
+    PDF(listOf("application/pdf"), setOf("pdf")),
+    MARKDOWN(listOf("text/markdown", "text/x-markdown"), setOf("md", "markdown")),
+    NOTEBOOK(listOf("application/x-ipynb+json", "application/json"), setOf("ipynb")),
+    HTML(listOf("text/html"), setOf("html", "htm")),
+    ;
+
+    val mime get() = mimes.first()
+
+    companion object {
+        /** 이름의 확장자를 먼저 봄. 파일 관리자마다 md와 ipynb의 MIME 형식을 다르게 줌. 모르는 것은 PDF로 보고 엔진이 열 수 없음을 알리게 함 */
+        fun of(
+            name: String,
+            mime: String? = null,
+        ): DocumentKind =
+            byExtension(name)
+                ?: entries.firstOrNull { mime in it.mimes }
+                ?: PDF
+
+        /** 이름만 보고 앱이 여는 파일인지. 폴더 트리에서 보일 파일을 가림 */
+        fun opens(name: String): Boolean = byExtension(name) != null
+
+        /** 여러 문서를 함께 보낼 때의 형식. 섞이면 앞부분이 같을 때 그 묶음, 아니면 모든 형식 */
+        fun commonMime(kinds: List<DocumentKind>): String {
+            val mimes = kinds.map { it.mime }.distinct()
+            val groups = mimes.map { it.substringBefore('/') }.distinct()
+            return mimes.singleOrNull() ?: groups.singleOrNull()?.let { "$it/*" } ?: "*/*"
+        }
+
+        private fun byExtension(name: String): DocumentKind? {
+            val extension = name.substringAfterLast('.', "").lowercase()
+            return entries.firstOrNull { extension in it.extensions }
+        }
+    }
+}

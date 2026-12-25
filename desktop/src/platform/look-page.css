@@ -1,0 +1,21 @@
+
+/* ---------- 「화면 모양」 of the pages under the bar (look.css) ----------
+   md and notebooks (#v-…) scroll clear of what floats over their end; HTML and
+   Slidev (#stage) lie in a frame, which cannot, and end above it. */
+:root[data-look=stage]{
+  #v-paper{margin-top:48px;margin-bottom:120px}
+  :is(#v-left,#v-right){top:56px;bottom:86px}
+  #v-toast{bottom:90px}
+  --notice-bottom:90px;
+  :is(#stage,#failed,#wait){bottom:84px}
+  /* a page begins under the buttons at the top; a slide has the whole height */
+  &:not(:has(.hpv[data-turns])) :is(#stage,#failed,#wait){top:56px}
+  #toast{top:60px}
+}
+:root[data-look=case]{
+  #v-paper{margin-bottom:150px}
+  #v-toast{bottom:124px}
+  --notice-bottom:124px;
+  :is(#stage,#failed,#wait){bottom:34px}
+  #toast{top:52px}
+}

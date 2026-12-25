@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The window: core APIs, full screen, closing after the unsaved-changes question, and the dialogs that ask it and the 저장 of a page whose lines cannot go into its file; the hidden window that lays an md out for 「PDF로 내보내기」 (src/export.rs), which reads its settings and files; and the small window of a recording (src/record/info.rs), moved by its top line and minimized by its button",
+  "windows": [
+    "main",
+    "export",
+    "rec-info"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-destroy",
+    "dialog:allow-message",
+    "dialog:allow-ask"
+  ]
+}

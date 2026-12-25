@@ -1,0 +1,100 @@
+# Hossam Viewer for Desktop
+
+![Hossam Viewer for Desktop: 판서·녹화·방송까지 하는 수업용 문서 뷰어](docs/readme/hero.svg)
+
+- PDF, md, ipynb, html, Slidev md를 열어 펜으로 판서하고, 화면을 녹화하고, 같은 네트워크의 브라우저로 방송하는 Windows·macOS 프로그램
+- 크롬 확장 [Hossam PDF Viewer](https://github.com/leekh4232/hossam-pdf-viewer)를 PC 프로그램으로 옮기고 [Hossam MD Viewer](https://github.com/leekh4232/hossam-md-viewer)의 md 화면과 테마를 더함
+- 가벼운 실행 파일과 적은 메모리를 목표로 Tauri 2로 만듦
+
+## 핵심 기능
+
+![핵심 기능: 문서 보기, 펜 판서, 판서 포함 PDF, 영상 녹화, 화면 방송, AI 연결(MCP)](docs/readme/features.svg)
+
+- 다섯 형식 모두 같은 자리의 상단 툴바와 우클릭 도구 판을 씀
+- 여러 문서를 탭으로 열고, 파일을 창에 끌어 놓아도 열림
+- 녹화는 운영체제 압축기만 쓰고, 방송은 인터넷 서버나 외부 서비스를 거치지 않음
+
+## 열 수 있는 형식
+
+![열 수 있는 형식과 형식별 판서·PDF 내보내기](docs/readme/formats.svg)
+
+- PDF: 메모, 쪽 관리, 암호와 권한, 인쇄, 발표 모드. 바뀐 부분만 덧붙여 저장해 410MB PDF도 저장하고 다시 엶(macOS에서 확인)
+- md·ipynb: 색상 테마 9종, 스타일 테마 6종, 목차, 미니맵, 북마크, 본문 폭 설정(툴바에서 기본·와이드·가득 채움, 고른 값 기억)
+- Slidev md: PC의 Node(22.22.0 이상)와 Slidev로 띄움. 없으면 물은 뒤 앱 자료 폴더에 설치함
+- 외부 URL(http·https 주소) 열기는 아직 없음
+
+## 영상 녹화
+
+![영상 녹화 흐름: 시작, 범위, 카운트, 녹화, MP4 저장](docs/readme/recording.svg)
+
+- macOS 13 이상과 Windows에서 됨
+- 멈춘 시간은 영상에서 빠지고, 녹화 정보 창은 영상에 담기지 않음
+- 녹화 범위 창의 마이크·운영체제 소리 크기 막대로 녹화 전 소리 점검
+- 녹화 범위 창과 녹화 정보 창은 끌어서 위치 이동
+- 녹화 정보 창은 최소화와 마지막 위치 기억 지원(다시 열기: Windows 작업 표시줄, macOS Dock)
+- Windows는 녹화 중 앱이 갑자기 꺼지면 그 녹화를 잃음. macOS는 10초 단위로 그때까지의 녹화가 남음
+
+## 화면 방송
+
+![화면 방송 흐름: Hossam Viewer for Desktop에서 같은 네트워크를 거쳐 시청자 브라우저로](docs/readme/broadcast.svg)
+
+- 화질은 1080p 30fps(권장, 기본값), 1080p 15fps, 720p 30fps, 720p 15fps 가운데 고름. 고른 화질은 다음 방송에서 처음 골라짐
+- 같은 네트워크(서브넷)의 기기만 들어옴. 입장 코드와 주소는 방송할 때마다 새로 만듦
+- 측정: 1080p 15fps에서 시청자 쪽 평균 15.0fps, 지연 약 0.25초, 앱 CPU 0.4% 이하(0.9.0, Windows 11 PC 한 대, 같은 PC의 Edge가 시청자)
+- 아직 확인하지 않음: 다른 기기·Edge가 아닌 브라우저에서 보기, 시청자 30명, 교실 Wi-Fi, macOS의 방송
+- 자세한 설계: [`docs/broadcast/`](docs/broadcast/)
+
+## AI 연결(MCP)
+
+![AI 연결(MCP): 이 컴퓨터의 AI가 로컬 MCP 서버로 Hossam Viewer for Desktop의 문서를 읽음](docs/readme/mcp.svg)
+
+- 환경 설정 「AI 연결(MCP)」 스위치나 툴바의 「AI와 대화」 단추로 켬. 기본은 꺼져 있음
+- 「AI와 대화」는 이 컴퓨터의 Claude, Codex, Gemini CLI, GitHub Copilot CLI를 찾아 연결한 채로 엶. Windows에서는 아직 확인하지 않음
+- 그림 속 글자는 운영체제 글자 인식(macOS Vision, Windows.Media.Ocr)으로 이 컴퓨터 안에서만 읽음
+- 쪽 넘기기 말고는 문서·판서·설정을 고치지 않음
+
+## 불편한 점 보내기
+
+- 메뉴 「도움말」이나 설정 「정보와 라이선스」에서 열어, 앱에서 쓴 글을 이 저장소에 공개 이슈로 등록(0.9.12부터, GitHub 로그인 필요)
+- 함께 보내는 정보는 앱과 운영체제의 이름·버전 한 줄뿐. 열린 문서의 이름과 경로는 보내지 않음
+- 「전송」을 누를 때만 `github.com`과 `api.github.com`에 연결함
+- 로그인 정보는 macOS 키체인, Windows 자격 증명 관리자에 보관
+- 실제 로그인과 이슈 등록은 이 앱에서 아직 확인하지 않음
+
+## 지원 환경과 받기
+
+![지원 환경과 받을 파일: Windows setup.exe와 포터블 zip, macOS dmg](docs/readme/platforms.svg)
+
+- [릴리스](https://github.com/leekh4232/hossam-viewer-for-desktop/releases)에서 받을 파일 셋: macOS `.dmg`, Windows 설치 `setup.exe`, Windows 포터블 `.zip`
+- 누구나 로그인 없이 무료로 받음
+- Apple 공증과 Windows 코드 서명을 하지 않아 처음 열 때 운영체제 경고가 나옴. 푸는 법은 [`docs/DISTRIBUTION.md`의 「처음 열 때 운영체제 경고」](docs/DISTRIBUTION.md#처음-열-때-운영체제-경고)
+- 0.9.11부터 앱 안 자동 업데이트로 새 판을 받음. 자동 업데이트로 받아 설치하는 과정은 앱으로 확인하지 않음. 0.2.0은 새 판 확인이 되지 않으므로 릴리스에서 받아 새로 설치함
+- 0.9.5 이하 Windows 설치판은 자동 업데이트를 쓰지 않고 아래 「옮기기」대로 옛 앱을 먼저 제거한 뒤 새로 설치함. 자동 업데이트로 받으면 새 앱이 다른 폴더에 깔려 옛 앱이 남을 수 있음
+- 0.9.5까지의 「Hossam Viewer」에서 옮기기(Windows): 설치판은 옛 앱을 먼저 제거(앱 데이터 지우기 체크는 끔)한 뒤 새로 설치. 새 판을 깐 뒤 옛 판을 제거하면 「연결 프로그램」 등록이 함께 지워짐. 포터블판은 exe와 라이선스 파일만 바꾸고 `data` 폴더는 그대로 둠
+- 옮기기(macOS): 옛 앱을 끄고 새 앱을 넣은 뒤 옛 `Hossam Viewer.app`을 휴지통으로 옮김. 설정과 자료는 이어짐. 앱 위치가 바뀌면 「AI와 대화」를 다시 누르거나 AI 설정의 실행 파일 경로를 고침(Windows도 같음)
+
+## 단축키
+
+![주요 단축키](docs/readme/shortcuts.svg)
+
+## 문서
+
+- [`docs/FEATURES.md`](docs/FEATURES.md): 형식별·기능별 동작과 알려진 한계 전체
+- [`docs/RELEASES.md`](docs/RELEASES.md): 판 기록과 판마다의 「확인」 기록
+- [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md): 배포 계획과 Windows 포터블판
+- [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md): 설계 문서, 빌드 방식, 저장소 짜임
+- [`DESIGN.md`](DESIGN.md)(무엇을 만드는지), [`ARCHITECTURE.md`](ARCHITECTURE.md)(어떻게 만드는지)
+
+## 라이선스
+
+- GNU Affero General Public License 3.0 이상(`AGPL-3.0-or-later`). 전문은 [`LICENSE`](LICENSE)
+- PDF 엔진 MuPDF(mupdf.js)가 AGPL이고, 원본 PDF 확장도 AGPL-3.0-or-later임
+- Hossam MD Viewer에서 가져오는 코드는 MIT이고 원래 저작권 표시와 함께 둠
+- 저작권 표시: © 2026 이광호
+
+## 관련 저장소
+
+- [`leekh4232/hossam-pdf-viewer`](https://github.com/leekh4232/hossam-pdf-viewer): 원본 크롬 확장(PDF)
+- [`leekh4232/hossam-md-viewer`](https://github.com/leekh4232/hossam-md-viewer): 원본 크롬 확장(md·ipynb)
+- [`leekh4232/open-with-slidev`](https://github.com/leekh4232/open-with-slidev): Slidev 찾기 규칙과 한 파일 HTML 빌드를 따르는 VS Code 확장
+- [`leekh4232/hossam-viewer-for-android`](https://github.com/leekh4232/hossam-viewer-for-android): 안드로이드 태블릿 앱 「Hossam Viewer for Android」

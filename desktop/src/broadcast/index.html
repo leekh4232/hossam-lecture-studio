@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>화면 방송</title>
+  <style>
+    :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --bg: #fff; --soft: #f5f5f7; --red: #e5332a; --yellow: #c78a00; --accent: #0a66d8; }
+    @media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c; --bg: #1c1c1e; --soft: #2c2c2e; --accent: #4c9dff; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; color: var(--fg); background: var(--bg); }
+    main { padding: 18px 20px 20px; }
+    h1 { font-size: 17px; margin: 0 0 12px; }
+    h2 { font-size: 13px; margin: 16px 0 6px; color: var(--muted); font-weight: 600; }
+    section[hidden], [hidden] { display: none !important; }
+    label.choice { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; cursor: pointer; }
+    label.choice small { display: block; color: var(--muted); }
+    select { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
+    .row { display: flex; gap: 8px; margin-top: 16px; }
+    .row.end { justify-content: flex-end; }
+    #start .row.end { position: sticky; bottom: 0; padding: 10px 0; background: var(--bg); }
+    button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--soft); color: var(--fg); cursor: pointer; }
+    button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.stop { background: var(--red); border-color: var(--red); color: #fff; }
+    button.small { padding: 2px 8px; font-size: 12px; }
+    button:disabled { opacity: .5; cursor: default; }
+    .note { padding: 8px 10px; border-radius: 8px; background: var(--soft); margin: 8px 0; }
+    .note.warn { border: 1px solid var(--yellow); }
+    .note.error { border: 1px solid var(--red); }
+    .note button { margin-top: 6px; }
+    .live-head { display: flex; align-items: center; gap: 8px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); flex: none; }
+    .paused .dot { background: var(--yellow); }
+    .join { display: grid; grid-template-columns: 150px 1fr; gap: 14px; align-items: center; margin-top: 10px; }
+    #preview { display: block; width: 100%; max-width: 320px; aspect-ratio: 16 / 9; margin: 8px 0; background: #000; }
+    #preview[hidden] { display: none; }
+    .qr { width: 150px; height: 150px; background: #fff; border-radius: 6px; overflow: hidden; }
+    .qr svg { width: 100%; height: 100%; display: block; }
+    .address { font-size: 15px; font-weight: 600; word-break: break-all; }
+    .code { font-size: 34px; font-weight: 700; letter-spacing: 6px; font-variant-numeric: tabular-nums; }
+    ul.viewers { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: 8px; max-height: 180px; overflow: auto; }
+    ul.viewers li { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); }
+    ul.viewers li:first-child { border-top: 0; }
+    ul.viewers li.empty { color: var(--muted); }
+    .muted { color: var(--muted); }
+    .busy { padding: 40px 0; text-align: center; color: var(--muted); }
+    /* the badge of the full screen */
+    body.badge { background: rgba(28, 28, 30, .92); color: #fff; }
+    body.badge main { padding: 0 8px 0 12px; height: 100vh; display: flex; align-items: center; gap: 8px; }
+    body.badge button { padding: 2px 10px; margin-left: auto; }
+  </style>
+</head>
+<body>
+  <main id="badge" hidden>
+    <span class="dot"></span><b id="badge-text">방송 중</b>
+    <button type="button" class="stop" id="badge-stop">끄기</button>
+  </main>
+
+  <main id="panel" hidden>
+    <section id="start" hidden>
+      <h1>화면 방송 시작</h1>
+      <div class="note error" id="start-error" hidden></div>
+      <h2>내보낼 화면</h2>
+      <label class="choice"><input type="radio" name="scope" value="window" checked><span>앱 화면만<small>이 앱의 문서 창만 나갑니다. 창 안에 보이는 문서 이름과 메모도 함께 나갑니다</small></span></label>
+      <label class="choice"><input type="radio" name="scope" value="display"><span>모니터 전체<small>알림과 다른 창이 함께 나갑니다. 방해 금지를 켜세요</small></span></label>
+      <div id="monitor-row" hidden><select id="monitor" aria-label="모니터"></select></div>
+      <canvas id="preview" width="320" height="180" aria-label="내보낼 화면 미리보기" hidden></canvas>
+      <div class="muted" id="preview-note" hidden></div>
+      <h2>네트워크</h2>
+      <select id="adapter" aria-label="네트워크"></select>
+      <div class="note warn" id="no-adapter" hidden>LAN에 연결되어 있지 않습니다. 네트워크에 연결한 뒤 이 창을 다시 여세요.</div>
+      <div class="note warn" id="public-warn" hidden>이 네트워크는 공용으로 잡혀 있어 시청자가 들어오지 못할 수 있습니다.<br><button type="button" data-settings="network">네트워크 설정 열기</button></div>
+      <h2>화질</h2>
+      <select id="quality" aria-label="화질"></select>
+      <div class="row end">
+        <button type="button" id="cancel">취소</button>
+        <button type="button" class="main" id="go">방송 시작</button>
+      </div>
+    </section>
+
+    <section id="busy" hidden><p class="busy" id="busy-text">방송을 시작하고 있습니다…</p></section>
+
+    <section id="live" hidden>
+      <div class="live-head" id="live-head"><span class="dot"></span><h1 id="live-title" style="margin:0">방송 중</h1></div>
+      <div class="join">
+        <div class="qr" id="qr" aria-label="방송 주소 QR 코드"></div>
+        <div>
+          <div class="muted">주소</div>
+          <div class="address" id="address"></div>
+          <div class="muted" style="margin-top:8px">QR 주소</div>
+          <div class="address" id="url"></div>
+          <div class="muted" style="margin-top:8px">입장 코드</div>
+          <div class="code" id="code"></div>
+        </div>
+      </div>
+      <div id="notes"></div>
+      <div class="note warn" id="lost" hidden>
+        방송하던 화면이 사라졌습니다. 다른 화면을 고르거나 방송을 끄세요.
+        <div class="row">
+          <select id="retarget-scope" aria-label="내보낼 화면"><option value="window">앱 화면만</option><option value="display">모니터 전체</option></select>
+          <select id="retarget-monitor" aria-label="모니터" hidden></select>
+          <button type="button" id="retarget">다시 내보내기</button>
+        </div>
+      </div>
+      <h2 id="viewers-title">시청자</h2>
+      <ul class="viewers" id="viewers"></ul>
+      <div class="row">
+        <button type="button" id="mic">마이크 끄기</button>
+        <button type="button" id="pause">일시 정지</button>
+        <button type="button" class="stop" id="stop" style="margin-left:auto">방송 끄기</button>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="broadcast.js"></script>
+</body>
+</html>

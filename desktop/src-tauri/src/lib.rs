@@ -1,0 +1,276 @@
+//! Hossam Viewer for Desktop: the PDF viewer of the Hossam PDF Viewer extension in the
+//! tabs of one window of one app (DESIGN 「열기」, 「창과 탭」). The Rust side
+//! only does files, windows and the system; drawing and PDF work happen in
+//! the web view (ARCHITECTURE 「모듈 경계」).
+
+mod ai;
+mod broadcast;
+mod capture;
+mod docs;
+#[cfg(windows)]
+mod drop_win;
+mod export;
+mod feedback;
+mod files;
+mod fonts;
+mod html;
+mod mcp;
+mod menu;
+mod ocr;
+#[cfg(target_os = "macos")]
+mod quit;
+mod record;
+mod slidev;
+mod snapshot;
+mod store;
+#[cfg(feature = "test-driver")]
+mod test_driver;
+mod update;
+
+use tauri::{DragDropEvent, Manager, RunEvent, WebviewWindow, WindowEvent};
+
+/// Prints the window's page with the system's print sheet (macOS, where the
+/// web view does not print for `window.print()`).
+#[tauri::command]
+fn print_window(window: WebviewWindow) -> Result<(), String> {
+    window.print().map_err(|e| e.to_string())
+}
+
+/// Files dropped on the window open as documents picked (macOS; ARCHITECTURE
+/// 「크롬 의존 대체표」); the window asked to close keeps its place for the next
+/// run (창 크기·자리 기억), and the window closed has no tabs any more. On
+/// Windows the menu under the title goes in full screen, which the page has
+/// to itself, as in the extension, and the broadcast's badge follows it. The
+/// app's window is the only one of it: not the hidden window of 「PDF로
+/// 내보내기」, the broadcast's windows nor the small one of a recording, which
+/// closes with the app's window, so that the app still ends with it.
+fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
+    if window.label() != docs::MAIN {
+        return;
+    }
+    match event {
+        WindowEvent::CloseRequested { .. } => {
+            docs::keep_place(window);
+            // the question about changes not saved shows in the window, which may be minimized
+            if window.state::<docs::Tabs>().unsaved() {
+                if let Some(window) = window.get_webview_window(docs::MAIN) {
+                    docs::to_front(&window);
+                }
+            }
+        }
+        WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) if !paths.is_empty() => {
+            docs::open_dropped(window, paths.clone());
+        }
+        WindowEvent::Destroyed => {
+            record::info::close(window.app_handle());
+            broadcast::close_windows(window.app_handle());
+            feedback::close(window.app_handle());
+            *window.state::<docs::Tabs>().now.lock().unwrap() = Default::default();
+            menu::forget(window.app_handle(), window.label());
+            menu::refresh(window.app_handle());
+        }
+        WindowEvent::Resized(_) => {
+            #[cfg(windows)]
+            {
+                let full = window.is_fullscreen().unwrap_or(false);
+                if window.is_menu_visible().unwrap_or(!full) == full {
+                    let _ = if full {
+                        window.hide_menu()
+                    } else {
+                        window.show_menu()
+                    };
+                }
+            }
+            broadcast::follow_full_screen(window.app_handle());
+        }
+        _ => {}
+    }
+}
+
+/// The handler of the app's commands, and of `$extra` too.
+macro_rules! commands {
+    ($($extra:path),*) => {
+        tauri::generate_handler![
+            files::read_file,
+            files::read_near,
+            html::html_open,
+            slidev::slidev_find,
+            slidev::slidev_start,
+            slidev::slidev_stop,
+            slidev::slidev_install,
+            mcp::mcp_state,
+            mcp::mcp_set,
+            mcp::mcp_answer,
+            ai::ai_find,
+            ai::ai_open,
+            files::write_file,
+            files::write_after,
+            files::hash_file,
+            files::pick_open,
+            files::pick_save,
+            files::save_download,
+            export::export_pdf,
+            store::store_all,
+            store::store_get,
+            store::store_put,
+            store::store_delete,
+            store::kept_put,
+            store::kept_info,
+            store::kept_get,
+            store::kept_list,
+            store::kept_delete,
+            fonts::list_fonts,
+            fonts::read_font,
+            docs::open_document,
+            docs::take_openings,
+            docs::remember_opening,
+            docs::tabs_changed,
+            feedback::feedback_show,
+            menu::open_page,
+            menu::menu_keys,
+            record::rec_info,
+            record::rec_permit,
+            record::rec_open_settings,
+            record::rec_start,
+            record::rec_go,
+            record::rec_pause,
+            record::rec_stop,
+            record::rec_reveal,
+            record::rec_pick_folder,
+            record::rec_meter,
+            record::rec_meter_stop,
+            record::rec_levels,
+            broadcast::broadcast_status,
+            broadcast::broadcast_choices,
+            broadcast::broadcast_preview,
+            broadcast::broadcast_toggle,
+            broadcast::broadcast_toggle_pause,
+            broadcast::broadcast_start,
+            broadcast::broadcast_stop,
+            broadcast::broadcast_pause,
+            broadcast::broadcast_mic,
+            broadcast::broadcast_kick,
+            broadcast::broadcast_retarget,
+            broadcast::broadcast_open_settings,
+            broadcast::broadcast_dismiss,
+            print_window
+            $(, $extra)*
+        ]
+    };
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    // an AI's stdio carried to the app's MCP server: before the single run,
+    // which would hand the arguments to the app as documents (mcp.rs)
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("--mcp-stdio") {
+        return mcp::bridge(args.next().and_then(|port| port.parse().ok()));
+    }
+    let builder = tauri::Builder::default()
+        // first, so that a second run hands its files over before starting anything
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            docs::open_all(
+                app,
+                docs::documents_in(args.into_iter().skip(1), std::path::Path::new(&cwd)),
+            );
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(feedback::plugin())
+        .manage(files::Picked::default())
+        .manage(update::Ready::default())
+        .manage(docs::Tabs::default())
+        .manage(html::Folders::default())
+        .manage(slidev::Servers::default())
+        .manage(mcp::Mcp::default())
+        .manage(record::Recorder::default())
+        .manage(broadcast::Broadcaster::default())
+        .register_uri_scheme_protocol(html::SCHEME, html::serve)
+        .setup(|app| {
+            let store = store::init(app)?;
+            app.manage(feedback::Feedback::new(
+                store.root().into(),
+                &app.package_info().version.to_string(),
+                menu::browse,
+            ));
+            app.manage(store);
+            // the portable program where it cannot write its data: said, and the app ends
+            // before the web view would put its data elsewhere (DESIGN 「배포」)
+            if let Some(error) = store::portable().and_then(|dir| store::unwritable(dir)) {
+                use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+                let handle = app.handle().clone();
+                app.dialog()
+                    .message(format!(
+                        "이 폴더에는 자료를 쓸 수 없어 포터블판을 실행할 수 없습니다. 바탕 화면, 문서, USB처럼 쓸 수 있는 곳에 풀어 실행하세요.\n\n{error}"
+                    ))
+                    .title(docs::APP)
+                    .kind(MessageDialogKind::Error)
+                    .show(move |_| handle.exit(1));
+                return Ok(());
+            }
+            app.manage(menu::Bars::default());
+            app.manage(menu::Keys::default());
+            #[cfg(target_os = "macos")]
+            {
+                menu::for_app(app.handle())?;
+                quit::install(app.handle());
+            }
+            // made here, as making it in a command or handler deadlocks on Windows (docs.rs)
+            docs::new_window(app.handle())?;
+            menu::refresh(app.handle());
+            let cwd = std::env::current_dir().unwrap_or_default();
+            docs::open_all(app.handle(), docs::documents_in(std::env::args().skip(1), &cwd));
+            update::tidy();
+            mcp::start_if_on(app.handle());
+            #[cfg(feature = "test-driver")]
+            test_driver::record_alone(app.handle());
+            // not in a development build, nor in the automatic run that checks the app
+            if !cfg!(any(debug_assertions, feature = "test-driver")) {
+                update::check(app.handle(), false);
+            }
+            Ok(())
+        })
+        .on_menu_event(menu::clicked)
+        .on_window_event(on_window_event);
+    #[cfg(not(feature = "test-driver"))]
+    let builder = builder.invoke_handler(commands![]);
+    #[cfg(feature = "test-driver")]
+    let builder = builder.invoke_handler(commands![
+        test_driver::test_plan,
+        test_driver::test_log,
+        test_driver::test_windows,
+        test_driver::test_second_run,
+        test_driver::test_pick,
+        test_driver::test_drop,
+        test_driver::test_theme,
+        test_driver::test_menu,
+        test_driver::test_menu_click,
+        test_driver::test_about,
+        test_driver::test_size,
+        test_driver::test_snap,
+        test_driver::test_exit
+    ]);
+    builder
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                // the viewers told the broadcast ended; a recording going on ends with its file whole
+                broadcast::end_on_exit(app);
+                record::end_on_exit(app);
+                slidev::stop_all(app);
+                update::put_in(app);
+            }
+            // a document opened from Finder or with 「다음으로 열기」, as the app starts or while it runs
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Opened { urls } = &event {
+                docs::open_all(
+                    app,
+                    urls.iter()
+                        .filter_map(|url| url.to_file_path().ok())
+                        .collect(),
+                );
+            }
+        });
+}

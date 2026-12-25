@@ -1,0 +1,410 @@
+//! The window and its tabs (DESIGN 「창과 탭」, 「열기」): one window of the
+//! one app that runs, with a tab for each document. The window's page (the
+//! shell, src/shell/) keeps the tabs; the app hands it the documents to open
+//! and keeps what it reports of the tabs for the title and the menu bar.
+//!
+//! A window made in a synchronous command or an event handler deadlocks
+//! with WebView2 on Windows (tauri `WebviewWindowBuilder::new`, 「Known
+//! issues」), which a document opened in a window of its own did; the window
+//! is made in the setup, or else on a thread of its own (`show`).
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+use crate::files::Picked;
+use crate::store::Store;
+
+pub const APP: &str = "Hossam Viewer for Desktop";
+/// The label of the one window.
+pub const MAIN: &str = "main";
+
+/// A tab as the shell reports it: its number, the name of the document it
+/// shows, none for a tab that shows none, and which viewer shows it (`pdf`,
+/// also for the first screen, `md`, `html` or `slidev`).
+#[derive(Clone, Deserialize, Serialize)]
+pub struct Tab {
+    pub id: u32,
+    pub name: Option<String>,
+    #[serde(default)]
+    pub view: String,
+}
+
+/// A document for the shell to open, by its path, by which the shell finds a
+/// tab showing it and puts it in the recent list once it opens it.
+#[derive(Clone, Serialize)]
+pub struct Opening {
+    path: PathBuf,
+}
+
+/// The tabs of the window and the one shown, as the shell last reported them.
+#[derive(Clone, Default, Serialize)]
+pub struct Shown {
+    pub tabs: Vec<Tab>,
+    pub shown: Option<u32>,
+}
+
+/// The tabs, the documents to open that the shell has not taken yet,
+/// whether a thread is making the window, and whether a document has changes
+/// not saved (quit.rs).
+#[derive(Default)]
+pub struct Tabs {
+    pub now: Mutex<Shown>,
+    openings: Mutex<Vec<Opening>>,
+    making: AtomicBool,
+    dirty: AtomicBool,
+}
+
+impl Tabs {
+    /// Whether a tab has changes not saved, for the closing window (lib.rs) and the Dock's quit (macOS, quit.rs).
+    pub fn unsaved(&self) -> bool {
+        self.dirty.load(Ordering::SeqCst)
+    }
+}
+
+/// The window's title: the name of the document of the tab shown, as each
+/// system has it (macOS the name alone), or the app's name for none.
+fn title(name: Option<&str>) -> String {
+    match name {
+        None => APP.into(),
+        Some(name) if cfg!(target_os = "macos") => name.into(),
+        Some(name) => format!("{name} - {APP}"),
+    }
+}
+
+/// The kinds of document the app opens, by their extensions (DESIGN 「범위」).
+pub const KINDS: [&str; 6] = ["pdf", "md", "markdown", "ipynb", "html", "htm"];
+
+/// The documents on a command line, as given to this run or to a second
+/// one, whose paths may be relative to `cwd`; on Windows a file opened from
+/// the system comes this way too (파일 연결).
+pub fn documents_in(args: impl IntoIterator<Item = String>, cwd: &Path) -> Vec<PathBuf> {
+    args.into_iter()
+        .filter(|arg| !arg.starts_with('-'))
+        .map(|arg| cwd.join(arg))
+        .filter(|path| is_document(path))
+        .collect()
+}
+
+/// Whether the app opens the file at `path`, by its kind.
+fn is_document(path: &Path) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| KINDS.contains(&ext.to_ascii_lowercase().as_str()))
+}
+
+/// The window's size and place as 창 크기·자리 기억 keeps them: its place in
+/// physical pixels, as screens of different scales share them (Windows), its
+/// size in logical pixels, and whether it was maximized; the size and place
+/// are those it had before it was maximized or went full screen.
+#[derive(Clone, Copy, Deserialize, Serialize)]
+struct Place {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    maximized: bool,
+}
+
+/// The size of the window when no place is kept.
+const SIZE: (f64, f64) = (1280.0, 860.0);
+
+fn remembers(store: &Store) -> bool {
+    store
+        .app("rememberWindow")
+        .and_then(|on| on.as_bool())
+        .unwrap_or(true)
+}
+
+fn kept(store: &Store) -> Option<Place> {
+    serde_json::from_value(store.app("window")?).ok()
+}
+
+/// The kept place to make the window at, when the app remembers it, and the
+/// scale of the screen its title bar is on, made to fit that screen's work
+/// area. A place on no screen now (a screen taken away) keeps its size, made
+/// to fit the first screen, and lets the system place the window (no scale).
+fn place_to_make(app: &AppHandle) -> Option<(Place, Option<f64>)> {
+    let store = app.state::<Store>();
+    if !remembers(&store) {
+        return None;
+    }
+    let mut place = kept(&store)?;
+    let screens = app.available_monitors().ok()?;
+    // the title bar's left end on the screen's work area, in physical pixels
+    let holding = screens.iter().find(|screen| {
+        let area = screen.work_area();
+        let (x, y) = (f64::from(area.position.x), f64::from(area.position.y));
+        let (width, height) = (f64::from(area.size.width), f64::from(area.size.height));
+        place.x >= x - 1.0
+            && place.x < x + width - 40.0
+            && place.y >= y - 1.0
+            && place.y < y + height - 40.0
+    });
+    if let Some(screen) = holding.or(screens.first()) {
+        let area = screen
+            .work_area()
+            .size
+            .to_logical::<f64>(screen.scale_factor());
+        place.width = place.width.min(area.width);
+        place.height = place.height.min(area.height);
+    }
+    Some((place, holding.map(|screen| screen.scale_factor())))
+}
+
+/// Keeps the window's size and place for the next run (창 크기·자리 기억), as it
+/// closes. Maximized or in full screen, the size and place it had before stay.
+pub fn keep_place(window: &tauri::Window) {
+    let store = window.state::<Store>();
+    if !remembers(&store) || window.is_minimized().unwrap_or(true) {
+        return;
+    }
+    let full = window.is_fullscreen().unwrap_or(false);
+    let maximized = window.is_maximized().unwrap_or(false);
+    let mut place = kept(&store).unwrap_or(Place {
+        x: 0.0,
+        y: 0.0,
+        width: SIZE.0,
+        height: SIZE.1,
+        maximized: false,
+    });
+    if !full {
+        place.maximized = maximized;
+    }
+    if !full && !maximized {
+        let (Ok(scale), Ok(at), Ok(size)) = (
+            window.scale_factor(),
+            window.outer_position(),
+            window.inner_size(),
+        ) else {
+            return;
+        };
+        let size = size.to_logical::<f64>(scale);
+        (place.x, place.y) = (f64::from(at.x), f64::from(at.y));
+        (place.width, place.height) = (size.width, size.height);
+    }
+    if let Err(error) = store.put_app("window", serde_json::json!(place)) {
+        eprintln!("cannot keep the window's place: {error}");
+    }
+}
+
+/// What every window of the app's own pages has on Windows: WebView2's data
+/// beside the program for the portable zip, not in %LOCALAPPDATA%.
+#[cfg(windows)]
+pub fn windows_webview<R: tauri::Runtime, M: Manager<R>>(
+    builder: WebviewWindowBuilder<'_, R, M>,
+) -> WebviewWindowBuilder<'_, R, M> {
+    match crate::store::portable() {
+        Some(dir) => builder.data_directory(dir.join("webview")),
+        None => builder,
+    }
+}
+
+/// Makes the window, with the shell's page, where it was last (창 크기·자리 기억).
+pub fn new_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let mut builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
+        .title(APP)
+        .inner_size(SIZE.0, SIZE.1);
+    let place = place_to_make(app);
+    if let Some((place, scale)) = place {
+        builder = builder
+            .inner_size(place.width, place.height)
+            .maximized(place.maximized);
+        builder = match scale {
+            Some(scale) => builder.position(place.x / scale, place.y / scale),
+            None => builder.center(),
+        };
+    }
+    // On Windows the system's file drop would take the web view's own drag and
+    // drop, which the 「쪽」 mode and the bookmarks reorder with; there a file
+    // dropped comes to the page, which hands it over with its path (drop_win.rs).
+    #[cfg(windows)]
+    let builder = windows_webview(builder.disable_drag_drop_handler());
+    // the window's own menu bar on Windows (menu.rs)
+    #[cfg(not(target_os = "macos"))]
+    let (builder, lists) = {
+        let (bar, lists) = crate::menu::build(app)?;
+        (builder.menu(bar), lists)
+    };
+    let window = builder.build()?;
+    #[cfg(windows)]
+    crate::drop_win::listen(&window);
+    // The size above is the client area before the menu bar comes, which then
+    // takes its height from it, so a window kept shrank by the menu bar at each
+    // start: the kept size once more, now that the bar is there. Windows also
+    // turns the logical place above into physical pixels by another screen's
+    // scale when the screens' scales differ: the physical place kept, once more
+    // (unconfirmed, ARCHITECTURE 「확인하지 못한 것」)
+    #[cfg(windows)]
+    if let Some((place, scale)) = place {
+        if !place.maximized {
+            let _ = window.set_size(tauri::LogicalSize::new(place.width, place.height));
+            if scale.is_some() {
+                let _ = window.set_position(tauri::PhysicalPosition::new(place.x, place.y));
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    crate::menu::keep(app, MAIN, lists);
+    Ok(window)
+}
+
+pub fn to_front(window: &WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+/// Brings the window to the front and has the shell take the documents to
+/// open. With no window, as while the app quits or after it was closed on
+/// macOS, a new one is made on a thread of its own, never in the command or
+/// handler that got here, and only one at a time; it takes the documents as it
+/// starts.
+fn show(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        to_front(&window);
+        let _ = window.emit_to(MAIN, "opening", ());
+        return;
+    }
+    if app.state::<Tabs>().making.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(error) = new_window(&app) {
+            eprintln!("cannot make the window: {error}");
+        }
+        app.state::<Tabs>().making.store(false, Ordering::SeqCst);
+    });
+}
+
+/// Puts the document at `path`, which the user picked, in the line of documents
+/// for the shell to open (DESIGN 「열기」, 「창과 탭」).
+fn queue(app: &AppHandle, path: PathBuf) -> Result<(), String> {
+    let path = crate::files::real(&path);
+    app.state::<Picked>().allow(&path);
+    app.state::<Tabs>()
+        .openings
+        .lock()
+        .unwrap()
+        .push(Opening { path });
+    Ok(())
+}
+
+/// Opens the document at `path`, which the user picked, as the shell opens
+/// documents: in its tab, the tab shown, a new tab, or in place of the one
+/// shown when tabs are off (DESIGN 「창과 탭」).
+pub fn open(app: &AppHandle, path: PathBuf) -> Result<(), String> {
+    queue(app, path)?;
+    show(app);
+    Ok(())
+}
+
+/// Opens a document the page names: one the user picked, as from the recent list.
+#[tauri::command]
+pub fn open_document(
+    app: AppHandle,
+    path: PathBuf,
+    picked: tauri::State<Picked>,
+    store: tauri::State<Store>,
+) -> Result<(), String> {
+    picked.check(&store, &path)?;
+    open(&app, path)
+}
+
+/// Puts a document the shell opens in a tab at the top of the recent list,
+/// and gives the id of its entry, by which the viewer opens it; one the shell
+/// does not open (no more tabs, or 취소) never goes in it.
+#[tauri::command]
+pub fn remember_opening(
+    path: PathBuf,
+    picked: tauri::State<Picked>,
+    store: tauri::State<Store>,
+) -> Result<String, String> {
+    picked.check(&store, &path)?;
+    store.remember(&path)
+}
+
+/// The documents to open that the shell has not taken yet, taken now.
+#[tauri::command]
+pub fn take_openings(tabs: tauri::State<Tabs>) -> Vec<Opening> {
+    std::mem::take(&mut *tabs.openings.lock().unwrap())
+}
+
+/// The shell's tabs changed: the title is that of the tab shown, and the
+/// menu's list of documents follows the tabs; `dirty` is whether a document
+/// has changes not saved.
+#[tauri::command]
+pub fn tabs_changed(window: WebviewWindow, tabs: Vec<Tab>, shown: Option<u32>, dirty: bool) {
+    window.state::<Tabs>().dirty.store(dirty, Ordering::SeqCst);
+    *window.state::<Tabs>().now.lock().unwrap() = Shown { tabs, shown };
+    retitle(window.app_handle());
+    crate::menu::refresh(window.app_handle());
+}
+
+/// The window's title: that of the tab shown, after 「● 방송 중」 while
+/// broadcasting (docs/broadcast/ARCHITECTURE.md 「켜기·끄기와 상태」).
+pub fn retitle(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN) else {
+        return;
+    };
+    let name = {
+        let tabs = app.state::<Tabs>();
+        let now = tabs.now.lock().unwrap();
+        now.tabs
+            .iter()
+            .find(|tab| Some(tab.id) == now.shown)
+            .and_then(|tab| tab.name.clone())
+    };
+    let mut text = title(name.as_deref());
+    if crate::broadcast::state(app).stage == crate::broadcast::Stage::On {
+        text = format!("● 방송 중 - {text}");
+    }
+    if window.title().ok().as_deref() != Some(text.as_str()) {
+        let _ = window.set_title(&text);
+    }
+}
+
+/// Opens the files dropped on the window (macOS), as 열기 does: with tabs on
+/// each in a tab, with them off the first only, in place of the one shown.
+/// The window's page tells of those the app does not open (`unopened`).
+pub fn open_dropped(window: &tauri::Window, paths: Vec<PathBuf>) {
+    let (mut docs, others): (Vec<PathBuf>, Vec<PathBuf>) =
+        paths.into_iter().partition(|path| is_document(path));
+    if !others.is_empty() {
+        let names: Vec<String> = others
+            .iter()
+            .map(|path| {
+                path.file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        let _ = window.emit_to(MAIN, "unopened", names);
+    }
+    // on until the user turns it off (src/platform/app-settings.ts)
+    let tabs = window.state::<Store>().app("tabs") != Some(false.into());
+    if !tabs {
+        docs.truncate(1);
+    }
+    if !docs.is_empty() {
+        open_all(window.app_handle(), docs);
+    }
+}
+
+/// Opens the documents a run of the app was given or dropped on the window, all
+/// together, or brings the window to the front for none.
+pub fn open_all(app: &AppHandle, paths: Vec<PathBuf>) {
+    for path in paths {
+        if let Err(error) = queue(app, path) {
+            eprintln!("cannot open a document: {error}");
+        }
+    }
+    show(app);
+}

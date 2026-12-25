@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 다른 앱에 읽게 할 수 있는 폴더. 사용자가 「공유」로 고른 파일의 주소만 만들어 고른 앱에만 읽게 함 -->
+<paths>
+    <!-- 영역 캡처 그림 -->
+    <cache-path
+        name="captures"
+        path="captures/" />
+    <!-- 폴더 트리로 연 문서. SD 카드와 USB도 이 아래에 붙음 -->
+    <root-path
+        name="storage"
+        path="storage/" />
+</paths>

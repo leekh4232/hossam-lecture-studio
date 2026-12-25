@@ -1,0 +1,36 @@
+{
+  "bundle": {
+    "macOS": {
+      "entitlements": "Entitlements.plist"
+    },
+    "fileAssociations": [
+      {
+        "ext": ["pdf"],
+        "contentTypes": ["com.adobe.pdf"],
+        "name": "PDF",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["md"],
+        "contentTypes": ["net.daringfireball.markdown"],
+        "name": "Markdown",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["ipynb"],
+        "name": "Jupyter Notebook",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["html", "htm"],
+        "contentTypes": ["public.html"],
+        "name": "HTML",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
+  }
+}

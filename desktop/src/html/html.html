@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>HTML</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; }
+  #stage { position: fixed; inset: var(--hv-bar-h, 52px) 0 0 0; overflow: hidden; }
+  #doc { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: #fff; }
+  #toast { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 60; padding: 8px 14px; border-radius: 8px;
+    background: rgba(29, 29, 31, .9); color: #fff; font: 13px system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  #failed, #wait { position: fixed; inset: var(--hv-bar-h, 52px) 0 0 0; padding: 40px; white-space: pre-wrap; background: #fff;
+    font: 14px/1.6 system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1d1d1f; }
+  [hidden] { display: none !important; }
+</style>
+<script type="module" src="html.js"></script>
+</head>
+<body>
+<div id="stage"><iframe id="doc" title="문서" sandbox="allow-scripts allow-same-origin allow-forms allow-modals"></iframe></div>
+<div id="toast" hidden></div>
+<div id="wait" role="status" hidden></div>
+<div id="failed" hidden></div>
+</body>
+</html>

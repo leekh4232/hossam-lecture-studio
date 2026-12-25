@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>불편한 점 보내기</title>
+<link rel="stylesheet" href="app.css">
+<style>
+/* the window 「불편한 점 보내기」 (main.ts), in the colors and parts of the app's dialogs */
+:root{color-scheme:light dark}
+body{display:flex;flex-direction:column;gap:8px;padding:16px 18px;overflow:auto}
+p{margin:0}
+label{font-weight:600}
+.box{padding:10px 12px;border:1px solid var(--sep);border-radius:8px;background:var(--bg2)}
+textarea{flex:1;min-height:96px;padding:6px 8px;border:1px solid var(--sep);border-radius:6px;background:var(--bg);resize:none}
+textarea::placeholder{color:var(--label3)}
+.muted{color:var(--label2)}
+.row{display:flex;align-items:center;gap:8px}
+.row .end{margin-left:auto}
+#code{margin-right:auto;font-size:24px;line-height:32px;font-weight:700;letter-spacing:2px;user-select:text}
+#login .row{margin-top:8px}
+#note{white-space:pre-line;user-select:text}
+#note:empty{display:none}
+#note button{padding:0;border:0;background:none;color:var(--accent-text);text-decoration:underline}
+</style>
+<script type="module" src="feedback.js"></script>
+</head>
+<body class="hpv">
+<p class="box">이 앱의 GitHub 저장소에 공개 이슈로 등록됩니다. 제목과 내용, 보낸 GitHub 계정은 누구나 볼 수 있으니 비밀번호나 개인 정보는 적지 마세요.</p>
+<label for="title">제목</label>
+<div class="inp"><input id="title" maxlength="256" placeholder="한 줄로 줄인 제목"></div>
+<label for="body">내용</label>
+<textarea id="body" placeholder="무엇을 하다가 어떤 점이 불편했는지 적어 주세요."></textarea>
+<p class="muted">함께 보내는 정보(이것뿐입니다): <span id="about"></span></p>
+<div class="box" id="login" hidden>
+  <p>GitHub 로그인이 필요합니다. 브라우저에서 열린 페이지에 이 코드를 입력하고 허용하면 이어서 보냅니다.</p>
+  <div class="row"><span id="code"></span><button type="button" class="btn" id="copy">코드 복사</button><button type="button" class="btn" id="browser">브라우저 다시 열기</button></div>
+</div>
+<p id="note" role="status"></p>
+<div class="row">
+  <span class="muted" id="account"></span>
+  <button type="button" class="btn" id="sign-out" hidden>로그아웃</button>
+  <button type="button" class="btn end" id="close">닫기</button>
+  <button type="button" class="btn main" id="send" disabled>전송</button>
+</div>
+<dialog class="sheet center" id="again">
+  <h3>앞서 보낸 글이 이미 등록됐을 수 있습니다</h3>
+  <p>다시 보내면 같은 이슈가 두 개 생길 수 있습니다. 이슈 목록에서 먼저 확인하세요.</p>
+  <form method="dialog" class="acts"><button class="btn main" value="issues">이슈 목록 보기</button><button class="btn" value="send">다시 보내기</button><button class="btn" value="clear">등록됐으니 글 지우기</button><button class="btn" value="">취소</button></form>
+</dialog>
+</body>
+</html>
