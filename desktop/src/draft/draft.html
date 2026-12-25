@@ -8,8 +8,8 @@
   /* over the scenes, the slide and the sentences, in place of the player's row below */
   #controls { border-top: 0; border-bottom: 1px solid #c9c9ce; }
   #summary { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
-  #approve:enabled { background: #1d1d1f; border-color: #1d1d1f; color: #fff; font-weight: 600; }
-  #approve:hover:enabled { background: #3a3a3e; }
+  #controls :is(#approve, #voice, #make):enabled { background: #1d1d1f; border-color: #1d1d1f; color: #fff; font-weight: 600; }
+  #controls :is(#approve, #voice, #make):hover:enabled { background: #3a3a3e; }
   .told { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; max-height: 30%; overflow: auto; padding: 8px 12px; border-bottom: 1px solid #c9c9ce; background: #fff; line-height: 1.5; }
   .told ul { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
   .told ul:empty { display: none; }
@@ -38,6 +38,27 @@
   #start pre { margin: 0 0 12px; padding: 12px; border: 1px solid #c9c9ce; background: #fff; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   #start button { height: 32px; padding: 0 14px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; color: inherit; font: inherit; }
   #start .off { margin-top: 20px; padding-top: 16px; border-top: 1px solid #c9c9ce; }
+  #middle { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #read { flex: none; padding: 16px 24px; border-top: 1px solid #c9c9ce; background: #fff; text-align: center; }
+  #read p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; word-break: keep-all; }
+  #read .aside { min-height: 1.5em; color: #76767c; font-size: 14px; }
+  #read .now { margin: 8px 0; font-size: 26px; font-weight: 600; }
+  #read .state { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 24px; margin-top: 12px; font-variant-numeric: tabular-nums; }
+  #read .state i { width: 10px; height: 10px; border-radius: 50%; background: #c9c9ce; }
+  #read.on .state i { background: #d92d20; }
+  #read .level { width: 160px; height: 8px; background: #e3e3e7; }
+  #read .level b { display: block; width: 0; height: 100%; background: #1a7f37; }
+  #read .note { min-height: 1.5em; color: #8a4b00; }
+  #read .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
+  #read .row button { min-width: 112px; height: 36px; padding: 0 12px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; color: inherit; font: inherit; }
+  #read .row button:hover:enabled { background: #ececf0; }
+  #read .row button:disabled { opacity: .45; }
+  #read.on .row button:nth-child(2) { background: #d92d20; border-color: #d92d20; color: #fff; }
+  #read kbd { margin-left: 8px; font: 11px system-ui, sans-serif; opacity: .7; }
+  #panel ol button[aria-current=true] { background: #ececf0; font-weight: 600; }
+  #panel ol :is(span, small) { display: block; white-space: normal; }
+  #panel ol small { margin-top: 2px; color: #515157; }
+  #panel ol button { padding: 8px 10px; }
   #none { max-width: 480px; padding: 24px; line-height: 1.6; white-space: pre-wrap; }
 </style>
 <script type="module" src="draft.js"></script>
@@ -49,18 +70,21 @@
     <span id="summary" role="status"></span>
     <button id="copy" type="button">AI에게 보낼 글 복사</button>
     <button id="approve" type="button">승인…</button>
+    <button id="voice" type="button" hidden>음성 녹음…</button>
+    <button id="back" type="button" hidden>녹음 닫기</button>
+    <button id="make" type="button" hidden>강의 만들기</button>
   </div>
   <div id="outside" class="told" role="status" hidden><span>다른 프로그램이 초안이나 문서를 고쳤습니다. 저장하지 않은 편집이 있어 다시 읽지 않았습니다.</span><button type="button">파일 다시 읽기</button></div>
   <div id="standing" class="told" hidden><span></span><ul></ul><label><input type="checkbox"> 바뀐 장면만 보기</label></div>
   <div id="faults" class="told" hidden><ul class="errors"></ul><ul class="warned"></ul></div>
-  <div id="body"><ol id="scenes" aria-label="장면"></ol><div id="view"><div id="sheet"><canvas id="picture"></canvas></div><p id="none" hidden>이 장면의 화면을 보여 줄 수 없습니다. 오류를 먼저 고치세요.</p>
+  <div id="body"><ol id="scenes" aria-label="장면"></ol><div id="middle"><div id="view"><div id="sheet"><canvas id="picture"></canvas></div><p id="none" hidden>이 장면의 화면을 보여 줄 수 없습니다. 오류를 먼저 고치세요.</p>
     <div id="start" hidden>
       <h1>AI에게 이 글을 보내세요</h1>
       <p>AI가 근거를 찾아 슬라이드와 대본을 쓰면 이 화면에 나타납니다.</p>
       <pre></pre>
       <button type="button" value="copy">복사</button>
       <div class="off" hidden><p>AI 연결이 꺼져 있어 AI가 이 초안을 볼 수 없습니다. 환경 설정 「창과 탭」에서 「AI 연결(MCP)」과 그 아래 「강의 파일」을 켜세요.</p><button type="button" value="settings">설정 열기</button></div>
-    </div></div><aside id="panel" aria-label="문장"></aside></div>
+    </div></div><section id="read" aria-label="대본 녹음" hidden></section></div><aside id="panel" aria-label="문장"></aside></div>
 </div>
 <div id="wait" role="status">초안을 검사하는 중입니다…</div>
 <div id="asks" hidden><h1>강의에 든 코드를 실행할까요?</h1><p></p><button type="button">허락하고 열기</button></div>

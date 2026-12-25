@@ -27,7 +27,7 @@
   - `src/md/lesson.ts`: 그 창이 여는 md·ipynb 화면
   - `src/lesson/picture.ts`: 어느 시각의 화면 한 장을 그림. 재생과 영상이 함께 씀
   - `src/lesson/player.ts`, `entry.ts`, `lesson.html`: 재생 탭
-  - `src/draft/`: 초안(`draft.json`)의 검사, 대본 확인 화면, 승인 뒤 바뀐 것 찾기. 자세한 것은 [`ARCHITECTURE.md`](../ARCHITECTURE.md)의 「초안」
+  - `src/draft/`: 초안(`draft.json`)의 검사, 대본 확인 화면, 승인 뒤 바뀐 것 찾기, 대본 녹음. 자세한 것은 [`ARCHITECTURE.md`](../ARCHITECTURE.md)의 「초안」
   - `src/shell/lesson.ts`: 영상 만들기의 차례와 진행 판, MCP `lesson_*`의 답
   - `src-tauri/src/lesson/`: 강의 폴더·묶음 안의 파일만 읽기, 운영체제 압축기로 MP4 쓰기(macOS `swift/Lesson.swift`, Windows `win.rs`)
 - 창을 띄우지 않는 시험: `--features test-driver`로 만든 앱을 `HV_TEST_HIDDEN=1`로 켬. 창·Dock 아이콘 없이 돌고 앞으로 나오지 않음. 숨은 웹뷰는 화면 갱신(`requestAnimationFrame`)이 멈추고 타이머가 느려짐

@@ -11,6 +11,7 @@ import type { Written } from '../class/score.ts';
 import type { OpenedDraft } from '../draft/load.ts';
 import type { Opened } from '../lesson/load.ts';
 import type { Stroke } from '../lesson/stroke.ts';
+import type { Microphone, MicrophoneAsk } from './record.ts';
 import type { Color } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
 
 /** What of a key Alt+숫자 is told by. */
@@ -65,6 +66,12 @@ export interface Shell {
   talkToAi(): void;
   /** 「영상 만들기」 of the lecture file at `path` (src/shell/lesson.ts). */
   makeLesson(path: string): void;
+  /** Asks for a microphone in a dialog of the window; null when there is none to be had (src/shell/record.ts). */
+  askMicrophone(ask: MicrophoneAsk): Promise<Microphone | null>;
+  /** Lets go of the microphone of the draft at `path` being read, whose tab is gone (src-tauri/src/lesson/voice.rs). */
+  closeMicrophone(path: string): void;
+  /** Opens the file at `path`, which the app made, in a tab. */
+  openFile(path: string): void;
   /** The viewer `frame` has started. */
   ready(frame: Window): void;
   /** Shows 환경 설정 over the tabs: the app's, or `page`, as the md viewer's own (md/options.html). */

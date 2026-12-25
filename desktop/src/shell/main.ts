@@ -20,7 +20,7 @@ import { endClass, followClass, keepingClass, toggleClass } from './class.ts';
 import { cancelLesson, makeLesson, makingLesson } from './lesson.ts';
 import { serveMcp } from './mcp.ts';
 import { castKey, castState, castStop, castToggle, followBroadcast } from './broadcast.ts';
-import { followRecording, readRecordKeys, recordKey, recState, togglePause, toggleRecording } from './record.ts';
+import { askMicrophone, followRecording, readRecordKeys, recordKey, recState, togglePause, toggleRecording } from './record.ts';
 import { mac, windowsKey } from '../platform/os.ts';
 import type { Shell, TabKey } from './api.ts';
 
@@ -518,6 +518,9 @@ const shell: Shell = {
   castState,
   castKey,
   makeLesson: (path) => void makeLesson(path),
+  askMicrophone,
+  closeMicrophone: (path) => void invoke('voice_close', { path }),
+  openFile: openPicked,
   talkToAi: () => void talkToAi(shown?.path ?? null, () => shell.openSettings()),
   async inOtherTab(frame, path) {
     const other = tabs.find((tab) => tab.path === path && viewOf(tab) !== frame);
