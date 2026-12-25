@@ -6,7 +6,11 @@ import type { RecState } from '../platform/record-state.ts';
 import type { PageView } from '../../upstream/pdf-viewer/src/viewer/pages.ts';
 import type { PdfWorker } from '../../upstream/pdf-viewer/src/viewer/worker-client.ts';
 import type { Script } from '../ink/drawing.ts';
+import type { Drawn } from '../class/lines.ts';
+import type { Written } from '../class/score.ts';
 import type { Opened } from '../lesson/load.ts';
+import type { Stroke } from '../lesson/stroke.ts';
+import type { Color } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
 
 /** What of a key Alt+숫자 is told by. */
 export type TabKey = Pick<KeyboardEvent, 'code' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>;
@@ -96,8 +100,36 @@ export type Draw = {
   clear(): boolean;
 };
 
+/** Where a document shows, and the lines on it, told in the lecture's units (docs/LESSON.md 「손으로 쓴 판서」), with the times of the viewer's own clock (`performance.now`). */
+export type Telling = {
+  place(page: number, click: number, at: number): void;
+  /** False for a line that is not kept, as one written while paused. */
+  line(line: Omit<Written, 't' | 'points'> & { points: Stroke['points'] }): boolean;
+  gone(ids: number[], at: number): void;
+};
+/** What a viewer does for a class kept as a lecture (src/pdf/class.ts, src/html/class.ts). */
+export type ClassView = {
+  /** Tells of the class from now on: the bytes of the document, or none for one copied from its file. Fails with why it cannot. */
+  begin(tell: Telling): Promise<Uint8Array<ArrayBuffer> | null>;
+  /** Whether the document it began with still shows. */
+  here(): boolean;
+  /** Stops telling, once what changed so far is told. */
+  end(): Promise<void>;
+};
+
 declare global {
   interface Window {
+    /** Keeps a class of the document shown as a lecture; none for a document that cannot be one (src/shell/class.ts). */
+    hvClass?: ClassView;
+    /** PC판: what the PDF viewer tells while a class is kept (src/pdf/class.ts). */
+    hvWatch?: {
+      turned(): void;
+      /** `paged` once pages came, went or moved. */
+      edited(pages: number[], paged: boolean): void;
+      /** A line was written on page `page`, 0 first; one that `fades` goes into no document. */
+      wrote(page: number, line: Omit<Drawn, 'color'> & { color: Color }, fades: boolean): void;
+      faded(): void;
+    };
     hvShell?: Shell;
     /** PC판: the kinds of document the viewer's 「파일 열기」 lists (platform/files.ts). */
     hvDocTypes?: FilePickerTypes;

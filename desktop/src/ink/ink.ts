@@ -51,6 +51,8 @@ export class Ink {
   part = false;
   settings: Settings = DEFAULTS;
   onChange = () => {};
+  /** Hears of a line written, with its points as the pen went and their times, and then of every change of the lines, while a class is kept (html/class.ts). */
+  watch: { wrote(stroke: Stroke, raw: Point[], at: number[]): void; changed(): void } | null = null;
   /** What the AI draws goes in here, under the lines, drawn again and cleared with them (drawing.ts). */
   readonly under = document.createElementNS(NS, 'g');
   drawing: { draw(): void; clear(): void } | null = null;
@@ -161,6 +163,7 @@ export class Ink {
     this.strokes = strokes;
     this.draw();
     this.onChange();
+    this.watch?.changed();
   }
 
   /** The line's points on the layer, or null when its place is not shown. */
@@ -190,6 +193,7 @@ export class Ink {
     event.preventDefault();
     this.layer.setPointerCapture(event.pointerId);
     const points: Point[] = [this.point(event)];
+    const times = [event.timeStamp];
     const eraser = this.tool === 'eraser';
     const tool = this.tool as 'pen' | 'marker';
     const look = eraser ? null : { tool, color: this.color(tool), ...this.pens[tool] };
@@ -199,8 +203,10 @@ export class Ink {
       // a list with no events, as a synthetic event gives, stands for the event itself
       const coalesced = e.getCoalescedEvents?.() ?? [];
       const box = this.layer.getBoundingClientRect();
-      const added = (coalesced.length ? coalesced : [e]).map((c) => this.point(c, box));
+      const moves = coalesced.length ? coalesced : [e];
+      const added = moves.map((c) => this.point(c, box));
       points.push(...added);
+      times.push(...moves.map((c) => c.timeStamp));
       // the line being drawn grows by its new moves, not written out again from the start at every move
       if (live) live.setAttribute('d', live.getAttribute('d') + lineTo(added));
       else this.rub(points.slice(-2));
@@ -210,7 +216,7 @@ export class Ink {
       this.layer.removeEventListener('pointerup', up);
       this.layer.removeEventListener('pointercancel', up);
       live?.remove();
-      if (look) this.add(look, points);
+      if (look) this.add(look, points, times);
       else this.rubbing = null;
     };
     this.layer.addEventListener('pointermove', move);
@@ -220,13 +226,15 @@ export class Ink {
   }
 
   /** A new line from the points drawn on the layer, kept where it began. */
-  private add(look: Omit<Stroke, 'at' | 'points'>, points: Point[]): void {
+  private add(look: Omit<Stroke, 'at' | 'points'>, points: Point[], times: number[]): void {
     const at = this.space.anchor(points[0]);
     const place = at === null ? null : this.space.place(at);
     if (!place) return this.draw();
     const smoothed = points.length > 2 ? smooth(points, 1.5) : points;
     const kept: Point[] = smoothed.map(([x, y]) => [(x - place.x) / place.sx, (y - place.y) / place.sy]);
-    this.change([...this.strokes, { ...look, width: look.width / place.w, at, points: kept }]);
+    const stroke = { ...look, width: look.width / place.w, at, points: kept };
+    this.watch?.wrote(stroke, points, times);
+    this.change([...this.strokes, stroke]);
   }
 
   /** The lines before the eraser went down, so one sweep is one undo step. */

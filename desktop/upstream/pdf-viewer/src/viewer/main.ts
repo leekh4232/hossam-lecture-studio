@@ -89,6 +89,7 @@ const view = new PageView(
     outline.mark(page);
     bookmarks.mark(page);
     placeChanged();
+    window.hvWatch?.turned(); // PC판: a class being kept (src/pdf/class.ts)
   },
   (page) => markup.load(page),
 );
@@ -123,6 +124,7 @@ const edits = new Edits(
   worker,
   { undo: byId<HTMLButtonElement>('undo-btn'), redo: byId<HTMLButtonElement>('redo-btn'), dirty: byId('doc-dirty') },
   (pages, sizes) => {
+    window.hvWatch?.edited(pages, sizes !== undefined); // PC판
     if (sizes) return repaginate(sizes);
     view.refresh(pages);
     thumbs.refresh(pages);
@@ -1182,7 +1184,7 @@ window.hvRead = {
   },
 };
 
-// PC판: what the AI draws takes its places from the pages shown (src/pdf/board.ts)
+// PC판: what the AI draws takes its places from the pages shown (src/pdf/board.ts), and a class being kept its lines (src/pdf/class.ts)
 window.hvPages = { view, worker };
 
 // ---------- start ----------

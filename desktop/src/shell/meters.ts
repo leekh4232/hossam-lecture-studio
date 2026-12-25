@@ -8,9 +8,10 @@ import { dbfs, meterWidth, type Levels } from '../platform/record-state.ts';
 export type Off = Record<keyof Levels, string>;
 export const OFF = '꺼짐';
 
-/** The two bars, for drawLevels. */
-export const METERS = `
-  <div class="hv-meter" data-source="mic"><span>마이크</span><i><b></b></i></div>
+/** The bar of the microphone, and the two bars, for drawLevels. */
+export const MIC_METER = `
+  <div class="hv-meter" data-source="mic"><span>마이크</span><i><b></b></i></div>`;
+export const METERS = `${MIC_METER}
   <div class="hv-meter" data-source="system"><span>운영체제 소리</span><i><b></b></i></div>`;
 
 /**

@@ -48,6 +48,7 @@ const handlers: { [K in CallName]: Handler<K> } = {
   secure: ({ security }) => engine.secure(security),
   locks: () => engine.locks(),
   snapshot: () => engine.snapshot(),
+  lecture: () => engine.lecture(),
   unsaved: () => engine.unsaved(),
 };
 

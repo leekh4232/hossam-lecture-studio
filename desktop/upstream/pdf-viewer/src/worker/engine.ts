@@ -42,6 +42,7 @@ import {
   type SelectMode,
   type Selection,
   type TextPlace,
+  type Lecture,
   type Unsaved,
   type Appended,
 } from '../shared/protocol.ts';
@@ -1081,6 +1082,63 @@ export function locks(): Locks {
 /** The document as it is now with the file's passwords, to keep in this browser until it is saved. */
 export function snapshot(): Uint8Array<ArrayBuffer> {
   return saveAs('keep', false);
+}
+
+/** The kinds of annotations a class kept as a lecture has as strokes. */
+const WRITTEN = new Set(['Ink', 'Highlight', 'Underline', 'Squiggly', 'StrikeOut']);
+
+/** The annotations of `page` written by hand or marking text, each by its place among them all and by what it looks like in the file. */
+function writtenOn(page: mupdf.PDFPage): { nth: number; ref: number; opacity: number; look: string }[] {
+  return page.getAnnotations().flatMap((annot, nth) => {
+    if (!WRITTEN.has(annot.getType()) || annot.getFlags() & UNSEEN || !annot.getColor().length) return [];
+    const object = annot.getObject();
+    const look = ['Subtype', 'InkList', 'QuadPoints', 'C', 'BS', 'CA'].map((key) => object.get(key).toString(true)).join();
+    return [{ nth, ref: refOf(annot), opacity: annot.getOpacity(), look }];
+  });
+}
+
+/**
+ * The document as it is now for a class kept as a lecture (PC판), without
+ * the lines and the marks on text its file does not have yet, and those of
+ * each page. They are told by what they look like, as a save may number
+ * them anew.
+ */
+export function lecture(): Lecture {
+  const now = boxes.map((_, index) => withPage(index, writtenOn));
+  if (history().dirty) {
+    const looks = new Map<string, number>();
+    const file = mupdf.Document.openDocument(original!, 'application/pdf').asPDF()!;
+    try {
+      file.authenticatePassword(opening);
+      for (let i = 0; i < file.countPages(); i++) {
+        const page = file.loadPage(i) as mupdf.PDFPage;
+        for (const { look } of writtenOn(page)) looks.set(look, (looks.get(look) ?? 0) + 1);
+        page.destroy();
+      }
+    } finally {
+      file.destroy();
+    }
+    for (const [i, written] of now.entries()) {
+      now[i] = written.filter(({ look }) => {
+        const left = looks.get(look) ?? 0;
+        looks.set(look, left - 1);
+        return left <= 0;
+      });
+    }
+  } else {
+    now.fill([]);
+  }
+  const bytes = saveCopy('keep', (copy) => {
+    dropDeadDests(copy);
+    for (const [i, written] of now.entries()) {
+      if (!written.length) continue;
+      const page = copy.loadPage(i) as mupdf.PDFPage;
+      // the page's own list, which grows shorter
+      const annots = [...page.getAnnotations()];
+      for (const { nth } of written) page.deleteAnnotation(annots[nth]);
+    }
+  });
+  return { bytes, unsaved: now.map((written) => written.map(({ ref, opacity }) => ({ ref, opacity }))) };
 }
 
 /** The steps since the last save, when none of them was undone past it, and whether new passwords wait for the next save. */

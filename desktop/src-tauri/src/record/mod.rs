@@ -42,8 +42,11 @@ const SETTLE: Duration = Duration::from_millis(100);
 /// How long a picture taken by then may take to come.
 const ARRIVE: Duration = Duration::from_millis(200);
 
-/// What a meter is given each run of samples of its source (mac.rs, win.rs).
-pub type Heard = Box<dyn Fn(&[f32]) + Send + Sync>;
+/// What a meter is given each run of samples of its source, how many to a
+/// frame and their rate (mac.rs, win.rs).
+pub type Heard = Box<dyn Fn(&[f32], usize, u32) + Send + Sync>;
+/// A source open apart from a recording, as for a meter (class.rs too).
+pub use engine::{meter as open, Meter};
 
 /// Why a source cannot be heard: a word or two for its meter, and in full.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -536,7 +539,7 @@ pub async fn rec_meter(
     let open = engine::meter(
         source,
         &id,
-        Box::new(move |samples: &[f32]| keep_loudest(&heard, mixer::peak(samples, volume))),
+        Box::new(move |samples: &[f32], _, _| keep_loudest(&heard, mixer::peak(samples, volume))),
     )?;
     let metered = Metered { peak, _open: open };
     let unwanted = {

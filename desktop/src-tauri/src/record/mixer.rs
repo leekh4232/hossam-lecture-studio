@@ -19,7 +19,7 @@ const FRAME: usize = DenoiseState::FRAME_SIZE;
 /// How far a source may be off its place before it is put back there, 20 ms.
 const JITTER: i64 = 960;
 /// How long the mixer waits for a source's samples, 100 ms.
-const LATENCY: i64 = 4_800;
+pub const LATENCY: i64 = 4_800;
 /// The samples RNNoise works on are those of 16-bit sound.
 const SCALE: f32 = 32_768.0;
 

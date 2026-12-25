@@ -656,7 +656,8 @@ pub fn meter(source: Source, id: &str, heard: Heard) -> Result<Meter, Unheard> {
         let stop = stop.clone();
         std::thread::spawn(move || {
             com();
-            let (client, capture, channels, _, float) = match unsafe { open_sound(source, &id) } {
+            let (client, capture, channels, rate, float) = match unsafe { open_sound(source, &id) }
+            {
                 Ok(open) => {
                     let _ = told.send(Ok(()));
                     open
@@ -668,7 +669,11 @@ pub fn meter(source: Source, id: &str, heard: Heard) -> Result<Meter, Unheard> {
             };
             while !stop.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(20));
-                unsafe { each_packet(&capture, channels, float, |samples, _| heard(samples)) };
+                unsafe {
+                    each_packet(&capture, channels, float, |samples, _| {
+                        heard(samples, channels, rate)
+                    })
+                };
             }
             let _ = unsafe { client.Stop() };
         })

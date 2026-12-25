@@ -209,6 +209,8 @@ export type Locks = { file: FileLock; next: FileLock | null; changeable: boolean
 /** What writing a save did: the history, which now counts from it, and the file's passwords. */
 export type Committed = { history: History; lock: FileLock };
 /** The changes since the last save: the names of their steps in order, when none of them was undone past it; and whether new passwords wait for the next save. */
+/** The bytes of a lecture's document, and the lines and marks of each page left out of it, as the file does not have them yet. */
+export type Lecture = { bytes: Uint8Array<ArrayBuffer>; unsaved: { ref: number; opacity: number }[][] };
 export type Unsaved = { steps: string[] | null; passwords: boolean };
 /** An annotation as the 주석 list shows it (S5), with the text it holds or marks. */
 export type Listed = Annot & { text: string };
@@ -273,6 +275,8 @@ export type Calls = {
   locks: { args: Record<string, never>; result: Locks };
   /** The document as it is now with the file's passwords, kept in this browser until it is saved (임시 보관). */
   snapshot: { args: Record<string, never>; result: Uint8Array<ArrayBuffer> };
+  /** The document as it is now for a class kept as a lecture (PC판). */
+  lecture: { args: Record<string, never>; result: Lecture };
   unsaved: { args: Record<string, never>; result: Unsaved };
 };
 export type CallName = keyof Calls;

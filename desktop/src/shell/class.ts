@@ -1,0 +1,250 @@
+// A class kept as a lecture file (docs/LESSON.md 「수업을 강의로 저장하기」), as
+// the window's page drives it: 「도구」 menu's item asks for the microphone,
+// has the viewer shown tell of its document (src/pdf/class.ts,
+// src/html/class.ts) and the app write it down (src-tauri/src/class.rs), and
+// at the end makes the lecture of what was written (src/class/score.ts), as
+// it does at the start for a class cut off. A small panel over the tabs shows
+// that it goes on, and pauses and ends it.
+import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { ask, message } from '@tauri-apps/plugin-dialog';
+import { readApp } from '../platform/app-settings.ts';
+import { clockOf, dbfs, meterWidth, type RecInfo } from '../platform/record-state.ts';
+import { Clock, lessonOf, notesOf, type Head, type Note } from '../class/score.ts';
+import type { ClassView, Telling } from './api.ts';
+import { fitting, pickMicrophone, tellPermission, type Beside } from './record.ts';
+
+const APP = 'Hossam Lecture Studio';
+/** How much of a path on Windows is left for what is around a lecture's folder and in it. */
+const AROUND = ' '.repeat(160);
+
+/** The document shown, as main.ts has it: its viewer, its name and the file of a deck. */
+export type Shown = { frame: Window; name: string; path: string | null };
+type Left = { folder: string; notes: string; ms: number };
+
+let shown: () => Shown | null = () => null;
+/** Opens the lecture at `path` in a tab. */
+let open: (path: string) => void = () => {};
+
+/** The class going on. */
+let going: { view: ClassView; frame: Window; clock: Clock; paused: boolean } | null = null;
+/** Between two states: starting, or being made into its lecture. */
+let busy = false;
+
+export const keepingClass = (): boolean => going !== null || busy;
+
+/** Whether the viewer's page is still there with the document the class began with. */
+const isHere = () => {
+  try {
+    return !going!.frame.closed && going!.frame.hvClass === going!.view && going!.view.here();
+  } catch {
+    return false;
+  }
+};
+
+const fail = (what: string, error: unknown) => message(`${what}\n\n${error instanceof Error ? error.message : error}`, { title: APP, kind: 'error' });
+
+/** Starts keeping the class of the document shown, or ends the one going on once asked. */
+export async function toggleClass(): Promise<void> {
+  if (busy) return;
+  if (going) {
+    const end = await ask('수업 저장을 끝내고 강의 파일로 만들까요?', { title: APP, kind: 'info', okLabel: '끝내고 저장', cancelLabel: '계속 수업' });
+    if (end && going) await endClass();
+    return;
+  }
+  const document = shown();
+  if (!document?.frame.hvClass) {
+    await message('PDF나 Slidev 슬라이드를 연 탭에서 시작할 수 있습니다. html, md, ipynb 문서의 수업은 아직 저장하지 못합니다. Slidev 덱인 md는 「Slidev로 보기」로 연 뒤 시작하세요.', { title: APP, kind: 'info' });
+    return;
+  }
+  busy = true;
+  try {
+    await start(document, document.frame.hvClass);
+  } finally {
+    busy = false;
+  }
+}
+
+async function start({ frame, name, path }: Shown, view: ClassView): Promise<void> {
+  const settings = (await readApp()).record;
+  // a deck's folder goes into the lecture with it, which is shown first
+  let beside: Beside | null = null;
+  if (path && !/\.pdf$/i.test(path)) {
+    try {
+      beside = await invoke<Beside | null>('class_deck', { path });
+    } catch (error) {
+      return void (await fail('수업 저장을 시작하지 못했습니다.', error));
+    }
+  }
+  const picked = await pickMicrophone(settings, beside);
+  if (picked === null) return;
+  if (!settings.synthetic && (await invoke<RecInfo>('rec_info')).mic === 'denied') return tellPermission('mic', '');
+
+  const clock = new Clock();
+  /** What is told before the app takes notes. */
+  let waiting: Note[] | null = [];
+  const note = (each: Note) => {
+    if (waiting) waiting.push(each);
+    else void invoke('class_note', { note: JSON.stringify(each) }).catch((error) => console.error('a note of the class is lost', error));
+  };
+  /** From a viewer's clock, which began with its own page, to this one's. */
+  const clocks = () => performance.now() - frame.performance.now();
+  const tell: Telling = {
+    place: (page, click, at) => note({ t: clock.ms(at + clocks()), page, click }),
+    line({ points, ...line }) {
+      const apart = clocks();
+      const from = points[0][2] + apart;
+      if (!clock.on(from)) return false;
+      const t = clock.ms(from);
+      // what is written while paused is left out
+      const off = points.findIndex(([, , at]) => !clock.on(at + apart));
+      const kept = off < 0 ? points : points.slice(0, off);
+      note({ ...line, t, points: kept.map(([x, y, at]) => [short(x), short(y), Math.round(clock.ms(at + apart) - t)]) });
+      return true;
+    },
+    gone: (gone, at) => note({ t: clock.ms(at + clocks()), gone }),
+  };
+
+  let folder: string | null = null;
+  try {
+    const bytes = await view.begin(tell);
+    const title = name.replace(/\.[^.]+$/, '');
+    const fit = fitting('', title, AROUND) || APP;
+    const begun = await invoke<{ folder: string; document: string }>('class_begin', { title: fit, name: bytes ? `${fit}.pdf` : name, deck: bytes ? null : path });
+    folder = begun.folder;
+    if (bytes) await invoke('class_document', bytes, { headers: { folder: encodeURIComponent(folder), name: encodeURIComponent(begun.document) } });
+    const head: Head = { title, document: begun.document };
+    const microphone = { id: picked, volume: settings.micVolume, denoise: settings.denoiseOn ? settings.denoise : 0, synthetic: settings.synthetic === true };
+    await invoke('class_go', { folder, head: JSON.stringify(head), microphone });
+  } catch (error) {
+    await view.end();
+    if (folder) await invoke('class_drop', { folder }).catch(() => {});
+    await fail('수업 저장을 시작하지 못했습니다.', error);
+    return;
+  }
+  clock.go(performance.now());
+  const before = waiting;
+  waiting = null;
+  before.forEach(note);
+  going = { view, frame, clock, paused: false };
+  show();
+}
+
+/** Finer than a pixel of the largest video. */
+const short = (part: number) => Math.round(part * 1e5) / 1e5;
+
+async function pause(): Promise<void> {
+  if (!going || busy) return;
+  busy = true;
+  try {
+    const at = performance.now();
+    const ms = await invoke<number>('class_pause', { paused: !going.paused });
+    if (going.paused) going.clock.go(performance.now());
+    else going.clock.pause(at, ms);
+    going.paused = !going.paused;
+  } catch (error) {
+    await fail(going.paused ? '수업 저장을 이어 가지 못했습니다. 마이크를 확인해 주세요.' : '수업 저장을 멈추지 못했습니다.', error);
+  } finally {
+    busy = false;
+    draw();
+  }
+}
+
+/** Ends the class and makes its lecture, saying `why` first when it ends by itself, or nothing as the app `closes`. */
+export async function endClass(why = '', closes = false): Promise<void> {
+  if (!going) return;
+  const { view } = going;
+  busy = true;
+  draw();
+  try {
+    // a viewer already gone has nothing to end
+    await Promise.resolve(view.end()).catch(() => {});
+    await invoke('class_stop');
+    going = null;
+    const made = await finish();
+    hide();
+    if (made && !closes) await tellMade(made, why || '수업을 강의로 저장했습니다.');
+  } catch (error) {
+    going = null;
+    hide();
+    await fail(`${why ? `${why}\n\n` : ''}녹음과 판서는 남아 있습니다. 앱을 다시 켜면 강의로 다시 마무리합니다.`, error);
+  } finally {
+    busy = false;
+  }
+}
+
+/** Makes the lecture of the class left, if any: its lesson.json. */
+async function finish(): Promise<string | null> {
+  const left = await invoke<Left | null>('class_left');
+  if (!left) return null;
+  const { head, notes } = notesOf(left.notes);
+  const { lesson, cuts } = lessonOf(head, notes, left.ms);
+  if (!left.ms || !cuts.length) {
+    await invoke('class_drop', { folder: left.folder });
+    return null;
+  }
+  return invoke<string>('class_finish', { lesson: JSON.stringify(lesson, null, 1), cuts });
+}
+
+/** Says where the lecture is, and opens it when asked. */
+async function tellMade(path: string, said: string): Promise<void> {
+  if (await ask(`${said}\n\n${path}`, { title: APP, kind: 'info', okLabel: '강의 열기', cancelLabel: '닫기' })) open(path);
+}
+
+// ---------- the panel ----------
+
+const panel = Object.assign(document.createElement('div'), { className: 'hv-class', hidden: true });
+panel.setAttribute('role', 'status');
+panel.innerHTML = '<i></i><b></b><span class="time"></span><span class="level"><u></u></span><button type="button" class="btn" value="pause"></button><button type="button" class="btn" value="end">끝내기</button>';
+const part = <T extends HTMLElement>(what: string) => panel.querySelector<T>(what)!;
+let ticking = 0;
+
+function show(): void {
+  panel.hidden = false;
+  draw();
+  ticking = window.setInterval(() => {
+    // the tab closed, or shows something else
+    if (going && !busy && !isHere()) return void endClass('수업하던 문서를 닫아 수업 저장을 끝냈습니다.');
+    draw();
+    void invoke<number>('class_level').then((level) => (part('u').style.width = meterWidth(dbfs(going?.paused ? 0 : level))), () => {});
+  }, 200);
+}
+
+function draw(): void {
+  if (!going) return;
+  const { clock, paused } = going;
+  panel.classList.toggle('paused', paused);
+  part('b').textContent = busy ? '기다리는 중' : paused ? '수업 저장 멈춤' : '수업 저장 중';
+  part('.time').textContent = clockOf(clock.ms(performance.now()));
+  part('[value=pause]').textContent = paused ? '계속' : '일시 정지';
+  for (const button of panel.querySelectorAll('button')) button.disabled = busy;
+}
+
+function hide(): void {
+  clearInterval(ticking);
+  panel.hidden = true;
+}
+
+/** Listens for what ends or pauses a class by itself, and makes the lecture of a class cut off. */
+export async function followClass(document: () => Shown | null, openLecture: (path: string) => void): Promise<void> {
+  shown = document;
+  open = openLecture;
+  window.document.body.append(panel);
+  part('[value=pause]').addEventListener('click', () => void pause());
+  part('[value=end]').addEventListener('click', () => void toggleClass());
+  const win = getCurrentWebviewWindow();
+  await win.listen<number>('class-lost', ({ payload }) => {
+    if (!going) return;
+    going.clock.pause(performance.now(), payload);
+    going.paused = true;
+    draw();
+    void message('마이크 소리가 끊겨 수업 저장을 멈췄습니다. 마이크를 확인한 뒤 「계속」을 누르세요. 그때까지의 수업은 남아 있습니다.', { title: APP, kind: 'warning' });
+  });
+  await win.listen<string>('class-full', ({ payload }) => void endClass(payload));
+  try {
+    const made = await finish();
+    if (made) await tellMade(made, '지난번에 끝내지 못한 수업을 강의로 마무리했습니다.');
+  } catch (error) {
+    await fail('지난번에 끝내지 못한 수업을 강의로 마무리하지 못했습니다. 녹음과 판서는 남아 있습니다.', error);
+  }
+}

@@ -19,6 +19,7 @@ use tauri::menu::{
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Wry};
 
 use crate::broadcast::{self, Stage};
+use crate::class;
 use crate::docs::{self, Tabs, APP, MAIN};
 use crate::feedback;
 use crate::record::{self, Phase};
@@ -81,6 +82,8 @@ fn exports(app: &AppHandle) -> bool {
 /// The actions of the recording (DESIGN 「녹화」), whose names follow where it is.
 const RECORD: &str = "record";
 const PAUSE: &str = "pause";
+/// A class kept as a lecture file (class.rs), begun and ended by one item.
+const CLASS: &str = "class";
 
 /// The items of the menu 「방송」 (docs/broadcast/ARCHITECTURE.md 「메뉴」).
 const CAST: &str = "cast";
@@ -88,10 +91,11 @@ const CAST_PANEL: &str = "cast-panel";
 const CAST_PAUSE: &str = "cast-pause";
 
 /// The name of a keyed item now: its own, that of 판서 지우기 for the tab
-/// shown, or that of the recording for where it is.
-fn name_now<'a>(action: &str, name: &'a str, clear: &'a str, phase: Phase) -> &'a str {
+/// shown, or that of the recording for where it is, as of a class being kept.
+fn name_now<'a>(action: &str, name: &'a str, clear: &'a str, phase: Phase, class: bool) -> &'a str {
     match action {
         CLEAR => clear,
+        CLASS if class => "수업 저장 끝내기",
         RECORD if phase != Phase::Idle => "녹화 끝",
         PAUSE if phase == Phase::Paused => "녹화 다시 시작",
         _ => name,
@@ -262,7 +266,9 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, Lists)> {
         .item(&keyed_item(CLEAR, clear_name(app))?)
         .separator()
         .item(&keyed_item(RECORD, "녹화 시작")?)
-        .item(&keyed_item(PAUSE, "녹화 일시 정지")?);
+        .item(&keyed_item(PAUSE, "녹화 일시 정지")?)
+        .separator()
+        .item(&keyed_item(CLASS, "수업을 강의로 저장…")?);
     let cast = (
         CheckMenuItem::with_id(
             app,
@@ -389,6 +395,7 @@ fn refresh_on_main(app: &AppHandle) {
         .collect();
     let clear = clear_name(app);
     let phase = record::phase(app);
+    let class = class::on(app);
     let keys = app.state::<Keys>().0.lock().unwrap().clone();
     let exports = exports(app);
     let cast = broadcast::state(app);
@@ -414,9 +421,12 @@ fn refresh_on_main(app: &AppHandle) {
         for (action, name, item) in lists
             .keyed
             .iter()
-            .filter(|(action, ..)| [CLEAR, RECORD, PAUSE].contains(&action.as_str()))
+            .filter(|(action, ..)| [CLEAR, RECORD, PAUSE, CLASS].contains(&action.as_str()))
         {
-            let text = with_key(name_now(action, name, clear, phase), keys.get(action));
+            let text = with_key(
+                name_now(action, name, clear, phase, class),
+                keys.get(action),
+            );
             if item.text().ok().as_deref() != Some(text.as_str()) {
                 let _ = item.set_text(text);
             }
@@ -461,9 +471,10 @@ pub fn menu_keys(app: AppHandle, keys: HashMap<String, String>) {
     }
     let clear = clear_name(&app);
     let phase = record::phase(&app);
+    let class = class::on(&app);
     for lists in app.state::<Bars>().0.lock().unwrap().values() {
         for (action, name, item) in &lists.keyed {
-            let name = name_now(action, name, clear, phase);
+            let name = name_now(action, name, clear, phase, class);
             if let Err(error) = item.set_text(with_key(name, keys.get(action))) {
                 eprintln!("cannot show the key of a menu item: {error}");
             }

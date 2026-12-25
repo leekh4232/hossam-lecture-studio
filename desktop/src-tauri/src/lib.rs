@@ -6,6 +6,7 @@
 mod ai;
 mod broadcast;
 mod capture;
+mod class;
 mod docs;
 #[cfg(windows)]
 mod drop_win;
@@ -153,6 +154,17 @@ macro_rules! commands {
             lesson::lesson_make_again,
             lesson::lesson_make_end,
             lesson::lesson_make_cancel,
+            class::class_begin,
+            class::class_deck,
+            class::class_document,
+            class::class_go,
+            class::class_note,
+            class::class_pause,
+            class::class_stop,
+            class::class_level,
+            class::class_left,
+            class::class_finish,
+            class::class_drop,
             broadcast::broadcast_status,
             broadcast::broadcast_choices,
             broadcast::broadcast_preview,
@@ -199,6 +211,7 @@ pub fn run() {
         .manage(mcp::Mcp::default())
         .manage(record::Recorder::default())
         .manage(lesson::Maker::default())
+        .manage(class::Classes::default())
         .manage(broadcast::Broadcaster::default())
         .register_uri_scheme_protocol(html::SCHEME, html::serve)
         .setup(|app| {
@@ -281,6 +294,7 @@ pub fn run() {
                 broadcast::end_on_exit(app);
                 record::end_on_exit(app);
                 lesson::cancel_on_exit(app);
+                class::end_on_exit(app);
                 slidev::stop_all(app);
                 update::put_in(app);
             }

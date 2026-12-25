@@ -23,6 +23,7 @@ import { takeDrops } from '../platform/drop.ts';
 import { exportButton, exportPdf } from '../platform/export.ts';
 import { windowsKey } from '../platform/os.ts';
 import { shell } from '../platform/shell.ts';
+import { DeckClass, type SlidePlace } from './class.ts';
 import { plainPath } from '../md/paths.ts';
 import { runsWith } from '../slidev/leave.ts';
 
@@ -84,6 +85,9 @@ const go = (next: boolean) => post({ hv: 'go', next });
 const goTo = (to: number) => post({ hv: 'go', to });
 const TURN_KEYS: Record<string, boolean> = { ArrowRight: true, ArrowDown: true, PageDown: true, ArrowLeft: false, ArrowUp: false, PageUp: false };
 
+/** Keeps a class of the deck as a lecture (src/shell/class.ts), once it is known to be one. */
+const deckClass = new DeckClass(ink, (on) => post({ hv: 'watch', on }));
+
 /** Where the deck shows its slide, as it last said. */
 let slideAt: SlideBox | null = null;
 /** The lines of the slides left, which 「PDF로 내보내기」 puts on their pages (DESIGN 「Slidev 판서 모으기」). */
@@ -96,6 +100,7 @@ function slideShown(n: number | null, box: SlideBox | null): void {
   // a line drawn on one slide is for no other, not even when it is gone back to (owner 2026-12-20);
   // 「PDF로 내보내기」 still has it on that slide's page
   if (!first && n !== slide) {
+    deckClass.leave(n);
     slideLines.keep(slide, ink.strokes.map(lineOf), slideAt ?? box);
     ink.reset();
   }
@@ -103,6 +108,7 @@ function slideShown(n: number | null, box: SlideBox | null): void {
   slide = n;
   document.body.dataset.slide = String(n);
   if (first) {
+    window.hvClass = deckClass;
     bar.turning();
     sub();
   }
@@ -151,6 +157,7 @@ type Said =
   | { kind: 'hello'; ipc: boolean }
   | { kind: 'scroll'; x: number; y: number; w: number; h: number }
   | { kind: 'slide'; n: number | null; total: number | null; box: SlideBox | null }
+  | ({ kind: 'place' } & SlidePlace)
   | { kind: 'read'; id: number; shown: string; selected: string; all: string; box: SlideBox | null; pictures: [number, number, number, number][] }
   | { kind: 'sought'; id: number; places: { around: string; shown: boolean }[] }
   | { kind: 'places'; scale: number; moved: { id: number; rects: Rect[] | null }[] }
@@ -174,6 +181,8 @@ addEventListener('message', (event: MessageEvent) => {
   } else if (said.kind === 'slide') {
     slides = said.total;
     slideShown(said.n, said.box);
+  } else if (said.kind === 'place') {
+    deckClass.said(said);
   } else if (said.kind === 'read' || said.kind === 'sought') {
     answered(said);
   } else if (said.kind === 'places') {
