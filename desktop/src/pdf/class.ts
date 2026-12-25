@@ -5,9 +5,10 @@
 import { Lines, type Line } from '../class/lines.ts';
 import type { ClassView } from '../shell/api.ts';
 import type { Annot, Color, Rect } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
+import { PX_PER_PT } from '../../upstream/pdf-viewer/src/viewer/geometry.ts';
 
-/** The page a lecture's document is laid out on, in CSS pixels (docs/LESSON.md 「문서를 화면에 놓는 법」). */
-const [WIDE, HIGH] = [1280, 720];
+/** The widest a lecture's line can be (docs/LESSON.md). */
+const WIDEST = 100;
 
 const { view, worker } = window.hvPages!;
 const hex = (color: Color) => `#${color.map((part) => Math.round(part * 255).toString(16).padStart(2, '0')).join('')}`;
@@ -57,8 +58,7 @@ window.hvClass = {
     const lines = new Lines({
       line({ id, page, pen, color, width, points, at }) {
         const size = sizes.get(page)!;
-        const scale = Math.min(WIDE / size.width, HIGH / size.height);
-        return tell.line({ ink: id, page, pen, color, width: width * scale, points: points.map(([x, y], i) => [x / size.width, y / size.height, at[i]]) });
+        return tell.line({ ink: id, page, pen, color, width: Math.min(width * PX_PER_PT, WIDEST), points: points.map(([x, y], i) => [x / size.width, y / size.height, at[i]]) });
       },
       gone: tell.gone,
     });
