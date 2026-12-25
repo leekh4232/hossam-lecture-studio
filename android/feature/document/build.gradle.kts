@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "kr.hossam.viewer.android.feature.document"
+    namespace = "kr.hossam.lecturestudio.android.feature.document"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }

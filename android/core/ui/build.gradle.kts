@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "kr.hossam.viewer.android.core.ui"
+    namespace = "kr.hossam.lecturestudio.android.core.ui"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }

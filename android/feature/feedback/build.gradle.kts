@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "kr.hossam.viewer.android.feature.feedback"
+    namespace = "kr.hossam.lecturestudio.android.feature.feedback"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }

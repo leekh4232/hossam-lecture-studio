@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hossam Viewer 시안</title>
+<title>Hossam Lecture Studio 시안</title>
 <!--
-  Hossam Viewer(안드로이드 태블릿) 화면 시안. 한 파일로 끝나고 외부 주소를 부르지 않는다.
+  Hossam Lecture Studio(안드로이드 태블릿) 화면 시안. 한 파일로 끝나고 외부 주소를 부르지 않는다.
   - 화면 하나 = <figure class="board"> 하나. 번호(S1, S2 …)로 고칠 곳을 말한다.
   - 앱 색은 Material 3 색 역할(primary, surface …)로만 쓴다. 구현할 때 Compose MaterialTheme 색표로 옮긴다.
   - Compose와 Material 3로 만들 수 없는 효과(흐림 유리, 복잡한 그림자 겹침)는 넣지 않는다.
@@ -277,7 +277,7 @@ body>p,.intro li{color:var(--page-sub)}
   <symbol id="i-grid" viewBox="0 0 24 24"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></symbol>
 </svg>
 
-<h1>Hossam Viewer 시안</h1>
+<h1>Hossam Lecture Studio 시안</h1>
 <div class="intro">
   <p>안드로이드 태블릿 화면 시안입니다. 고칠 곳은 화면 번호(S1, S2 …)로 알려 주세요. 파일 이름과 내용은 개인 정보가 없는 예시입니다.</p>
   <ul>
@@ -379,10 +379,10 @@ const RECENT = [
 function home({ theme, portrait, empty } = {}) {
   const cards = RECENT.map(([n, s, lost]) => `<div class="card ${lost || ''}"><div class="cv"><i></i></div><div class="ct"><b>${n}</b><span class="sub">${s}</span></div></div>`).join('');
   const main = empty
-    ? `<div class="empty"><div class="big">${I('file')}</div><h5>아직 연 문서가 없습니다</h5><div>기기의 PDF를 고르거나 다른 앱에서 「Hossam Viewer로 열기」를 고르세요.</div><span class="btn fill">${I('folder', 's')}파일 열기</span></div>`
+    ? `<div class="empty"><div class="big">${I('file')}</div><h5>아직 연 문서가 없습니다</h5><div>기기의 PDF를 고르거나 다른 앱에서 「Hossam Lecture Studio로 열기」를 고르세요.</div><span class="btn fill">${I('folder', 's')}파일 열기</span></div>`
     : `<div class="main"><h5>최근 문서</h5><div class="cards">${cards}</div></div>`;
   return `<div class="screen ${portrait ? 'portrait' : ''}" ${theme ? `data-theme="${theme}"` : ''}>${statusBar()}
-    <div class="top">${ib('menu')}<div class="title"><b>Hossam Viewer</b></div>${ib('search')}${ib('gear')}</div>
+    <div class="top">${ib('menu')}<div class="title"><b>Hossam Lecture Studio</b></div>${ib('search')}${ib('gear')}</div>
     <div class="home"><nav class="rail"><span class="fabsm">${I('open')}</span>
       <span class="it on"><i>${I('history')}</i>최근</span><span class="it"><i>${I('bm')}</i>북마크</span><span class="it"><i>${I('gear')}</i>설정</span></nav>${main}</div></div>`;
 }
@@ -395,7 +395,7 @@ add('g1', 'S2', '첫 화면, 어두운 모드', '앱 색은 시스템 어두운 
 add('g1', 'S3', '빈 상태(처음 실행)', '처음 실행하거나 최근 문서를 모두 뺐을 때입니다.', home({ empty: true }));
 add('g1', 'S4', '다른 앱에서 열기', '파일 관리자·메일·메신저의 「열기」나 「공유」로 PDF를 받으면 바로 엽니다. 쓰기 권한까지 받으면 같은 파일에 저장하고, 읽기만 받으면 S18처럼 읽기 전용으로 엽니다. 이 창은 처음 한 번만 뜨는 안드로이드 기본 고르기 창의 예입니다.',
   `<div class="screen">${statusBar()}<div class="top">${ib('back')}<div class="title"><b>내 파일 · 다운로드</b></div></div><div class="body"><div class="main" style="padding:16px 24px">${['회로이론_강의노트.pdf', '2026_사업계획서.pdf', '사진_모음.zip'].map(n => `<div class="row">${I('file')}<div class="grow"><span>${n}</span><span class="sub">다운로드</span></div></div>`).join('')}</div></div>
-  <div class="scrim" style="place-items:end center"><div class="dlg wide" style="border-radius:28px 28px 0 0;margin-bottom:-6px"><div class="hd"><h4>다음으로 열기</h4></div><div style="display:flex;gap:28px;justify-content:center;margin-top:20px">${[['Hossam Viewer', 'file', 'on'], ['드라이브', 'folder'], ['다른 PDF 앱', 'file']].map(([n, i, on]) => `<div style="text-align:center;font-size:13px"><span class="ib ${on || ''}" style="width:64px;height:64px;border-radius:20px;background:${on ? 'var(--primary-c)' : 'var(--s-top)'};color:var(--on-primary-c)">${I(i)}</span><div style="margin-top:6px">${n}</div></div>`).join('')}</div><div class="acts">${B('한 번만')}${B('항상', 'fill')}</div></div></div></div>`);
+  <div class="scrim" style="place-items:end center"><div class="dlg wide" style="border-radius:28px 28px 0 0;margin-bottom:-6px"><div class="hd"><h4>다음으로 열기</h4></div><div style="display:flex;gap:28px;justify-content:center;margin-top:20px">${[['Hossam Lecture Studio', 'file', 'on'], ['드라이브', 'folder'], ['다른 PDF 앱', 'file']].map(([n, i, on]) => `<div style="text-align:center;font-size:13px"><span class="ib ${on || ''}" style="width:64px;height:64px;border-radius:20px;background:${on ? 'var(--primary-c)' : 'var(--s-top)'};color:var(--on-primary-c)">${I(i)}</span><div style="margin-top:6px">${n}</div></div>`).join('')}</div><div class="acts">${B('한 번만')}${B('항상', 'fill')}</div></div></div></div>`);
 
 add('g2', 'S5', '보기 화면, 가로', '연속 스크롤입니다. 두 손가락으로 벌려 확대하고, 두 번 누르면 그 자리를 2배로 확대합니다. 오른쪽 아래 쪽 번호를 누르면 쪽 번호를 넣어 이동합니다. 「보기」 모드에서 S펜은 손가락과 같이 스크롤만 합니다.', viewer());
 add('g2', 'S6', '보기 화면, 세로, 어두운 모드', '세로로 들면 모드 단추가 위 막대 아래 줄로 내려갑니다.', viewer({ theme: 'dark', portrait: true }));
