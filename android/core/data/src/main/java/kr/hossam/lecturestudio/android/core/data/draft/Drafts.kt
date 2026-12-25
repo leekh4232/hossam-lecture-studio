@@ -123,7 +123,7 @@ class Drafts(
     private suspend fun <T> locked(block: suspend () -> T): T = order.withLock { withContext(Dispatchers.IO) { block() } }
 
     private companion object {
-        // 문서마다 200MB(ARCHITECTURE 「확정」)
+        // 문서마다 200MB(ARCHITECTURE 「주인이 정한 값」)
         const val LIMIT = 200L * 1024 * 1024
     }
 }
