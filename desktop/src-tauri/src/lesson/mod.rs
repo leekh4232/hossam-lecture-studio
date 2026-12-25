@@ -29,6 +29,7 @@ pub mod approve;
 pub mod begin;
 pub mod save;
 pub mod stage;
+pub mod voice;
 
 #[cfg(target_os = "macos")]
 #[path = "mac.rs"]

@@ -52,7 +52,7 @@ export const isFields = (value: unknown): value is Fields => typeof value === 'o
 export const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
 const isTime = (value: unknown): value is number => isNumber(value) && value >= 0;
 
-const TOP = ['format', 'version', 'title', 'document', 'video', 'scenes'];
+export const TOP = ['format', 'version', 'title', 'document', 'video', 'scenes'];
 export const VIDEO = ['width', 'height', 'fps', 'background'];
 export const SCENE = ['id', 'page', 'click', 'show', 'audio', 'duration_ms', 'text', 'captions', 'steps', 'keep_marks', 'lead_ms', 'tail_ms', 'chapter', 'quiz', 'audio_text'];
 export const QUIZ = ['question', 'choices', 'answer', 'explain', 'think_ms', 'answer_ms'];
@@ -76,7 +76,7 @@ export const NO_SCENES = 'scenes(장면 목록)가 없거나 비었습니다';
 const [CHAPTERS, CHAPTER_MS] = [3, 10_000];
 
 /** `text` on one line. */
-const lineOf = (text: string) => text.trim().replace(/\s*[\r\n]\s*/g, ' ');
+const lineOf = (text: string) => text.trim().replace(/\s+/g, ' ');
 
 /** What `value`, the lesson.json of a document of `kind`, says, and everything wrong with it; null when it has no scenes to look at. */
 export function read(value: unknown, kind: Kind = 'pages'): { lesson: Lesson | null; errors: Fault[]; warnings: Fault[] } {

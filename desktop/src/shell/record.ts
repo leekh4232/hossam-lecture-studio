@@ -13,13 +13,11 @@ import { ask, message } from '@tauri-apps/plugin-dialog';
 import { keepApp, readApp, type RecordSettings } from '../platform/app-settings.ts';
 import { loadSettings } from '../../upstream/pdf-viewer/src/shared/settings.ts';
 import { REC_INFO, RECORD_CHANNEL, type Levels, type RecControl, type RecInfo, type RecState, type Unheard } from '../platform/record-state.ts';
+import { fitting } from '../platform/fitting.ts';
 import { drawLevels, METERS, MIC_METER, OFF, type Off } from './meters.ts';
 import type { RecKey } from './api.ts';
 
 const APP = 'Hossam Lecture Studio';
-
-/** What a file's name may get around it: ` (99)` and `.mp4` (record/mod.rs), and `.` and `.hv-<pid>` while its index is moved (files.rs). */
-const AFTER_NAME = 24;
 
 type Ended = { path: string | null; error: string | null };
 
@@ -113,24 +111,6 @@ function fileName(folder: string): string {
   const two = (n: number) => String(n).padStart(2, '0');
   const start = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())};${two(now.getMinutes())};${two(now.getSeconds())}ㅣ`;
   return start + (fitting(start, shownName() ?? '', folder) || fitting(start, APP, folder));
-}
-
-/** As much of `title` as a file's name in `folder` holds after `start`, on both systems; a lecture's video has it too (lesson.ts). */
-export function fitting(start: string, title: string, folder: string): string {
-  const tidy = (name: string) => name.replace(/[. ]+$/, '');
-  const whole = tidy(title.normalize('NFC').replace(/[<>:"/\\|?*\p{Cc}]/gu, '_'));
-
-  // macOS takes 255 bytes of UTF-8 in a name, and AVAssetWriter's URL takes Hangul
-  // apart into its letters (NFD), 6 or 9 bytes a syllable
-  const bytes = (name: string) => new TextEncoder().encode(name.normalize('NFD')).length;
-  // Windows takes 259 characters in a path
-  const fits = (name: string) => bytes(name) <= 255 - AFTER_NAME && folder.length + 1 + name.length <= 259 - AFTER_NAME;
-  let kept = '';
-  for (const { segment } of new Intl.Segmenter('ko').segment(whole)) {
-    if (!fits(start + kept + segment)) break;
-    kept += segment;
-  }
-  return tidy(kept);
 }
 
 /** Pauses the recording, or goes on with it, without a count. */
@@ -227,24 +207,30 @@ const sizeOf = (bytes: number) => (bytes < 1 << 20 ? `${Math.ceil(bytes / 1024)}
 /** What the user is told of what is copied with a document. */
 export const copies = ({ folder, files, bytes }: Beside) => `「${folder}」 폴더의 파일 ${files.toLocaleString()}개(${sizeOf(bytes)})를 강의 폴더에 복사합니다. 강의를 남에게 주면 이 파일들도 함께 갑니다.`;
 
+/** A microphone as it is heard (src-tauri/src/record/tape.rs). */
+export type Microphone = { id: string; volume: number; denoise: number; synthetic: boolean };
+/** What the user is asked for a microphone with: `text` is the app's own HTML, `more` plain text of theirs. */
+export type MicrophoneAsk = { title: string; text: string; more?: string; start: string };
+
 /**
- * Asks for the microphone of a class to keep as a lecture (class.ts), the one
- * of 설정 「녹화」 first, saying what is kept, and shows how loud it comes in;
- * its id, kept in 설정, or null when cancelled.
+ * Asks for the microphone of a class to keep as a lecture (class.ts), or of
+ * a draft to read (src/draft/reader.ts), the one of 설정 「녹화」 first, and
+ * shows how loud it comes in; the one picked is kept in 설정. Null when
+ * cancelled, or when the system gives none, which is told of.
  */
-export async function pickMicrophone(settings: RecordSettings, beside: Beside | null): Promise<string | null> {
+export async function askMicrophone({ title, text, more, start }: MicrophoneAsk): Promise<Microphone | null> {
+  const settings = (await readApp()).record;
   const { mics } = await readInfo();
   const dialog = Object.assign(document.createElement('dialog'), { className: 'sheet center hv-rec-pick' });
   dialog.innerHTML = `
-    <h3>수업을 강의로 저장</h3>
-    <p>수업하는 동안의 목소리, 쪽 넘김, 펜과 형광펜 판서를 강의 파일로 만듭니다. 도형, 메모, 글 상자는 담지 않습니다.</p>
-    <p><b>마이크에 들어온 학생의 목소리도 함께 녹음됩니다.</b> 녹음은 이 컴퓨터의 문서 폴더에만 저장하고 앱이 밖으로 보내지 않습니다. 문서 폴더를 iCloud나 OneDrive로 동기화하면 그 서비스에는 올라갑니다.</p>
-    <p class="beside"></p>
+    <h3>${title}</h3>
+    ${text}
+    <p class="more"></p>
     <label class="hv-choice">마이크 <select></select></label>${MIC_METER}
-    <div class="acts"><button type="button" class="btn main" value="start">수업 시작</button><button type="button" class="btn" value="cancel">취소</button></div>`;
-  const copied = dialog.querySelector<HTMLElement>('.beside')!;
-  copied.hidden = !beside;
-  if (beside) copied.textContent = copies(beside);
+    <div class="acts"><button type="button" class="btn main" value="start">${start}</button><button type="button" class="btn" value="cancel">취소</button></div>`;
+  const told = dialog.querySelector<HTMLElement>('.more')!;
+  told.hidden = !more;
+  told.textContent = more ?? '';
   const select = dialog.querySelector('select')!;
   select.append(new Option('시스템 기본 마이크', ''), ...mics.map(({ id, name }) => new Option(name, id)));
   select.value = settings.micId;
@@ -254,9 +240,15 @@ export async function pickMicrophone(settings: RecordSettings, beside: Beside | 
   let listening = Promise.resolve(async () => {});
   const hear = () => (listening = listening.then(async (stop) => (await stop(), listen(dialog, { ...settings, micOn: true, systemOn: false, micId: select.value }))));
   select.addEventListener('change', hear);
-  const micId = await pick(dialog, () => select.value, hear, async () => (await listening)());
-  if (micId !== null && micId !== settings.micId) await keepApp('record', { ...settings, micId });
-  return micId;
+  const id = await pick(dialog, () => select.value, hear, async () => (await listening)());
+  if (id === null) return null;
+  if (id !== settings.micId) await keepApp('record', { ...settings, micId: id });
+  const synthetic = settings.synthetic === true;
+  if (!synthetic && (await readInfo()).mic === 'denied') {
+    await tellPermission('mic', '');
+    return null;
+  }
+  return { id, volume: settings.micVolume, denoise: settings.denoiseOn ? settings.denoise : 0, synthetic };
 }
 
 /**

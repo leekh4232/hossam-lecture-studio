@@ -4,8 +4,9 @@
 // says what to send the AI, which writes the rest (src/draft/entry.ts).
 import { invoke } from '@tauri-apps/api/core';
 import { looksSlidev } from '../slidev/kind.ts';
-import { APP, AROUND } from './class.ts';
-import { copies, fitting, type Beside } from './record.ts';
+import { AROUND, fitting } from '../platform/fitting.ts';
+import { APP } from './class.ts';
+import { copies, type Beside } from './record.ts';
 
 /** A document to start from: its file, and whether it is an md that is a deck. */
 type From = { path: string; slides: boolean };

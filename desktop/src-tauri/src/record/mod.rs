@@ -7,9 +7,11 @@
 
 pub mod convert;
 pub mod info;
+pub mod loudness;
 pub mod mixer;
 pub mod mp4;
 pub mod quality;
+pub mod tape;
 
 #[cfg(target_os = "macos")]
 pub(crate) mod mac;

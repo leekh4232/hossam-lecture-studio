@@ -8,15 +8,13 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { ask, message } from '@tauri-apps/plugin-dialog';
-import { readApp } from '../platform/app-settings.ts';
-import { clockOf, dbfs, meterWidth, type RecInfo } from '../platform/record-state.ts';
+import { AROUND, fitting } from '../platform/fitting.ts';
+import { clockOf, dbfs, meterWidth } from '../platform/record-state.ts';
 import { Clock, lessonOf, notesOf, type Head, type Note } from '../class/score.ts';
 import type { ClassView, Telling } from './api.ts';
-import { fitting, pickMicrophone, tellPermission, type Beside } from './record.ts';
+import { askMicrophone, copies, type Beside } from './record.ts';
 
 export const APP = 'Hossam Lecture Studio';
-/** How much of a path on Windows is left for what is around a lecture's folder and in it. */
-export const AROUND = ' '.repeat(160);
 
 /** The document shown, as main.ts has it: its viewer, its name and the file of a deck. */
 export type Shown = { frame: Window; name: string; path: string | null };
@@ -65,7 +63,6 @@ export async function toggleClass(): Promise<void> {
 }
 
 async function start({ frame, name, path }: Shown, view: ClassView): Promise<void> {
-  const settings = (await readApp()).record;
   // a deck's folder goes into the lecture with it, which is shown first
   let beside: Beside | null = null;
   if (path && !/\.pdf$/i.test(path)) {
@@ -75,9 +72,14 @@ async function start({ frame, name, path }: Shown, view: ClassView): Promise<voi
       return void (await fail('수업 저장을 시작하지 못했습니다.', error));
     }
   }
-  const picked = await pickMicrophone(settings, beside);
-  if (picked === null) return;
-  if (!settings.synthetic && (await invoke<RecInfo>('rec_info')).mic === 'denied') return tellPermission('mic', '');
+  const microphone = await askMicrophone({
+    title: '수업을 강의로 저장',
+    text: `<p>수업하는 동안의 목소리, 쪽 넘김, 펜과 형광펜 판서를 강의 파일로 만듭니다. 도형, 메모, 글 상자는 담지 않습니다.</p>
+    <p><b>마이크에 들어온 학생의 목소리도 함께 녹음됩니다.</b> 녹음은 이 컴퓨터의 문서 폴더에만 저장하고 앱이 밖으로 보내지 않습니다. 문서 폴더를 iCloud나 OneDrive로 동기화하면 그 서비스에는 올라갑니다.</p>`,
+    more: beside ? copies(beside) : undefined,
+    start: '수업 시작',
+  });
+  if (!microphone) return;
 
   const clock = new Clock();
   /** What is told before the app takes notes. */
@@ -116,7 +118,6 @@ async function start({ frame, name, path }: Shown, view: ClassView): Promise<voi
     folder = begun.folder;
     if (bytes) await invoke('class_document', bytes, { headers: { folder: encodeURIComponent(folder), name: encodeURIComponent(begun.document) } });
     const head: Head = { title, document: begun.document };
-    const microphone = { id: picked, volume: settings.micVolume, denoise: settings.denoiseOn ? settings.denoise : 0, synthetic: settings.synthetic === true };
     await invoke('class_go', { folder, head: JSON.stringify(head), microphone });
   } catch (error) {
     hide();
