@@ -37,9 +37,9 @@ class AimTest {
     private fun aim(
         page: Page,
         vararg boxes: Box,
-        snaps: Boolean = true,
+        free: Boolean = false,
         before: String? = null,
-    ) = runBlocking { page.targetAt(boxes.toList(), snaps, before?.let { Json.parseToJsonElement(it) as JsonObject })?.toString() }
+    ) = runBlocking { page.targetAt(boxes.toList(), before?.let { Json.parseToJsonElement(it) as JsonObject }, free)?.toString() }
 
     @Test
     fun wordsWhoseMiddleIsInsideBecomeText() {
@@ -54,12 +54,13 @@ class AimTest {
     fun anEmptyPlaceBecomesAnArea() {
         val page = Page(listOf("ab"))
         assertEquals("""{"area":[0.5,0.5,0.25,0.1]}""", aim(page, Box(100.0, 50.0, 150.0, 60.0)))
-        assertEquals("글을 찾지 않으면 글 위에서도", """{"area":[0,0,0.1,0.1]}""", aim(page, Box(0.0, 0.0, 20.0, 10.0), snaps = false))
+        assertEquals("밖으로 나간 만큼 안으로 옮김", """{"area":[0.9,0,0.1,0.1]}""", aim(page, Box(190.0, -30.0, 210.0, -20.0)))
+        assertEquals("글을 찾지 않으면 글 위에서도", """{"area":[0,0,0.1,0.1]}""", aim(page, Box(0.0, 0.0, 20.0, 10.0), free = true))
         val before = """{"text":"ab","nth":1,"mine":1}"""
         assertEquals(
             "모르는 필드는 남김",
             """{"mine":1,"area":[0,0,0.1,0.1]}""",
-            aim(page, Box(0.0, 0.0, 20.0, 10.0), snaps = false, before = before),
+            aim(page, Box(0.0, 0.0, 20.0, 10.0), free = true, before = before),
         )
     }
 
@@ -67,6 +68,10 @@ class AimTest {
     fun aFlowingDocumentTakesOnlyTextAndPictures() {
         val page = Page(listOf("ab"), flows = true, picture = Box(100.0, 0.0, 200.0, 100.0))
         assertNull(aim(page, Box(40.0, 40.0, 60.0, 60.0)))
-        assertEquals("""{"picture":1,"area":[0.1,0.2,0.3,0.4]}""", aim(page, Box(110.0, 20.0, 140.0, 60.0)))
+        val inside = Box(110.0, 20.0, 140.0, 60.0)
+        assertEquals("""{"picture":1,"area":[0.1,0.2,0.3,0.4]}""", aim(page, inside))
+        val before = """{"picture":2}"""
+        assertEquals("그림 전체를 가리키던 것은 옮겨도 그림 전체", """{"picture":1}""", aim(page, inside, before = before))
+        assertEquals("크기를 바꾸면 그 안의 자리", """{"picture":1,"area":[0.1,0.2,0.3,0.4]}""", aim(page, inside, before = before, free = true))
     }
 }

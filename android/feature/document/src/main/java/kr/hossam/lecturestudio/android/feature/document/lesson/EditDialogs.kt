@@ -250,12 +250,8 @@ internal fun QuizDialog(
         var next = before ?: JsonObject(emptyMap())
         // 바꾼 것만 적음
         val put = { name: String, changed: Boolean, value: JsonElement ->
-            if (changed ||
-                name !in next &&
-                name in NEEDED
-            ) {
-                next = next.with(name, value)
-            }
+            val isMissing = name in NEEDED && name !in next
+            if (changed || isMissing) next = next.with(name, value)
         }
         put("question", question != quiz?.question, JsonPrimitive(question.trim()))
         put("choices", choices != quiz?.choices, JsonArray(choices.map { JsonPrimitive(it.trim()) }))
@@ -285,9 +281,7 @@ internal fun QuizDialog(
         },
         spacing = 8.dp,
     ) {
-        if (before == null &&
-            hidesMarks
-        ) {
+        if (before == null && hidesMarks) {
             Text(stringResource(R.string.edit_quiz_hides), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
         }
         OutlinedTextField(question, { question = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.edit_question)) })
@@ -311,14 +305,11 @@ internal fun QuizDialog(
                     ActionButton(R.drawable.ic_delete, R.string.edit_choice_remove) {
                         choices = choices.filterIndexed { i, _ -> i != at }
                         // 정답이던 보기를 지우면 첫 보기로 둠
-                        answer =
-                            if (answer == at + 1) {
-                                1
-                            } else if (answer > at + 1) {
-                                answer - 1
-                            } else {
-                                answer
-                            }
+                        if (answer == at + 1) {
+                            answer = 1
+                        } else if (answer > at + 1) {
+                            answer--
+                        }
                     }
                 }
             }

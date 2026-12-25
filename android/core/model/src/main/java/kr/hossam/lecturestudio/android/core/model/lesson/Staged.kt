@@ -109,6 +109,9 @@ class StagedView internal constructor(
     /** [job]이 묻는 것을 이미 모두 아는지 */
     fun answers(job: StageJob) = places.keys.containsAll(job.seek)
 
+    /** 같은 화면에 따로 물은 [more]의 답까지 아는 것 */
+    operator fun plus(more: StagedView) = StagedView(view, box, unit, shown, places + more.places, lost)
+
     /** 스크롤해 보일 대상을 찾지 못했으면 까닭을 던짐 */
     suspend fun requireShown() {
         val found = shown ?: return

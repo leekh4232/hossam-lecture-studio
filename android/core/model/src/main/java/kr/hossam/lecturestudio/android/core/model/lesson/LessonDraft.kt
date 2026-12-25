@@ -76,15 +76,7 @@ class LessonDraft private constructor(
         val id = step(scene, step)["id"]?.text()
         val removed = withScene(scene) { it.with("steps", JsonArray(steps(scene).filterIndexed { i, _ -> i != step })) }
         if (id == null) return removed
-        val carried =
-            generateSequence(scene + 1) { it + 1 }
-                .takeWhile {
-                    it < scenes.size &&
-                        scene(
-                            it,
-                        )["keep_marks"] == JsonPrimitive(true) &&
-                        scene(it)["page"] == scene(scene)["page"]
-                }
+        val carried = (scene + 1 until scenes.size).takeWhile { scene(it)["keep_marks"] == JsonPrimitive(true) }
         val reach = listOf(scene) + carried
         if (reach.any { at -> removed.steps(at).any { (it as? JsonObject)?.get("id")?.text() == id } }) return removed
         return reach.fold(removed) { draft, at -> draft.withoutErasing(at, id) }
@@ -207,20 +199,27 @@ fun decimalOf(part: Double): JsonPrimitive {
 
 private const val PLACES = 10_000
 
-/** [whole] 안의 [box]를 비율로 적은 자리. 쪽 밖은 자름 */
+/** [whole] 안의 [box]를 비율로 적은 자리. 밖으로 나간 만큼 안으로 옮김 */
 fun areaOf(
     box: Box,
     whole: Box,
 ): JsonArray {
-    val across = { x: Double -> ((x - whole.left) / whole.width).coerceIn(0.0, 1.0) }
-    val down = { y: Double -> ((y - whole.top) / whole.height).coerceIn(0.0, 1.0) }
-    val left = across(box.left)
-    val top = down(box.top)
-    val least = 1.0 / PLACES
-    return JsonArray(
-        listOf(left, top, maxOf(least, across(box.right) - left), maxOf(least, down(box.bottom) - top)).map(::decimalOf),
-    )
+    val (left, width) = partOf(box.left - whole.left, box.width, whole.width)
+    val (top, height) = partOf(box.top - whole.top, box.height, whole.height)
+    return JsonArray(listOf(left, top, width, height).map(::decimalOf))
 }
+
+/** [whole] 가운데 [from]에서 시작하는 [size]의 자리와 크기를 0~1로 */
+private fun partOf(
+    from: Double,
+    size: Double,
+    whole: Double,
+): Pair<Double, Double> {
+    val part = (size / whole).coerceIn(LEAST_PART, 1.0)
+    return (from / whole).coerceIn(0.0, 1 - part) to part
+}
+
+private const val LEAST_PART = 0.001
 
 /** 획 [step]을 쪽에 견주어 [dx], [dy]만큼 옮김. 획이 쪽 안에 남는 만큼만 옮김 */
 fun movedInk(
@@ -264,6 +263,7 @@ fun timed(
         next = next.with("points", JsonArray(points))
     }
     val end = next["end_ms"]?.numberOrNull() ?: return next
-    val least = next["start_ms"]!!.numberOrNull()!! + duration
+    // 길이가 0이어도 시작하자마자 사라질 수는 없음
+    val least = next["start_ms"]!!.numberOrNull()!! + maxOf(1.0, duration)
     return if (end < least) next.with("end_ms", msOf(least)) else next
 }

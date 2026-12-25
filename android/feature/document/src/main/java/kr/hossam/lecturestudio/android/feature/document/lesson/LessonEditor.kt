@@ -23,6 +23,7 @@ import kr.hossam.lecturestudio.android.core.model.lesson.movedInk
 import kr.hossam.lecturestudio.android.core.model.lesson.msOf
 import kr.hossam.lecturestudio.android.core.model.lesson.said
 import kr.hossam.lecturestudio.android.core.model.lesson.targetAt
+import kr.hossam.lecturestudio.android.core.model.lesson.textTargetAt
 import kr.hossam.lecturestudio.android.core.model.lesson.timed
 import kr.hossam.lecturestudio.android.core.model.lesson.with
 import kr.hossam.lecturestudio.android.core.ui.R
@@ -232,7 +233,11 @@ internal class LessonEditor(
         change { it.setStep(scene, step, change(it.step(scene, step))) }
     }
 
-    fun setShape(shape: Shape) = setStep { it.with("do", JsonPrimitive(shape.said)) }
+    fun setShape(shape: Shape) =
+        setStep { step ->
+            // 시작하는 곳은 화살표에만 있음
+            step.with("do", JsonPrimitive(shape.said)).let { if (shape == Shape.ARROW) it else it.with("from", null) }
+        }
 
     /** [color]는 0xRRGGBB */
     fun setColor(color: Int) = setStep { it.with("color", JsonPrimitive("#%06x".format(color))) }
@@ -264,17 +269,17 @@ internal class LessonEditor(
         val scene = screen.scene
         val start = sinceVoice()
         work {
-            val target = look { it.targetAt(listOf(box), snaps = true) } ?: return@work screen.say(R.string.edit_no_place)
+            val target = look { it.targetAt(listOf(box)) } ?: return@work screen.say(R.string.edit_no_place)
             val fields = JsonObject(mapOf("do" to JsonPrimitive(shape.said), "target" to target, "start_ms" to msOf(start)))
             adding = null
             apply(draft.addStep(scene, fields), scene, timed!!.scene.steps.size)
         }
     }
 
-    /** `area`를 가리키는 판서가 그 안의 글을 가리키게 함 */
+    /** `area`나 그림을 가리키는 판서가 그 안의 글을 가리키게 함 */
     fun fitToText() {
         val mark = mark ?: return
-        aim("target", mark.boxes, snaps = true, needsText = true)
+        aim("target", R.string.edit_no_text) { textTargetAt(mark.boxes, it!!) }
     }
 
     /** 고른 판서의 [grab]을 문서의 크기로 [dx], [dy]만큼 끎. 판서는 문서 안에 남음 */
@@ -332,35 +337,29 @@ internal class LessonEditor(
     fun drop(grab: Grab) {
         val moved = moved ?: return
         if (mark?.step?.ink != null) return setStep { movedInk(it, moved.dx, moved.dy) }
-        if (grab == Grab.START) return aim("from", listOf(moved.from!!), snaps = true)
-        aim("target", moved.boxes, snaps = grab == Grab.BODY && "text" in target().orEmpty())
+        if (grab == Grab.START) return aim("from") { targetAt(listOf(moved.from!!)) }
+        aim("target") { targetAt(moved.boxes, it, free = grab != Grab.BODY) }
     }
 
     fun cancelDrag() {
         moved = null
     }
 
-    private fun target() = step?.let { draft.step(screen.scene, it)["target"] as? JsonObject }
-
     /** 가리키는 것이 글인지. 아니면 글에 맞출 수 있음 */
-    val aimsAtText get() = "text" in target().orEmpty()
+    val aimsAtText get() = step?.let { draft.step(screen.scene, it)["target"] as? JsonObject }.orEmpty().containsKey("text")
 
+    /** 고른 판서의 [field]를 [find]가 앞의 대상으로 찾은 것으로 바꿈. 찾지 못하면 [none]을 알림 */
     private fun aim(
         field: String,
-        boxes: List<Box>,
-        snaps: Boolean,
-        needsText: Boolean = false,
+        @StringRes none: Int = R.string.edit_no_place,
+        find: suspend PlaceFinder.(JsonObject?) -> JsonObject?,
     ) {
         val step = step ?: return
         val scene = screen.scene
         work {
             val fields = draft.step(scene, step)
-            val target = look { it.targetAt(boxes, snaps, fields[field] as? JsonObject) }
-            when {
-                needsText && "text" !in target.orEmpty() -> screen.say(R.string.edit_no_text)
-                target == null -> screen.say(R.string.edit_no_place)
-                else -> apply(draft.setStep(scene, step, fields.with(field, target)), scene, step)
-            }
+            val target = look { it.find(fields[field] as? JsonObject) } ?: return@work screen.say(none)
+            apply(draft.setStep(scene, step, fields.with(field, target)), scene, step)
         }
     }
 

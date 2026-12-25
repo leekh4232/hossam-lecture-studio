@@ -216,7 +216,7 @@ private fun LessonContent(
     }
 }
 
-/** 장면 편집: 그림과 고치는 판. 넓으면 오른쪽에, 좁으면 아래에 둠 */
+/** 장면 편집: 그림과 고치는 판. 가로 화면이면 오른쪽에, 세로 화면이면 아래에 둠 */
 @Composable
 private fun Editing(
     viewModel: LessonViewModel,
@@ -231,7 +231,7 @@ private fun Editing(
             if (editor.busy) DelayedProgressLine(progress = null)
         }
     }
-    if (maxWidth >= WIDE) {
+    if (maxWidth >= maxHeight) {
         Row {
             stage(Modifier.weight(1f).fillMaxHeight())
             EditPane(viewModel, editor, ready, Modifier.width(PANE_WIDTH).fillMaxHeight())
@@ -399,7 +399,5 @@ private fun PlainPane(
     )
 }
 
-/** 이보다 넓으면 고치는 판을 옆에 둠 */
-private val WIDE = 720.dp
 private val PANE_WIDTH = 360.dp
 private const val OPAQUE = 0xFF shl 24

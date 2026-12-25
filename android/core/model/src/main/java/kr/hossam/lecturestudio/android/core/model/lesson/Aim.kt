@@ -1,6 +1,5 @@
 package kr.hossam.lecturestudio.android.core.model.lesson
 
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -9,17 +8,25 @@ import kotlinx.serialization.json.JsonPrimitive
 private val PLACES = listOf("text", "nth", "picture", "area")
 
 /**
- * [boxes](글이면 줄마다 하나)를 가리키는 대상. [snaps]이면 그 안의 글을 먼저 찾음. 앞의 대상 [before]의 모르는 필드는 남김.
- * 흐르는 문서에서 글도 그림도 없는 곳이면 null
+ * [boxes](글이면 줄마다 하나)에 놓은 판서의 대상. 앞의 대상 [before]가 `area`나 그림이 아니면 그 안의 글을 먼저 찾음.
+ * [free]면 글을 찾지 않고 놓은 자리를 그대로 적음. [before]의 모르는 필드는 남김. 흐르는 문서에서 글도 그림도 없는 곳이면 null
  */
 suspend fun PlaceFinder.targetAt(
     boxes: List<Box>,
-    snaps: Boolean,
     before: JsonObject? = null,
+    free: Boolean = false,
 ): JsonObject? {
-    val target = (if (snaps) textAt(boxes) else null) ?: areaAt(around(boxes), inPicture = flows || before?.contains("picture") == true)
+    val pictured = before != null && "picture" in before
+    val text = if (free || pictured || before != null && "area" in before) null else textAt(boxes)
+    val target = text ?: pictureAt(around(boxes), pictured, whole = pictured && !free && "area" !in before!!) ?: areaAt(around(boxes))
     return target?.let { JsonObject(before.orEmpty().filterKeys { name -> name !in PLACES } + it) }
 }
+
+/** `area`나 그림을 가리키던 판서의 [boxes] 안에 있는 글. 없으면 null */
+suspend fun PlaceFinder.textTargetAt(
+    boxes: List<Box>,
+    before: JsonObject,
+): JsonObject? = textAt(boxes)?.let { JsonObject(before.filterKeys { name -> name !in PLACES } + it) }
 
 /** 가운데가 [boxes] 안에 든 첫 낱말부터 마지막 낱말까지. 크기가 없는 상자는 그 자리에 있는 낱말 */
 private suspend fun PlaceFinder.textAt(boxes: List<Box>): JsonObject? {
@@ -40,18 +47,21 @@ private suspend fun PlaceFinder.textAt(boxes: List<Box>): JsonObject? {
     }
 }
 
-private suspend fun PlaceFinder.areaAt(
+/** [box]의 가운데가 든 그림. 그림을 가리키던 판서([pictured])가 아니면 흐르는 문서에서만 봄. [whole]이면 그림 전체 */
+private suspend fun PlaceFinder.pictureAt(
     box: Box,
-    inPicture: Boolean,
+    pictured: Boolean,
+    whole: Boolean,
 ): JsonObject? {
-    if (inPicture) {
-        val pictures = pictures().map { around(it.boxes) }
-        val at = pictures.indexOfLast { box.middle in it }
-        if (at >= 0) return JsonObject(mapOf("picture" to JsonPrimitive(at + 1), "area" to areaOf(box, pictures[at])))
-    }
-    val area: JsonArray = areaOf(box, whole)
-    return if (flows) null else JsonObject(mapOf("area" to area))
+    if (!pictured && !flows) return null
+    val pictures = pictures().map { around(it.boxes) }
+    val at = pictures.indexOfFirst { box.middle in it }
+    if (at < 0) return null
+    val picture = mapOf("picture" to JsonPrimitive(at + 1))
+    return JsonObject(if (whole) picture else picture + ("area" to areaOf(box, pictures[at])))
 }
+
+private fun PlaceFinder.areaAt(box: Box) = if (flows) null else JsonObject(mapOf("area" to areaOf(box, whole)))
 
 private operator fun Box.contains(spot: Spot) = spot.x in left..right && spot.y in top..bottom
 

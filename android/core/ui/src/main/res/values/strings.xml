@@ -723,7 +723,7 @@
     <string name="edit_changed_body">이 강의를 연 뒤에 파일이 바뀌었습니다. 덮어쓰면 다른 프로그램이 고친 내용은 사라집니다.</string>
     <string name="edit_overwrite">덮어쓰기</string>
     <string name="edit_no_write_title">원래 자리에 저장할 수 없습니다</string>
-    <string name="edit_no_write_body">이 파일을 고칠 권한이 없습니다. 다른 이름으로 저장하면 문서와 음성까지 묶은 새 강의 파일을 만들고 그것을 엽니다. 원래 파일은 그대로 있습니다.</string>
+    <string name="edit_no_write_body">이 파일을 고칠 권한이 없습니다. 다른 이름으로 저장하면 문서와 음성까지 묶은 새 강의 파일을 만들고 그것을 엽니다. 원래 파일은 그대로 있습니다.\n\n태블릿에 있는 파일은 「모든 파일에 대한 접근」을 켜고 다시 열면 원래 자리에 저장합니다.</string>
     <string name="make_title">강의 영상 만들기</string>
     <string name="make_what">화면을 녹화하지 않고 강의를 한 장씩 그려 MP4로 만듭니다. 다른 앱을 쓰거나 화면을 꺼도 이어서 만듭니다.</string>
     <string name="make_captions">자막을 영상 안에 넣기</string>

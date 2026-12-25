@@ -192,6 +192,7 @@ internal class Staged(
     override val hasPages = document.kind == LessonKind.SLIDES
     private val views = ConcurrentHashMap<LessonView, Result<Drawn>>()
     private val blocked = ConcurrentHashMap<LessonView, List<String>>()
+    private val words = ConcurrentHashMap<LessonView, List<Glyph>>()
     private var pictures = 0
     override val outside =
         if (hasPages) OUT_OF_PAGE else "대상이 이 장면의 화면 밖에 있습니다. 장면의 show로 보이게 하세요"
@@ -213,41 +214,63 @@ internal class Staged(
     ) {
         val said = screen.look(job.toJson(hasPages))
         blocked.putIfAbsent(job.view, blockedIn(said))
+        val known = views[job.view]?.getOrNull()
         views[job.view] =
             try {
                 val view = job.read(said)
-                val file =
-                    views[job.view]?.getOrNull()?.file ?: File(work, "view-${pictures++}.png").also { save(screen.picture(view.box), it) }
-                Result.success(Drawn(view, file))
+                if (known == null) {
+                    Result.success(Drawn(view, File(work, "view-${pictures++}.png").also { save(screen.picture(view.box), it) }))
+                } else {
+                    Result.success(Drawn(known.view + view, known.file))
+                }
             } catch (e: LessonException) {
                 Result.failure(e)
             }
     }
 
+    /** 화면을 열지 않고도 답할 수 있으면 열지 않음. 화면을 여는 데 몇 초가 걸림 */
     override suspend fun <T> look(
         view: LessonView,
         work: suspend (PlaceFinder) -> T,
     ): T {
-        val known = finder(view)
-        var came: Result<T>? = null
-        stage.open(document) { screen ->
-            val seek = { needle: String? -> StageJob(view, needle) }
-            val asked =
-                object : PlaceFinder by known {
-                    override suspend fun texts(needle: String) =
-                        seek(needle).let { it.read(screen.look(it.toJson(hasPages))) }.texts(needle)
-
-                    override suspend fun pictures() = seek(null).let { it.read(screen.look(it.toJson(hasPages))) }.pictures()
-
-                    override suspend fun words(): List<Glyph> {
-                        // 화면을 그 장면으로 옮긴 뒤에 물음
-                        pictures()
-                        return wordsIn(screen.words(hasPages))
-                    }
-                }
-            came = Result.success(work(asked))
+        finder(view)
+        try {
+            return work(Asking(view, screen = null))
+        } catch (_: Unasked) {
+            var came: Result<T>? = null
+            stage.open(document) { came = Result.success(work(Asking(view, it))) }
+            return came!!.getOrThrow()
         }
-        return came!!.getOrThrow()
+    }
+
+    private class Unasked : Exception()
+
+    /** 아직 모르는 글과 낱말을 [screen]에 묻고 기억함. 화면이 없으면 [Unasked]를 던짐 */
+    private inner class Asking(
+        private val view: LessonView,
+        private val screen: StageScreen?,
+    ) : PlaceFinder {
+        private val known get() = views.getValue(view).getOrThrow().view
+        override val whole get() = known.whole
+        override val flows get() = known.flows
+
+        private suspend fun ask(needle: String?): StagedView {
+            val job = StageJob(view, needle)
+            if (!known.answers(job)) draw(screen ?: throw Unasked(), job)
+            return known
+        }
+
+        override suspend fun texts(needle: String) = ask(needle).texts(needle)
+
+        override suspend fun pictures() = ask(null).pictures()
+
+        override suspend fun words(): List<Glyph> =
+            words[view] ?: run {
+                val screen = screen ?: throw Unasked()
+                // 화면을 그 장면으로 옮긴 뒤에 물음
+                draw(screen, StageJob(view, null))
+                wordsIn(screen.words(hasPages)).also { words[view] = it }
+            }
     }
 
     override fun blocked(view: LessonView) = blocked.getValue(view)

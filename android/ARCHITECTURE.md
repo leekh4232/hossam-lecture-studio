@@ -193,6 +193,12 @@
   - `:core:model`의 `lesson`: `Lesson`(읽기와 검사), `LessonKind`(확장자와 내용으로 가린 문서의 형식), `LessonTimes`(장면·판서·자막의 시각, 멈춤 문제에서 멈출 때, SRT), `Chapters`(챕터 목록 파일), `Marks`·`Steps`(판서의 줄), `TextPlaces`(글자 자리), `PackedLesson`(zip의 상한과 경로). 안드로이드가 없어 단위 시험으로 봄. 판서의 줄은 PC판 코드가 낸 값(`pc-marks.json`)과 견줌
   - `:engine:lesson`: `OpenedLesson`(연 강의), `LessonPicture`(한 시각의 그림), `QuizSheet`(멈춤 문제의 화면), `LessonSound`(전체의 소리), `LessonPlayer`(재생), `VideoMaker`(영상). 재생과 영상이 같은 그림과 소리를 씀
   - `:feature:document`의 `lesson`: 화면, 재생 막대, 멈춤 문제의 누르는 자리(`QuizKeys`), 사람 판서, 영상 만들기의 창과 판, 웹뷰로 그리는 문서(`WebStage`)
+- 장면 편집
+  - 고치는 셈은 `:core:model`의 `LessonDraft`(필드 바꾸기, 장면과 판서의 더하기·지우기·옮기기)와 `Aim`(놓은 자리를 `text`나 `area`로 적기). `lesson.json`을 `JsonObject` 그대로 들고 고친 필드만 바꿔 모르는 필드와 차례, 손대지 않은 수를 지킴
+  - 화면의 상태는 `LessonEditor`. 고칠 때마다 `OpenedLesson.revised`로 강의 전체를 다시 검사해 그림과 재생기를 새것으로 바꿈. 문서와 음성은 `LessonSource`가 들고 있어 다시 읽지 않음
+  - 웹 문서에서 놓은 자리의 낱말은 화면 밖 웹뷰에 물음(`words.js`). 보이는 곳마다 한 번 물은 답을 기억함
+  - 저장은 `:core:data`의 `LessonSaving`. 같은 폴더에 새 파일을 다 쓰고 읽어 확인한 뒤 바꿔 넣음. 연 때의 내용과 다르면 쓰지 않고 물음. 실제 파일이 아니거나 쓸 수 없으면 강의 전체를 `.lecture`로 묶어 다른 이름으로 저장함
+  - `.lecture`를 고칠 때는 `lesson.json`만 새로 쓰고 나머지 파일은 압축을 풀지 않고 옮김(`LessonPacker`)
 - 파일: 풀지 않고 필요한 것만 읽음. 음성은 해독해 `cache/lesson`에 두고 닫을 때 지움. 쪽 그림과 음성은 셋까지만 들고 있음
 - 문서의 화면
   - PDF와 나머지를 `Shown` 하나로 나눔. 검사는 여기에 쪽과 글의 자리를 묻고, 재생과 영상은 그 화면의 그림(`Sheet`)을 받음

@@ -63,11 +63,12 @@ class LessonDraftTest {
         val mark = """{"do":"box","id":"m"}"""
         val both = """{"do":"erase","ids":["m","n"]}"""
         val erase = """{"do":"erase","ids":["m"]}"""
-        val kept = { page: Int, steps: String -> """{"page":$page,"keep_marks":true,"steps":[$steps]}""" }
-        val all = draft("""{"page":1,"steps":[$mark,$both]}""", kept(1, erase), kept(2, erase))
+        val kept = { steps: String -> """{"page":1,"keep_marks":true,"steps":[$steps]}""" }
+        val all = draft("""{"page":1,"steps":[$mark,$both]}""", kept(erase), kept(both).replace("keep_marks", "no_marks"), kept(erase))
         assertEquals(
             """{"page": 1,"steps": [{"do": "erase","ids": ["n"]}]},{"page": 1,"keep_marks": true,"steps": []},""" +
-                """{"page": 2,"keep_marks": true,"steps": [{"do": "erase","ids": ["m"]}]}""",
+                """{"page": 1,"no_marks": true,"steps": [{"do": "erase","ids": ["m","n"]}]},""" +
+                """{"page": 1,"keep_marks": true,"steps": [{"do": "erase","ids": ["m"]}]}""",
             all.removeStep(0, 0).line(),
         )
         // 같은 이름이 또 있으면 그것을 지우는 말일 수 있음
@@ -104,7 +105,7 @@ class LessonDraftTest {
     @Test
     fun `places are written to the fourth digit`() {
         val whole = Box(0.0, 0.0, 300.0, 100.0)
-        assertEquals("[0.3333,0,0.6667,1]", areaOf(Box(100.0, -5.0, 400.0, 100.0), whole).toString())
+        assertEquals("[0.3333,0,0.3333,1]", areaOf(Box(100.0, -5.0, 200.0, 100.0), whole).toString())
         assertEquals("0.0001", decimalOf(0.00012).toString())
         assertEquals("""{"a":2}""", JsonObject(mapOf("a" to JsonPrimitive(1))).with("a", msOf(1.5)).line())
     }
