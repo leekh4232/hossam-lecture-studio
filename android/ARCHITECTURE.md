@@ -17,7 +17,7 @@
 | 모듈 | 종류 | 맡는 일 | 의존 |
 | --- | --- | --- | --- |
 | `:app` | 안드로이드 앱 | `HossamApp`(Application), `MainActivity`, 인텐트 받기, 의존성 묶기(`AppContainer`), 내비게이션 | 모든 `:feature:*`, `:engine:pdf`, `:core:*` |
-| `:core:model` | 순수 Kotlin(JVM) | 좌표·사각형·색, 주석 변경(`Change`), 문서 키, 저장 방식 판단 같은 안드로이드 없는 모델과 계산. `lesson` 패키지는 강의 파일의 형식, 검사, 시각, 판서 모양 | 없음 |
+| `:core:model` | 순수 Kotlin(JVM) | 좌표·사각형·색, 주석 변경(`Change`), 문서 키, 저장 방식 판단 같은 안드로이드 없는 모델과 계산. `lesson` 패키지는 강의 파일의 형식, 검사, 시각, 판서 모양, 웹뷰에 물을 일 | 없음 |
 | `:core:ui` | 안드로이드 라이브러리 | Material 3 테마(시안 색), 공통 부품(입력 창, 켜고 끄는 줄, 고르는 단추), 문자열과 아이콘 자원 | `:core:model` |
 | `:core:data` | 안드로이드 라이브러리 | Room(최근·북마크·서명·임시 보관), DataStore(설정), SAF와 공유 저장소의 파일 접근(`MANAGE_EXTERNAL_STORAGE` 선언), 파일 지문 | `:core:model` |
 | `:core:media` | 안드로이드 라이브러리 | 코덱에서 MP4로 쓰기(`Mp4Writer`), 영상과 자막의 저장 자리와 이름(`MovieFile`). 영상 녹화와 강의 영상이 함께 씀 | 없음 |
@@ -71,7 +71,7 @@
   - 웹뷰의 요청은 앱이 가로채 `assets/web`의 파일만 돌려줌. 나머지는 404
   - CSP: 스크립트와 스타일은 앱 자산만, 그림은 `data:`만 받음. 문서 HTML은 DOMPurify로 정리한 뒤에 넣음
   - 링크는 http, https, mailto만 바깥 앱으로 넘김. 문서 안 `#` 링크는 그 자리로 감
-  - 그림은 문서에 든 `data:` 그림만 보임. 바깥 주소와 같은 폴더의 그림은 대체 글로 보임(SAF로 파일 하나만 받으면 옆 파일을 읽을 수 없음)
+  - 그림은 문서에 든 `data:` 그림만 보임. 바깥 주소와 같은 폴더의 그림은 대체 글로 보임(SAF로 파일 하나만 받으면 옆 파일을 읽을 수 없음). 강의의 md와 ipynb는 강의에 든 그림도 보임
 - 읽던 자리: `recent` 표의 `page`에 맨 위 블록의 차례, `offsetInPage`에 그 블록 안 비율을 둠. 글자 크기나 폭이 달라져도 같은 글에서 이어짐. DB 판은 그대로임
 - 판서
   - 입력과 긋는 동안의 선은 PDF와 같은 `InkLayer`(Ink 저지연 선, S펜·손가락 나누기). `InkTarget`으로 PDF의 `InkSession`과 웹의 `WebInk`를 나눔
@@ -138,6 +138,7 @@
 | WebRTC(STUN, TURN) | 4(`webrtc=block`)뿐임. CSP에 막는 지시어가 없음 |
 | `dns-prefetch`, `preconnect` | 4뿐임. md와 ipynb는 `link` 태그를 정리에서 뺌 |
 | 서비스 워커 | 웹뷰마다가 아니라 앱 전체에 걸리는 `ServiceWorkerController`에서 네트워크를 끄고 모든 요청에 없다고 답함 |
+| 웹뷰의 매체 무결성 API(`window.android`) | 강의와 보통 문서 모두 `setWebViewMediaIntegrityApiStatus`로 끔. 부르면 앱이 껐다는 오류가 남 |
 | 새 창, 다른 앱 열기 | 틀의 `sandbox`에 팝업 없음, `shouldOverrideUrlLoading`이 모든 이동을 막음 |
 | 카메라, 마이크, 위치 | `WebChromeClient`를 두지 않아 웹뷰가 거절함. 위치는 설정에서도 끔 |
 | 웹뷰의 자동 완성 질의(`content-autofill.googleapis.com`) | 5. 폼이 있는 html을 열 때 나가는 것을 에뮬레이터에서 봄(2026-12-23). `importantForAutofill`은 기기의 자동 완성 서비스만 막고, 이 질의는 그 값을 보지 않음(Chromium 157 소스). 5를 넣은 뒤 이 이름의 DNS와 연결이 0이고 프록시에서 거절됨을 봄(같은 날) |
@@ -191,8 +192,20 @@
 - 나눈 자리
   - `:core:model`의 `lesson`: `Lesson`(읽기와 검사), `LessonKind`(확장자와 내용으로 가린 문서의 형식), `LessonTimes`(장면·판서·자막의 시각, SRT), `Marks`·`Steps`(판서의 줄), `TextPlaces`(글자 자리), `PackedLesson`(zip의 상한과 경로). 안드로이드가 없어 단위 시험으로 봄. 판서의 줄은 PC판 코드가 낸 값(`pc-marks.json`)과 견줌
   - `:engine:lesson`: `OpenedLesson`(연 강의), `LessonPicture`(한 시각의 그림), `LessonSound`(전체의 소리), `LessonPlayer`(재생), `VideoMaker`(영상). 재생과 영상이 같은 그림과 소리를 씀
-  - `:feature:document`의 `lesson`: 화면, 재생 막대, 사람 판서, 영상 만들기의 창과 판
+  - `:feature:document`의 `lesson`: 화면, 재생 막대, 사람 판서, 영상 만들기의 창과 판, 웹뷰로 그리는 문서(`WebStage`)
 - 파일: 풀지 않고 필요한 것만 읽음. 음성은 해독해 `cache/lesson`에 두고 닫을 때 지움. 쪽 그림과 음성은 셋까지만 들고 있음
+- 문서의 화면
+  - PDF와 나머지를 `Shown` 하나로 나눔. 검사는 여기에 쪽과 글의 자리를 묻고, 재생과 영상은 그 화면의 그림(`Sheet`)을 받음
+  - `:engine:lesson`은 웹뷰를 모름. 인터페이스 `LessonStage`를 두고 `:feature:document`의 `WebStage`가 구현하며 `AppContainer`가 이음
+  - 검사할 때 장면마다의 화면을 한 번씩 그림으로 뽑아 `cache/lesson`에 두고, 재생과 영상이 그 그림을 씀. 웹뷰는 검사가 끝나면 바로 놓음
+  - 웹뷰는 앱에만 보이는 가상 화면(`VirtualDisplay`와 `Presentation`)에 둠. 긴 변이 1280 CSS px이고 화소는 영상 크기라, 기기의 화면 크기, 방향, 꺼짐과 상관이 없음. 앱에 하나씩만 돌아 강의 여럿을 함께 열면 차례로 검사함
+  - 문서에 묻고 옮기는 스크립트는 PC판의 `places.js`와 `stage.js`를 고치지 않고 옮긴 것. 고칠 때는 PC판을 먼저 고치고 다시 옮김
+  - 그림을 뽑는 때: 스크립트가 화면이 멎었다고 답하고, 웹뷰가 그 모습을 실제로 내보낸 뒤(`postVisualStateCallback`, `registerFrameCommitCallback`)에 `PixelCopy`로 읽음
+  - 화면 녹화는 이 가상 화면의 창을 문서를 덮은 창으로 세지 않음(`RecordStage`)
+- 남이 만든 html 강의: 보통 html 문서와 같은 울타리(「웹뷰의 외부 연결 막기」)를 씀. 다른 점은 아래와 같음
+  - 틀에 넣지 않고 웹뷰의 맨 위 화면에 엶. 앱 화면과 메시지 통로가 없음. 앱이 `evaluateJavascript`로 묻고 값의 꼴을 검사함. 문서가 답을 꾸며도 바뀌는 것은 그 강의의 그림과 판서 자리뿐임
+  - 옆 파일은 강의 폴더나 `.lecture` 묶음 안의 것만 돌려줌. 묶음의 경로 검사(`PackedLesson`)를 거친 이름으로만 찾음
+  - 웹뷰 152보다 낡으면 열지 않고 업데이트를 안내함. md와 ipynb 강의는 문서의 스크립트가 돌지 않아 그대로 됨
 - 재생의 시계: `AudioTrack`이 실제로 낸 샘플의 수(`getTimestamp`). 쪽, 판서, 자막이 이것을 따름
 - 음성: `MediaCodec`으로 풀어 48kHz로 바꿈(`Resampler`). 앞뒤로 밀리지 않는 거르개라 소리가 나는 때가 그대로임
 - 영상
@@ -1378,7 +1391,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 - 영상 만들기를 누르면 원본을 다시 읽어 검사함. 저장 공간 1GB가 남지 않으면 시작하지 않고, 만드는 중 500MB 아래로 내려가거나 파일이 3.9GB를 넘으면 그만두고 지움
 - 이름은 강의의 제목. 영상이나 자막이 이미 있으면 `(2)`부터 붙이고 둘의 번호를 같게 함
 - 다 만들면 앱 안의 판과 알림으로 알림. 화면 녹화 중에는 문서를 덮지 않게 판을 숨김
-- PC판과 다른 점: mp3에 덧댄 앞뒤의 빈 소리를 빼므로 그 길이(시험 강의에서 약 5ms)만큼 장면이 짧음. 끝 시각이 장의 경계에 가까우면 전체가 한 장 다를 수 있음
+- mp3: PC판과 같이 파일의 정보 칸(LAME, ffmpeg)을 보고 덧댄 앞뒤의 빈 소리를 뺌. 시험 강의의 mp3에서 두 판의 장 수와 소리의 시각이 같음. PC판은 정보 칸이 없는 mp3와 ffmpeg이 정보를 짧게 적은 24kHz mp3에서 앞에 약 12~24ms가 남음(`desktop/docs/FEATURES.md`). 이런 mp3는 Android판에서 재지 않았으므로 시각을 꼭 맞출 때는 wav를 씀
 
 ### 한 페이지씩 보기와 도구 막대
 
@@ -1476,7 +1489,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
   - 해시 방식 Slidev가 `/3#/3` 주소에서 그 쪽으로 시작하는지, 404 답이 문서가 된 틀
   - 판서가 있는 블록이 쪽 경계에 걸릴 때의 쪽 나눔, 내보낸 그림의 선명도
 - 녹화: 실제 소리, 긴 변 1920 영상, 소리와 화면이 어긋나는 정도, 기기마다 코덱이 받는 크기, 오래 녹화할 때의 발열
-- 강의 파일: 실제로 들리는 소리와 그림의 어긋남, 태블릿의 압축기가 그림을 받는 방식과 걸리는 시간, 안드로이드 14 이하의 서비스, 안드로이드 15부터 있는 하루 시간 제한에 닿았을 때, 안드로이드 10의 자막 저장 자리
+- 강의 파일: 태블릿의 웹뷰로 그린 화면(그리는 시간, 메모리), 검사와 화면 녹화가 겹칠 때, 안드로이드 10~14의 가상 화면, 실제로 들리는 소리와 그림의 어긋남, 태블릿의 압축기가 그림을 받는 방식과 걸리는 시간, 안드로이드 14 이하의 서비스, 안드로이드 15부터 있는 하루 시간 제한에 닿았을 때, 안드로이드 10의 자막 저장 자리
 - 탭: 앱이 죽은 뒤 되살리기, 탭 10개의 메모리
 - 새 판 확인과 설치: 릴리스가 아직 없어 받기와 설치를 보지 못함. 서명한 릴리스 빌드(R8)도 새 이름으로는 만들지 않음
 - 불편한 점 보내기: 실제 GitHub 로그인과 새 저장소의 이슈 등록, Android Keystore, 브라우저에 오래 다녀올 때 시스템이 앱의 연결을 막는지

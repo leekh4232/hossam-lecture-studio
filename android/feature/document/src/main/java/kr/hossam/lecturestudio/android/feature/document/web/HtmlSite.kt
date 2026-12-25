@@ -20,6 +20,8 @@ import java.util.UUID
  */
 internal class HtmlSite(
     private val assets: AssetManager,
+    /** 문서의 스크립트보다 먼저 돌릴 앱의 스크립트(`assets/web`) */
+    private val scripts: List<String> = listOf("html-bridge.js"),
 ) {
     private val host = "${UUID.randomUUID()}.invalid"
     val origin = "https://$host"
@@ -74,7 +76,8 @@ internal class HtmlSite(
         val above = Uri.parse(base).pathSegments
         val inside = if (path.take(above.size) == above) path.drop(above.size) else path
         if (inside.isEmpty() || inside == listOf(name)) return page(document)
-        if (request.url.path == BRIDGE) return found("text/javascript", assets.open("web/html-bridge.js"))
+        val script = request.url.path?.removePrefix(SCRIPTS_AT)
+        if (script in scripts) return found("text/javascript", assets.open("web/$script"))
         // [base]와 이름이 같은 폴더가 있을 수 있어 적힌 경로를 먼저 봄
         val beside = beside(path) ?: if (inside == path) null else beside(inside)
         return when {
@@ -94,14 +97,7 @@ internal class HtmlSite(
         return if (type == HTML) folder?.read(path)?.let(::page) else folder?.open(path)?.let { found(type, it) }
     }
 
-    /** 문서의 스크립트보다 먼저 돌도록 다리를 `<head>` 첫머리에 넣음. 앞에 넣으면 문서 형식 선언이 밀려 모양이 바뀜 */
-    private fun page(html: ByteArray): WebResourceResponse {
-        val front = html.front()
-        val at = STARTS.firstNotNullOfOrNull { it.find(front)?.run { range.last + 1 } } ?: 0
-        val bridge = "<script src=\"$BRIDGE\"></script>".toByteArray()
-        val withBridge = SequenceInputStream(html.inputStream(0, at), bridge.inputStream())
-        return found(HTML, SequenceInputStream(withBridge, html.inputStream(at, html.size - at)))
-    }
+    private fun page(html: ByteArray) = found(HTML, html.withScripts(scripts.map { SCRIPTS_AT + it }))
 
     // 글자 코드는 적지 않아 웹뷰가 문서에 적힌 대로 읽게 함
     private fun found(
@@ -112,10 +108,8 @@ internal class HtmlSite(
     private companion object {
         const val HTML = "text/html"
 
-        /** 문서의 파일과 겹치지 않을 자리 */
-        const val BRIDGE = "/__hossam-lecture-studio/bridge.js"
-
-        val STARTS = listOf("<head(\\s[^>]*)?>", "<html(\\s[^>]*)?>", "<!doctype[^>]*>").map { Regex(it, RegexOption.IGNORE_CASE) }
+        /** 앱의 스크립트를 둘, 문서의 파일과 겹치지 않을 자리 */
+        const val SCRIPTS_AT = "/__hossam-lecture-studio/"
 
         /** 문서의 스크립트와 스타일은 살리되 이 출처 밖은 부르지 못하게 함 */
         val HEADERS = fence("default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; form-action 'self'")
@@ -129,6 +123,16 @@ internal class HtmlSite(
         }
     }
 }
+
+/** 문서의 스크립트보다 먼저 돌도록 [scripts]를 `<head>` 첫머리에 넣음. 앞에 넣으면 문서 형식 선언이 밀려 모양이 바뀜 */
+internal fun ByteArray.withScripts(scripts: List<String>): InputStream {
+    val front = front()
+    val at = STARTS.firstNotNullOfOrNull { it.find(front)?.run { range.last + 1 } } ?: 0
+    val added = scripts.joinToString("") { "<script src=\"$it\"></script>" }.toByteArray()
+    return SequenceInputStream(SequenceInputStream(inputStream(0, at), added.inputStream()), inputStream(at, size - at))
+}
+
+private val STARTS = listOf("<head(\\s[^>]*)?>", "<html(\\s[^>]*)?>", "<!doctype[^>]*>").map { Regex(it, RegexOption.IGNORE_CASE) }
 
 /** `<head>`가 있을 앞부분. 글자 코드를 모르므로 바이트를 그대로 글자로 봄 */
 private fun ByteArray.front() = String(this, 0, minOf(size, 64 * 1024), Charsets.ISO_8859_1)

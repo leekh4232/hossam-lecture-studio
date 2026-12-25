@@ -31,7 +31,7 @@ internal data class Placed(
     val top: Float,
 )
 
-/** 강의 화면에 사람이 긋는 판서. 그은 쪽에 남고, 강의 파일과 영상에는 들어가지 않으며 닫으면 사라짐 */
+/** 강의 화면에 사람이 긋는 판서. 그은 화면에 남고, 강의 파일과 영상에는 들어가지 않으며 닫으면 사라짐 */
 @Stable
 internal class LessonInk(
     settings: AppSettings,
@@ -56,9 +56,10 @@ internal class LessonInk(
 
     // 지워지는 펜의 자취는 강의의 시각과 얽혀 두지 않음
     override val hasFading get() = false
-    override val pxPerPt get() = placed.scale * (picture?.scale ?: 1.0).toFloat()
+    override val pxPerPt get() = placed.scale * (picture?.pxPerPt ?: 1.0).toFloat()
 
-    fun linesOn(page: Int): List<LessonLine> = lines[page].orEmpty()
+    /** 강의의 [screen]번째 화면([LessonPicture.screen])에 그은 선 */
+    fun linesOn(screen: Int): List<LessonLine> = lines[screen].orEmpty()
 
     /** [room] 안에 [width]×[height]의 영상을 가장 크게 가운데에 놓음 */
     fun place(
@@ -79,8 +80,8 @@ internal class LessonInk(
         press: PenPress,
         jitter: Float,
     ): LiveStroke? {
-        val page = picture?.page ?: return null
-        val stroke = LiveStroke(page, tool, mutableListOf(at.inVideo()), gap = jitter / placed.scale)
+        val screen = picture?.screen ?: return null
+        val stroke = LiveStroke(screen, tool, mutableListOf(at.inVideo()), gap = jitter / placed.scale)
         if (tool == InkTool.ERASER) {
             erasedFrom = lines
             erase(stroke)

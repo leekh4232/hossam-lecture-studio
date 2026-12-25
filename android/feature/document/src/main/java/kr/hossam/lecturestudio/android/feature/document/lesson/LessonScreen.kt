@@ -215,7 +215,7 @@ private fun Stage(
         }) {
             clipRect(right = video.width.toFloat(), bottom = video.height.toFloat()) {
                 ready.picture.draw(drawContext.canvas.nativeCanvas, t)
-                for (line in ink.linesOn(ready.picture.page)) draw(line)
+                for (line in ink.linesOn(ready.picture.screen)) draw(line)
             }
         }
     }

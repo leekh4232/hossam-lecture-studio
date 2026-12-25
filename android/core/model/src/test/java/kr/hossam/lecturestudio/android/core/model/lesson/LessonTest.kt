@@ -89,8 +89,8 @@ class LessonTest {
                 override suspend fun pictures() = emptyList<FoundPlace>()
             }
         }
-        runBlocking { mark().place(page(Box(90.0, 90.0, 120.0, 120.0))) }
-        assertThrows(LessonException::class.java) { runBlocking { mark().place(page(Box(100.0, 10.0, 120.0, 20.0))) } }
+        runBlocking { mark().place(page(Box(90.0, 90.0, 120.0, 120.0)), "밖") }
+        assertThrows(LessonException::class.java) { runBlocking { mark().place(page(Box(100.0, 10.0, 120.0, 20.0)), "밖") } }
     }
 
     @Test

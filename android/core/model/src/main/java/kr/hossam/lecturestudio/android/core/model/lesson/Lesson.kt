@@ -33,10 +33,21 @@ data class LessonVideo(
     val background: Int,
 )
 
+/** 장면이 문서에서 보이는 곳. 같으면 화면도 같음 */
+data class LessonView(
+    /** 1부터. 잘못 적었으면 0이고 이미 오류로 알림. 쪽이 없는 문서도 0 */
+    val page: Int,
+    /** 그 슬라이드의 몇 번째 클릭까지 보일지 */
+    val click: Int = 0,
+    /** 스크롤해 보일 대상. null이면 문서의 맨 위 */
+    internal val show: JsonObject? = null,
+)
+
 class LessonScene internal constructor(
     val id: String,
-    /** 1부터. 잘못 적었으면 0이고 이미 오류로 알림 */
-    val page: Int,
+    val view: LessonView,
+    /** 스크롤해 보일 대상을 이 장면에 적었는지. 아니면 앞 장면의 것임 */
+    val saysShow: Boolean,
     val audio: String?,
     val durationMs: Double,
     val text: String,
@@ -45,7 +56,9 @@ class LessonScene internal constructor(
     val keepMarks: Boolean,
     val leadMs: Double,
     val tailMs: Double,
-)
+) {
+    val page get() = view.page
+}
 
 class Lesson internal constructor(
     val title: String,
@@ -96,6 +109,9 @@ private class LessonReader(
     private val errors = mutableListOf<Fault>()
     private val warnings = mutableListOf<Fault>()
     private var scene: String? = null
+
+    /** 앞 장면이 보인 대상. 적지 않은 장면이 이어받음 */
+    private var show: JsonObject? = null
 
     private fun wrong(message: String) {
         errors += Fault(scene, message)
@@ -199,10 +215,12 @@ private class LessonReader(
         val page = fields["page"].takeIf { "page" in kind.places }
         if ("page" in kind.places && page?.isCount() != true) wrong("page(쪽 번호)를 1 이상의 정수로 적어야 합니다")
         for (name in PLACES) if (name in fields && name !in kind.places) warn("${name}은(는) ${kind.said} 강의에서 쓰지 않습니다")
-        if (kind == LessonKind.SLIDES) take(fields, "click", 0.0, "0 이상의 정수", { it.isCount() || it.numberOrNull() == 0.0 }) { 0.0 }
-        if (kind == LessonKind.FLOW) {
-            take(fields, "show", null, "{ }로 적은 대상이", { it is JsonObject }) { it as JsonObject }?.let { known(it, TARGET, "show의 ") }
-        }
+        val view =
+            LessonView(
+                page = if (page?.isCount() == true) page.numberOrNull()!!.toInt() else 0,
+                click = if (kind == LessonKind.SLIDES) clickOf(fields) else 0,
+                show = if (kind == LessonKind.FLOW) showOf(fields) else null,
+            )
         val audio = fields["audio"].filledText()
         if ("audio" in fields && audio == null) wrong("audio는 음성 파일의 경로여야 합니다")
         if ("audio" !in fields && "duration_ms" !in fields) wrong("audio나 duration_ms 가운데 하나가 있어야 합니다")
@@ -211,7 +229,8 @@ private class LessonReader(
         val captions = list(fields, "captions")?.mapIndexedNotNull { n, it -> captionOf("${n + 1}번째 자막", it) }
         return LessonScene(
             id = scene!!,
-            page = if (page?.isCount() == true) page.numberOrNull()!!.toInt() else 0,
+            view = view,
+            saysShow = view.show != null && "show" in fields,
             audio = audio,
             durationMs = time(fields, "duration_ms", 0.0),
             text = take(fields, "text", "", "글자", { it.text() != null }) { it.text()!! },
@@ -221,6 +240,15 @@ private class LessonReader(
             leadMs = time(fields, "lead_ms", 300.0),
             tailMs = time(fields, "tail_ms", 600.0),
         )
+    }
+
+    private fun clickOf(fields: JsonObject) =
+        take(fields, "click", 0, "0 이상의 정수", { it.isCount() || it.numberOrNull() == 0.0 }) { it.numberOrNull()!!.toInt() }
+
+    private fun showOf(fields: JsonObject): JsonObject? {
+        show = take(fields, "show", show, "{ }로 적은 대상이", { it is JsonObject }) { it as JsonObject }
+        (fields["show"] as? JsonObject)?.let { known(it, TARGET, "show의 ") }
+        return show
     }
 
     private fun stepOf(
