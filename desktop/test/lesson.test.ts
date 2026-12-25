@@ -39,6 +39,8 @@ test('every fault is told, with its scene', () => {
     assert.ok(told.some((line) => line.includes(part)), `${part}\n${told.join('\n')}`);
   }
   assert.deepEqual(warnings.map(({ scene }) => scene), [null, 's1', '3번째 장면']);
+  const pageless = read(lesson([{ id: 'a', duration_ms: 1, steps: [{ do: 'box', target: { area }, page: 3 }] }])).errors.map(faultLine);
+  assert.ok(pageless.includes('[a] 1번째 판서: 장면의 쪽(없음)과 다른 쪽(3)에는 그리지 않습니다'), pageless.join('\n'));
   assert.equal(read([]).lesson, null);
   assert.equal(read(lesson([])).lesson, null);
 });
@@ -107,6 +109,13 @@ test('marks go when erased, or with their scene unless kept on the same page', (
   assert.deepEqual([0, 250, 500, 1000, 1299, 1300, 2000].map(shown), [['x'], ['x', 'y'], ['y'], ['y'], ['y'], ['w'], []]);
   assert.equal(drawnAt(times[0].marks[0], 50), 0.5);
   assert.deepEqual(warnings.map(({ scene }) => scene), ['a', 'c']);
+});
+
+test('a mark erased just as its scene ends is not kept', () => {
+  const steps = [{ do: 'box', id: 'x', target: { area }, start_ms: 0, duration_ms: 100 }, { ...ink, id: 'y', end_ms: 700 }, { ...ink, id: 'z' }, { do: 'erase', ids: ['x'], start_ms: 700 }];
+  const of = (id: string, more = {}) => ({ id, page: 1, audio: `${id}.wav`, lead_ms: 300, tail_ms: 0, ...more });
+  const { scenes } = good([of('a'), of('b', { steps }), of('c', { keep_marks: true })]);
+  for (const first of [1000, 0.1, 1234.567, 3333.3333]) assert.deepEqual(timesOf(scenes, [first, 700, 500]).times[2].marks.map(({ step }) => step.id), ['z']);
 });
 
 test('what begins after the voice is a warning', () => {
