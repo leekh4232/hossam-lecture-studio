@@ -5,11 +5,13 @@
 // neither saved nor in the video, and the PDF viewer's toolbar.
 import { message } from '@tauri-apps/plugin-dialog';
 import { Ink, type Space } from '../ink/ink.ts';
-import { serveMenu } from '../ink/page.ts';
+import { closeDoc, serveMenu } from '../ink/page.ts';
 import { Bar } from '../ink/toolbar.ts';
 import { Zoom } from '../ink/zoom.ts';
 import { takeDrops } from '../platform/drop.ts';
+import { mac } from '../platform/os.ts';
 import { shell } from '../platform/shell.ts';
+import { choose, Editor } from './editor.ts';
 import { faultLine, sceneAt } from './lesson.ts';
 import { Opened, runsText } from './load.ts';
 import { Picture } from './picture.ts';
@@ -24,6 +26,7 @@ const path = new URLSearchParams(location.search).get('path')!;
 let opened: Opened | null = null;
 let picture: Picture | null = null;
 let player: Player | null = null;
+let editor: Editor | null = null;
 
 // ---------- the pen ----------
 
@@ -81,6 +84,7 @@ function show(): void {
   play.disabled = player.asking !== null;
   play.textContent = player.playing ? '일시 정지' : '재생';
   if (scenes.selectedIndex !== at) scenes.selectedIndex = at;
+  editor?.follow(at);
   if (!sliding) slider.value = String(t);
   $('time').textContent = `${clock(t)} / ${clock(opened.total)}`;
 }
@@ -151,6 +155,15 @@ onward.addEventListener('click', goOn);
 
 // ---------- the controls ----------
 
+/** Lists the scenes, and what the check warns of. */
+function list(): void {
+  const { times, total, warnings } = opened!;
+  scenes.replaceChildren(...times.map(({ scene }, i) => new Option(`${i + 1}. ${scene.id}`)));
+  slider.max = String(total);
+  $('warnings').hidden = !warnings.length;
+  $('warnings').textContent = `경고 ${warnings.length}건`;
+}
+
 function start(): void {
   void player?.play();
   follow();
@@ -189,15 +202,34 @@ $('before').addEventListener('click', () => step(-1));
 $('after').addEventListener('click', () => step(1));
 scenes.addEventListener('change', () => goTo(scenes.selectedIndex));
 captions.addEventListener('click', () => caption(!picture?.captions));
-$('make').addEventListener('click', () => {
+$('make').addEventListener('click', async () => {
   pause();
+  if (editor?.dirty) {
+    const answer = await choose('저장하지 않은 편집이 있습니다', '영상은 저장된 강의 파일로 만듭니다. 고친 내용을 넣으려면 먼저 저장하세요.', ['저장하고 만들기', '취소']);
+    if (answer || !(await editor.save())) return;
+  }
   shell.makeLesson(path);
+});
+const edit = $('edit');
+edit.addEventListener('click', () => {
+  editor!.show(!editor!.on);
+  edit.setAttribute('aria-pressed', String(editor!.on));
 });
 $('warnings').addEventListener('click', () => void message(opened!.warnings.map(faultLine).join('\n'), { title: '강의 파일의 경고', kind: 'warning' }));
 $('failed').querySelector('button')!.addEventListener('click', () => location.reload());
 
 document.addEventListener('keydown', (event) => {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || (event.target as Element).closest('input, select, button, dialog')) return;
+  // Windows keeps these from the menu
+  const menu = !mac && event.ctrlKey && !event.altKey && !event.defaultPrevented ? { s: 'save', z: event.shiftKey ? 'redo' : 'undo', y: 'redo' }[event.key.toLowerCase()] : undefined;
+  if (menu) {
+    event.preventDefault();
+    window.viewerMenu![menu]();
+    return;
+  }
+  const typed = (event.target as Element).closest('input, select, textarea, dialog');
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || typed) return;
+  if (editor?.key(event.key)) return event.preventDefault();
+  if ((event.target as Element).closest('button')) return;
   if (event.key === ' ') toggle();
   else if (/^[1-5]$/.test(event.key) && player?.asking != null) pick(Number(event.key));
   else if (event.key === 'ArrowRight' || event.key === 'PageDown') step(1);
@@ -209,7 +241,20 @@ document.addEventListener('keydown', (event) => {
 // ---------- the window's page ----------
 
 takeDrops();
-serveMenu(ink, zoom, bar, { prev: () => step(-1), next: () => step(1), page: (n) => goTo(Number(n) - 1) });
+/** 실행 취소 of the typing in a field, of the editor, or of the pen. */
+const undo = (redo: boolean) => () => {
+  if ((document.activeElement as HTMLElement | null)?.matches('input:not([type=range]), textarea')) document.execCommand(redo ? 'redo' : 'undo');
+  else if (editor?.on) editor.undo(redo);
+  else if (redo) ink.redo();
+  else ink.undo();
+};
+/** 문서 닫기, asking about what is not saved first. */
+const close = async () => (!editor || (await editor.leave())) && closeDoc();
+serveMenu(ink, zoom, bar, { prev: () => step(-1), next: () => step(1), page: (n) => goTo(Number(n) - 1), undo: undo(false), redo: undo(true), save: () => editor?.save(), close });
+window.viewerClose = close;
+window.viewerLeave = async (asking) => {
+  return !editor || (await editor.leave(asking)) ? async () => {} : null;
+};
 // a scene is to the AI what a page is (src/shell/mcp.ts)
 window.hvRead = {
   where: () => ({ page: opened && player ? sceneAt(opened.times, player.now) + 1 : null, pages: opened?.times.length ?? null, kind: '강의 파일(쪽 번호는 장면 번호)' }),
@@ -234,6 +279,7 @@ window.hvLesson = {
     pause();
     return { scene: opened.times[sceneAt(opened.times, player.now)].scene.id, at_ms: Math.round(player.now) };
   },
+  unsaved: () => (editor?.dirty ? path : null),
   asking: () => (player && player.asking !== null ? opened!.times[player.asking].scene.id : null),
 };
 addEventListener('pagehide', () => opened?.close());
@@ -261,16 +307,39 @@ if (opened.errors.length) {
   $('failed').querySelector('ul')!.append(...opened.errors.map((fault) => Object.assign(document.createElement('li'), { textContent: faultLine(fault) })));
   bar.title(name, `강의 파일 · 오류 ${opened.errors.length}건`);
 } else {
-  const { times, lesson, total, warnings } = opened;
+  const { times, lesson } = opened;
   Object.assign(canvas, { width: lesson!.video.width, height: lesson!.video.height });
   picture = new Picture(opened, false);
   player = new Player(opened);
   picture.picked = null;
   player.onEnd = player.onAsk = show;
-  scenes.append(...times.map(({ scene }, i) => new Option(`${i + 1}. ${scene.id}`)));
-  slider.max = String(total);
-  $('warnings').hidden = !warnings.length;
-  $('warnings').textContent = `경고 ${warnings.length}건`;
+  editor = new Editor(
+    {
+      opened,
+      picture,
+      now: () => player!.now,
+      seek: (t) => {
+        player!.seek(t);
+        show();
+      },
+      pause: () => player!.playing && pause(),
+      renewed(at, offset) {
+        const { start, length } = opened!.times[at];
+        list();
+        picture!.renew();
+        player!.seek(start + Math.max(0, Math.min(offset, length - 1)));
+        drawn = '';
+        offered = null;
+        choices.replaceChildren();
+        show();
+      },
+      changed: (dirty) => shell.report(window, { name, failed: false, dirty }),
+      goTo: (to) => location.replace(`?path=${encodeURIComponent(to)}`),
+    },
+    $('panel'),
+    $('marks'),
+  );
+  list();
   $('stage').hidden = false;
   bar.title(name, `강의 파일 · 장면 ${times.length}개 · 판서는 저장되지 않음`);
   bar.turning();

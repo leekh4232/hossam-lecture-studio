@@ -328,6 +328,7 @@ const takeAll = (openings: Opening[]) =>
 /** Shows the lecture file at `path` for the app's MCP, read anew when a tab has it already; its tab, once its player started. */
 async function openLesson(path: string): Promise<Tab> {
   const showing = tabs.find((tab) => tab.path === path);
+  if (showing?.dirty) throw new Error('사용자가 이 강의를 앱에서 편집하고 아직 저장하지 않아 다시 열지 않습니다. 저장하거나 되돌려 달라고 한 뒤 다시 하세요');
   if (showing) {
     load(showing, { path });
     show(showing);

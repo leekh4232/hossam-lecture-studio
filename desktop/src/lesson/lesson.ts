@@ -2,7 +2,7 @@
 // any screen: what lesson.json says and what is wrong with it, when each
 // scene, mark and caption comes, and its subtitles. The player and the video
 // both go by the times worked out here, so that they show the same.
-import { around, type Shape } from '../ink/marks.ts';
+import { around, SHAPES, type Shape } from '../ink/marks.ts';
 import { check, colorOf, durationOf, isColor, isCount, isNumber, keyOf, PAUSE, type Step, type Target } from '../ink/steps.ts';
 import type { Rect } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
 import { checkStroke, NOT_STROKE, STROKE, type Stroke } from './stroke.ts';
@@ -59,6 +59,8 @@ const QUIZ = ['question', 'choices', 'answer', 'explain', 'think_ms', 'answer_ms
 /** What a scene that asks does not use. */
 const UNASKED = ['steps', 'show', 'keep_marks'];
 const STEP = ['do', 'id', 'page', 'target', 'from', 'start_ms', 'duration_ms', 'color', 'ids', ...STROKE];
+/** What a step of a lecture does: `ink` in no other script. */
+const DOES: unknown[] = [...SHAPES, 'ink', 'erase'];
 /** What says where a scene is in each kind of document; the others are not used there. */
 const PLACE = { pages: ['page'], slides: ['page', 'click'], flow: ['show'] };
 const KINDS = { pages: 'PDF', slides: 'Slidev', flow: 'md, ipynb, html' };
@@ -202,6 +204,7 @@ export function read(value: unknown, kind: Kind = 'pages'): { lesson: Lesson | n
       try {
         if (written && !paged) throw new Error('ink는 쪽이 있는 문서(PDF, Slidev)에서만 씁니다');
         if (written) checkStroke(step);
+        else if (!DOES.includes(step.do)) throw new Error(`do는 ${DOES.join(', ')} 중 하나여야 합니다`);
         else check(step as Step);
         return [step as Act];
       } catch (error) {
