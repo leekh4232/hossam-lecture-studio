@@ -1,5 +1,7 @@
 package kr.hossam.lecturestudio.android.core.model
 
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonFiles
+
 /** 앱이 여는 문서 종류(ARCHITECTURE 「문서 종류 확장점」). [mimes]는 받는 형식이고 첫 값([mime])으로 다른 앱에 보냄 */
 enum class DocumentKind(
     val mimes: List<String>,
@@ -9,6 +11,9 @@ enum class DocumentKind(
     MARKDOWN(listOf("text/markdown", "text/x-markdown"), setOf("md", "markdown")),
     NOTEBOOK(listOf("application/x-ipynb+json", "application/json"), setOf("ipynb")),
     HTML(listOf("text/html"), setOf("html", "htm")),
+
+    /** 강의 파일(docs/LESSON.md). 묶지 않은 강의는 폴더의 lesson.json으로 엶 */
+    LESSON(listOf("application/x-hossam-lecture"), setOf("lecture")),
     ;
 
     val mime get() = mimes.first()
@@ -34,6 +39,7 @@ enum class DocumentKind(
         }
 
         private fun byExtension(name: String): DocumentKind? {
+            if (name.substringAfterLast('/') == LessonFiles.LESSON) return LESSON
             val extension = name.substringAfterLast('.', "").lowercase()
             return entries.firstOrNull { extension in it.extensions }
         }

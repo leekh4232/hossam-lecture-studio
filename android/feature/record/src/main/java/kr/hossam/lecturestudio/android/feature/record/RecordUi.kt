@@ -90,6 +90,9 @@ import kotlinx.coroutines.withContext
 import kr.hossam.lecturestudio.android.core.data.settings.AppSettings
 import kr.hossam.lecturestudio.android.core.data.settings.Settings
 import kr.hossam.lecturestudio.android.core.data.settings.ShortcutAction
+import kr.hossam.lecturestudio.android.core.media.VIDEO_TYPE
+import kr.hossam.lecturestudio.android.core.media.space
+import kr.hossam.lecturestudio.android.core.media.videoDisk
 import kr.hossam.lecturestudio.android.core.model.Look
 import kr.hossam.lecturestudio.android.core.ui.ActionButton
 import kr.hossam.lecturestudio.android.core.ui.CoversDocument

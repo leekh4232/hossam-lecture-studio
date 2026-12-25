@@ -74,10 +74,12 @@ import kr.hossam.lecturestudio.android.feature.document.MenuTitle
 import kr.hossam.lecturestudio.android.feature.document.OpenFailedPane
 import kr.hossam.lecturestudio.android.feature.document.ThemeRow
 import kr.hossam.lecturestudio.android.feature.document.ink.InkLayer
+import kr.hossam.lecturestudio.android.feature.document.ink.looseToolKit
 import kr.hossam.lecturestudio.android.feature.document.isLight
 import kr.hossam.lecturestudio.android.feature.document.look.DocumentBars
 import kr.hossam.lecturestudio.android.feature.document.look.Floats
 import kr.hossam.lecturestudio.android.feature.document.look.SideItem
+import kr.hossam.lecturestudio.android.feature.document.look.clearOf
 import kr.hossam.lecturestudio.android.feature.document.look.lowers
 import kr.hossam.lecturestudio.android.feature.document.organize.MenuItem
 import kr.hossam.lecturestudio.android.feature.document.present.HideSystemBars
@@ -123,7 +125,7 @@ fun WebDocumentScreen(
             viewModel.name,
             note = if (viewModel.shown) stringResource(viewModel.notSaved) else null,
             onHome = host.onHome ?: close,
-            kit = if (ready) webToolKit(viewModel) else null,
+            kit = if (ready) looseToolKit(viewModel.ink) else null,
             sideOpen = viewModel.sideOpen,
             // html은 목차를 만들지 않음
             onSide = if (html == null) viewModel::toggleSide else null,
@@ -268,14 +270,13 @@ private fun Modifier.webRoom(
     viewModel: WebDocumentViewModel,
     floats: Floats,
 ): Modifier {
+    if (viewModel.html != null) return clearOf(floats)
     val room = floats.room()
     val density = LocalDensity.current
-    val kept = { side: Float -> with(density) { (floats.peek?.let { minOf(it, side) } ?: side).toDp() } }
-    if (viewModel.html != null) return padding(kept(room.left), kept(room.top), kept(room.right), kept(room.bottom))
     LaunchedEffect(viewModel.page.view, room.top, room.bottom, density) {
         viewModel.page.makeRoom(room.top / density.density, room.bottom / density.density)
     }
-    return padding(start = kept(room.left), end = kept(room.right))
+    return clearOf(floats, sidesOnly = true)
 }
 
 /** 웹뷰와 그 위의 판서 층. 둘을 한 뷰에 겹쳐야 판서 층의 좌표가 웹뷰의 좌표와 같음 */
@@ -433,8 +434,8 @@ private val WebDocumentViewModel.notSaved
         when (kind) {
             DocumentKind.NOTEBOOK -> R.string.web_not_saved_notebook
             DocumentKind.HTML -> if (page.slide == null) R.string.web_not_saved_html else R.string.web_not_saved_slides
-            // PDF는 이 화면에 오지 않음
-            DocumentKind.MARKDOWN, DocumentKind.PDF -> R.string.web_not_saved
+            // PDF와 강의 파일은 이 화면에 오지 않음
+            DocumentKind.MARKDOWN, DocumentKind.PDF, DocumentKind.LESSON -> R.string.web_not_saved
         }
 
 private val BodyWidth.label

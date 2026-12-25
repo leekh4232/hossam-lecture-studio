@@ -11,6 +11,9 @@ import kr.hossam.lecturestudio.android.core.model.AppError
 import kr.hossam.lecturestudio.android.core.model.DocumentKind
 import kr.hossam.lecturestudio.android.core.model.Outcome
 import kr.hossam.lecturestudio.android.core.model.copyTo
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonException
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonFiles
+import kr.hossam.lecturestudio.android.core.model.lesson.PackedLesson
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
@@ -42,16 +45,16 @@ class DocumentFiles(
     }
 
     /**
-     * 다른 앱이 넘겨준 [uri] 대신 쓸 실제 파일의 주소. 원래 자리에 저장할 수 없는 주소이거나 옆 파일을 읽는 html일 때만 찾음.
+     * 다른 앱이 넘겨준 [uri] 대신 쓸 실제 파일의 주소. 원래 자리에 저장할 수 없는 주소이거나 옆 파일을 읽는 html과 강의 파일일 때만 찾음.
      * 권한이 없거나, 같은 파일을 찾지 못했거나, 바꿀 까닭이 없으면 null
      */
     fun direct(uri: Uri): Uri? {
         if (uri.scheme != ContentResolver.SCHEME_CONTENT || !storage.granted) return null
         val opened = (open(uri) as? Outcome.Ok)?.value ?: return null
         return opened.use {
-            val isHtml = kind(uri) == DocumentKind.HTML
-            if (it.writable && !isHtml) return null
-            storage.locate(uri, it.descriptor) { file -> isHtml || file.canWrite() }?.let(Uri::fromFile)
+            val readsBeside = kind(uri).let { kind -> kind == DocumentKind.HTML || kind == DocumentKind.LESSON }
+            if (it.writable && !readsBeside) return null
+            storage.locate(uri, it.descriptor) { file -> readsBeside || file.canWrite() }?.let(Uri::fromFile)
         }
     }
 
@@ -106,6 +109,37 @@ class DocumentFiles(
         val folder = storage.fileOf(uri)?.parentFile ?: return null
         return if (storage.volumes().any { folder == it.folder }) null else RealFolder(folder)
     }
+
+    /**
+     * 강의 파일 [uri]에 든 파일들. 묶은 것이면 그 안, lesson.json이면 든 폴더이고 그 폴더를 읽을 수 없으면 사용자가 고른 [picked].
+     * 둘 다 없으면 null. 앞뒤로 옮겨 다니며 읽을 수 없는 제공자의 파일은 [spare]에 베껴 읽음. 읽을 수 없으면 [LessonException]
+     */
+    fun lesson(
+        uri: Uri,
+        picked: Uri?,
+        spare: File,
+    ): LessonFiles? {
+        val opened = (open(uri) as? Outcome.Ok)?.value ?: throw LessonException("파일을 열 수 없습니다. 옮겼거나 지웠는지 확인하세요")
+        if (opened.displayName.substringAfterLast('/') == LessonFiles.LESSON) {
+            opened.close()
+            return (folderAround(uri) ?: picked?.let(::folder))?.let(::FolderLesson)
+        }
+        if (opened.descriptor.statSize >= 0) {
+            val input = ParcelFileDescriptor.AutoCloseInputStream(opened.descriptor)
+            return packed(input.channel)
+        }
+        opened.close()
+        if (copyInto(spare, uri) == null) throw LessonException("파일을 읽지 못했습니다")
+        return packed(FileInputStream(spare).channel)
+    }
+
+    private fun packed(channel: FileChannel): LessonFiles =
+        try {
+            PackedLesson(channel)
+        } catch (e: LessonException) {
+            channel.close()
+            throw e
+        }
 
     /** 엔진에 넘긴 설명자를 닫거나 건드리지 않도록 따로 연 설명자로 [FileFingerprint]를 셈. 열 수 없으면 null */
     fun fingerprint(uri: Uri): String? {
@@ -311,7 +345,11 @@ class DocumentFiles(
         descriptor: ParcelFileDescriptor,
         openedReadWrite: Boolean,
     ): OpenedFile {
-        storage.fileOf(uri)?.let { return OpenedFile(uri, descriptor, openedReadWrite, it.name, descriptor.statSize, it.lastModified()) }
+        storage.fileOf(uri)?.let {
+            // 강의 폴더마다 이름이 같으므로 폴더를 함께 보임
+            val name = if (it.name == LessonFiles.LESSON) "${it.parentFile?.name}/${it.name}" else it.name
+            return OpenedFile(uri, descriptor, openedReadWrite, name, descriptor.statSize, it.lastModified())
+        }
         var name: String? = null
         var size: Long? = null
         var lastModified: Long? = null
