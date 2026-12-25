@@ -193,7 +193,7 @@ violin-plot/
 - 시각이 지난 점까지 그리고 다음 점까지는 비율만큼 이음. 곧은 토막을 둥근 끝으로 이으며 부드럽게 다듬지 않음. 천천히 시작하고 끝내는 효과는 없음
 - `width`는 배치한 화면의 CSS px. PDF는 쪽을 100%로 볼 때의 CSS px(1px = 0.75pt)이고 쪽의 크기와 상관없음. `highlighter`의 투명도는 앱의 형광펜과 같음
 - `end_ms`는 `start_ms`보다 크고 `start_ms` + `duration_ms`보다 작지 않아야 함. 어기면 오류. 장면의 길이는 `end_ms`가 아니라 `start_ms` + `duration_ms`로 정함
-- 이미 있는 획은 `lead_ms` 동안에도 보임
+- 이미 있는 획은 `lead_ms` 동안에도 보임. `start_ms`가 0인 `erase`는 음성이 시작할 때 지우는 것이라, `steps`에 먼저 적었어도 이미 있는 획을 지움
 - `id`를 쓸 수 있고 `erase`로 지워짐. `end_ms`와 `erase` 가운데 먼저 온 때에 지워짐. `keep_marks`인 다음 장면은 장면 끝에 남아 있던 획을 다 그려진 모습으로 이어받음
 - `ink`의 `target`과 `from`, 다른 동작의 `pen`, `width`, `points`, `end_ms`는 쓰지 않고 경고
 
