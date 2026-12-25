@@ -8,6 +8,7 @@ import kr.hossam.lecturestudio.android.core.model.FloatRect
 import kr.hossam.lecturestudio.android.core.model.IntRect
 import kr.hossam.lecturestudio.android.core.model.NotePage
 import kr.hossam.lecturestudio.android.core.model.PageSize
+import kr.hossam.lecturestudio.android.core.model.lesson.PlaceFinder
 import java.io.File
 
 /** 문서 종류 하나를 맡는 엔진(ARCHITECTURE 「문서 종류 확장점」) */
@@ -112,6 +113,9 @@ interface OpenDocument : AutoCloseable {
     val annotator: Annotator
 
     val textSelector: TextSelector
+
+    /** 강의 파일의 판서가 가리키는 것을 [page]에서 찾음 */
+    fun finder(page: Int): PlaceFinder
 
     /** 문서에 든 목차를 위에서부터 펼친 것. 없거나 읽지 못하면 빈 목록 */
     suspend fun outline(): List<OutlineItem>

@@ -17,16 +17,18 @@
 | 모듈 | 종류 | 맡는 일 | 의존 |
 | --- | --- | --- | --- |
 | `:app` | 안드로이드 앱 | `HossamApp`(Application), `MainActivity`, 인텐트 받기, 의존성 묶기(`AppContainer`), 내비게이션 | 모든 `:feature:*`, `:engine:pdf`, `:core:*` |
-| `:core:model` | 순수 Kotlin(JVM) | 좌표·사각형·색, 주석 변경(`Change`), 문서 키, 저장 방식 판단 같은 안드로이드 없는 모델과 계산 | 없음 |
+| `:core:model` | 순수 Kotlin(JVM) | 좌표·사각형·색, 주석 변경(`Change`), 문서 키, 저장 방식 판단 같은 안드로이드 없는 모델과 계산. `lesson` 패키지는 강의 파일의 형식, 검사, 시각, 판서 모양 | 없음 |
 | `:core:ui` | 안드로이드 라이브러리 | Material 3 테마(시안 색), 공통 부품(입력 창, 켜고 끄는 줄, 고르는 단추), 문자열과 아이콘 자원 | `:core:model` |
 | `:core:data` | 안드로이드 라이브러리 | Room(최근·북마크·서명·임시 보관), DataStore(설정), SAF와 공유 저장소의 파일 접근(`MANAGE_EXTERNAL_STORAGE` 선언), 파일 지문 | `:core:model` |
+| `:core:media` | 안드로이드 라이브러리 | 코덱에서 MP4로 쓰기(`Mp4Writer`), 영상과 자막의 저장 자리와 이름(`MovieFile`). 영상 녹화와 강의 영상이 함께 씀 | 없음 |
 | `:engine:api` | 안드로이드 라이브러리 | 문서 엔진 인터페이스와 할 수 있는 일(능력) 목록. MuPDF를 모름 | `:core:model` |
 | `:engine:pdf` | 안드로이드 라이브러리 | MuPDF fitz를 감싼 `PdfEngine`. 엔진 스레드, 쪽 그리기, 주석, 저장 | `:engine:api`, `com.artifex.mupdf:fitz` |
+| `:engine:lesson` | 안드로이드 라이브러리 | 강의 파일: 열기와 검사, 한 시각의 그림, 음성, 재생 시계, 영상 만들기와 그 서비스 | `:engine:api`, `:core:data`, `:core:media`, `:core:ui` |
 | `:feature:home` | 안드로이드 라이브러리 | 첫 화면 S1~S3, 북마크 모아 보기 | `:core:ui`, `:core:data` |
-| `:feature:document` | 안드로이드 라이브러리 | 문서 화면 전부: 보기·메모·펜·쪽 모드, 옆 칸, 찾기, 저장 창, 발표 모드, 인쇄, 크기 줄이기(S4~S30, S33, S34) | `:core:ui`, `:core:data`, `:engine:api` |
+| `:feature:document` | 안드로이드 라이브러리 | 문서 화면 전부: 보기·메모·펜·쪽 모드, 옆 칸, 찾기, 저장 창, 발표 모드, 인쇄, 크기 줄이기(S4~S30, S33, S34), 강의 화면 | `:core:ui`, `:core:data`, `:core:media`, `:engine:api`, `:engine:lesson` |
 | `:feature:settings` | 안드로이드 라이브러리 | 설정 S31~S32 | `:core:ui`, `:core:data` |
 | `:feature:explorer` | 안드로이드 라이브러리 | 폴더 트리로 파일 열기 | `:core:ui`, `:core:data` |
-| `:feature:record` | 안드로이드 라이브러리 | 영상 녹화: 시작 창과 카운트다운, 앞쪽 서비스와 알림, 문서 자리 자르기, 코덱과 파일 | `:core:ui`, `:core:data` |
+| `:feature:record` | 안드로이드 라이브러리 | 영상 녹화: 시작 창과 카운트다운, 앞쪽 서비스와 알림, 문서 자리 자르기, 코덱 | `:core:ui`, `:core:data`, `:core:media` |
 | `:feature:update` | 안드로이드 라이브러리 | 자동 업데이트: GitHub 릴리스 확인, 받기와 검사, 시스템 설치, 알림 창 | `:core:ui`, `:core:data` |
 | `:feature:feedback` | 안드로이드 라이브러리 | 불편한 점 보내기: GitHub 기기 로그인, 토큰 보관, 이슈 등록, 화면 | `:core:ui` |
 
@@ -50,12 +52,12 @@
 
 - 앱 ID와 최상위 패키지: `kr.hossam.lecturestudio.android`(확정). 플레이에 올린 뒤에는 못 바꿈
 - 모듈마다 `kr.hossam.lecturestudio.android.<모듈>` 아래에 둠. 예: `kr.hossam.lecturestudio.android.engine.pdf`, `kr.hossam.lecturestudio.android.feature.document.ink`
-- `:feature:document` 안 패키지: `reader`(쪽 판·확대·스크롤), `side`(옆 칸), `search`, `select`(글 고르기), `ink`(판서), `annot`(메모 도구·고르기), `organize`(쪽 정리), `web`(웹뷰로 보는 md, ipynb, html), `present`, `save`(저장 창·임시 보관), `print`, `compress`, `security`(암호와 권한)
+- `:feature:document` 안 패키지: `reader`(쪽 판·확대·스크롤), `side`(옆 칸), `search`, `select`(글 고르기), `ink`(판서), `annot`(메모 도구·고르기), `organize`(쪽 정리), `web`(웹뷰로 보는 md, ipynb, html), `lesson`(강의 파일), `present`, `save`(저장 창·임시 보관), `print`, `compress`, `security`(암호와 권한)
 
 ### 문서 종류 확장점
 
 - 문서 종류는 `:core:model`의 `DocumentKind` 하나로 나눔. 이름의 확장자를 먼저 보고, 모르면 MIME 형식을 봄. 둘 다 모르면 PDF로 보고 엔진이 열 수 없음을 알림
-- `AppNavigation`이 종류를 보고 문서 화면을 고름. PDF는 `DocumentScreen`, md, ipynb, html은 `WebDocumentScreen`
+- `AppNavigation`이 종류를 보고 문서 화면을 고름. PDF는 `DocumentScreen`, md, ipynb, html은 `WebDocumentScreen`, 강의 파일은 `LessonScreen`
 - `DocumentEngine`과 `OpenDocument`는 쪽이 있는 문서(PDF)만 맡음. 쪽·저장·임시 보관·암호가 없는 문서를 억지로 맞추지 않음. 앞서 적은 `EngineRegistry`와 능력 인터페이스는 만들지 않음
 - 글이 흐르는 문서는 `:feature:document`의 `web` 패키지가 맡음. 틀과 판서, 찾기, PDF 내보내기는 종류와 상관없고, md와 ipynb가 다른 것은 `page.js`의 `RENDERERS`에 넣는 그리는 함수 하나임. html은 문서를 정리하지 않고 가두므로 화면(`html.html`)이 따로임
 - 새 종류를 더할 때 바꾸는 곳: `DocumentKind`, `AndroidManifest.xml`의 인텐트 필터, `page.js`의 `RENDERERS`, 읽던 자리의 블록(`page.js`의 `blocks`)과 판서의 블록(`ink.js`의 `BLOCKS`), 화면 문구의 `when`(`HomeScreen`, `WebDocumentScreen`, `AppNavigation`)
@@ -183,6 +185,22 @@
 - 끝나는 길: 사용자(화면, 알림), 시스템이 허락을 거둠, 저장 공간 모자람, 파일 크기 한도, 오류, 최근 앱에서 지움. 모두 같은 마무리를 거쳐 그때까지의 MP4를 남김
 - 저장: `MediaStore`의 `Movies/Hossam Lecture Studio`. 다 쓸 때까지 `IS_PENDING`으로 두어 다른 앱에 반쪽 파일이 보이지 않음
 
+### 강의 파일
+
+- 형식과 규칙은 저장소의 `docs/LESSON.md`가 먼저임. 같은 입력에 PC판과 같은 결과가 나오게 `desktop/src/lesson/`, `desktop/src/ink/steps.ts`·`drawing.ts`를 옮김
+- 나눈 자리
+  - `:core:model`의 `lesson`: `Lesson`(읽기와 검사), `LessonTimes`(장면·판서·자막의 시각, SRT), `Marks`·`Steps`(판서의 줄), `TextPlaces`(글자 자리), `PackedLesson`(zip의 상한과 경로). 안드로이드가 없어 단위 시험으로 봄. 판서의 줄은 PC판 코드가 낸 값(`pc-marks.json`)과 견줌
+  - `:engine:lesson`: `OpenedLesson`(연 강의), `LessonPicture`(한 시각의 그림), `LessonSound`(전체의 소리), `LessonPlayer`(재생), `VideoMaker`(영상). 재생과 영상이 같은 그림과 소리를 씀
+  - `:feature:document`의 `lesson`: 화면, 재생 막대, 사람 판서, 영상 만들기의 창과 판
+- 파일: 풀지 않고 필요한 것만 읽음. 음성은 해독해 `cache/lesson`에 두고 닫을 때 지움. 쪽 그림과 음성은 셋까지만 들고 있음
+- 재생의 시계: `AudioTrack`이 실제로 낸 샘플의 수(`getTimestamp`). 쪽, 판서, 자막이 이것을 따름
+- 음성: `MediaCodec`으로 풀어 48kHz로 바꿈(`Resampler`). 앞뒤로 밀리지 않는 거르개라 소리가 나는 때가 그대로임
+- 영상
+  - 장마다 시각을 정해 그리고 YUV로 바꿔(`VideoFrames`, BT.709 제한 범위) `MediaCodec`에 넣음. 바뀐 것이 없는 장은 앞 장을 다시 넣음. 소리는 같은 시각만큼 이어 넣음
+  - AAC 압축기가 앞에 덧붙이는 빈 소리(`KEY_ENCODER_DELAY`, 없으면 2048개)만큼 소리의 시각을 당김. 당기지 않으면 음성이 43ms 늦음
+  - 앱에 하나인 `VideoMaker`가 화면과 상관없이 만들고, `MakeService`(안드로이드 15부터 `mediaProcessing`, 그 전은 `dataSync`)와 깨우기 잠금이 뒤에서도 이어지게 함
+  - 다 쓸 때까지 `IS_PENDING`으로 두고, 실패하거나 취소하면 지움. 앱이 죽어 남은 것은 다음에 켤 때 지움(`MovieFile.tidy`)
+
 ### 자동 업데이트
 
 - 모듈 `:feature:update`. 권한(`INTERNET`, `REQUEST_INSTALL_PACKAGES`)과 결과를 받는 `InstallReceiver`의 선언도 이 모듈의 매니페스트에 둠. 앱에 하나인 `Updater`(`AppContainer`가 만듦)가 상태를 가지고 `UpdateDialogs`가 그 상태를 창으로 보임
@@ -299,14 +317,15 @@
 
 ### 매니페스트
 
-- 권한: 영상 녹화에 쓰는 다섯(`:feature:record`), 자동 업데이트에 쓰는 둘(`:feature:update`. `INTERNET`은 `:feature:feedback`도 씀), 폴더 트리와 바로 저장에 쓰는 `MANAGE_EXTERNAL_STORAGE`(`:core:data`)뿐임(DESIGN 「보안」). 평문 통신은 `usesCleartextTraffic="false"`로 막음. 라이브러리가 끌고 오는 권한이 있으면 `tools:node="remove"`로 뺌
+- 권한: 영상 녹화에 쓰는 다섯(`:feature:record`), 강의 영상에 쓰는 것(`:engine:lesson`의 앞쪽 서비스와 깨우기 잠금), 자동 업데이트에 쓰는 둘(`:feature:update`. `INTERNET`은 `:feature:feedback`도 씀), 폴더 트리와 바로 저장에 쓰는 `MANAGE_EXTERNAL_STORAGE`(`:core:data`)뿐임(DESIGN 「보안」). 평문 통신은 `usesCleartextTraffic="false"`로 막음. 라이브러리가 끌고 오는 권한이 있으면 `tools:node="remove"`로 뺌
 - `MainActivity`: `launchMode="singleTask"`, `android:resizeableActivity="true"`, `windowSoftInputMode="adjustResize"`
 - 인텐트 필터
   - `ACTION_VIEW`, `CATEGORY_DEFAULT`·`BROWSABLE`, `mimeType="application/pdf"`, 스킴 `content`
   - `ACTION_VIEW`, `text/markdown`·`text/x-markdown`. md를 다른 형식으로 알리는 앱이 많아 이름이 `.md`·`.markdown`으로 끝나는 `content` 주소도 받음
   - `ACTION_VIEW`, `application/x-ipynb+json`. `application/json`을 비롯한 다른 형식은 이름이 `.ipynb`로 끝나는 `content` 주소만 받음
   - `ACTION_VIEW`, `text/html`. 다른 형식은 이름이 `.html`·`.htm`으로 끝나는 `content` 주소만 받음
-  - `ACTION_SEND`, `application/pdf`, md의 두 형식, `application/x-ipynb+json`, `text/html`
+  - 강의 파일: 이름이 `.lecture`로 끝나거나 `lesson.json`인 `content` 주소. `lesson.json`은 안드로이드 12부터 있는 `pathSuffix`로 가림
+  - `ACTION_SEND`, `application/octet-stream`(다른 앱이 `.lecture`를 모르는 형식으로 보냄), `application/pdf`, md의 두 형식, `application/x-ipynb+json`, `text/html`
 - 태블릿 전용: `<supports-screens android:smallScreens="false" android:normalScreens="false" android:largeScreens="true" android:xlargeScreens="true"/>`로 플레이에서 작은 화면 기기를 거름(플레이 필터 문서, 확인함). `requiresSmallestWidthDp`는 플레이가 거르는 데 쓰지 않음(확인함). 플레이 콘솔 기기 목록에서 더 빼는 방법은 확인 필요
 - APK를 직접 설치하면 휴대폰에도 깔림. 앱 안에서 막지 않고 그대로 둠(휴대폰 화면은 설계하지 않음)
 - 글꼴: `core/ui/src/main/assets/fonts/NanumGothic-Regular.ttf` 하나(라이선스 글 `OFL.txt`를 함께 둠). 글 상자 편집 칸은 assets에서 바로 읽고, 엔진에는 처음 한 번 `noBackupFilesDir/fonts`에 풀어 둔 파일을 넘김
@@ -1350,6 +1369,17 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
   - 단추: 문서 화면의 위 막대, 문서의 「더 보기」(글 항목), 전체 페이지 모드의 단추 줄, 발표 모드의 도구 막대. 문서가 없는 첫 화면과 설정 화면에는 없음. 녹화 중이면 첫 화면에도 보임
   - 한계: 앱이 강제로 죽으면 그 녹화는 남지 않음, 소음을 줄이지 않음, 다른 앱의 알림이 문서 위까지 내려오면 앱이 알 수 없어 찍힐 수 있음(막대를 위에 두어 줄임. 시작 창에서 방해 금지를 권함)
 
+### 강의
+
+- 판서: 재생하는 동안과 멈춘 동안 모두 됨(PC판과 같음). 그은 쪽에 남고 저장하지 않으며 영상에 들어가지 않음. 지워지는 펜, 확대, 화면 녹화는 두지 않음
+- 재생을 멈추는 때: 홈이나 다른 앱, 다른 탭으로 감, 전화나 다른 앱의 소리. 화면을 돌리거나 창 크기를 바꿀 때는 이어 감
+- 필통은 재생을 시작하면 내려감. 올라와 있으면 그림의 아래와 자막을 가리기 때문임
+- 오류가 하나라도 있으면 재생하지도 만들지도 않고 문제를 모두 보임. 경고는 재생 막대에 수를 보이고 누르면 읽음
+- 영상 만들기를 누르면 원본을 다시 읽어 검사함. 저장 공간 1GB가 남지 않으면 시작하지 않고, 만드는 중 500MB 아래로 내려가거나 파일이 3.9GB를 넘으면 그만두고 지움
+- 이름은 강의의 제목. 영상이나 자막이 이미 있으면 `(2)`부터 붙이고 둘의 번호를 같게 함
+- 다 만들면 앱 안의 판과 알림으로 알림. 화면 녹화 중에는 문서를 덮지 않게 판을 숨김
+- PC판과 다른 점: mp3에 덧댄 앞뒤의 빈 소리를 빼므로 그 길이(시험 강의에서 약 5ms)만큼 장면이 짧음. 끝 시각이 장의 경계에 가까우면 전체가 한 장 다를 수 있음
+
 ### 한 페이지씩 보기와 도구 막대
 
 - 쪽보기: 고른 쪽이 있는 동안이 선택 모드라 상태를 따로 두지 않음. 처음 고르는 길게 누르기로 바로 끌면 순서만 바꾸고 고르기는 놓음. 뒤로 가기는 고른 것을 먼저 놓음. 옆 칸의 작은 쪽은 누르면 이동, 길게 누르면 쪽 메뉴
@@ -1446,6 +1476,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
   - 해시 방식 Slidev가 `/3#/3` 주소에서 그 쪽으로 시작하는지, 404 답이 문서가 된 틀
   - 판서가 있는 블록이 쪽 경계에 걸릴 때의 쪽 나눔, 내보낸 그림의 선명도
 - 녹화: 실제 소리, 긴 변 1920 영상, 소리와 화면이 어긋나는 정도, 기기마다 코덱이 받는 크기, 오래 녹화할 때의 발열
+- 강의 파일: 실제로 들리는 소리와 그림의 어긋남, 태블릿의 압축기가 그림을 받는 방식과 걸리는 시간, 안드로이드 14 이하의 서비스, 안드로이드 15부터 있는 하루 시간 제한에 닿았을 때, 안드로이드 10의 자막 저장 자리
 - 탭: 앱이 죽은 뒤 되살리기, 탭 10개의 메모리
 - 새 판 확인과 설치: 릴리스가 아직 없어 받기와 설치를 보지 못함. 서명한 릴리스 빌드(R8)도 새 이름으로는 만들지 않음
 - 불편한 점 보내기: 실제 GitHub 로그인과 새 저장소의 이슈 등록, Android Keystore, 브라우저에 오래 다녀올 때 시스템이 앱의 연결을 막는지

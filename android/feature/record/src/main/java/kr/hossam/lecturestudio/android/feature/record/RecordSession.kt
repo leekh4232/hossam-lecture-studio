@@ -1,19 +1,18 @@
 package kr.hossam.lecturestudio.android.feature.record
 
-import android.content.ContentResolver
-import android.content.ContentValues
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.net.Uri
-import android.os.Environment
-import android.provider.MediaStore
 import android.view.Surface
+import kr.hossam.lecturestudio.android.core.media.Encoder
+import kr.hossam.lecturestudio.android.core.media.MovieFile
+import kr.hossam.lecturestudio.android.core.media.Mp4Writer
+import kr.hossam.lecturestudio.android.core.media.space
+import kr.hossam.lecturestudio.android.core.media.videoDisk
 import kr.hossam.lecturestudio.android.core.ui.RecordStage
-import java.io.File
-import java.io.IOException
 import java.time.LocalDateTime
 
 /** 녹화가 끝난 까닭 */
@@ -45,7 +44,7 @@ internal class RecordSession(
     private val clock = RecordClock()
     private val disk = videoDisk(context)
     private val sources = mutableListOf<SoundSource>()
-    private var file: RecordFile? = null
+    private var file: MovieFile? = null
     private var writer: Mp4Writer? = null
     private var video: Encoder? = null
     private var track: SoundTrack? = null
@@ -82,7 +81,7 @@ internal class RecordSession(
     fun prepare() {
         if (sound.mic) openMic()?.let { sources += SoundSource(it, MIC_GAIN) }
         if (sound.device) openDevice(projection)?.let { sources += SoundSource(it, DEVICE_GAIN) }
-        val file = RecordFile(context.contentResolver, videoName(LocalDateTime.now(), document)).also { file = it }
+        val file = MovieFile(context.contentResolver, videoName(LocalDateTime.now(), document)).also { file = it }
         val writer = Mp4Writer(file.descriptor.fileDescriptor, if (sources.isEmpty()) 1 else 2).also { writer = it }
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         video = Encoder(codec, writer, clock::timeOf)
@@ -212,12 +211,6 @@ internal class RecordSession(
 /** 화면이 코덱에 닿을 때와 같은 단조 시계(마이크로초) */
 private fun now() = System.nanoTime() / 1000
 
-/** 영상이 놓일 저장소. 찾지 못하면 null */
-internal fun videoDisk(context: Context): File? = context.getExternalFilesDir(null)
-
-/** 남은 자리. 모르면 막지 않게 가장 큰 값 */
-internal fun File?.space(): Long = this?.usableSpace ?: Long.MAX_VALUE
-
 private fun MediaCodec.sizeFor(ratio: Float): Pair<Int, Int> {
     val able = codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities
     val sizes =
@@ -234,64 +227,3 @@ private fun videoFormat(size: Pair<Int, Int>) =
         setInteger(MediaFormat.KEY_FRAME_RATE, 30)
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
     }
-
-/** `Movies/Hossam Lecture Studio`의 영상 하나. [publish]할 때까지 다른 앱에 보이지 않음 */
-private class RecordFile(
-    private val resolver: ContentResolver,
-    /** 확장자를 뺀 이름. [publish]할 때의 것으로 저장함 */
-    var title: String,
-) {
-    var name = freeName()
-        private set
-    private val uri =
-        resolver.insert(
-            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
-            ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                put(MediaStore.MediaColumns.MIME_TYPE, VIDEO_TYPE)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, FOLDER)
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            },
-        ) ?: throw IOException("cannot create the video")
-    val descriptor = resolver.openFileDescriptor(uri, "rw") ?: throw IOException("cannot open the video")
-    private var published = false
-
-    /** 이미 있는 이름이면 뒤에 (2)부터 붙임 */
-    private fun freeName() =
-        generateSequence(1) { it + 1 }
-            .map { if (it == 1) "$title.mp4" else "$title ($it).mp4" }
-            .first { !exists(it) }
-
-    private fun exists(name: String): Boolean =
-        resolver
-            .query(
-                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
-                arrayOf(MediaStore.MediaColumns._ID),
-                "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
-                arrayOf(FOLDER, name),
-                null,
-            )?.use { it.count > 0 } == true
-
-    fun publish(): Uri {
-        descriptor.close()
-        published = true
-        name = freeName()
-        val values =
-            ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                put(MediaStore.MediaColumns.IS_PENDING, 0)
-            }
-        resolver.update(uri, values, null, null)
-        return uri
-    }
-
-    fun close() {
-        descriptor.close()
-        if (!published) resolver.delete(uri, null, null)
-    }
-}
-
-internal const val VIDEO_TYPE = "video/mp4"
-
-// MediaStore가 끝에 빗금을 붙여 적어 두므로 찾을 때도 같게 함
-private val FOLDER = "${Environment.DIRECTORY_MOVIES}/Hossam Lecture Studio/"

@@ -14,6 +14,9 @@ import java.util.concurrent.ConcurrentHashMap
 interface DocumentFolder {
     /** 폴더에서 [path]를 따라간 파일. 없거나 읽을 수 없으면 null */
     fun open(path: List<String>): InputStream?
+
+    /** [path]를 따라가면 심볼릭 링크로 폴더 밖에 나가는지. 문서 제공자는 링크를 알려 주지 않으므로 모르면 거짓 */
+    fun leadsOut(path: List<String>): Boolean = false
 }
 
 /** 사용자가 폴더 고르기 창에서 고른 폴더([tree]). 이름을 한 단계씩 찾아 내려감. 폴더마다 목록을 한 번만 읽어 둠 */
@@ -53,10 +56,19 @@ internal class RealFolder(
         if (path.any { it.isEmpty() || it == "." || it == ".." || '/' in it }) return null
         return try {
             // 심볼릭 링크가 폴더 밖을 가리키면 내주지 않음
-            val file = File(root, path.joinToString("/")).canonicalFile
+            val file = follow(path)
             if (file.startsWith(root) && file.isFile) FileInputStream(file) else null
         } catch (_: IOException) {
             null
         }
     }
+
+    override fun leadsOut(path: List<String>): Boolean =
+        try {
+            !follow(path).startsWith(root)
+        } catch (_: IOException) {
+            false
+        }
+
+    private fun follow(path: List<String>) = File(root, path.joinToString("/")).canonicalFile
 }

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <supports-screens
         android:smallScreens="false"
@@ -48,7 +49,7 @@
                 <data android:mimeType="application/x-ipynb+json" />
                 <data android:mimeType="text/html" />
             </intent-filter>
-            <!-- md, ipynb, html의 형식을 모르는 파일 관리자. 확장자로 가림. pathPattern의 .*는 첫 점에서 멈추므로 이름 속 점의 수마다 적음 -->
+            <!-- md, ipynb, html, 강의 파일의 형식을 모르는 파일 관리자. 확장자로 가림. pathPattern의 .*는 첫 점에서 멈추므로 이름 속 점의 수마다 적음 -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -58,6 +59,7 @@
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/json" />
+                <data android:mimeType="application/zip" />
                 <data android:pathPattern=".*\\.md" />
                 <data android:pathPattern=".*\\..*\\.md" />
                 <data android:pathPattern=".*\\..*\\..*\\.md" />
@@ -73,6 +75,13 @@
                 <data android:pathPattern=".*\\.htm" />
                 <data android:pathPattern=".*\\..*\\.htm" />
                 <data android:pathPattern=".*\\..*\\..*\\.htm" />
+                <data android:pathPattern=".*\\.lecture" />
+                <data android:pathPattern=".*\\..*\\.lecture" />
+                <data android:pathPattern=".*\\..*\\..*\\.lecture" />
+                <!-- 묶지 않은 강의. 안드로이드 12부터 앎 -->
+                <data
+                    android:pathSuffix="/lesson.json"
+                    tools:targetApi="31" />
             </intent-filter>
             <!-- 다른 앱의 「공유」 -->
             <intent-filter>
@@ -83,6 +92,9 @@
                 <data android:mimeType="text/x-markdown" />
                 <data android:mimeType="application/x-ipynb+json" />
                 <data android:mimeType="text/html" />
+                <!-- 강의 파일(.lecture)은 어느 앱이나 모르는 형식으로 보냄 -->
+                <data android:mimeType="application/x-hossam-lecture" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
         <!-- 영역 캡처 그림과 문서를 붙여넣거나 공유받는 앱에만 읽게 함 -->

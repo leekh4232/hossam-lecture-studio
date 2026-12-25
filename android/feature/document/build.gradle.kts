@@ -22,6 +22,8 @@ dependencies {
     implementation(project(":core:data"))
     // PageCanvas가 공개 형태로 OpenDocument를 받으므로 api로 내보냄
     api(project(":engine:api"))
+    api(project(":engine:lesson"))
+    implementation(project(":core:media"))
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.viewmodel)
     implementation(libs.lifecycle.runtime.compose)

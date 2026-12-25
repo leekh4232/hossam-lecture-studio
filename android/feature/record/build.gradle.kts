@@ -19,6 +19,7 @@ android {
 dependencies {
     implementation(project(":core:ui"))
     implementation(project(":core:data"))
+    implementation(project(":core:media"))
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)
 

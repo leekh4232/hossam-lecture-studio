@@ -34,6 +34,7 @@ import kr.hossam.lecturestudio.android.core.model.IntRect
 import kr.hossam.lecturestudio.android.core.model.NotePage
 import kr.hossam.lecturestudio.android.core.model.Outcome
 import kr.hossam.lecturestudio.android.core.model.PageSize
+import kr.hossam.lecturestudio.android.core.model.lesson.PlaceFinder
 import kr.hossam.lecturestudio.android.engine.api.AnnotCommand
 import kr.hossam.lecturestudio.android.engine.api.Annotator
 import kr.hossam.lecturestudio.android.engine.api.DocumentCommand
@@ -303,6 +304,8 @@ private class PdfDocument(
     override val annotator: Annotator get() = marks
     private val texts = PdfTextSelector(document, { access }) { closed }
     override val textSelector: TextSelector get() = texts
+
+    override fun finder(page: Int): PlaceFinder = PdfPlaceFinder(document, page, pageSize(page)) { closed }
 
     private val readingSheets = scope.launch { readSheets() }
 

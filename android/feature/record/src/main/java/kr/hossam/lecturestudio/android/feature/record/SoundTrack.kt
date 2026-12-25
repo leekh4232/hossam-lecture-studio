@@ -10,6 +10,8 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
+import kr.hossam.lecturestudio.android.core.media.Encoder
+import kr.hossam.lecturestudio.android.core.media.Mp4Writer
 import java.nio.ByteOrder
 
 /** 소리를 받는 장치 하나 */

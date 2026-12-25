@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -136,6 +137,19 @@ internal class Floats {
 /** 아래에 뜨는 것이 비울 탐색 막대(홈 막대)의 높이. 화면 자판이 올라와도 따라 올라가지 않음 */
 @Composable
 internal fun bottomInset(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+/** 겹쳐 뜬 도구가 가리는 만큼 물러남. 물러나는 필통이면 남는 만큼만 */
+@Composable
+internal fun Modifier.clearOf(
+    floats: Floats,
+    sidesOnly: Boolean = false,
+): Modifier {
+    val room = floats.room()
+    val density = LocalDensity.current
+    val kept = { side: Float -> with(density) { (floats.peek?.let { minOf(it, side) } ?: side).toDp() } }
+    if (sidesOnly) return padding(start = kept(room.left), end = kept(room.right))
+    return padding(kept(room.left), kept(room.top), kept(room.right), kept(room.bottom))
+}
 
 /** 그리는 동안 흐려지고, 그 자리를 눌러도 아래 문서가 받음 */
 @Composable
