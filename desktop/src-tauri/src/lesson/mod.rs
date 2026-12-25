@@ -25,6 +25,8 @@ use crate::files::{body, Picked};
 use crate::record::{self, convert, mp4, quality};
 use crate::store::Store;
 
+pub mod stage;
+
 #[cfg(target_os = "macos")]
 #[path = "mac.rs"]
 mod engine;
@@ -87,8 +89,8 @@ fn within(name: &str) -> Result<PathBuf, String> {
 
 const TOO_BIG: &str = "강의 파일이 너무 큽니다(2GB까지)";
 
-/// The bytes of `name` in the folder of the lesson.json at `lesson`, no link leading out of it followed.
-fn read_beside(lesson: &Path, name: &str) -> Result<Vec<u8>, String> {
+/// The file `name` in the folder of the lesson.json at `lesson`, no link leading out of it followed.
+fn file_beside(lesson: &Path, name: &str) -> Result<PathBuf, String> {
     let clean = within(name)?;
     let folder = lesson
         .parent()
@@ -108,14 +110,24 @@ fn read_beside(lesson: &Path, name: &str) -> Result<Vec<u8>, String> {
     if info.len() > MOST {
         return Err(TOO_BIG.into());
     }
-    std::fs::read(&file).map_err(|e| format!("파일을 읽지 못했습니다: {name} ({e})"))
+    Ok(file)
 }
 
-/// The bytes of `name` in the .lecture at `lecture`, read where it lies: none
-/// of it is unpacked to the disk. Every name in it is looked at first.
-fn read_packed(lecture: &Path, name: &str) -> Result<Vec<u8>, String> {
-    let clean = within(name)?;
-    let broken = |e: &dyn std::fmt::Display| format!("강의 파일을 풀지 못했습니다: {e}");
+fn read_beside(lesson: &Path, name: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(file_beside(lesson, name)?)
+        .map_err(|e| format!("파일을 읽지 못했습니다: {name} ({e})"))
+}
+
+fn broken(e: &dyn std::fmt::Display) -> String {
+    format!("강의 파일을 풀지 못했습니다: {e}")
+}
+
+type Zip = zip::ZipArchive<File>;
+
+/// The .lecture at `lecture` and the files in it, each by its number and its
+/// path within the folder. Every name in it is looked at, and one that reaches
+/// out of the folder or too much in it is an error.
+fn packed(lecture: &Path) -> Result<(Zip, Vec<(usize, PathBuf)>), String> {
     let file = File::open(lecture).map_err(|e| broken(&e))?;
     let mut zip = zip::ZipArchive::new(file).map_err(|e| broken(&e))?;
     if zip.len() > MOST_FILES {
@@ -123,7 +135,7 @@ fn read_packed(lecture: &Path, name: &str) -> Result<Vec<u8>, String> {
             "강의 파일에 든 파일이 너무 많습니다({MOST_FILES}개까지)"
         ));
     }
-    let mut found = None;
+    let mut files = Vec::new();
     let mut size = 0u64;
     for index in 0..zip.len() {
         let entry = zip.by_index_raw(index).map_err(|e| broken(&e))?;
@@ -133,14 +145,18 @@ fn read_packed(lecture: &Path, name: &str) -> Result<Vec<u8>, String> {
             return Err(format!("강의 파일에 링크가 들어 있습니다: {named}"));
         }
         size = size.saturating_add(entry.size());
-        if path == clean && !entry.is_dir() {
-            found = Some(index);
+        if !entry.is_dir() {
+            files.push((index, path));
         }
     }
     if size > MOST {
         return Err(TOO_BIG.into());
     }
-    let index = found.ok_or_else(|| format!("파일이 없습니다: {name}"))?;
+    Ok((zip, files))
+}
+
+/// The bytes of file `index` of `zip`.
+fn entry_of(zip: &mut Zip, index: usize) -> Result<Vec<u8>, String> {
     let entry = zip.by_index(index).map_err(|e| broken(&e))?;
     let size = entry.size();
     let mut bytes = Vec::new();
@@ -153,6 +169,31 @@ fn read_packed(lecture: &Path, name: &str) -> Result<Vec<u8>, String> {
         return Err(broken(&"적힌 크기보다 큽니다"));
     }
     Ok(bytes)
+}
+
+/// The bytes of `name` in the .lecture at `lecture`, read where it lies: none
+/// of it is unpacked to the disk.
+fn read_packed(lecture: &Path, name: &str) -> Result<Vec<u8>, String> {
+    let clean = within(name)?;
+    let (mut zip, files) = packed(lecture)?;
+    let found = files.iter().rfind(|(_, path)| *path == clean);
+    let (index, _) = found.ok_or_else(|| format!("파일이 없습니다: {name}"))?;
+    entry_of(&mut zip, *index)
+}
+
+/// Unpacks the .lecture at `lecture` into `folder`, for a document that takes
+/// the files beside it (stage.rs).
+fn unpack(lecture: &Path, folder: &Path) -> Result<(), String> {
+    let (mut zip, files) = packed(lecture)?;
+    for (index, path) in files {
+        let bytes = entry_of(&mut zip, index)?;
+        let to = folder.join(path);
+        to.parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&to, bytes))
+            .map_err(|e| broken(&e))?;
+    }
+    Ok(())
 }
 
 /// The bytes of `file` of the lecture at `path`, which the user picked, or an

@@ -1,5 +1,6 @@
 package kr.hossam.lecturestudio.android.core.model.lesson
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -47,6 +48,49 @@ class LessonTest {
         assertEquals(listOf(null, "s1", "3번째 장면"), read.warnings.map { it.scene })
         assertNull(parseLesson("[]").lesson)
         assertNull(parseLesson(json("[]")).lesson)
+    }
+
+    @Test
+    fun `each kind of document says where a scene is in its own way`() {
+        val told = { scene: String, kind: LessonKind ->
+            val read = parseLesson(json("""[{"id":"s","duration_ms":100,$scene}]""")) { kind }
+            read.errors.size to read.warnings.size
+        }
+        assertEquals(1 to 0, told(""""page":1,"click":-1""", LessonKind.SLIDES))
+        assertEquals(1 to 0, told(""""click":1""", LessonKind.SLIDES))
+        assertEquals(0 to 0, told(""""page":2,"click":0""", LessonKind.SLIDES))
+        assertEquals(1 to 0, told(""""show":3""", LessonKind.FLOW))
+        assertEquals(0 to 3, told(""""page":1,"click":1,"steps":[{"do":"box",$area,"page":4}]""", LessonKind.FLOW))
+        assertEquals(0 to 2, told(""""page":1,"click":1,"show":{"text":"결론"}""", LessonKind.PAGES))
+    }
+
+    @Test
+    fun `a document is known by its name and what it has in it`() {
+        val kind = { name: String, text: String -> LessonKind.of(name) { text } }
+        assertEquals(LessonKind.PAGES, LessonKind.of("a/B.PDF") { error("not read") })
+        assertEquals(LessonKind.SLIDES, kind("a.html", "<head><META property=\"slidev:version\" content=\"52\">"))
+        assertEquals(LessonKind.FLOW, kind("a.htm", "<p>slidev:version</p>"))
+        assertEquals(LessonKind.SLIDES, kind("a.md", "---\r\ntitle: x\r\ntheme: seriph\r\n---\r\n# 제목"))
+        assertEquals(LessonKind.FLOW, kind("a.markdown", "---\ntitle: x\n---\ntheme: seriph\n---\n"))
+        assertEquals(LessonKind.FLOW, kind("a.ipynb", "{}"))
+        for (name in listOf("a.pptx", "pdf", "a.pdf.exe")) assertThrows(name, LessonException::class.java) { kind(name, "") }
+    }
+
+    @Test
+    fun `a mark on what is out of the page is refused`() {
+        val scene = """[{"id":"a","page":1,"duration_ms":100,"steps":[{"do":"box","target":{"text":"밖"}}]}]"""
+        val mark = { timesOf(good(scene).scenes, listOf(100.0)).scenes[0].marks[0] }
+        val page = { box: Box ->
+            object : PlaceFinder {
+                override val whole = Box(0.0, 0.0, 100.0, 100.0)
+
+                override suspend fun texts(needle: String) = listOf(FoundPlace(needle, listOf(box)))
+
+                override suspend fun pictures() = emptyList<FoundPlace>()
+            }
+        }
+        runBlocking { mark().place(page(Box(90.0, 90.0, 120.0, 120.0))) }
+        assertThrows(LessonException::class.java) { runBlocking { mark().place(page(Box(100.0, 10.0, 120.0, 20.0))) } }
     }
 
     @Test

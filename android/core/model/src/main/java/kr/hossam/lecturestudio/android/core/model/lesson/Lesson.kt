@@ -61,15 +61,18 @@ class LessonRead(
     val warnings: List<Fault>,
 )
 
-/** lesson.json의 글을 읽음. JSON이 아니면 던짐 */
-fun parseLesson(text: String): LessonRead {
+/** lesson.json의 글을 읽음. [kindOf]는 문서의 이름으로 그 형식을 알려 줌. JSON이 아니면 던짐 */
+fun parseLesson(
+    text: String,
+    kindOf: (String) -> LessonKind = { LessonKind.PAGES },
+): LessonRead {
     val value =
         try {
             Json.parseToJsonElement(text.removePrefix("\uFEFF")).also(::requireStrict)
         } catch (e: SerializationException) {
             throw LessonException("lesson.json을 읽지 못했습니다: ${e.message?.lineSequence()?.first()}")
         }
-    return LessonReader().read(value)
+    return LessonReader(kindOf).read(value)
 }
 
 private val NUMBER = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
@@ -86,7 +89,10 @@ private fun requireStrict(value: JsonElement) {
     }
 }
 
-private class LessonReader {
+private class LessonReader(
+    private val kindOf: (String) -> LessonKind,
+) {
+    private var kind = LessonKind.PAGES
     private val errors = mutableListOf<Fault>()
     private val warnings = mutableListOf<Fault>()
     private var scene: String? = null
@@ -146,6 +152,7 @@ private class LessonReader {
         val document = value["document"].filledText()
         if (title == null) wrong("title(강의 제목)이 없습니다")
         if (document == null) wrong("document(보여 줄 문서)가 없습니다")
+        if (document != null) kind = kindOf(document)
         val video = videoOf(value["video"])
         val scenes = value["scenes"] as? JsonArray
         if (scenes.isNullOrEmpty()) {
@@ -189,9 +196,13 @@ private class LessonReader {
             if (!ids.add(id)) wrong("같은 id의 장면이 또 있습니다")
         }
         known(fields, SCENE)
-        val page = fields["page"]
-        if (page?.isCount() != true) wrong("page(쪽 번호)를 1 이상의 정수로 적어야 합니다")
-        for (name in listOf("click", "show")) if (name in fields) warn("${name}은(는) PDF 강의에서 쓰지 않습니다")
+        val page = fields["page"].takeIf { "page" in kind.places }
+        if ("page" in kind.places && page?.isCount() != true) wrong("page(쪽 번호)를 1 이상의 정수로 적어야 합니다")
+        for (name in PLACES) if (name in fields && name !in kind.places) warn("${name}은(는) ${kind.said} 강의에서 쓰지 않습니다")
+        if (kind == LessonKind.SLIDES) take(fields, "click", 0.0, "0 이상의 정수", { it.isCount() || it.numberOrNull() == 0.0 }) { 0.0 }
+        if (kind == LessonKind.FLOW) {
+            take(fields, "show", null, "{ }로 적은 대상이", { it is JsonObject }) { it as JsonObject }?.let { known(it, TARGET, "show의 ") }
+        }
         val audio = fields["audio"].filledText()
         if ("audio" in fields && audio == null) wrong("audio는 음성 파일의 경로여야 합니다")
         if ("audio" !in fields && "duration_ms" !in fields) wrong("audio나 duration_ms 가운데 하나가 있어야 합니다")
@@ -231,7 +242,11 @@ private class LessonReader {
             known(aim, TARGET, "$where ${name}의 ")
         }
         val own = step["page"]
-        if (own != null && !own.isSame(page)) wrong("$where: 장면의 쪽(${page.plain()})과 다른 쪽(${own.plain()})에는 그리지 않습니다")
+        if (own != null && "page" !in kind.places) {
+            warn("${where}의 page는 ${kind.said} 강의에서 쓰지 않습니다")
+        } else if (own != null && !own.isSame(page)) {
+            wrong("$where: 장면의 쪽(${page.plain()})과 다른 쪽(${own.plain()})에는 그리지 않습니다")
+        }
         return try {
             Step.of(step)
         } catch (e: LessonException) {
@@ -262,6 +277,7 @@ private class LessonReader {
         val SCENE =
             setOf("id", "page", "click", "show", "audio", "duration_ms") +
                 setOf("text", "captions", "steps", "keep_marks", "lead_ms", "tail_ms")
+        val PLACES = listOf("page", "click", "show")
         val STEP = setOf("do", "id", "page", "target", "from", "start_ms", "duration_ms", "color", "ids")
         val TARGET = setOf("text", "nth", "picture", "area")
         val CAPTION = setOf("start_ms", "end_ms", "text")

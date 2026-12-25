@@ -1,13 +1,12 @@
 // What a lecture shows at a time (docs/LESSON.md 「재생」, 「영상 만들기」):
-// its page on the background, the marks as far as they are drawn, and the
+// its document on the background, the marks as far as they are drawn, and the
 // subtitle when it is on, on a canvas of the video's size. The player and the
 // video draw with this alone.
 import { pathData } from '../export/layout.ts';
 import { PENS } from '../ink/ink.ts';
 import { linesAt } from '../ink/steps.ts';
-import { PX_PER_PT } from '../../upstream/pdf-viewer/src/viewer/geometry.ts';
-import { captionsOf, drawnAt, sceneAt, type Caption } from './lesson.ts';
-import type { Opened } from './load.ts';
+import { captionsOf, drawnAt, sceneAt, viewOf, type Caption, type Scene } from './lesson.ts';
+import type { Opened, Sheet } from './load.ts';
 
 const FONT = 'system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
 
@@ -16,8 +15,9 @@ export class Picture {
   captions: boolean;
   private readonly opened: Opened;
   private readonly said: Caption[];
-  private sheet: Awaited<ReturnType<Opened['sheet']>> | null = null;
-  private page = 0;
+  private sheet: Sheet | null = null;
+  /** What of the document the sheet is. */
+  private view = '';
 
   constructor(opened: Opened, captions: boolean) {
     this.opened = opened;
@@ -25,35 +25,36 @@ export class Picture {
     this.said = captionsOf(opened.times);
   }
 
-  /** Whether the page shown at `t` is at hand. */
+  /** Whether what is shown of the document at `t` is at hand. */
   has(t: number): boolean {
-    return this.page === this.pageAt(t);
+    return this.view === viewOf(this.sceneOf(t));
   }
 
-  /** Has the page shown at `t` at hand, and the next one on its way. */
+  /** Has what is shown of the document at `t` at hand, and the next of it on its way. */
   async ready(t: number): Promise<void> {
-    const page = this.pageAt(t);
-    if (page === this.page) return;
-    this.sheet = await this.opened.sheet(page);
-    this.page = page;
+    const scene = this.sceneOf(t);
+    const view = viewOf(scene);
+    if (view === this.view) return;
+    this.sheet = await this.opened.sheet(scene);
+    this.view = view;
     const { times } = this.opened;
     const next = times[sceneAt(times, t) + 1];
     // one that fails is told of as its own time comes
-    if (next) this.opened.sheet(next.scene.page).catch(() => {});
+    if (next) this.opened.sheet(next.scene).catch(() => {});
   }
 
   /** What is seen at `t`: the same words for the same picture. */
   keyAt(t: number): string {
     const { times } = this.opened;
     const at = sceneAt(times, t);
-    return JSON.stringify([times[at].scene.page, times[at].marks.map((mark) => [mark.begin, mark.at, drawnAt(mark, t)]).filter(([, , drawn]) => drawn !== null), this.captionAt(t)]);
+    return JSON.stringify([viewOf(times[at].scene), times[at].marks.map((mark) => [mark.begin, mark.at, drawnAt(mark, t)]).filter(([, , drawn]) => drawn !== null), this.captionAt(t)]);
   }
 
   /** Draws `t` on `context`, of the video's size; `ready` for it came first. */
   draw(context: CanvasRenderingContext2D, t: number): void {
     const { video } = this.opened.lesson!;
     const { times } = this.opened;
-    const { picture, scale } = this.sheet!;
+    const { picture, scale, unit } = this.sheet!;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.globalAlpha = 1;
     context.fillStyle = video.background;
@@ -71,7 +72,7 @@ export class Picture {
       context.strokeStyle = mark.color;
       context.globalAlpha = marker ? PENS.marker.opacity : 1;
       context.lineCap = marker ? 'butt' : 'round';
-      for (const { points, width } of linesAt(mark.shape, mark.rects, mark.from, 1 / PX_PER_PT, mark.seed, drawn)) {
+      for (const { points, width } of linesAt(mark.shape, mark.rects, mark.from, unit, mark.seed, drawn)) {
         context.lineWidth = width;
         context.stroke(new Path2D(pathData(points)));
       }
@@ -80,9 +81,9 @@ export class Picture {
     if (caption) this.drawCaption(context, caption);
   }
 
-  private pageAt(t: number): number {
+  private sceneOf(t: number): Scene {
     const { times } = this.opened;
-    return times[sceneAt(times, t)].scene.page;
+    return times[sceneAt(times, t)].scene;
   }
 
   private captionAt(t: number): string | null {

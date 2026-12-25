@@ -17,6 +17,7 @@ import kr.hossam.lecturestudio.android.core.model.lesson.Fault
 import kr.hossam.lecturestudio.android.core.model.lesson.Lesson
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonException
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonFiles
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonKind
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonTimes
 import kr.hossam.lecturestudio.android.core.model.lesson.PlaceFinder
 import kr.hossam.lecturestudio.android.core.model.lesson.TimedScene
@@ -30,6 +31,7 @@ import kr.hossam.lecturestudio.android.engine.api.OpenResult
 import kr.hossam.lecturestudio.android.engine.api.OpenSource
 import java.io.File
 import java.io.IOException
+import java.io.Reader
 import java.util.UUID
 
 /** 강의 파일을 여는 곳. 풀어 놓는 음성과 문서는 [work] 폴더에 두고 닫을 때 지움 */
@@ -119,7 +121,9 @@ class OpenedLesson internal constructor(
 
     internal suspend fun check() {
         try {
-            val read = parseLesson(files!!.open(LessonFiles.LESSON).use { it.readBytes().decodeToString() })
+            val text = files!!.open(LessonFiles.LESSON).use { it.readBytes().decodeToString() }
+            // 문서를 읽지 못하는 까닭은 [openDocument]가 알림
+            val read = parseLesson(text) { runCatching { kindOf(it) }.getOrDefault(LessonKind.PAGES) }
             mutableErrors += read.errors
             mutableWarnings += read.warnings
             lesson = read.lesson
@@ -147,8 +151,22 @@ class OpenedLesson internal constructor(
         if (errors.isEmpty() && times.total <= 0) mutableErrors += Fault(null, "강의의 길이가 0입니다")
     }
 
+    private fun kindOf(name: String) = LessonKind.of(name) { files!!.open(name).reader().use(::startOf) }
+
+    /** 형식을 알아볼 만큼의 앞부분. 큰 파일이 메모리를 채우지 않게 함 */
+    private fun startOf(file: Reader): String {
+        val text = StringBuilder()
+        val part = CharArray(DEFAULT_BUFFER_SIZE)
+        while (text.length < LOOKED) {
+            val count = file.read(part)
+            if (count < 0) break
+            text.appendRange(part, 0, count)
+        }
+        return text.toString()
+    }
+
     private suspend fun openDocument(name: String) {
-        if (!name.endsWith(".pdf", ignoreCase = true)) {
+        if (kindOf(name) != LessonKind.PAGES) {
             throw LessonException("Android판은 아직 PDF 강의만 됩니다($name). Slidev html, html, md, ipynb 강의는 지원하지 않습니다")
         }
         val copy = copy(name, "document.pdf")
@@ -244,6 +262,10 @@ class OpenedLesson internal constructor(
         document?.close()
         files?.close()
         work.deleteRecursively()
+    }
+
+    private companion object {
+        const val LOOKED = 1024 * 1024
     }
 }
 

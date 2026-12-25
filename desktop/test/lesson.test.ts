@@ -2,12 +2,12 @@
 // and the times of its scenes, marks and subtitles.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { captionsOf, drawnAt, faultLine, framesOf, read, sceneAt, srtOf, timesOf, totalOf, type Lesson } from '../src/lesson/lesson.ts';
+import { captionsOf, drawnAt, faultLine, framesOf, read, sceneAt, srtOf, timesOf, totalOf, viewOf, type Kind, type Lesson } from '../src/lesson/lesson.ts';
 
 const area = [0.1, 0.1, 0.2, 0.2];
 const lesson = (scenes: unknown[], more: object = {}) => ({ format: 'hossam-lecture', version: 1, title: '강의', document: 'a.pdf', scenes, ...more });
-const good = (scenes: unknown[]): Lesson => {
-  const { lesson: found, errors } = read(lesson(scenes));
+const good = (scenes: unknown[], kind?: Kind): Lesson => {
+  const { lesson: found, errors } = read(lesson(scenes), kind);
   assert.deepEqual(errors, []);
   return found!;
 };
@@ -39,6 +39,41 @@ test('every fault is told, with its scene', () => {
   assert.deepEqual(warnings.map(({ scene }) => scene), [null, 's1', '3번째 장면']);
   assert.equal(read([]).lesson, null);
   assert.equal(read(lesson([])).lesson, null);
+});
+
+test('each kind of document says where a scene is in its own way', () => {
+  const at = (id: string, more: object) => ({ id, duration_ms: 100, ...more });
+  const slides = good([at('a', { page: 2 }), at('b', { page: 2, click: 1 }), at('c', { page: 2, click: 0 })], 'slides').scenes;
+  assert.deepEqual(slides.map(({ page, click }) => [page, click]), [[2, 0], [2, 1], [2, 0]]);
+  assert.deepEqual([viewOf(slides[0]) === viewOf(slides[1]), viewOf(slides[0]) === viewOf(slides[2])], [false, true]);
+
+  // a scene that says no place stays where the one before was
+  const show = { text: '결론' };
+  const flow = good([at('a', {}), at('b', { show }), at('c', {}), at('d', { show: { picture: 1 } })], 'flow').scenes;
+  assert.deepEqual(flow.map((scene) => scene.show), [null, show, show, { picture: 1 }]);
+
+  const told = (scene: object, kind: Kind) => {
+    const { errors, warnings } = read(lesson([at('s', scene)]), kind);
+    return [errors.length, warnings.length];
+  };
+  assert.deepEqual(told({ page: 1, click: -1 }, 'slides'), [1, 0]);
+  assert.deepEqual(told({ click: 1 }, 'slides'), [1, 0]);
+  assert.deepEqual(told({ show: 3 }, 'flow'), [1, 0]);
+  assert.deepEqual(told({ page: 1, click: 1, steps: [{ do: 'box', target: { area }, page: 4 }] }, 'flow'), [0, 3]);
+  assert.deepEqual(told({ page: 1, click: 1, show }, 'pages'), [0, 2]);
+});
+
+test('a document that scrolls keeps its marks wherever it goes, each scene with its own', () => {
+  const { scenes } = good(
+    [
+      { id: 'a', duration_ms: 100, steps: [{ do: 'box', target: { area } }] },
+      { id: 'b', duration_ms: 100, show: { text: '아래' }, keep_marks: true },
+    ],
+    'flow',
+  );
+  const { times, warnings } = timesOf(scenes, [100, 100]);
+  assert.deepEqual([times[1].marks.length, warnings.length], [1, 0]);
+  assert.notEqual(times[0].marks[0], times[1].marks[0]);
 });
 
 test('a scene lasts its voice or its last mark, between lead and tail', () => {

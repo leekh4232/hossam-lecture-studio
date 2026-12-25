@@ -28,7 +28,7 @@ pub struct Folders(Mutex<HashMap<String, PathBuf>>);
 /// What an HTML document may do (DESIGN 「html」): its own scripts and those
 /// of the web (https: a page built with a CDN still works), its folder's
 /// files, and no fetch beyond them, nor a form sent elsewhere.
-const CSP: &str = "default-src 'self'; \
+pub const CSP: &str = "default-src 'self'; \
 script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https:; \
 style-src 'self' 'unsafe-inline' https:; \
 img-src 'self' data: blob: https:; \
@@ -138,7 +138,7 @@ fn with_bridge(page: Vec<u8>) -> Vec<u8> {
     [&page[..at], script.as_bytes(), &page[at..]].concat()
 }
 
-fn kind_of(file: &Path) -> &'static str {
+pub fn kind_of(file: &Path) -> &'static str {
     let ext = file
         .extension()
         .and_then(|e| e.to_str())

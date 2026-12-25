@@ -26,8 +26,8 @@ let player: Player | null = null;
 
 // ---------- the pen ----------
 
-/** The page shown, which a line is kept on, in the video's pixels. */
-let page = 0;
+/** The page shown, or the place of a document without pages, which a line is kept on, in the video's pixels. */
+let page = '';
 const space: Space = {
   anchor: () => page,
   place: (at) => {
@@ -69,8 +69,10 @@ function show(): void {
     const key = picture.keyAt(t);
     if (key !== drawn) picture.draw(canvas.getContext('2d', { alpha: false })!, t);
     drawn = key;
-    if (page !== opened.times[at].scene.page) {
-      page = opened.times[at].scene.page;
+    const { scene } = opened.times[at];
+    const on = JSON.stringify([scene.page, scene.show]);
+    if (page !== on) {
+      page = on;
       ink.draw();
     }
   } else void picture.ready(t).then(show, tell);

@@ -189,7 +189,7 @@
 
 - 형식과 규칙은 저장소의 `docs/LESSON.md`가 먼저임. 같은 입력에 PC판과 같은 결과가 나오게 `desktop/src/lesson/`, `desktop/src/ink/steps.ts`·`drawing.ts`를 옮김
 - 나눈 자리
-  - `:core:model`의 `lesson`: `Lesson`(읽기와 검사), `LessonTimes`(장면·판서·자막의 시각, SRT), `Marks`·`Steps`(판서의 줄), `TextPlaces`(글자 자리), `PackedLesson`(zip의 상한과 경로). 안드로이드가 없어 단위 시험으로 봄. 판서의 줄은 PC판 코드가 낸 값(`pc-marks.json`)과 견줌
+  - `:core:model`의 `lesson`: `Lesson`(읽기와 검사), `LessonKind`(확장자와 내용으로 가린 문서의 형식), `LessonTimes`(장면·판서·자막의 시각, SRT), `Marks`·`Steps`(판서의 줄), `TextPlaces`(글자 자리), `PackedLesson`(zip의 상한과 경로). 안드로이드가 없어 단위 시험으로 봄. 판서의 줄은 PC판 코드가 낸 값(`pc-marks.json`)과 견줌
   - `:engine:lesson`: `OpenedLesson`(연 강의), `LessonPicture`(한 시각의 그림), `LessonSound`(전체의 소리), `LessonPlayer`(재생), `VideoMaker`(영상). 재생과 영상이 같은 그림과 소리를 씀
   - `:feature:document`의 `lesson`: 화면, 재생 막대, 사람 판서, 영상 만들기의 창과 판
 - 파일: 풀지 않고 필요한 것만 읽음. 음성은 해독해 `cache/lesson`에 두고 닫을 때 지움. 쪽 그림과 음성은 셋까지만 들고 있음

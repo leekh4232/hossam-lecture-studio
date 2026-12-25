@@ -2,7 +2,7 @@
 
 ![Hossam Lecture Studio: 판서·녹화·방송까지 하는 수업용 문서 뷰어](docs/readme/hero.svg)
 
-- 목표는 AI를 이용한 강의 제작 자동화. 강의 파일 재생과 자동 녹화는 아직 개발 전
+- 목표는 AI를 이용한 강의 제작 자동화. AI가 만든 강의 파일을 재생하고 영상으로 만듦
 - PDF, md, ipynb, html, Slidev md를 열어 펜으로 판서하고, 화면을 녹화하고, 같은 네트워크의 브라우저로 방송하는 Windows·macOS 프로그램
 - 크롬 확장 [Hossam PDF Viewer](https://github.com/leekh4232/hossam-pdf-viewer)를 PC 프로그램으로 옮기고 [Hossam MD Viewer](https://github.com/leekh4232/hossam-md-viewer)의 md 화면과 테마를 더함
 - 가벼운 실행 파일과 적은 메모리를 목표로 Tauri 2로 만듦
@@ -37,9 +37,10 @@
 
 ## 강의 파일로 영상 만들기
 
-- AI가 만든 강의 파일(PDF, 장면마다의 음성, 판서 순서)을 열어 재생하고 MP4 영상과 SRT 자막으로 저장
+- AI가 만든 강의 파일(문서, 장면마다의 음성, 판서 순서)을 열어 재생하고 MP4 영상과 SRT 자막으로 저장
 - 화면을 녹화하지 않고 한 장씩 그려, 만드는 동안 다른 일을 해도 영상에 나타나지 않음
-- 지금은 PDF 강의만 됨. Windows는 빌드만 확인함
+- 문서는 PDF, Slidev(md, 빌드한 html), html, md, ipynb. Slidev md에는 Node와 Slidev가 필요함
+- Windows는 빌드만 확인함
 - 여는 법과 AI 도구: [`docs/FEATURES.md`](docs/FEATURES.md) 「강의 파일」, 파일 형식: [`docs/LESSON.md`](../docs/LESSON.md)
 
 ## 화면 방송

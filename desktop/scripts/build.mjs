@@ -52,8 +52,8 @@ await cp('LICENSE', `${out}/LICENSE.txt`);
 const md = 'upstream/md-viewer/extension';
 await cp(`${md}/media`, `${out}/md/media`, { recursive: true });
 for (const file of ['viewer.css', 'options.css']) await cp(`${md}/${file}`, `${out}/md/${file}`);
-// export.html is the viewer's page for 「PDF로 내보내기」 (src/md/export.ts)
-for (const [page, script, from] of [['viewer', 'md', 'viewer'], ['options', 'md-options', 'options'], ['export', 'md-export', 'viewer']]) {
+// export.html is the viewer's page for 「PDF로 내보내기」 (src/md/export.ts), lesson.html that of a lecture (src/md/lesson.ts)
+for (const [page, script, from] of [['viewer', 'md', 'viewer'], ['options', 'md-options', 'options'], ['export', 'md-export', 'viewer'], ['lesson', 'md-lesson', 'viewer']]) {
   const html = await readFile(`${md}/${from}.html`, 'utf8');
   const moved = html.replace(`src="${from}.js"`, `src="../${script}.js"`);
   if (moved === html) throw new Error(`${md}/${from}.html has no script ${from}.js to replace`);
@@ -108,6 +108,7 @@ await build({
     md: 'src/md/entry.ts',
     'md-options': 'src/md/options-entry.ts',
     'md-export': 'src/md/export.ts',
+    'md-lesson': 'src/md/lesson.ts',
     html: 'src/html/entry.ts',
     lesson: 'src/lesson/entry.ts',
     broadcast: 'src/broadcast/main.ts',

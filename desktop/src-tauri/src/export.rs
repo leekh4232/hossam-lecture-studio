@@ -227,13 +227,33 @@ fn join(parts: &[Vec<u8>]) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Calls DevTools `method`; `then` gets its answer, or what went wrong.
+#[cfg(windows)]
+pub unsafe fn call(
+    core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+    method: &str,
+    params: &str,
+    then: impl FnOnce(Result<String, String>) + 'static,
+) {
+    use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
+    use windows::core::HSTRING;
+
+    let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
+        move |result: windows::core::Result<()>, json: String| {
+            then(result.map(|()| json).map_err(|e| e.message()));
+            Ok(())
+        },
+    ));
+    if let Err(error) =
+        core.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(params), &handler)
+    {
+        eprintln!("cannot call {method}: {error}");
+    }
+}
+
 /// The PDF of the window's page, printed by WebView2 with DevTools.
 #[cfg(windows)]
 fn pdf(window: &WebviewWindow, layout: &Layout) -> Result<Vec<u8>, String> {
-    use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
-    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
-    use windows::core::HSTRING;
-
     let mut options = serde_json::json!({
         "printBackground": true,
         "displayHeaderFooter": false,
@@ -248,28 +268,6 @@ fn pdf(window: &WebviewWindow, layout: &Layout) -> Result<Vec<u8>, String> {
     let options = options.to_string();
     let screen = layout.screen;
     let (sent, got) = mpsc::channel::<Result<String, String>>();
-
-    /// Calls DevTools `method`; `then` gets its answer, or what went wrong.
-    unsafe fn call(
-        core: &ICoreWebView2,
-        method: &str,
-        params: &str,
-        then: impl FnOnce(Result<String, String>) + 'static,
-    ) {
-        let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
-            move |result: windows::core::Result<()>, json: String| {
-                then(result.map(|()| json).map_err(|e| e.message()));
-                Ok(())
-            },
-        ));
-        if let Err(error) = core.CallDevToolsProtocolMethod(
-            &HSTRING::from(method),
-            &HSTRING::from(params),
-            &handler,
-        ) {
-            eprintln!("cannot call {method}: {error}");
-        }
-    }
 
     window
         .with_webview(move |webview| unsafe {
@@ -314,7 +312,7 @@ fn pdf(_window: &WebviewWindow, _layout: &Layout) -> Result<Vec<u8>, String> {
 
 /// The bytes of base64 `text`, as DevTools carries a PDF; none for what is not base64.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn unbase64(text: &str) -> Option<Vec<u8>> {
+pub fn unbase64(text: &str) -> Option<Vec<u8>> {
     let value = |c: u8| -> Option<u32> {
         Some(match c {
             b'A'..=b'Z' => c - b'A',

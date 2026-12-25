@@ -34,6 +34,7 @@ class LessonMark internal constructor(
     /** 가리키는 자리를 찾아 둠. 찾지 못하면 던짐 */
     suspend fun place(finder: PlaceFinder) {
         boxes = finder.find(step.target!!)
+        if (boxes.none { it.overlaps(finder.whole) }) throw LessonException("대상이 쪽 밖에 있습니다")
         from = if (shape == Shape.ARROW) step.from?.let { around(finder.find(it)) } else null
     }
 }

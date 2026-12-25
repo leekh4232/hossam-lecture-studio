@@ -28,6 +28,8 @@ data class Box(
     val height get() = bottom - top
     internal val middle get() = Spot((left + right) / 2, (top + bottom) / 2)
 
+    internal fun overlaps(other: Box) = right > other.left && bottom > other.top && left < other.right && top < other.bottom
+
     internal fun grown(by: Double) = Box(left - by, top - by, right + by, bottom + by)
 }
 
