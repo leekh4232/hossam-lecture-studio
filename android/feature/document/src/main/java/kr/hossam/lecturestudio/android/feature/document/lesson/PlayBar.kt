@@ -96,7 +96,7 @@ private fun Scenes(
 ) = Box {
     val scenes = ready.opened.times.scenes
     var open by remember { mutableStateOf(false) }
-    val name = { index: Int -> "${index + 1}. ${scenes[index].scene.id}" }
+    val name = { index: Int -> scenes[index].scene.run { "${index + 1}. $id" + chapter?.let { " · $it" }.orEmpty() } }
     KeyButton(stringResource(R.string.lesson_scenes), onClick = { open = true }) {
         Text(name(viewModel.scene), Modifier.padding(horizontal = 8.dp), maxLines = 1)
     }

@@ -14,10 +14,13 @@ import kr.hossam.lecturestudio.android.core.model.lesson.LessonException
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonFiles
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonKind
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonMark
+import kr.hossam.lecturestudio.android.core.model.lesson.LessonScene
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonTimes
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonView
 import kr.hossam.lecturestudio.android.core.model.lesson.StagedView
 import kr.hossam.lecturestudio.android.core.model.lesson.Step
+import kr.hossam.lecturestudio.android.core.model.lesson.chapterWarnings
+import kr.hossam.lecturestudio.android.core.model.lesson.chaptersOf
 import kr.hossam.lecturestudio.android.core.model.lesson.framesOf
 import kr.hossam.lecturestudio.android.core.model.lesson.open
 import kr.hossam.lecturestudio.android.core.model.lesson.parseLesson
@@ -101,6 +104,14 @@ class OpenedLesson internal constructor(
     /** [scene]번째 장면의 음성. 음성이 없는 장면이면 null */
     internal suspend fun voice(scene: Int): Voice? = if (lesson!!.scenes[scene].audio == null) null else voices.get(scene)
 
+    private val quizzes = mutableMapOf<LessonScene, QuizSheet>()
+
+    /** 멈춤 문제 [scene]의 화면 */
+    internal fun quiz(scene: LessonScene): QuizSheet = quizzes.getOrPut(scene) { QuizSheet(lesson!!.video, scene.quiz!!) }
+
+    /** 유튜브 설명란에 붙일 챕터. 하나도 없으면 비었음 */
+    val chapters by lazy { chaptersOf(lesson!!.title, times) }
+
     internal suspend fun sheet(view: LessonView): Sheet = sheets.get(view)
 
     internal fun fail(error: Exception) {
@@ -128,6 +139,11 @@ class OpenedLesson internal constructor(
         val first = mutableErrors.size
         times = timesOf(lesson.scenes, lesson.scenes.indices.map { lengthOf(lesson, it) })
         mutableWarnings += times.warnings
+        mutableWarnings += chapterWarnings(chapters, times.total)
+        for (scene in lesson.scenes) {
+            val quiz = scene.quiz ?: continue
+            if (quiz.choices.isNotEmpty() && !quiz(scene).fits) mutableWarnings += Fault(scene.id, "문제가 길어 화면에 다 들어가지 않습니다")
+        }
         if (lesson.document.isNotEmpty()) {
             try {
                 shown = show(lesson)
@@ -211,7 +227,10 @@ class OpenedLesson internal constructor(
                     wrong(e.message)
                     continue
                 }
-            for ((name, seen) in (finder as? StagedView)?.lost.orEmpty()) lost[name] = lost[name] ?: scene.id.takeIf { seen }
+            for ((name, seen) in (finder as? StagedView)?.lost.orEmpty()) {
+                lost[name] =
+                    lost[name] ?: scene.id.takeIf { seen && scene.quiz == null }
+            }
             var scrolled = true
             try {
                 (finder as? StagedView)?.requireShown()

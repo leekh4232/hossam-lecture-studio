@@ -93,6 +93,10 @@ class LessonViewModel(
         private set
     internal var captions by mutableStateOf(false)
         private set
+
+    /** 멈춤 문제에서 고른 보기(1부터). 그 장면을 떠나거나 다시 물으면 잊음 */
+    internal var picked by mutableStateOf<Int?>(null)
+        private set
     private var drawing: Job? = null
     private var folder: Uri? = null
     override var fingerprint: String? = null
@@ -128,7 +132,7 @@ class LessonViewModel(
                         LessonLoad.Faulty(opened.errors.map { it.toString() })
                     }
                     else -> {
-                        val picture = LessonPicture(opened, captions)
+                        val picture = LessonPicture(opened, captions).apply { asks = true }
                         ink.picture = picture
                         LessonLoad.Ready(opened, picture, LessonPlayer(app, opened, scope))
                     }
@@ -179,6 +183,27 @@ class LessonViewModel(
 
     internal fun step(next: Boolean) = goTo(if (next) scene + 1 else scene - 1)
 
+    /** 멈춤 문제의 [choice]번째 보기를 고름. 정답을 보이는 때로 가서 멈춰 있음 */
+    internal fun pick(choice: Int) {
+        val asked = ready?.opened?.times?.askedAt(now) ?: return
+        seek(asked.answered)
+        remember(choice)
+    }
+
+    /** 멈춤 문제를 마치거나 건너뛰고 다음 장면을 재생함. 마지막 장면이면 끝에서 멈춤 */
+    internal fun goOn() {
+        val ready = ready ?: return
+        val times = ready.opened.times
+        val next = times.scenes[scene].end
+        seek(next)
+        if (next < times.total) ready.player.play()
+    }
+
+    private fun remember(choice: Int?) {
+        picked = choice
+        ready?.picture?.picked = choice
+    }
+
     internal fun toggleCaptions() {
         captions = !captions
         ready?.picture?.captions = captions
@@ -186,9 +211,11 @@ class LessonViewModel(
 
     /** 재생하는 자리에 맞춰 그림을 바꿈. 재생하는 동안에는 화면이 그려질 때마다 부름 */
     internal fun show() {
-        val (picture, player) = ready?.run { picture to player } ?: return
+        val (opened, picture, player) = ready?.run { Triple(opened, picture, player) } ?: return
         val t = player.now
+        val last = scene
         now = t
+        if (picked != null && (scene != last || t < opened.times.scenes[scene].answered)) remember(null)
         if (picture.has(t)) {
             shown = t
             return

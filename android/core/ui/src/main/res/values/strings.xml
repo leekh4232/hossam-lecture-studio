@@ -637,6 +637,8 @@
     <string name="lesson_place">강의의 자리</string>
     <string name="lesson_show_failed">강의를 보여 주지 못했습니다</string>
     <string name="lesson_captions">자막</string>
+    <string name="lesson_quiz_skip">건너뛰기</string>
+    <string name="lesson_quiz_next">계속</string>
     <string name="lesson_warnings">경고 %1$d건</string>
     <string name="lesson_warnings_title">강의 파일의 경고</string>
     <string name="lesson_checking">강의 파일을 검사하고 있습니다</string>
@@ -658,6 +660,7 @@
     <string name="make_checking">강의 파일을 검사하고 있습니다</string>
     <string name="make_progress">%1$s · %2$d%% · 남은 장면 %3$d개</string>
     <string name="make_done">영상을 저장했습니다</string>
+    <string name="make_chapters">챕터 목록: %1$s</string>
     <string name="make_failed">영상을 만들지 못했습니다</string>
     <string name="make_cancelled">영상 만들기를 취소했습니다</string>
     <string name="make_timeout">안드로이드가 하루에 허락하는 시간을 넘어 멈췄습니다</string>
