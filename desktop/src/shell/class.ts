@@ -106,6 +106,9 @@ async function start({ frame, name, path }: Shown, view: ClassView): Promise<voi
   };
 
   let folder: string | null = null;
+  // a large deck takes a while to copy
+  panel.hidden = false;
+  draw();
   try {
     const bytes = await view.begin(tell);
     const title = name.replace(/\.[^.]+$/, '');
@@ -117,6 +120,7 @@ async function start({ frame, name, path }: Shown, view: ClassView): Promise<voi
     const microphone = { id: picked, volume: settings.micVolume, denoise: settings.denoiseOn ? settings.denoise : 0, synthetic: settings.synthetic === true };
     await invoke('class_go', { folder, head: JSON.stringify(head), microphone });
   } catch (error) {
+    hide();
     await view.end();
     if (folder) await invoke('class_drop', { folder }).catch(() => {});
     await fail('수업 저장을 시작하지 못했습니다.', error);
@@ -207,18 +211,17 @@ function show(): void {
   ticking = window.setInterval(() => {
     // the tab closed, or shows something else
     if (going && !busy && !isHere()) return void endClass('수업하던 문서를 닫아 수업 저장을 끝냈습니다.');
-    draw();
+    if (going) draw();
     void invoke<number>('class_level').then((level) => (part('u').style.width = meterWidth(dbfs(going?.paused ? 0 : level))), () => {});
   }, 200);
 }
 
 function draw(): void {
-  if (!going) return;
-  const { clock, paused } = going;
+  const paused = !going || going.paused;
   panel.classList.toggle('paused', paused);
-  part('b').textContent = busy ? '기다리는 중' : paused ? '수업 저장 멈춤' : '수업 저장 중';
-  part('.time').textContent = clockOf(clock.ms(performance.now()));
-  part('[value=pause]').textContent = paused ? '계속' : '일시 정지';
+  part('b').textContent = !going ? '수업 저장 준비 중' : busy ? '기다리는 중' : paused ? '수업 저장 멈춤' : '수업 저장 중';
+  part('.time').textContent = going ? clockOf(going.clock.ms(performance.now())) : '';
+  part('[value=pause]').textContent = going?.paused ? '계속' : '일시 정지';
   for (const button of panel.querySelectorAll('button')) button.disabled = busy;
 }
 
