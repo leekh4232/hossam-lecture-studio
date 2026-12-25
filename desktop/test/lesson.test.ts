@@ -2,7 +2,7 @@
 // and the times of its scenes, marks and subtitles.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { captionsOf, drawnAt, faultLine, framesOf, read, sceneAt, srtOf, timesOf, totalOf, viewOf, type Kind, type Lesson } from '../src/lesson/lesson.ts';
+import { askedAt, captionsOf, chapterLines, chaptersOf, drawnAt, faultLine, framesOf, read, sceneAt, srtOf, timesOf, totalOf, viewOf, type Kind, type Lesson } from '../src/lesson/lesson.ts';
 import { asLame } from '../src/lesson/mp3.ts';
 
 const area = [0.1, 0.1, 0.2, 0.2];
@@ -125,6 +125,75 @@ test('the subtitles are in the time of the whole', () => {
     srtOf(captions),
     '1\n00:00:00,300 --> 01:00:00,300\n첫 장면\n\n2\n01:00:01,200 --> 01:00:01,700\n하나\n둘\n\n3\n01:00:01,700 --> 01:00:02,800\n셋\n',
   );
+});
+
+const asks = { question: '문제', choices: ['가', '나'], answer: 2 };
+
+test('a scene that asks waits for the answer and shows it, with none of the marks before', () => {
+  const box = { do: 'box', target: { area }, start_ms: 0 };
+  const { scenes } = good([
+    { id: 'a', page: 1, duration_ms: 1000, steps: [box] },
+    { id: 'q', page: 1, quiz: asks },
+    { id: 'r', page: 1, audio: 'r.wav', lead_ms: 0, tail_ms: 100, quiz: { ...asks, think_ms: 2500, answer_ms: 1000 } },
+    { id: 'b', page: 1, duration_ms: 1000, keep_marks: true },
+  ]);
+  const { times, warnings } = timesOf(scenes, [1000, 0, 2000, 1000]);
+  assert.deepEqual(times.map(({ start, length }) => [start, length]), [[0, 1900], [1900, 15_900], [17_800, 5600], [23_400, 1900]]);
+  assert.deepEqual([17_800, 19_799, 19_800, 21_300, 22_299, 22_300, 23_399].map((t) => askedAt(times[2], t)), ['question', 'question', 3, 1, 1, 'answer', 'answer']);
+  assert.deepEqual(times[3].marks, []);
+  assert.deepEqual(warnings.map(faultLine), ['[b] 앞 장면이 멈춤 문제라 keep_marks를 쓰지 않습니다']);
+});
+
+test('every fault of a question is told, and what it does not use', () => {
+  const told = (quiz: unknown, more: object = {}, kind?: Kind) => {
+    const { errors, warnings } = read(lesson([{ id: 'q', page: 1, quiz, ...more }]), kind);
+    return [errors, warnings].map((faults) => faults.map(({ message }) => message));
+  };
+  assert.deepEqual(told(3), [['quiz는 { }로 적어야 합니다'], []]);
+  assert.deepEqual(told({ choices: ['가', ' '], answer: 6, explain: 1, think_ms: 999, answer_ms: 120_001, hint: 1 }), [
+    [
+      'quiz의 question(문제)이 없습니다',
+      'quiz의 choices(보기)는 비지 않은 글 2~5개여야 합니다',
+      'quiz의 answer는 1에서 보기의 수 사이의 정수여야 합니다',
+      'quiz의 explain은 글자여야 합니다',
+      'quiz의 think_ms는 1000에서 120000 사이의 수(밀리초)여야 합니다',
+      'quiz의 answer_ms는 1000에서 120000 사이의 수(밀리초)여야 합니다',
+    ],
+    ['quiz의 모르는 필드 「hint」은 쓰지 않습니다'],
+  ]);
+  assert.equal(told({ ...asks, answer: 3 })[0].length, 1);
+  assert.equal(told({ ...asks, choices: ['가'], answer: 5 })[0].length, 1);
+  const unused = { steps: 7, show: { nope: 1 }, keep_marks: true };
+  assert.deepEqual(told(asks, unused), [[], ['steps', 'show', 'keep_marks'].map((name) => `멈춤 문제 장면에서는 ${name}를 쓰지 않습니다`)]);
+
+  // the scene after stays where the one before the question was
+  const show = { text: '결론' };
+  const { scenes } = good([{ id: 'a', duration_ms: 1, show }, { id: 'q', quiz: asks, show: { text: '다른 곳' } }, { id: 'b', duration_ms: 1 }], 'flow');
+  assert.deepEqual(scenes[2].show, show);
+});
+
+test('the chapters start with the first scene, and are told of when YouTube takes them for none', () => {
+  const of = (scenes: object[], ms: number) => {
+    const { scenes: all } = good(scenes.map((more, i) => ({ id: `s${i}`, page: 1, duration_ms: ms, lead_ms: 0, tail_ms: 0, ...more })));
+    const { times } = timesOf(all, all.map(() => ms));
+    const { chapters, warnings } = chaptersOf(times, ' 강의\n제목 ');
+    return [chapterLines(chapters, totalOf(times)), warnings.map(faultLine)];
+  };
+  assert.deepEqual(of([{}, {}], 10_000), ['', []]);
+  assert.deepEqual(of([{}, { chapter: ' 둘 \r\n 째 ' }, {}, { chapter: '셋' }], 10_999), ['00:00 강의 제목\n00:10 둘 째\n00:32 셋\n', []]);
+  assert.deepEqual(of([{ chapter: '하나' }, { chapter: '둘' }], 9999), [
+    '00:00 하나\n00:09 둘\n',
+    ['챕터가 2개입니다. 유튜브는 3개 이상이어야 챕터로 씁니다', '[s0] 챕터 「하나」이 10초보다 짧습니다. 유튜브가 챕터로 쓰지 않습니다', '[s1] 챕터 「둘」이 10초보다 짧습니다. 유튜브가 챕터로 쓰지 않습니다'],
+  ]);
+  assert.equal(of([{}, { chapter: '끝' }], 1_799_999)[0], '00:00 강의 제목\n29:59 끝\n');
+  assert.equal(of([{}, { chapter: '끝' }], 1_800_000)[0], '0:00:00 강의 제목\n0:30:00 끝\n');
+  assert.equal(read(lesson([{ id: 'a', page: 1, duration_ms: 1, chapter: ' ' }])).errors[0].message, 'chapter는 챕터의 제목이어야 합니다');
+});
+
+test('a script changed since its voice was made is told of', () => {
+  const told = (more: object) => read(lesson([{ id: 'a', page: 1, audio: 'a.wav', ...more }])).warnings.length;
+  assert.deepEqual([{}, { text: '가', audio_text: ' 가\n' }, { text: '가', audio_text: '나' }, { audio_text: '나' }, { text: '가', audio_text: '나', audio: undefined, duration_ms: 1 }].map(told), [0, 0, 1, 1, 0]);
+  assert.equal(read(lesson([{ id: 'a', page: 1, duration_ms: 1, audio_text: 1 }])).errors[0].message, 'audio_text는 글자여야 합니다');
 });
 
 test('the note of an mp3 by ffmpeg is read as one by LAME, and nothing else is touched', () => {

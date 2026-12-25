@@ -133,6 +133,8 @@ declare global {
       play(scene: number, captions?: boolean): void;
       /** Pauses it; where it was, or null when it was not playing. */
       pause(): { scene: string; at_ms: number } | null;
+      /** The scene whose question waits for the user's answer, or null. */
+      asking(): string | null;
     };
     /** PC판: the PDF viewer's pages and worker, which the AI's drawing takes its places from (upstream main.ts, src/pdf/board.ts). */
     hvPages?: { view: PageView; worker: PdfWorker };

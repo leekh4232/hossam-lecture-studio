@@ -64,6 +64,7 @@ type Step =
   | { do: 'theme'; dark: boolean }
   | { do: 'look'; look: Look; folded?: boolean }
   | { do: 'press'; on: string; settings?: boolean }
+  | { do: 'lesson'; press?: string; at?: number; key?: string; after?: number }
   | { do: 'pen-down'; up?: boolean }
   | { do: 'drag'; from: [number, number]; to: number }
   | { do: 'size'; width: number; height: number }
@@ -648,6 +649,20 @@ async function run(step: Step): Promise<Entry> {
       button.click();
       await sleep(600);
       return { shown: button.checkVisibility(), ...(step.settings ? {} : toolsNow()) };
+    }
+    case 'lesson': {
+      // the player of a lecture: a button pressed, a key, or a time gone to, and what it shows a while after
+      const doc = view().document;
+      const text = (id: string) => (byId(id).checkVisibility() ? byId(id).textContent!.trim() : null);
+      if (step.press) (await until(() => doc.querySelector<HTMLElement>(step.press!), 5_000)).click();
+      if (step.key) doc.body.dispatchEvent(new (view().KeyboardEvent)('keydown', { key: step.key, bubbles: true, cancelable: true }));
+      if (step.at !== undefined) {
+        const slider = byId('at') as HTMLInputElement;
+        slider.value = String(step.at);
+        for (const type of ['input', 'change']) slider.dispatchEvent(new Event(type));
+      }
+      await sleep(step.after ?? 300);
+      return { scene: (byId('scenes') as HTMLSelectElement).selectedIndex, time: text('time'), at: Number((byId('at') as HTMLInputElement).value), play: text('play'), quiz: text('quiz'), choices: byId('choices').children.length, asking: view().hvLesson!.asking() };
     }
     case 'pen-down': {
       // the pointer down on the document and held, or let go

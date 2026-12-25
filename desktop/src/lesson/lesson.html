@@ -22,6 +22,12 @@
   #at { flex: 1; min-width: 80px; }
   #scenes { max-width: 200px; }
   #time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* over the choices as the picture shows them, and what follows a choice */
+  #choices button { position: absolute; padding: 0; border: 0; border-radius: 0; background: none; cursor: pointer; }
+  #choices button:is(:hover, :focus-visible) { outline: 3px solid #1f2937; }
+  #quiz { position: absolute; right: 3%; bottom: 3%; display: flex; align-items: center; gap: 8px; }
+  #quiz button { height: 36px; padding: 0 16px; border: 1px solid #1d1d1f; border-radius: 0; background: #1d1d1f; color: #fff; font: inherit; font-weight: 600; }
+  #quiz span { padding: 8px 12px; border: 1px solid #c9c9ce; background: #fff; }
   #wait, #asks, #failed { position: fixed; inset: var(--hv-bar-h, 52px) 0 0 0; padding: 40px; overflow: auto; background: #fff; color: #1d1d1f;
     font: 14px/1.6 system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
   :is(#asks, #failed) h1 { margin: 0 0 8px; font-size: 18px; }
@@ -33,7 +39,7 @@
 </head>
 <body>
 <div id="stage" hidden>
-  <div id="view"><div id="sheet"><canvas id="picture"></canvas></div></div>
+  <div id="view"><div id="sheet"><canvas id="picture"></canvas><div id="choices"></div><div id="quiz" hidden><span role="status"></span><button type="button"></button></div></div></div>
   <div id="controls" role="toolbar" aria-label="강의 재생">
     <button id="play" type="button">재생</button>
     <button id="before" type="button">앞 장면</button>

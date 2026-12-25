@@ -14,10 +14,11 @@ import { faultLine, sceneAt } from './lesson.ts';
 import { Opened, runsText } from './load.ts';
 import { Picture } from './picture.ts';
 import { Player } from './player.ts';
+import { boxesOf } from './quiz.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const [view, sheet, canvas] = [$('view'), $('sheet'), $<HTMLCanvasElement>('picture')];
-const [play, scenes, slider, captions] = [$('play'), $<HTMLSelectElement>('scenes'), $<HTMLInputElement>('at'), $('captions')];
+const [play, scenes, slider, captions] = [$<HTMLButtonElement>('play'), $<HTMLSelectElement>('scenes'), $<HTMLInputElement>('at'), $('captions')];
 const path = new URLSearchParams(location.search).get('path')!;
 
 let opened: Opened | null = null;
@@ -65,17 +66,19 @@ function show(): void {
   if (!opened || !picture || !player) return;
   const t = player.now;
   const at = sceneAt(opened.times, t);
+  ask(at);
   if (picture.has(t)) {
     const key = picture.keyAt(t);
     if (key !== drawn) picture.draw(canvas.getContext('2d', { alpha: false })!, t);
     drawn = key;
     const { scene } = opened.times[at];
-    const on = JSON.stringify([scene.page, scene.show]);
+    const on = JSON.stringify(scene.quiz ? scene.id : [scene.page, scene.show]);
     if (page !== on) {
       page = on;
       ink.draw();
     }
   } else void picture.ready(t).then(show, tell);
+  play.disabled = player.asking !== null;
   play.textContent = player.playing ? '일시 정지' : '재생';
   if (scenes.selectedIndex !== at) scenes.selectedIndex = at;
   if (!sliding) slider.value = String(t);
@@ -89,6 +92,62 @@ const tell = (error: unknown) => {
   player?.pause();
   void message(`강의를 보여 주지 못했습니다.\n\n${error instanceof Error ? error.message : error}`, { title: 'Hossam Lecture Studio', kind: 'error' });
 };
+
+// ---------- a question ----------
+
+const [choices, quiz] = [$('choices'), $('quiz')];
+const [told, onward] = [quiz.querySelector('span')!, quiz.querySelector('button')!];
+/** The scene whose question was answered, until it is left, and the one whose choices are there to pick. */
+let answered: number | null = null;
+let offered: number | null = null;
+
+/** Shows what there is to do in scene `at` when it asks: pick a choice or skip it, and go on once it is answered. */
+function ask(at: number): void {
+  if (!picture || !player) return;
+  if (answered !== at) {
+    answered = null;
+    picture.picked = null;
+  }
+  const asked = opened!.times[at].scene.quiz;
+  const waits = player.asking !== null;
+  if (offered !== player.asking) {
+    offered = player.asking;
+    const { width, height } = canvas;
+    const boxes = waits ? boxesOf(canvas.getContext('2d', { alpha: false })!, asked!) : [];
+    choices.replaceChildren(
+      ...boxes.map(([left, top, right, bottom], i) => {
+        const choice = Object.assign(document.createElement('button'), { type: 'button', ariaLabel: `${i + 1}. ${asked!.choices[i]}` });
+        Object.assign(choice.style, { left: `${(left / width) * 100}%`, top: `${(top / height) * 100}%`, width: `${((right - left) / width) * 100}%`, height: `${((bottom - top) / height) * 100}%` });
+        choice.addEventListener('click', () => pick(i + 1));
+        return choice;
+      }),
+    );
+  }
+  const chosen = answered === null ? null : picture.picked;
+  quiz.hidden = !waits && (chosen === null || player.playing);
+  told.hidden = chosen === null;
+  told.textContent = chosen === asked?.answer ? '맞았습니다' : '틀렸습니다';
+  onward.textContent = waits ? '건너뛰기' : '계속';
+}
+/** Answers the question with `choice`, from 1, and shows what is right. */
+function pick(choice: number): void {
+  const at = player?.asking ?? null;
+  if (at === null || choice > opened!.times[at].scene.quiz!.choices.length) return;
+  answered = at;
+  picture!.picked = choice;
+  player!.seek(opened!.times[at].told);
+  show();
+  onward.focus();
+}
+/** Goes on from a question to the next scene. */
+function goOn(): void {
+  if (!opened || !player) return;
+  const next = opened.times[sceneAt(opened.times, player.now) + 1];
+  player.seek(next?.start ?? opened.total);
+  if (next) start();
+  else show();
+}
+onward.addEventListener('click', goOn);
 
 // ---------- the controls ----------
 
@@ -140,6 +199,7 @@ $('failed').querySelector('button')!.addEventListener('click', () => location.re
 document.addEventListener('keydown', (event) => {
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || (event.target as Element).closest('input, select, button, dialog')) return;
   if (event.key === ' ') toggle();
+  else if (/^[1-5]$/.test(event.key) && player?.asking != null) pick(Number(event.key));
   else if (event.key === 'ArrowRight' || event.key === 'PageDown') step(1);
   else if (event.key === 'ArrowLeft' || event.key === 'PageUp') step(-1);
   else return;
@@ -153,7 +213,11 @@ serveMenu(ink, zoom, bar, { prev: () => step(-1), next: () => step(1), page: (n)
 // a scene is to the AI what a page is (src/shell/mcp.ts)
 window.hvRead = {
   where: () => ({ page: opened && player ? sceneAt(opened.times, player.now) + 1 : null, pages: opened?.times.length ?? null, kind: '강의 파일(쪽 번호는 장면 번호)' }),
-  shown: async () => (opened && player ? opened.times[sceneAt(opened.times, player.now)].scene.text : ''),
+  shown: async () => {
+    if (!opened || !player) return '';
+    const { text, quiz } = opened.times[sceneAt(opened.times, player.now)].scene;
+    return quiz ? [text, quiz.question, ...quiz.choices.map((choice, i) => `${i + 1}. ${choice}`)].join('\n') : text;
+  },
   selected: async () => '',
   all: async (from = 1, to = Infinity) => (opened?.lesson?.scenes ?? []).slice(from - 1, to).map(({ id, text }) => `[${id}] ${text}`).join('\n'),
 };
@@ -170,6 +234,7 @@ window.hvLesson = {
     pause();
     return { scene: opened.times[sceneAt(opened.times, player.now)].scene.id, at_ms: Math.round(player.now) };
   },
+  asking: () => (player && player.asking !== null ? opened!.times[player.asking].scene.id : null),
 };
 addEventListener('pagehide', () => opened?.close());
 shell.ready(window);
@@ -200,7 +265,8 @@ if (opened.errors.length) {
   Object.assign(canvas, { width: lesson!.video.width, height: lesson!.video.height });
   picture = new Picture(opened, false);
   player = new Player(opened);
-  player.onEnd = show;
+  picture.picked = null;
+  player.onEnd = player.onAsk = show;
   scenes.append(...times.map(({ scene }, i) => new Option(`${i + 1}. ${scene.id}`)));
   slider.max = String(total);
   $('warnings').hidden = !warnings.length;
