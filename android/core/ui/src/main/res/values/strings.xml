@@ -507,7 +507,9 @@
     <string name="update_downloading">새 판을 받고 있습니다</string>
     <string name="update_installing">설치를 준비했습니다</string>
     <string name="update_installing_body">안드로이드의 설치 창에서 이어서 하세요. 설치하는 동안 앱이 꺼집니다.</string>
-    <string name="update_failed">새 판을 설치하지 못했습니다</string>
+    <string name="update_check_failed">새 판을 확인하지 못했습니다</string>
+    <string name="update_download_failed">새 판을 받지 못했습니다</string>
+    <string name="update_install_failed">새 판을 설치하지 못했습니다</string>
     <string name="update_failed_connect">GitHub에 연결하지 못했습니다. 인터넷 연결을 확인하세요.</string>
     <string name="update_failed_server">GitHub가 답하지 않았습니다. 잠시 뒤에 다시 하세요.</string>
     <string name="update_failed_release">릴리스에서 설치할 파일을 찾지 못했습니다.</string>

@@ -13,10 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -240,8 +238,15 @@ fun HossamTheme(
 
 /** 문서가 시스템 막대 밑까지 올라온 화면이 막대 아이콘의 색을 따로 정함 */
 private class BarIcons {
+    /** 화면이 바뀌는 동안에는 둘이 함께 있어, 나중에 온 것을 따름 */
+    val wishes = mutableStateListOf<Wish>()
+
     /** 아이콘 뒤가 밝은지. 따로 정하지 않았으면 null */
-    var onLight by mutableStateOf<Boolean?>(null)
+    val onLight get() = wishes.lastOrNull()?.onLight
+
+    class Wish(
+        val onLight: Boolean,
+    )
 }
 
 private val LocalBarIcons = staticCompositionLocalOf { BarIcons() }
@@ -251,8 +256,9 @@ private val LocalBarIcons = staticCompositionLocalOf { BarIcons() }
 fun BarIconsOver(onLight: Boolean) {
     val bars = LocalBarIcons.current
     DisposableEffect(bars, onLight) {
-        bars.onLight = onLight
-        onDispose { bars.onLight = null }
+        val wish = BarIcons.Wish(onLight)
+        bars.wishes += wish
+        onDispose { bars.wishes -= wish }
     }
 }
 

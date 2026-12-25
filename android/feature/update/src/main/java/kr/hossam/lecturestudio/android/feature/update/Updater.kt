@@ -54,9 +54,13 @@ sealed interface UpdateState {
     ) : UpdateState
 
     data class Failed(
+        val step: UpdateStep,
         val problem: UpdateProblem,
     ) : UpdateState
 }
+
+/** 실패한 단계 */
+enum class UpdateStep { CHECK, DOWNLOAD, INSTALL }
 
 /** 설치하면 앱이 꺼지므로 먼저 끝내야 하는 일 */
 enum class UpdateBlock { UNSAVED, RECORDING }
@@ -104,7 +108,7 @@ class Updater(
 
     /** 「새 판 확인」을 누름. 결과를 늘 알림 */
     fun check() =
-        work(UpdateState.Checking, UpdateProblem.CONNECT) {
+        work(UpdateState.Checking, UpdateStep.CHECK, UpdateProblem.CONNECT) {
             mutableState.value = newer()?.let(UpdateState::Found) ?: UpdateState.Latest
         }
 
@@ -131,7 +135,7 @@ class Updater(
     }
 
     private fun download(release: Release) =
-        work(UpdateState.Downloading(0, release.size), UpdateProblem.DOWNLOAD) {
+        work(UpdateState.Downloading(0, release.size), UpdateStep.DOWNLOAD, UpdateProblem.DOWNLOAD) {
             val id =
                 withApk { apk ->
                     gitHub.download(release, apk) { bytes ->
@@ -139,7 +143,7 @@ class Updater(
                         mutableState.update { if (it is UpdateState.Downloading) it.copy(bytes = bytes) else it }
                     }
                     if (!installer.isUpdate(apk)) throw UpdateException(UpdateProblem.NOT_OURS)
-                    installer.prepare(apk)
+                    installing { installer.prepare(apk) }
                 }
             // 받는 동안 녹화를 시작했을 수 있음
             val block = blocker()
@@ -148,8 +152,16 @@ class Updater(
                 mutableState.value = UpdateState.Blocked(block)
             } else {
                 mutableState.value = UpdateState.Installing(id)
-                installer.commit(id)
+                installing { installer.commit(id) }
             }
+        }
+
+    /** 받은 뒤 시스템 설치에 넘기다 멈춘 것은 받기가 아니라 설치의 실패임 */
+    private inline fun <T> installing(act: () -> T): T =
+        try {
+            act()
+        } catch (_: IOException) {
+            throw UpdateException(UpdateProblem.INSTALL)
         }
 
     /** 받을 빈 파일로 [use]를 하고, 어떻게 끝나든 파일을 지움 */
@@ -166,6 +178,7 @@ class Updater(
 
     private fun work(
         first: UpdateState,
+        step: UpdateStep,
         problem: UpdateProblem,
         block: suspend CoroutineScope.() -> Unit,
     ) {
@@ -177,7 +190,8 @@ class Updater(
                     block()
                 } catch (e: IOException) {
                     ensureActive()
-                    mutableState.value = UpdateState.Failed((e as? UpdateException)?.problem ?: problem)
+                    val why = (e as? UpdateException)?.problem ?: problem
+                    mutableState.value = UpdateState.Failed(if (why == UpdateProblem.INSTALL) UpdateStep.INSTALL else step, why)
                 }
             }
     }
@@ -203,7 +217,7 @@ class Updater(
         mutableState.value =
             when (status) {
                 PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> UpdateState.Idle
-                else -> UpdateState.Failed(UpdateProblem.INSTALL)
+                else -> UpdateState.Failed(UpdateStep.INSTALL, UpdateProblem.INSTALL)
             }
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -60,7 +62,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalContext
@@ -80,10 +81,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import kr.hossam.lecturestudio.android.core.model.AppError
 import kr.hossam.lecturestudio.android.core.model.DocumentKind
+import kr.hossam.lecturestudio.android.core.model.FloatRect
 import kr.hossam.lecturestudio.android.core.model.PageLayout
 import kr.hossam.lecturestudio.android.core.model.ReadTheme
 import kr.hossam.lecturestudio.android.core.ui.ActionButton
-import kr.hossam.lecturestudio.android.core.ui.BarIconsOver
 import kr.hossam.lecturestudio.android.core.ui.DelayedProgressLine
 import kr.hossam.lecturestudio.android.core.ui.InputDialog
 import kr.hossam.lecturestudio.android.core.ui.KEY_SIZE
@@ -98,6 +99,7 @@ import kr.hossam.lecturestudio.android.core.ui.maskedPassword
 import kr.hossam.lecturestudio.android.core.ui.openLink
 import kr.hossam.lecturestudio.android.core.ui.shareDocument
 import kr.hossam.lecturestudio.android.core.ui.sizeText
+import kr.hossam.lecturestudio.android.engine.api.OpenDocument
 import kr.hossam.lecturestudio.android.engine.api.Permission
 import kr.hossam.lecturestudio.android.feature.document.ink.HistoryButtons
 import kr.hossam.lecturestudio.android.feature.document.ink.InkMessages
@@ -239,6 +241,7 @@ fun DocumentScreen(
             is DocumentLoad.DraftFound -> DraftDialog(load, close, viewModel::dropDraft, viewModel::restoreDraft)
             is DocumentLoad.Failed ->
                 OpenFailedPane(
+                    floats,
                     load.error,
                     onRemove = {
                         viewModel.removeFromRecent()
@@ -433,13 +436,16 @@ internal fun PasswordDialog(
 /** S25. 고쳐서 연 문서가 있으면 「고쳐서 열기」를 채운 단추로 둠 */
 @Composable
 internal fun OpenFailedPane(
+    floats: Floats,
     error: AppError,
     onRemove: () -> Unit,
     onFindAgain: () -> Unit,
     onRepair: (() -> Unit)? = null,
 ) {
+    val back = MaterialTheme.colorScheme.surface
+    BehindStatusBar(floats, setOf(back.isLight), sideOpen = false)
     Column(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(24.dp),
+        modifier = Modifier.fillMaxSize().background(back).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -599,7 +605,9 @@ private fun ReadyContent(
     val belowSearch = Modifier.padding(top = if (finding) FIND_SPACE + floats.topInset() else 0.dp)
     val room = floats.room()
     SideEffect { canvas.room = room }
-    if (floats.underStatusBar) BarIconsOver(onLight = canvas.isLightOnTop(state.theme.on(document, canvas.page)))
+    // 찾는 동안에는 쪽이 찾기 막대 아래로 내려가 바탕만 보임
+    val lights = if (finding) setOf(MaterialTheme.colorScheme.surfaceDim.isLight) else canvas.lightsOnTop(document, state.theme)
+    BehindStatusBar(floats, lights, sideOpen)
     val stageSlot = stageModifier { document.pageSize(canvas.page).let { it.width / it.height } }
     SideLayout(sideOpen, viewModel::toggleSide, side) {
         reader(belowSearch.then(readerModifier).lowers(floats).then(stageSlot), state.theme)
@@ -636,17 +644,28 @@ private fun OrganizeBar(
     }
 }
 
-/** 화면 위끝 모서리의 색이 밝은지. 쪽이 거기까지 오면 종이의 색, 아니면 바탕의 색 */
+/** 상태 표시줄의 시계와 아이콘 밑에 보이는 쪽과 바탕이 밝은지. 어두운 것과 밝은 것이 함께 보이면 둘 다 */
 @Composable
-private fun PageCanvasState.isLightOnTop(theme: ReadTheme): Boolean {
-    val behind = MaterialTheme.colorScheme.surfaceDim.luminance() > 0.5f
-    val covered by remember(this) {
+private fun PageCanvasState.lightsOnTop(
+    document: OpenDocument,
+    theme: ReadTheme,
+): Set<Boolean> {
+    val behind = MaterialTheme.colorScheme.surfaceDim.isLight
+    val density = LocalDensity.current
+    val height = WindowInsets.statusBars.getTop(density).toFloat()
+    val corner = with(density) { STATUS_CORNER.toPx() }
+    val lights by remember(this, document, theme, behind, height, corner) {
         derivedStateOf {
-            val box = geometry?.pageOnScreen(page, view)
-            box != null && box.left <= 0f && box.top <= 0f
+            val g = geometry ?: return@derivedStateOf setOf(behind)
+            val width = g.viewportWidth
+            val corners = listOf(FloatRect(0f, 0f, corner, height), FloatRect(width - corner, 0f, width, height))
+            corners
+                .flatMap { g.pagesIn(it, view) }
+                .map { page -> if (page == null) behind else theme.on(document, page) != ReadTheme.DARK }
+                .toSet()
         }
     }
-    return if (covered) theme != ReadTheme.DARK else behind
+    return lights
 }
 
 /** S12 「더 보기」. 막대에 자리가 없는 일이 모두 있음. 한 줄 정리에서는 이름이 막대에 안 보일 수 있어 맨 앞에 적음 */
@@ -753,6 +772,9 @@ private fun GoToPageDialog(
 private val PAPER = Color.White
 private val PAPER_TEXT = Color(0xFF3F4948)
 private const val PAPER_RATIO = 600f / 848f
+
+/** 상태 표시줄 양 끝에서 시계와 아이콘이 차지하는 폭 */
+private val STATUS_CORNER = 160.dp
 
 /** 발표 모드의 막대나 쪽 정리의 단추 위로 알림을 올리는 높이 */
 private val BAR_SPACE = 84.dp

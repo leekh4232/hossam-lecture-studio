@@ -146,6 +146,18 @@ class PageGeometryTest {
     }
 
     @Test
+    fun listsPagesInArea() {
+        val two = pages(PageLayout.TWO)
+        val scrolled = fit.copy(scroll = 100f)
+        assertEquals(setOf<Int?>(0), two.pagesIn(FloatRect(0f, 0f, 100f, 20f), scrolled))
+        // 두 쪽 사이의 틈
+        assertEquals(setOf(0, 1, null), two.pagesIn(FloatRect(150f, 0f, 250f, 20f), scrolled))
+        // 첫 쪽 위의 여백
+        assertEquals(setOf(0, null), two.pagesIn(FloatRect(0f, 0f, 100f, 20f), fit))
+        assertEquals(setOf<Int?>(null), two.pagesIn(FloatRect(0f, 0f, 100f, 5f), fit))
+    }
+
+    @Test
     fun singleLayoutStaysOnItsPage() {
         val single = pages(PageLayout.SINGLE)
         val view = single.viewAt(PagePosition(2, 0f, 1f))

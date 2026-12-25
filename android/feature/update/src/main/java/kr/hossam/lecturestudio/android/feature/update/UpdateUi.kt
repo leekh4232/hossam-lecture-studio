@@ -58,7 +58,7 @@ fun UpdateDialogs(updater: Updater) {
                 Text(stringResource(R.string.update_installing_body))
             }
         is UpdateState.Failed ->
-            UpdateDialog(R.string.update_failed, updater::dismiss) { Text(stringResource(now.problem.text)) }
+            UpdateDialog(now.step.failed, updater::dismiss) { Text(stringResource(now.problem.text)) }
     }
 }
 
@@ -112,6 +112,14 @@ private fun UpdateDialog(
     // 바깥을 잘못 눌러 받던 것을 잃지 않게 함
     properties = DialogProperties(dismissOnClickOutside = false),
 )
+
+private val UpdateStep.failed: Int
+    @StringRes get() =
+        when (this) {
+            UpdateStep.CHECK -> R.string.update_check_failed
+            UpdateStep.DOWNLOAD -> R.string.update_download_failed
+            UpdateStep.INSTALL -> R.string.update_install_failed
+        }
 
 private val UpdateProblem.text: Int
     @StringRes get() =

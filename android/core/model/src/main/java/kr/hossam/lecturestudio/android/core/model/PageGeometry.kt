@@ -217,6 +217,20 @@ class PageGeometry(
         return first..rowOf(last).last
     }
 
+    /** 화면의 [area]에 보이는 쪽들. 쪽 밖(틈, 옆 여백)도 보이면 null을 함께 넣음 */
+    fun pagesIn(
+        area: FloatRect,
+        view: CanvasView,
+    ): Set<Int?> {
+        val seen =
+            visiblePages(view).associateWith { pageOnScreen(it, view) }.filterValues {
+                it.left < area.right && it.right > area.left && it.top < area.bottom && it.bottom > area.top
+            }
+        val covered =
+            seen.values.any { it.left <= area.left && it.right >= area.right && it.top <= area.top && it.bottom >= area.bottom }
+        return if (covered) seen.keys else seen.keys + null
+    }
+
     /** 화면 점을 쪽 좌표로. 쪽 밖(틈, 옆 여백)이면 null */
     fun screenToPage(
         x: Float,

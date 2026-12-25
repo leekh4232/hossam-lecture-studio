@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -19,14 +20,17 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kr.hossam.lecturestudio.android.core.model.Look
 import kr.hossam.lecturestudio.android.core.model.ReadTheme
+import kr.hossam.lecturestudio.android.core.ui.BarIconsOver
 import kr.hossam.lecturestudio.android.core.ui.LocalLook
 import kr.hossam.lecturestudio.android.core.ui.Note
 import kr.hossam.lecturestudio.android.core.ui.Pill
@@ -85,9 +89,33 @@ internal fun DocumentFrame(
             content()
             // 문서가 열리기 전에도 첫 화면으로 갈 수 있음
             if (bars.kit == null && !bare) LookFloats(bars, floats, full = false, finding = false)
+            if (floats.underStatusBar) StatusBarBack(floats)
         }
     }
 }
+
+/** 상태 표시줄 아이콘의 색을 뒤의 밝기에 맞춤. 색은 하나뿐이라, 밝은 곳과 어두운 곳이 섞이면 뒤에 막대 색의 띠를 깖 */
+@Composable
+private fun StatusBarBack(floats: Floats) {
+    val behind = floats.behindStatusBar ?: setOf(MaterialTheme.colorScheme.surfaceDim.isLight)
+    val chrome = MaterialTheme.colorScheme.surface
+    BarIconsOver(onLight = behind.singleOrNull() ?: chrome.isLight)
+    if (behind.size > 1) Box(Modifier.fillMaxWidth().height(floats.topInset()).background(chrome))
+}
+
+/** [lights]는 상태 표시줄 밑에 보이는 문서의 밝기. 옆 칸이 열려 있으면([sideOpen]) 그 밝기도 더함 */
+@Composable
+internal fun BehindStatusBar(
+    floats: Floats,
+    lights: Set<Boolean>,
+    sideOpen: Boolean,
+) {
+    val side = MaterialTheme.colorScheme.surfaceContainerLow.isLight
+    SideEffect { floats.behindStatusBar = if (sideOpen) lights + side else lights }
+    DisposableEffect(floats) { onDispose { floats.behindStatusBar = null } }
+}
+
+internal val Color.isLight get() = luminance() > 0.5f
 
 /** 상태 표시줄과 화면 옆의 카메라 구멍을 비킴 */
 @Composable

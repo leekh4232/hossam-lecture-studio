@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 import kr.hossam.lecturestudio.android.core.data.settings.Settings
 import kr.hossam.lecturestudio.android.core.model.BodyWidth
 import kr.hossam.lecturestudio.android.core.model.DocumentKind
+import kr.hossam.lecturestudio.android.core.model.ReadTheme
 import kr.hossam.lecturestudio.android.core.ui.ActionButton
 import kr.hossam.lecturestudio.android.core.ui.DelayedProgressLine
 import kr.hossam.lecturestudio.android.core.ui.LocalRecordStage
@@ -65,6 +66,7 @@ import kr.hossam.lecturestudio.android.core.ui.SideLayout
 import kr.hossam.lecturestudio.android.core.ui.isWide
 import kr.hossam.lecturestudio.android.core.ui.openLink
 import kr.hossam.lecturestudio.android.core.ui.shareDocument
+import kr.hossam.lecturestudio.android.feature.document.BehindStatusBar
 import kr.hossam.lecturestudio.android.feature.document.DocumentFrame
 import kr.hossam.lecturestudio.android.feature.document.DocumentHost
 import kr.hossam.lecturestudio.android.feature.document.LookFloats
@@ -72,6 +74,7 @@ import kr.hossam.lecturestudio.android.feature.document.MenuTitle
 import kr.hossam.lecturestudio.android.feature.document.OpenFailedPane
 import kr.hossam.lecturestudio.android.feature.document.ThemeRow
 import kr.hossam.lecturestudio.android.feature.document.ink.InkLayer
+import kr.hossam.lecturestudio.android.feature.document.isLight
 import kr.hossam.lecturestudio.android.feature.document.look.DocumentBars
 import kr.hossam.lecturestudio.android.feature.document.look.Floats
 import kr.hossam.lecturestudio.android.feature.document.look.SideItem
@@ -146,6 +149,7 @@ fun WebDocumentScreen(
                 if (!viewModel.shown) DelayedProgressLine(progress = null)
             } else {
                 OpenFailedPane(
+                    floats,
                     error,
                     onRemove = {
                         viewModel.removeFromRecent()
@@ -205,8 +209,10 @@ private fun WebContent(
     LaunchedEffect(find == null) { if (find == null) focus.requestFocus() }
     // 문서가 다 그려진 뒤에만 녹화할 수 있음
     val stageSlot = if (viewModel.shown) stageModifier { if (viewModel.page.slide != null) SLIDE_RATIO else roomRatio } else Modifier
+    val sideOpen = viewModel.sideOpen && !full && stageRatio == null
+    BehindStatusBar(floats, webLights(viewModel, floats, finding = find != null), sideOpen)
     SideLayout(
-        viewModel.sideOpen && !full && stageRatio == null,
+        sideOpen,
         viewModel::toggleSide,
         side = { Headings(viewModel, onMoved = { if (!wide) viewModel.toggleSide() }, top = floats.topInset(), it) },
     ) {
@@ -237,6 +243,20 @@ private fun WebContent(
             ) { FindCount(find) }
         }
     }
+}
+
+/** 상태 표시줄 밑에 보이는 글과 바탕이 밝은지. html과 찾는 동안의 글은 그 아래에서 시작해 바탕만 보임([webRoom]) */
+@Composable
+private fun webLights(
+    viewModel: WebDocumentViewModel,
+    floats: Floats,
+    finding: Boolean,
+): Set<Boolean> {
+    val behind = MaterialTheme.colorScheme.surfaceDim.isLight
+    if (finding || !viewModel.shown || viewModel.html != null) return setOf(behind)
+    val paper = viewModel.ink.options.readTheme != ReadTheme.DARK
+    val room = floats.room()
+    return if (room.left > 0f || room.right > 0f) setOf(paper, behind) else setOf(paper)
 }
 
 /**

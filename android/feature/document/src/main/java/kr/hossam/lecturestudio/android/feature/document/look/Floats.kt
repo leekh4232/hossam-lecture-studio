@@ -74,6 +74,9 @@ internal class Floats {
     /** 문서가 상태 표시줄 밑까지 올라가 있어, 위에 뜨는 것이 그만큼 내려와야 하는지 */
     var underStatusBar by mutableStateOf(false)
 
+    /** 상태 표시줄 밑에 보이는 문서와 옆 칸이 밝은지. 둘 다 있으면 밝은 곳과 어두운 곳이 섞인 것. 문서가 정하지 않았으면 null */
+    var behindStatusBar by mutableStateOf<Set<Boolean>?>(null)
+
     fun board() = Modifier.onSizeChanged { size = it }.onPlaced { self = it }
 
     /** [of] 안의 점 [at]을 이 판의 좌표로 */
