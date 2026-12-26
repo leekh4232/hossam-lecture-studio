@@ -378,6 +378,8 @@ pub fn run() {
             mcp::start_if_on(app.handle());
             #[cfg(feature = "test-driver")]
             test_driver::record_alone(app.handle());
+            #[cfg(feature = "test-driver")]
+            test_driver::eval_folder(app.handle());
             // not in a development build, nor in the automatic run that checks the app
             if !cfg!(any(debug_assertions, feature = "test-driver")) {
                 update::start(app.handle());

@@ -397,6 +397,8 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
         .title("불편한 점 보내기")
         .inner_size(560.0, 560.0)
         .min_inner_size(420.0, 460.0);
+    #[cfg(feature = "test-driver")]
+    let builder = builder.visible(!crate::test_driver::hidden()).focused(!crate::test_driver::hidden());
     #[cfg(windows)]
     let builder = crate::docs::windows_webview(builder);
     let window = builder.build()?;

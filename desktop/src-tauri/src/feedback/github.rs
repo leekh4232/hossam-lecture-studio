@@ -93,6 +93,11 @@ fn post(url: &str, token: Option<&str>, body: String) -> Result<Answer, NoAnswer
     // the tests' stand-in for GitHub, in no other build
     #[cfg(test)]
     let url = &tests::address(url);
+    #[cfg(all(feature = "test-driver", not(test)))]
+    let url = &match std::env::var("HV_TEST_GITHUB") {
+        Ok(base) => url.replace("https://api.github.com", &base).replace("https://github.com", &base),
+        Err(_) => "http://127.0.0.1:9".into(),
+    };
     let unsent = |error: reqwest::Error| {
         if error.is_connect() || error.is_builder() {
             NoAnswer::NotSent

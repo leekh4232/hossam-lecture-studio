@@ -25,6 +25,7 @@ def openw(a,how="hvShell"):
     a.invoke('feedback_show'); r=until(lambda: a._raw("document.getElementById('about')&&document.getElementById('about').textContent",'feedback',3),20); time.sleep(.3); return r
 def t_send(a):
     """282 283 284 285 286"""
+    if WIN and not os.environ.get('P2_TEST'): return ok(283,'가짜 서버를 쓰는 시험판에서만 봄',False)
     srv=http.server.ThreadingHTTPServer(('127.0.0.1',0),Hub); threading.Thread(target=srv.serve_forever,daemon=True).start(); a.env['HV_TEST_GITHUB']=f'http://127.0.0.1:{srv.server_port}'
     a.start(); r=openw(a); ok(282,'창이 열리고 함께 보내는 정보',r and ('macOS' in r or 'Windows' in r),r); t=T(a); ok(282,'빈 제목이면 전송이 꺼짐',t['sd'] and '안 됨' in t['acc'],t)
     fill(a,'제목 하나','본문 둘\n셋째 줄'); time.sleep(.6); d=[p for p in (os.path.join(a.data,'store','feedback-draft.json'),os.path.join(a.data,'feedback-draft.json')) if os.path.exists(p)]; ok(285,'쓰던 글을 파일로 보관',d and '제목 하나' in open(d[0],encoding='utf-8').read(),d)

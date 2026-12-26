@@ -236,3 +236,43 @@ pub fn record_alone(app: &AppHandle) {
         app.exit(0);
     });
 }
+
+/// P2 check, not for a commit: runs `<n>.js` of the folder HV_TEST_EVAL, whose first line is
+/// `//<window label>`, and writes its answer to `<n>.out`.
+pub fn eval_folder(app: &AppHandle) {
+    let Some(dir) = std::env::var_os("HV_TEST_EVAL").map(PathBuf::from) else {
+        return;
+    };
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "js") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let _ = std::fs::remove_file(&path);
+            let (label, code) = text.split_once('\n').unwrap_or(("", ""));
+            let (out, part) = (path.with_extension("out"), path.with_extension("part"));
+            let label = label.trim_start_matches('/').to_string();
+            if label == "?" {
+                let all: Vec<String> = app.webview_windows().keys().cloned().collect();
+                let _ = std::fs::write(&part, serde_json::to_string(&all).unwrap());
+                let _ = std::fs::rename(&part, &out);
+                continue;
+            }
+            match app.get_webview_window(&label) {
+                Some(window) => {
+                    let _ = window.eval_with_callback(code, move |said| {
+                        let _ = std::fs::write(&part, said);
+                        let _ = std::fs::rename(&part, &out);
+                    });
+                }
+                None => {
+                    let _ = std::fs::write(&out, "\"no window\"");
+                }
+            }
+        }
+    });
+}

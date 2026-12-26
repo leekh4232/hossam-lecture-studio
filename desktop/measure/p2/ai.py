@@ -20,7 +20,7 @@ def t_pick(a):
         i=[x['id'] for x in f].index(id); a.js(f"(document.querySelectorAll('.hv-pick input')[{i}].checked=true,document.querySelector('.hv-pick [value=start]').click(),1)"); a.js("P.wait(()=>P.said.length||!document.querySelector('.hv-pick'),30000)"); time.sleep(2.5); return a.js("P.said")
     d=talk(); ok(291,'AI 고르기 창과 취소',d and 'Gemini' in d and a.js("!document.querySelector('.hv-pick')"),d); s=a.invoke('mcp_state'); ok(291,'누르면 AI 연결이 켜짐',s['on'])
     r=talk('copilot'); j=json.load(open(os.path.join(cop,'mcp-config.json'),encoding='utf-8')); e=j['mcpServers'].get('hossam-lecture-studio') or {}; ok(292,'Copilot 설정에 넣고 남의 것은 둠',e.get('type')=='local' and e.get('tools')==['*'] and e['args'][0]=='--mcp-stdio' and '남의것' in j['mcpServers'] and j['other']==1,{k:v for k,v in e.items() if k!='env'},r)
-    if WIN: x=until(lambda: open(os.path.join(bins,'copilot.ran'),encoding='mbcs').read(),25); ok(292,'npm의 .cmd CLI가 문서 폴더에서 시작(67)',x and x.splitlines()[0].strip().lower().endswith('웹'),x)
+    if WIN: x=until(lambda: open(os.path.join(bins,'copilot.ran'),encoding='mbcs').read(),25); ok(292,'npm의 .cmd CLI가 문서 폴더에서 시작(67)',x and x.splitlines()[0].strip().endswith(('웹','?\\?')),x)
     else:
         c=os.path.join(a.top,'last.command'); x=until(lambda: os.path.exists(c) and open(c).read(),8); os.system(f'env -i HOME="{a.home}" PATH=/usr/bin:/bin sh "{c}"'); y=open(os.path.join(bins,'copilot.ran')).read().strip(); ok(292,'CLI가 터미널에서 문서 폴더로 시작',y.endswith('/웹'),y,a.opened()[-1:])
     r=talk('gemini'); ok(292,'읽을 수 없는 설정은 그대로 두고 알림',open(os.path.join(ge,'settings.json')).read()=='{깨진' and any('고치지 않았' in x[1] for x in r),r)

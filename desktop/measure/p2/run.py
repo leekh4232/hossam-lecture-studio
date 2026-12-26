@@ -6,6 +6,7 @@ EXE=os.path.abspath(sys.argv[1]); BASE=os.environ.get('P2_BASE') or ('C:\\p2' if
 def ready(name):
     top=os.path.join(BASE,name); shutil.rmtree(top,ignore_errors=True); os.makedirs(top)
     fx=make.make(os.path.join(top,'자료')); env={}
+    if WIN and os.environ.get('P2_TEST'): env['HV_TEST_KEPT']=os.path.join(top,'kept'); os.makedirs(env['HV_TEST_KEPT']); env['HV_TEST_DOCUMENTS']=os.path.join(top,'docs')
     if WIN: home=None; data=os.path.join(os.path.dirname(EXE),'data'); down=os.path.join(os.environ['USERPROFILE'],'Downloads')
     else:
         home=os.path.join(top,'home'); data=os.path.join(home,'Library/Application Support/kr.hossam.lecturestudio.p2'); down=os.path.join(home,'Downloads'); os.makedirs(down); os.symlink(os.path.expanduser('~/Library/Fonts'),os.path.join(home,'Library/Fonts')) if os.makedirs(os.path.join(home,'Library'),exist_ok=True) is None else 0

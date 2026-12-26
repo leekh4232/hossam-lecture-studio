@@ -3,7 +3,7 @@ import export,glob
 def t_class(a):
     """107 Slidev 덱 수업 저장"""
     a.start(); 
-    if not WIN: a.put('app','record',{'synthetic':True,'micOn':True,'micVolume':1,'denoiseOn':False})
+    if not WIN or os.environ.get('P2_TEST'): a.put('app','record',{'synthetic':True,'micOn':True,'micVolume':1,'denoiseOn':False})
     export.slides(a,a.f('덱','slides.md'))
     def menu():
         if WIN: a.js("(__TAURI_INTERNALS__.invoke('plugin:event|emit_to',{target:{kind:'WebviewWindow',label:'main'},event:'menu',payload:'class'}),1)")
