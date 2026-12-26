@@ -71,10 +71,14 @@ export class Ink {
     document.head.append(Object.assign(document.createElement('style'), { textContent: CSS }));
     this.layer.addEventListener('pointerdown', (event) => this.down(event));
     document.addEventListener('keydown', (event) => this.key(event));
-    void loadSettings().then((settings) => {
-      this.settings = settings;
-      this.onChange();
-    });
+    const read = () =>
+      void loadSettings().then((settings) => {
+        this.settings = settings;
+        this.onChange();
+      });
+    read();
+    // as 환경 설정 closes, and as the PDF viewer does (upstream main.ts)
+    document.addEventListener('visibilitychange', () => !document.hidden && read());
   }
 
   get canUndo(): boolean {
@@ -144,6 +148,8 @@ export class Ink {
 
   /** Draws every line where it is now; the page calls it when what they are on moved. */
   draw(): void {
+    // the layer itself is not to keep the page as large as it was
+    for (const side of ['width', 'height']) this.layer.setAttribute(side, '0');
     const box = this.host.getBoundingClientRect();
     this.layer.setAttribute('width', String(this.host.scrollWidth || box.width));
     this.layer.setAttribute('height', String(this.host.scrollHeight || box.height));
@@ -188,9 +194,22 @@ export class Ink {
     return list[Math.min(this.colors[tool], list.length - 1)] ?? '#1d1d1f';
   }
 
+  /** The pointer of the press being followed, none while there is no press. */
+  private pressed: number | null = null;
+  /** What that pointer is, as an event names it, and what drops the press. */
+  private pressedBy = '';
+  private letGo = () => {};
+
   private down(event: PointerEvent): void {
     if (this.tool === 'view' || event.button !== 0) return;
     event.preventDefault();
+    if (this.pressed !== null) {
+      // a palm that touches the page while the pen draws does nothing, and one there before the pen gives way to it
+      if (event.pointerType !== 'pen' || this.pressedBy !== 'touch') return;
+      this.letGo();
+    }
+    this.pressed = event.pointerId;
+    this.pressedBy = event.pointerType;
     this.layer.setPointerCapture(event.pointerId);
     const points: Point[] = [this.point(event)];
     const times = [event.timeStamp];
@@ -200,6 +219,7 @@ export class Ink {
     const live = look && line(points, { ...look, at: null }, look.width);
     if (live) this.layer.append(live);
     const move = (e: PointerEvent) => {
+      if (e.pointerId !== this.pressed) return;
       // a list with no events, as a synthetic event gives, stands for the event itself
       const coalesced = e.getCoalescedEvents?.() ?? [];
       const box = this.layer.getBoundingClientRect();
@@ -209,15 +229,19 @@ export class Ink {
       times.push(...moves.map((c) => c.timeStamp));
       // the line being drawn grows by its new moves, not written out again from the start at every move
       if (live) live.setAttribute('d', live.getAttribute('d') + lineTo(added));
-      else this.rub(points.slice(-2));
+      else this.rub(points.slice(-1 - added.length));
     };
-    const up = () => {
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== this.pressed) return;
+      this.letGo();
+      if (look) this.add(look, points, times);
+    };
+    this.letGo = () => {
+      this.pressed = this.rubbing = null;
       this.layer.removeEventListener('pointermove', move);
       this.layer.removeEventListener('pointerup', up);
       this.layer.removeEventListener('pointercancel', up);
       live?.remove();
-      if (look) this.add(look, points, times);
-      else this.rubbing = null;
     };
     this.layer.addEventListener('pointermove', move);
     this.layer.addEventListener('pointerup', up);
@@ -264,7 +288,7 @@ export class Ink {
 
   /** The keys of 「단축키」 for the tools and colors, as the PDF viewer takes them. */
   private key(event: KeyboardEvent): void {
-    if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || window.hvTakes?.(event)) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.defaultPrevented || window.hvTakes?.(event)) return;
     if ((event.target as Element).closest?.('input, textarea, select, [contenteditable]')) return;
     if (this.press(event.code)) event.preventDefault();
   }

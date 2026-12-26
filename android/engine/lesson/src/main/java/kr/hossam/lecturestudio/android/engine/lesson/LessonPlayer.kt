@@ -7,6 +7,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTimestamp
 import android.media.AudioTrack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,7 +17,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
 
 /**
  * 강의를 재생하는 시계. 소리 장치가 실제로 낸 샘플의 수가 기준이고, 쪽과 판서와 자막이 [now]를 따름.
@@ -111,7 +111,7 @@ class LessonPlayer(
 
     /** [from]ms부터 한 번에 이어서 재생하는 것 */
     private inner class Run(
-        from: Double,
+        private val from: Double,
     ) {
         /** 강의의 끝이나 멈춤 문제의 답을 기다릴 때 */
         val end = opened.times.nextStop(from)
@@ -144,7 +144,7 @@ class LessonPlayer(
                 }
             // 두 가지를 오가도 뒤로 가지 않게 함
             last = maxOf(last, heard)
-            return minOf(end, (first + last) * 1000.0 / RATE)
+            return LessonSound.msAfter(from, last, end)
         }
 
         /** [end]까지 다 냈으면 참 */
@@ -159,8 +159,10 @@ class LessonPlayer(
                 while (isActive && next < last + RATE && (next < last || now() < end)) {
                     try {
                         sound.read(next, samples)
-                    } catch (_: IOException) {
-                        // 검사한 뒤에 사라진 음성은 소리 없이 지나감
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // 검사한 뒤에 사라진 음성은 소리 없이 지나감. 해독기마다 던지는 예외가 다름
                     }
                     if (track.write(samples, 0, samples.size) < 0) return@withContext false
                     next += CHUNK

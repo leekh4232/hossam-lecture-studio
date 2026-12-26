@@ -113,8 +113,10 @@ class MakeService : Service() {
         startId: Int,
         fgsType: Int,
     ) {
-        maker.stop(getString(R.string.make_timeout))
-        stopSelf()
+        val reason = getString(R.string.make_timeout)
+        maker.stop(reason)
+        // 만들기가 다 멈추기를 기다리면 서비스가 먼저 사라져 알리지 못함
+        end(R.string.make_failed, reason)
     }
 
     override fun onDestroy() = scope.cancel()

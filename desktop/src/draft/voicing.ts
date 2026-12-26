@@ -5,6 +5,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { written } from '../lesson/edit.ts';
 import { button, choose, make } from '../lesson/edits.ts';
+import { forgetPress } from '../lesson/presses.ts';
 import { AROUND, fitting } from '../platform/fitting.ts';
 import { askClashes } from './clashes.ts';
 import { minutesOf } from './draft.ts';
@@ -20,8 +21,8 @@ export type VoicingHost = {
   shown(at: number): void;
   /** What there is so far changed (`Voicing.summary`). */
   changed(): void;
-  /** Ends it. */
-  close(): void;
+  /** Ends `voicing`, unless another took its place meanwhile. */
+  close(voicing: Voicing): void;
   /** Whether a tab has the file at `path` with changes not saved. */
   unsaved(path: string): boolean;
   /** Has the tab of the file at `path`, just made, read it anew; false when it was left, as it has changes not saved. */
@@ -73,6 +74,11 @@ export abstract class Voicing {
   /** Whether nothing goes on that has to end first. */
   get idle(): boolean {
     return !this.busy;
+  }
+
+  /** What was last told of, as it is shown. */
+  get said(): string {
+    return this.notice;
   }
 
   /** Whether another sentence can be shown. */
@@ -138,6 +144,7 @@ export abstract class Voicing {
   }
 
   protected turn(to: Place): void {
+    forgetPress();
     const turned = to.scene !== this.at.scene || !this.box.childElementCount;
     this.at = to;
     if (turned) this.host.shown(to.scene);
@@ -242,6 +249,8 @@ export abstract class Voicing {
       const asked = await this.asked();
       if (!asked) return;
       const { lesson, voices, made, was } = asked;
+      // it may have been read anew as this screen opened
+      if (!this.host.opened.approved) throw '그 사이에 초안이나 문서가 바뀌어 강의를 만들지 않았습니다. 「음성 화면 닫기」를 누르고 바뀐 곳을 확인해 다시 승인하세요';
       this.notice = '강의를 만드는 중입니다…';
       this.render();
       const result = await invoke<{ path: string; quiet: boolean }>('voice_make', {
@@ -261,10 +270,10 @@ export abstract class Voicing {
       done = { ...result, ids, length: spans.reduce((sum, { from, length }) => sum + from + length, 0) };
     });
     if (!done) return;
-    if (alone && !left) return this.host.close();
+    if (alone && !left) return this.host.close(this);
     const { path, quiet, ids, length } = done;
     const open = await choose('강의를 만들었습니다', `장면 ${ids.length}개, 음성 ${minutesOf(length)}입니다. 강의를 열면 재생해 보고 「영상 만들기」로 영상을 만들 수 있습니다.${quiet ? ' 녹음이 너무 작아 알맞은 크기까지 키우지 못했습니다. 마이크 음량을 높여 다시 녹음하는 것이 좋습니다.' : ''}${left ? ' 만드는 동안 강의 탭에서 고친 것이 있어 그 탭은 다시 읽지 않았습니다. 그 탭에서 저장하면 새 강의와 고친 것 가운데 무엇을 남길지 묻습니다.' : ''}`, ['강의 열기', '닫기']);
-    this.host.close();
+    this.host.close(this);
     if (!open) this.host.open(path);
   }
 
@@ -307,7 +316,10 @@ export abstract class Voicing {
 
   /** The button that plays the sentence shown, under the key R. */
   protected get listen(): HTMLButtonElement {
-    return this.act(this.playing ? '처음부터 듣기' : '듣기', 'R', this.replay, this.busy || !this.part);
+    const el = this.act(this.playing ? '처음부터 듣기' : '듣기', 'R', this.replay, this.busy || !this.part);
+    // its name changes as the sound ends
+    el.dataset.key = 'listen';
+    return el;
   }
   protected readonly replay = (): void => void this.play().catch((error) => this.tell(error));
 

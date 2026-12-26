@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { askedAt, captionsOf, chapterLines, chaptersOf, drawnAt, faultLine, framesOf, read, sceneAt, srtOf, timesOf, totalOf, viewOf, type Kind, type Lesson } from '../src/lesson/lesson.ts';
+import { kept } from '../src/lesson/load.ts';
 import { strokeAt, type Stroke } from '../src/lesson/stroke.ts';
 import { asLame } from '../src/lesson/mp3.ts';
 
@@ -263,4 +264,28 @@ test('a stroke is drawn as it was written, and goes when it was erased', () => {
   assert.deepEqual(strokeAt(ink as Stroke, 150, [100, 50]), [[10, 10], [30, 10], [30, 20]]);
   assert.equal(strokeAt(ink as Stroke, 9999, [100, 50]).length, 3);
   assert.deepEqual(strokeAt({ ...ink, points: [[0, 0, 10]] } as Stroke, 5, [100, 50]), []);
+});
+
+test('a caption that is none is told of, and the others keep their times', () => {
+  const { lesson: found, errors } = read(lesson([{ id: 'a', page: 1, audio: 'a.wav', captions: [null, { start_ms: 0, end_ms: 500, text: '하나' }, { start_ms: 1 }] }, { id: 'a', page: 0 }]));
+  assert.equal(errors.filter(({ message }) => message.includes('번째 자막: ')).length, 2);
+  // the other faults too
+  assert.ok(errors.length > 2);
+  assert.deepEqual(found!.scenes[0].captions, [{ start_ms: 0, end_ms: 500, text: '하나' }]);
+  assert.doesNotThrow(() => timesOf(found!.scenes, [1000, 0]));
+});
+
+test('what could not be read once is read anew the next time', async () => {
+  let there = false;
+  let read = 0;
+  const get = kept(async (name: string) => {
+    read++;
+    if (!there) throw new Error('gone');
+    return name;
+  }, (name) => name);
+  await assert.rejects(get('a'));
+  there = true;
+  assert.equal(await get('a'), 'a');
+  assert.equal(await get('a'), 'a');
+  assert.equal(read, 2);
 });

@@ -100,6 +100,75 @@ impl Tool {
             let _ = child.wait();
         }
     }
+
+    /// Whether its process is there still: it may have ended by itself, or after a while with nothing asked.
+    fn is_alive(&self) -> bool {
+        let mut child = self.child.lock().unwrap();
+        child
+            .as_mut()
+            .is_some_and(|child| matches!(child.try_wait(), Ok(None)))
+    }
+
+    /// Starts `command` in place of the process before, to speak in the voice of `kind` that its first `line` tells it of.
+    fn start(
+        &self,
+        open: &mut Option<Open>,
+        mut command: Command,
+        kind: String,
+        line: &Value,
+    ) -> Result<(), String> {
+        // one model's memory is back before the next takes its own
+        *open = None;
+        if let Some(mut before) = self.child.lock().unwrap().take() {
+            let _ = before.kill();
+            let _ = before.wait();
+        }
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = command.spawn().map_err(unstarted)?;
+        let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
+        *self.child.lock().unwrap() = Some(child);
+        *open = stdin.zip(stdout).map(|(stdin, stdout)| Open {
+            kind,
+            stdin,
+            lines: BufReader::new(stdout).lines(),
+        });
+        let started = self.ask(open, line);
+        if started.is_err() {
+            // it ends once it told why
+            *open = None;
+        }
+        started.map(drop)
+    }
+
+    /// The answer to `line`; none when it was stopped.
+    fn ask(&self, open: &mut Option<Open>, line: &Value) -> Result<Option<Value>, String> {
+        let stopped = || self.stopped.load(Ordering::SeqCst);
+        // before it had a process to end
+        if stopped() {
+            self.stop();
+        }
+        let answer = open.as_mut().and_then(|open| {
+            writeln!(open.stdin, "{line}").ok()?;
+            open.lines.next()?.ok()
+        });
+        let answer = answer.and_then(|line| serde_json::from_str::<Value>(&line).ok());
+        let Some(answer) = answer else {
+            *open = None;
+            return if stopped() {
+                Ok(None)
+            } else {
+                Err("음성 도구가 갑자기 끝났습니다. 메모리가 모자랄 수 있습니다. 다른 프로그램을 닫고 다시 만드세요".into())
+            };
+        };
+        match answer["error"].as_str() {
+            Some(why) => Err(format!("음성을 만들지 못했습니다: {why}")),
+            None => Ok(Some(answer)),
+        }
+    }
+}
+
+fn unstarted(e: std::io::Error) -> String {
+    format!("음성 도구를 켜지 못했습니다: {e}")
 }
 
 pub struct Speaking<'a> {
@@ -113,16 +182,15 @@ impl Speaking<'_> {
     /// Writes `say`, of no more than `seconds`, to `file`; none when it was stopped.
     pub fn say(&mut self, say: &str, seconds: f32, file: &Path) -> Result<Option<Said>, String> {
         let kind = self.voice.kind(self.app).ok_or(own::NONE)?;
-        // ended after a while with nothing asked, which leaves `open` as it was
-        let ended = self.tool.child.lock().unwrap().is_none();
-        if ended || self.open.as_ref().is_none_or(|open| open.kind != kind) {
+        let speaks = self.open.as_ref().is_some_and(|open| open.kind == kind);
+        if !speaks || !self.tool.is_alive() {
             self.start(kind)?;
         }
         // another each time, so that one that went wrong is not made again
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         let seed = now.unwrap_or_default().as_micros() as u32;
         let line = json!({ "say": say, "seed": seed, "seconds": seconds, "file": file });
-        let answer = self.ask(&line)?;
+        let answer = self.tool.ask(&mut self.open, &line)?;
         answer
             .map(|answer| serde_json::from_value(answer).map_err(|e| e.to_string()))
             .transpose()
@@ -130,60 +198,15 @@ impl Speaking<'_> {
 
     fn start(&mut self, kind: String) -> Result<(), String> {
         let line = self.voice.start(self.app)?;
-        // one model's memory is back before the next takes its own
-        *self.open = None;
-        if let Some(mut before) = self.tool.child.lock().unwrap().take() {
-            let _ = before.kill();
-            let _ = before.wait();
-        }
-        let why = |e: std::io::Error| format!("음성 도구를 켜지 못했습니다: {e}");
-        let mut command = Command::new(std::env::current_exe().map_err(why)?);
-        command
-            .arg("--voice")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+        let mut command = Command::new(std::env::current_exe().map_err(unstarted)?);
+        command.arg("--voice").stderr(Stdio::null());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             // CREATE_NO_WINDOW, and BELOW_NORMAL_PRIORITY_CLASS as it takes every core for minutes
             command.creation_flags(0x0800_0000 | 0x4000);
         }
-        let mut child = command.spawn().map_err(why)?;
-        let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
-        *self.tool.child.lock().unwrap() = Some(child);
-        *self.open = stdin.zip(stdout).map(|(stdin, stdout)| Open {
-            kind,
-            stdin,
-            lines: BufReader::new(stdout).lines(),
-        });
-        self.ask(&line).map(drop)
-    }
-
-    /// Its answer to `line`; none when it was stopped.
-    fn ask(&mut self, line: &Value) -> Result<Option<Value>, String> {
-        let stopped = || self.tool.stopped.load(Ordering::SeqCst);
-        // before it had a process to end
-        if stopped() {
-            self.tool.stop();
-        }
-        let answer = self.open.as_mut().and_then(|open| {
-            writeln!(open.stdin, "{line}").ok()?;
-            open.lines.next()?.ok()
-        });
-        let answer = answer.and_then(|line| serde_json::from_str::<Value>(&line).ok());
-        let Some(answer) = answer else {
-            *self.open = None;
-            return if stopped() {
-                Ok(None)
-            } else {
-                Err("음성 도구가 갑자기 끝났습니다. 메모리가 모자랄 수 있습니다. 다른 프로그램을 닫고 다시 만드세요".into())
-            };
-        };
-        match answer["error"].as_str() {
-            Some(why) => Err(format!("음성을 만들지 못했습니다: {why}")),
-            None => Ok(Some(answer)),
-        }
+        self.tool.start(&mut self.open, command, kind, &line)
     }
 }
 
@@ -198,5 +221,47 @@ impl Drop for Speaking<'_> {
                 tool.stop();
             }
         });
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A process that answers its lines with `answers`, one each, and ends.
+    fn answering(answers: &[&str]) -> Command {
+        let mut command = Command::new("sh");
+        let each = answers
+            .iter()
+            .map(|answer| format!("read line; echo '{answer}'; "));
+        command.arg("-c").arg(each.collect::<String>());
+        command
+    }
+
+    #[test]
+    fn one_that_does_not_open_its_models_is_not_asked_again() {
+        let (tool, mut open) = (Tool::default(), None);
+        let mut start = |command| tool.start(&mut open, command, "preset".into(), &json!({}));
+        let why = start(answering(&[r#"{"error":"no memory"}"#])).unwrap_err();
+        assert!(why.ends_with("no memory"), "{why}");
+        assert!(open.is_none());
+    }
+
+    #[test]
+    fn one_that_ended_by_itself_is_known_to_have() {
+        let (tool, mut open) = (Tool::default(), None);
+        assert!(!tool.is_alive());
+        let ready = r#"{"ready":true}"#;
+        let going_on = answering(&[ready, "{}"]);
+        tool.start(&mut open, going_on, "preset".into(), &json!({}))
+            .unwrap();
+        assert!(open.is_some() && tool.is_alive());
+        assert!(tool.ask(&mut open, &json!({})).unwrap().is_some());
+        // it ends a moment after its last answer
+        let ended = (0..200).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            !tool.is_alive()
+        });
+        assert!(ended && open.is_some());
     }
 }

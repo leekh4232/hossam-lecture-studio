@@ -13,6 +13,12 @@
     background: rgba(29, 29, 31, .9); color: #fff; font: 13px system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
   #failed, #asks, #wait { position: fixed; inset: var(--hv-bar-h, 52px) 0 0 0; padding: 40px; white-space: pre-wrap; background: #fff;
     font: 14px/1.6 system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1d1d1f; }
+  /* over the slide, which stays as it was, not in its place */
+  #ended { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; display: flex; gap: 12px; align-items: center; max-width: 80vw; padding: 10px 14px;
+    background: #fff; border: 1px solid #c9c9ce; font: 13px/1.5 system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1d1d1f; }
+  #ended p { margin: 0; }
+  #ended pre { max-height: 120px; margin: 4px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.4 ui-monospace, Consolas, monospace; }
+  #ended button { flex: none; height: 32px; padding: 0 14px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; font: inherit; }
   #asks { white-space: normal; overflow: auto; }
   #asks h1 { margin: 0 0 8px; font-size: 18px; }
   #asks p { max-width: 720px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -27,5 +33,6 @@
 <div id="wait" role="status" hidden></div>
 <div id="asks" hidden><h1>덱에 든 코드를 실행할까요?</h1><p></p><button type="button">허락하고 보기</button></div>
 <div id="failed" hidden></div>
+<div id="ended" role="alert" hidden><div><p></p><pre></pre></div><button type="button">다시 띄우기</button></div>
 </body>
 </html>

@@ -11,7 +11,7 @@
 // go as its slide changes, either way (DESIGN 「Slidev 쪽 넘김」).
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { ask } from '@tauri-apps/plugin-dialog';
+import { ask, message } from '@tauri-apps/plugin-dialog';
 import { SlideLines, svgOf, type Line, type SlideBox } from '../export/layout.ts';
 import { Drawing, type Held, type Place } from '../ink/drawing.ts';
 import { Ink, type Space, type Stroke } from '../ink/ink.ts';
@@ -23,9 +23,12 @@ import { takeDrops } from '../platform/drop.ts';
 import { exportButton, exportPdf } from '../platform/export.ts';
 import { windowsKey } from '../platform/os.ts';
 import { shell } from '../platform/shell.ts';
+import { toast } from '../platform/toast.ts';
 import { DeckClass, type SlidePlace } from './class.ts';
 import { plainPath } from '../md/paths.ts';
+import { OPENING } from '../shell/pages.ts';
 import { runsWith } from '../slidev/leave.ts';
+import { slideUrl } from '../slidev/url.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 const stage = $('stage');
@@ -117,6 +120,8 @@ function slideShown(n: number | null, box: SlideBox | null): void {
 // A deck's arrow keys turn its slides while this page has the keys, as after drawing.
 document.addEventListener('keydown', (event) => {
   const next = TURN_KEYS[event.key];
+  // a field of the toolbar (굵기, 투명도) has its own use of them
+  if ((event.target as Element).closest?.('input, textarea, select, [contenteditable]')) return;
   if (slide === undefined || next === undefined || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
   event.preventDefault();
   go(next);
@@ -156,30 +161,38 @@ takeDrops();
 type Said =
   | { kind: 'hello'; ipc: boolean }
   | { kind: 'scroll'; x: number; y: number; w: number; h: number }
-  | { kind: 'slide'; n: number | null; total: number | null; box: SlideBox | null }
+  | { kind: 'slide'; n: number | null; hash: boolean; total: number | null; box: SlideBox | null }
   | ({ kind: 'place' } & SlidePlace)
-  | { kind: 'read'; id: number; shown: string; selected: string; all: string; box: SlideBox | null; pictures: [number, number, number, number][] }
+  | { kind: 'read'; id: number; shown: string; selected: string; all: string; box: SlideBox | null; pictures: [number, number, number, number][]; loading: boolean }
   | { kind: 'sought'; id: number; places: { around: string; shown: boolean }[] }
   | { kind: 'places'; scale: number; moved: { id: number; rects: Rect[] | null }[] }
   | { kind: 'menu'; x: number; y: number }
   | { kind: 'drag' }
+  | { kind: 'link' | 'file'; href: string }
   | { kind: 'went'; how: string; href: string }
   | { kind: 'key'; code: string; key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean };
+
+/** Done once the page hears what it is asked, which is lost on it before. */
+let greet = () => {};
+const greeted = new Promise<void>((resolve) => (greet = resolve));
 
 addEventListener('message', (event: MessageEvent) => {
   const said = event.data as Said & { hv?: unknown };
   if (event.source !== frame.contentWindow || said?.hv !== true) return;
   if (said.kind === 'hello') {
+    greet();
     // a page that has the app's commands is a fault of the isolation (DESIGN 「html」)
     if (said.ipc) console.error('the HTML page has Tauri');
     document.body.dataset.ipc = String(said.ipc);
     // a page loaded again follows nothing of what the AI drew on
     drawing.clear();
+    deckClass.again();
   } else if (said.kind === 'scroll') {
     scroll = { x: said.x, y: said.y };
     ink.draw();
   } else if (said.kind === 'slide') {
     slides = said.total;
+    hashed = said.hash;
     slideShown(said.n, said.box);
   } else if (said.kind === 'place') {
     deckClass.said(said);
@@ -196,23 +209,38 @@ addEventListener('message', (event: MessageEvent) => {
     document.body.dataset.went = `${said.how} ${said.href}`;
   } else if (said.kind === 'drag') {
     letThrough();
+  } else if (said.kind === 'link') {
+    openLink('open_web', said.href);
+  } else if (said.kind === 'file') {
+    openLink('open_beside', said.href);
   } else if (said.kind === 'key') {
     key(said);
   }
 });
+
+/** When a link was last opened. */
+let openedAt = -Infinity;
+/** A press in the page counts here too, for a few seconds: a page may post links without one, or many for one, of which one a second opens. */
+function openLink(command: 'open_web' | 'open_beside', url: string): void {
+  if (performance.now() - openedAt < 1000 || !navigator.userActivation?.isActive) return;
+  openedAt = performance.now();
+  invoke(command, { url }).catch((why) => toast($('toast'), `링크를 열지 못했습니다. ${why}`));
+}
 
 /** A key the page passed on, as a key pressed in this page. */
 function key(event: Extract<Said, { kind: 'key' }>): void {
   if (shell.tabKey(event) || shell.recordKey(event) || zoom.key(event)) return;
   const id = windowsKey({ ...event, defaultPrevented: false });
   if (id) menuKey(id);
-  else if (!event.altKey && !event.ctrlKey && !event.metaKey) ink.press(event.code);
+  else if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) ink.press(event.code);
 }
 
 // ---------- what the app's MCP reads (src/shell/mcp.ts) ----------
 
 /** How many slides the deck has, as Slidev's dev server says; a built deck does not. */
 let slides: number | null = null;
+/** Whether the deck keeps its slide behind the # of its address (`routerMode: hash`). */
+let hashed = false;
 /** How long the page may take to answer, in milliseconds, and what is said when it does not. */
 const PAGE_WAIT = 3000;
 const NO_ANSWER = '문서 페이지가 답하지 않았습니다';
@@ -229,21 +257,28 @@ let reading: Promise<Extract<Said, { kind: 'read' }>> | null = null;
 function readPage(): Promise<Extract<Said, { kind: 'read' }>> {
   return (reading ??= askPage<'read'>({ hv: 'read' }).finally(() => (reading = null)));
 }
+/** As readPage, for its text: one still coming in with none yet is not one without text. */
+async function readText(): Promise<Extract<Said, { kind: 'read' }>> {
+  const said = await readPage();
+  if (said.loading && !said.all) throw new Error(OPENING);
+  return said;
+}
 /** Asks the page and gives what it says with the same id. */
 function askPage<K extends 'read' | 'sought'>(message: { hv: string; [key: string]: unknown }): Promise<Extract<Said, { kind: K }>> {
   if (!$('asks').hidden) return Promise.reject(new Error('사용자가 앱에서 이 덱의 코드 실행을 허락해야 슬라이드가 열립니다. AI 연결로는 허락할 수 없습니다'));
   const id = ++askId;
   return new Promise((resolve, reject) => {
     asked.set(id, (said) => resolve(said as Extract<Said, { kind: K }>));
-    post({ ...message, id });
+    void greeted.then(() => post({ ...message, id }));
     setTimeout(() => asked.delete(id) && reject(new Error(NO_ANSWER)), PAGE_WAIT);
   });
 }
 window.hvRead = {
   where: () => ({ page: slide ?? null, pages: slide === undefined ? null : slides, kind: kind() }),
-  shown: async () => (await readPage()).shown,
+  shown: async () => (await readText()).shown,
   selected: async () => (await readPage()).selected,
-  all: async () => (await readPage()).all,
+  // of a deck's Markdown the page has the slide shown alone: the app reads the file
+  ...(deck ? {} : { all: async () => (await readText()).all }),
   // the page's pictures, in its pixels, as this page shows them zoomed
   pictures: async () => {
     const { left, top } = frame.getBoundingClientRect();
@@ -310,6 +345,10 @@ async function follow(sought: object): Promise<Held> {
 // window, each slide's lines put on its page (export.rs, export-slidev.js).
 async function exportDeck(pick: boolean): Promise<void> {
   if (!deck || !name || slide === undefined) return;
+  if (!$('ended').hidden) {
+    await message('Slidev가 끝나 있어 PDF로 내보낼 수 없습니다. 덱의 오류를 바로잡고 「다시 띄우기」를 누른 뒤 내보내 주세요.', { title: 'PDF로 내보내기', kind: 'warning' });
+    return;
+  }
   const at = (await readPage().catch(() => null))?.box ?? slideAt;
   const all = slideLines.all(slide, ink.strokes.map(lineOf), at);
   const size = at?.size ?? slideAt?.size;
@@ -325,23 +364,77 @@ serveMenu(ink, zoom, bar, {
   export: () => void exportDeck(false),
 });
 
+/** What the deck's Slidev server goes by, which ends as this page goes. */
+const id = crypto.randomUUID();
 /**
  * The address of the deck's slides: a Slidev server of its own, started once
  * the user let the decks of its folder run and this computer has what runs
- * it, which the app installs with leave (DESIGN 「Slidev 실행 환경」). The
- * server ends as this page goes.
+ * it, which the app installs with leave (DESIGN 「Slidev 실행 환경」).
  */
 async function slidesOf(file: string): Promise<string> {
-  const id = crypto.randomUUID();
   addEventListener('pagehide', () => void invoke('slidev_stop', { id }));
   const found = await invoke<{ node: string | null; cli: string | null; install_to: string; folder: string; allowed: boolean }>('slidev_find', { path: file });
   if (!found.allowed) await letRun(found.folder);
   if (!found.node || !found.cli) await install(found.install_to, !found.node);
   waiting('Slidev를 띄우는 중입니다…');
   try {
-    return await invoke<string>('slidev_start', { path: file, id, allowed: !found.allowed });
+    return await startServer(file, !found.allowed);
   } finally {
     waiting(null);
+  }
+}
+
+/** When the deck's server last answered; one that ends sooner after it than this is not started again by itself. */
+let answeredAt = 0;
+const SOON = 10_000;
+
+/** Starts the deck's server and gives the address of its slides. */
+async function startServer(file: string, allowed: boolean): Promise<string> {
+  const url = await invoke<string>('slidev_start', { path: file, id, allowed });
+  answeredAt = performance.now();
+  return url;
+}
+
+/**
+ * The deck's server ended by itself, as Slidev does at a theme it does not
+ * find: started again, and while that fails told over the slide, which stays,
+ * and tried once more when the deck changed or by the button.
+ */
+async function serverEnded(file: string, said: string): Promise<void> {
+  const box = $('ended');
+  const [text, why, button] = [box.querySelector('p')!, box.querySelector('pre')!, box.querySelector('button')!];
+  const sign = () => invoke<string>('hash_file', { path: file }).catch(() => null);
+  const changed = (was: string | null) =>
+    new Promise<void>((resolve) => {
+      const looking = setInterval(async () => {
+        const now = await sign();
+        if (now !== null && now !== was) again();
+      }, 2000);
+      const again = () => {
+        clearInterval(looking);
+        resolve();
+      };
+      button.onclick = again;
+    });
+  for (let wait = performance.now() - answeredAt < SOON, was = await sign(); ; wait = true) {
+    why.textContent = said;
+    button.hidden = !wait;
+    text.textContent = wait ? 'Slidev가 끝나 덱의 변경이 보이지 않습니다. 덱을 바로잡아 저장하면 다시 띄웁니다.' : 'Slidev가 끝나 다시 띄우는 중입니다…';
+    box.hidden = false;
+    if (wait) {
+      await changed(was);
+      button.hidden = true;
+      text.textContent = 'Slidev를 다시 띄우는 중입니다…';
+    }
+    // before it starts, as the deck may change meanwhile
+    was = await sign();
+    try {
+      frame.src = slideUrl(await startServer(file, false), slide ?? null, hashed);
+      box.hidden = true;
+      return;
+    } catch (error) {
+      said = String(error);
+    }
   }
 }
 
@@ -388,6 +481,7 @@ sub();
 if (path) {
   try {
     frame.src = deck ? await slidesOf(deck) : await invoke<string>('html_open', { path });
+    if (deck) void listen<{ id: string; said: string }>('slidev-ended', ({ payload }) => payload.id === id && void serverEnded(deck, payload.said));
     document.title = name ?? 'HTML';
     shell.report(window, { name, failed: false, dirty: false });
   } catch (error) {

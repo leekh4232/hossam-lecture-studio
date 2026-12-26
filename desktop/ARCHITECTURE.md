@@ -42,7 +42,7 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
     UPSTREAM.json             있음. 가져온 저장소·커밋·복사한 날·경로·뺀 것·고친 파일
     pdf-viewer/src/           있음. viewer/, worker/, shared/와 .d.ts 4개(AGPL-3.0-or-later)
     pdf-viewer/static/        있음. viewer.html, app.css, fonts/
-    md-viewer/                있음. hossam-md-viewer b37cf91 사본(MIT)
+    md-viewer/                있음. hossam-md-viewer v0.1.12(980d19e) 사본(MIT)
   scripts/
     build.mjs                 있음. upstream 정적 파일과 mupdf를 복사하고 진입점을 묶음
     sync-upstream.mjs         나중. 원본 확장 변경 따라가기
@@ -85,10 +85,10 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 
 - 1판 기준(2026-12-19, 로컬 사본과 원격 main이 같음을 확인)
   - `leekh4232/hossam-pdf-viewer` 64ee14ec7f927ba8037256f4e42e345e0ca717cf
-  - `leekh4232/hossam-md-viewer` b37cf91392736bf065922e4e9a3e881141237577
+  - `leekh4232/hossam-md-viewer` 980d19efa21380890ca4fd8ce51fcd58b0f24173(v0.1.12)
   - `open-with-slidev` e14f6469273045481be24eea40703f599387a848(코드는 가져오지 않고 찾기 규칙만 Rust로 다시 씀)
 - PDF 확장은 64ee14e를 2026-12-19에 복사함(확인, `upstream/UPSTREAM.json`)
-- md 확장은 b37cf91을 2026-12-20에 복사함(확인, `upstream/UPSTREAM.json`)
+- md 확장은 b37cf91을 2026-12-20에 복사하고, v0.1.12(980d19e)까지의 고침 가운데 앱에 맞는 것을 2026-12-26에 옮김(확인, `upstream/UPSTREAM.json`)
 
 ### UPSTREAM.json
 
@@ -126,7 +126,7 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 - `upstream/pdf-viewer/`: 원본 저작권 표시(© 2026 이광호)와 AGPL 그대로
 - `upstream/md-viewer/`: 원본 `LICENSE`(MIT 전문)와 `THIRD_PARTY_NOTICES.md`를 폴더 안에 그대로 둠. MIT는 저작권 표시와 허락 문구를 함께 두면 AGPL 앱에 넣을 수 있음
 - 저장소 맨 위 `THIRD_PARTY_NOTICES.md`: mupdf.js(AGPL-3.0-or-later), marked(MIT), highlight.js와 그 테마 CSS(BSD-3-Clause), DOMPurify 3.5.1(Apache-2.0 OR MPL-2.0, 원본처럼 Apache-2.0으로 씀. 확인 `hossam-md-viewer/extension/THIRD_PARTY_NOTICES.md`), Feather 아이콘·색 테마(MIT), md 렌더러 묶음에 든 culori·fflate·html-entities·node-html-better-parser(MIT), tslib(0BSD), 나눔고딕(SIL OFL 1.1, NHN), Geist(SIL OFL 1.1), Tauri와 Rust 크레이트(MIT·Apache-2.0 등, `cargo` 목록으로 만듦)
-- `upstream/qwentts.cpp/`: 음성 도구. 복사하지 않고 Git 서브모듈로 커밋 f7e9ad5에 묶음. qwentts.cpp와 그 안의 ggml 모두 MIT. 받아쓰기는 `upstream/whisper.cpp/`를 커밋 96ec4d9(v1.9.6, MIT)에 묶음. 세 허가문을 빌드 때 `VOICE-LICENSE.txt`로 묶어 「정보와 라이선스」의 「음성 도구」와 포터블 zip에 넣음
+- `upstream/qwentts.cpp/`: 음성 도구. 복사하지 않고 Git 서브모듈로 커밋 f7e9ad5에 묶음. qwentts.cpp와 그 안의 ggml 모두 MIT. Windows판이 켜는 `GGML_LLAMAFILE`은 ggml 안의 `llamafile/sgemm.cpp`(Mozilla Foundation, MIT)를 넣음. 받아쓰기는 `upstream/whisper.cpp/`를 커밋 96ec4d9(v1.9.6, MIT)에 묶음. 네 허가문을 빌드 때 `VOICE-LICENSE.txt`로 묶어 「정보와 라이선스」의 「음성 도구」와 포터블 zip에 넣음
 - 앱의 「정보와 라이선스」 화면이 이 파일과 저장소 주소를 보여 줌
 - 「불편한 점 보내기」가 직접 쓰는 크레이트: reqwest 0.13.5(MIT OR Apache-2.0), rustls 0.23.49(Apache-2.0 OR ISC OR MIT), security-framework 3.7.0(MIT OR Apache-2.0, macOS만). 모두 업데이터가 이미 가져오던 판이라 새로 들어온 크레이트는 없음. 셋 다 MIT로 쓸 수 있어 AGPL-3.0-or-later 앱에 넣을 수 있음
 
@@ -195,9 +195,9 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 
 ### 있는 명령
 
-- 파일(`files.rs`): `read_file(path)`, `write_file`(본문=바이트, `path` 헤더), `write_after`(헤더 `path`·`keep`·`size`. 앞 `keep` 바이트를 두고 본문을 붙임. 파일 크기가 `size`와 다르면 쓰지 않음), `hash_file(path)`, `pick_open(filters)`, `pick_save(name, folder, filters)`, `save_download`(내려받기 폴더에 겹치지 않는 이름)
+- 파일(`files.rs`): `read_file(path)`, `write_file`(본문=바이트, `path` 헤더), `write_after`(헤더 `path`·`keep`·`size`. 앞 `keep` 바이트를 두고 본문을 붙임. 파일 크기가 `size`와 다르면 쓰지 않음), `hash_file(path)`, `pick_open(filters)`, `pick_save(name, folder, filters)`, `save_download`(내려받기 폴더에 겹치지 않는 이름. 이름에 쓸 수 없는 글자는 `_`로 바꾸고, 쓴 파일의 경로를 돌려줌). 읽고 쓰는 명령은 모두 메인 스레드 밖에서 돎(`#[tauri::command(async)]`)
 - 허락: 고른 파일 목록(`Picked`)에 있거나 최근 문서에 있는 경로만 읽고 씀. 경로는 링크를 따라간 실제 경로로 맞춤
-- 쓰기: 같은 폴더 임시 파일 `.<이름>.hv-<pid>-<번호>`에 쓰고 `sync_all`, 권한 복사, 이름 바꾸기. 번호는 쓰기마다 달라, 같은 파일을 두 곳에서 함께 써도 서로의 임시 파일을 건드리지 않음
+- 쓰기: 같은 폴더 임시 파일 `.hv-<pid>-<번호>`에 쓰고 `sync_all`, 권한 복사, 이름 바꾸기. 파일 이름을 넣지 않아 이름이 255바이트인 파일도 저장됨. 번호는 쓰기마다 달라, 같은 파일을 두 곳에서 함께 써도 서로의 임시 파일을 건드리지 않음
 - 밖에서 바뀐 파일: `write_file`의 `was` 헤더는 뷰어가 알고 있는 파일의 SHA-256. 지금 파일과 다르면 쓰지 않고 `changed`를 돌려줌(비어 있으면 견주지 않음). 뷰어가 덮어쓸지 묻고, 덮어쓰기로 하면 `was` 없이 다시 부름
 - 저장소(`store.rs`): `store_all`, `store_get`, `store_put`, `store_delete`(recent·signatures·bookmarks·settings, 앱 데이터 폴더 `store/<이름>.json`), `kept_put`, `kept_record`, `kept_info`, `kept_get`, `kept_list`, `kept_delete`(`store/kept/<지문> <자리>.pdf`와 `.json`). 최근 문서는 20개. 읽지 못한 목록은 비었다고 보지 않고 오류로 돌려주며, 깨진 파일은 `<이름>.broken-<때>.json`으로 옮겨 남김
 - 글꼴(`fonts.rs`): `list_fonts`, `read_font(name)`(fontdb)
@@ -290,11 +290,13 @@ object-src 'none';
 ### Slidev HTML 격리
 
 - 실제 방식(주인 지시 2026-12-20). 아래 초안(`hvslide://` 스킴, `initialization_script`)은 쓰지 않음
-- 빌드한 HTML: 덱마다 자기 출처 `hvdoc://<id>/`(Windows `http://hvdoc.<id>.localhost/`)의 맨 위에서 엶(「html 격리」). Slidev의 라우터가 주소의 경로를 쪽 번호로 읽어, 일반 html처럼 `/<id>/<파일>`로 열면 해시 라우트가 아닌 덱이 404를 보임. `html.rs`가 응답 앞에 넣는 다리 스크립트(`html-bridge.js`)가 `meta[property="slidev:version"]`을 보고 덱이면 쪽 번호를 알림
+- 빌드한 HTML: 덱마다 자기 출처 `hvdoc://<id>/`(Windows `http://hvdoc.<id>.localhost/`)의 맨 위에서 엶(「html 격리」). Slidev의 라우터가 주소의 경로를 쪽 번호로 읽어, 일반 html처럼 `/<파일>`로 열면 해시 라우트가 아닌 덱이 404를 보임. `html.rs`가 응답 앞에 넣는 다리 스크립트(`html-bridge.js`)가 `meta[property="slidev:version"]`을 보고 덱이면 쪽 번호를 알림
 - 덱의 코드 실행 허락: `slidev_start`가 덱의 실제 폴더를 앱 설정 `slidevFolders`와 견주어, 없으면 Node를 켜지 않고 `asks:run`을 돌려줌. 허락은 탭의 「허락하고 보기」만 `allowed`로 넘김. 폴더 문자열이 똑같을 때만 맞으므로 하위 폴더와 옮긴 폴더는 다시 물음
 - md 원본: Slidev 개발 서버 주소 `http://localhost:<포트>`를 탭 화면(`html.html?slidev=<경로>`)의 틀에 엶. 출처가 달라 앱 IPC에 닿지 않음. 앱 CSP `frame-src`에 `http://localhost:*`를 더함
 - 다리 스크립트 넣기: Slidev를 `node --require <앱 자료>/slidev-hook.cjs`로 띄움. 훅이 Node `http.ServerResponse.prototype.end`를 감싸 `text/html` 응답의 `<head>` 뒤에 `window.__hvSlides=true`와 다리 스크립트를 넣고 `content-length`·`etag`를 뺌. Slidev 소스는 고치지 않음
 - 훅은 Open with Slidev(MIT)의 두 고침도 함께 함: 대괄호 든 경로를 피하는 `unplugin-vue-components` 정규식 고침, 포트마다 다른 Vite 캐시 폴더(`HV_SLIDEV_PORT`)
+- 훅은 덱이 Slidev와 다른 드라이브에 있을 때(Windows)도 고침: Slidev 53은 그 경로가 `..`로 시작하지 않아 자기가 덱 폴더에 설치된 줄 알고, Vite가 Slidev의 꾸러미를 묶지 않아 슬라이드가 비어 보임. `v-click` 같은 Slidev의 부품도 덱의 드라이브에서만 찾아 나오지 않으므로 부품이 있는 드라이브에서 찾게 함. 한 드라이브의 것은 Slidev처럼 한 번에 찾음
+- 훅은 덱의 `components` 폴더에서 찾은 부품을 맨 앞에 둠. 같은 이름은 먼저 찾은 것이 보이는데 Slidev의 차례는 폴더 이름순이라, 덱과 Slidev의 자리에 따라 덱의 부품이 밀림. 기본, 테마, 덧붙임끼리의 차례는 Slidev의 것 그대로임
 - 다리 스크립트는 postMessage로만 말함: 스크롤, 쪽 번호(`{kind:'slide', n}`), 글쇠, 우클릭 자리, 파일 끌기. 탭 화면은 휠과 쪽 넘김(`{hv:'go', next}`)만 보냄
 
 - 한 파일 HTML은 인라인 스크립트가 가득해 앱 CSP 안에서 돌릴 수 없음(추정, 앞선 분석)
@@ -308,6 +310,9 @@ object-src 'none';
 
 - 코드는 `src-tauri/src/slidev.rs`(명령 `slidev_find`·`slidev_start`·`slidev_stop`·`slidev_install`), 화면 쪽은 `src/html/entry.ts`의 `slidesOf`
 - 서버는 탭 화면이 만든 id(`crypto.randomUUID()`)마다 하나. 탭 화면이 닫힐 때(`pagehide`)와 앱이 끝날 때(`RunEvent::Exit`) 끔. 같은 id로 다시 띄우면 먼저 끔
+- `slidev_stop`한 id는 적어 두고(`Servers.closed`) 그 id로는 다시 띄우지 않음. 서버를 목록에 넣기 전에 탭이 닫혀도 서버가 남지 않게 함
+- 탭의 서버는 답한 뒤에도 1초마다 살아 있는지 봄(`watch`). 스스로 끝나면 이벤트 `slidev-ended`로 id와 출력 끝을 알림. 탭 화면은 쪽을 그대로 두고 다시 띄우며, 그것도 실패하면 까닭과 「다시 띄우기」를 쪽 위에 보이고 덱의 지문이 바뀔 때마다(2초 간격) 다시 해 봄. 답한 지 10초 안에 끝난 서버는 곧바로 다시 띄우지 않음
+- Node에 넘기는 경로(작업 폴더, `slidev.mjs`, npm)는 `files::plain`으로 윈도우의 `\\?\`를 뗌. 붙은 채로는 Node가 파일을 찾지 못함
 - 기다림 180초. 서버 프로세스가 먼저 끝나면 출력 마지막 12줄을 오류로 보임
 
 ### 찾기
@@ -319,7 +324,7 @@ object-src 'none';
 ### 띄우기
 
 - `node <@slidev/cli>/bin/slidev.mjs <md 상대 경로> --port <빈 포트>`를 프로젝트 루트에서 띄움. `--open`은 넘기지 않음
-- 포트는 고르고 서버를 띄워 목록에 넣을 때까지 잠그고 고름. 띄운 덱의 포트는 건너뜀. 그 사이 다른 프로그램이 가져가 Slidev가 `already in use`로 끝나면 다음 포트로 다시 띄움. 답한 서버가 이 덱의 것인지는 훅이 붙인 `HV-Server` 머리말로 확인해, 다른 프로그램의 페이지를 열지 않음
+- 포트는 고르고 서버를 띄워 목록에 넣을 때까지 잠그고 고름. 띄운 덱의 포트는 건너뜀. 서버가 끝나도 탭이 닫힐 때까지는 그 탭의 포트로 두어, 남은 페이지에 다른 덱이 뜨지 않게 함. 그 사이 다른 프로그램이 가져가 Slidev가 `already in use`로 끝나면 다음 포트로 다시 띄움. 답한 서버가 이 덱의 것인지는 훅이 붙인 `HV-Server` 머리말로 확인해, 다른 프로그램의 페이지를 열지 않음
 - 빈 포트는 3030부터 1씩 올려 찾음(Open with Slidev `openWithSlidev.port` 기본값 3030과 같음, 확인 `open-with-slidev/README.md`)
 - 주소가 응답할 때까지 기다린 뒤 Slidev 창에 그 주소를 엶. 기다리는 동안 「준비 중」을 보여 줌
 - 대괄호가 든 경로(`[01] 아이티윌` 같은 폴더)는 Open with Slidev가 `glob-fix.js`를 미리 불러 피함(확인, `launch.js`). PC판도 같은 처리가 필요함
@@ -332,6 +337,8 @@ object-src 'none';
 - 순서: 임시 폴더에 받기 → SHA-256 맞추기 → 풀기 → 앱 전용 Node로 `npm ci --prefix <앱 데이터>/slidev`(앱에 넣은 `package-lock.json`) → 다 되면 제자리 이름으로 옮김
 - 진행 이벤트: 단계 이름, 받은 바이트, 전체 바이트
 - 실패하면 임시 폴더를 지우고 오류 원문과 수동 설치 명령을 돌려줌
+- 설치는 앱에서 하나씩만 함(`INSTALLING`). 다른 탭의 설치는 기다렸다가 먼저 끝난 것을 씀
+- npm은 찾은 Node의 옆(링크를 따라간 자리와 링크가 있는 자리, `lib`와 Homebrew의 `libexec/lib`)에서 찾고, 없으면 PATH의 `npm`이 가리키는 `npm-cli.js`를 씀
 
 ## 버전 표
 
@@ -497,6 +504,9 @@ object-src 'none';
 - 「옮기지 못함」(번역)은 단추를 숨김.
 - 저장한 뒤에는 실행 취소 기록이 저장 때부터 다시 시작함. 바뀐 부분만 덧붙인 뒤 문서를 다시 열기 때문임. 원본과 다른 동작임
 - 다른 이름으로 저장하거나 파일 전체로 저장한 뒤에는 다음 제자리 저장도 파일 전체로 씀(큰 파일에서는 실패할 수 있음)
+- 쪽이나 주석을 지우거나, 메모·글 상자의 글과 양식 값을 바꾸거나, 실행 취소했으면 덧붙이지 않고 파일 전체를 씀(`leaves`). 덧붙이면 앞 내용이 파일 안에 남기 때문임. 저장한 적이 없는 것도 같음. mupdf의 덧붙임 저장은 그사이 만든 객체를 모두 씀
+- 전체를 쓰지 못하면(360MB보다 큰 파일, 메모리 부족) 덧붙이고, 지우거나 바꾸기 전 내용이 남았다고 저장 알림에 적음(`left`)
+- 전체를 새로 쓰면 전자 서명이 깨지므로, 서명된 문서면 같은 파일에 쓰기 전에 물음(`breaksSignature`, 「다른 이름으로 저장」 「그대로 저장」 「취소」). 덧붙임 저장은 서명을 지키므로 묻지 않음
 - 임시 보관(변경 10초 뒤, 계속 쓰면 60초마다)은 원본처럼 문서 전체를 복사함. 파일이 360MB(`COPIED`)보다 크면 복사하지 않고 보관하지 못했다고 알림. 엔진의 메모리가 모자라 실패하면 그 뒤의 제자리 저장까지 실패하기 때문임(500MB에서 재현, 2026-12-26)
 
 ### 저장이 판서를 잃지 않게
@@ -505,6 +515,8 @@ object-src 'none';
 - 열 때 모든 객체를 읽어 수리를 먼저 끝냄(`repairNow`). 사본, 끼워 넣는 PDF, 강의의 원본도 같음
 - 저장한 바이트를 다시 열어 쪽과 주석의 수를 견줌(`mustHold`). 다르면 저장하지 않은 것으로 봄. 덧붙임 저장이 이 견주기에서 떨어지면 파일 전체 저장으로 넘어감
 - 360MB(`COPIED`)보다 큰 파일은 전체를 새로 쓰지 못함. 다른 이름으로 저장할 때와 밖에서 바뀐 파일을 덮어쓸 때는 연 바이트 뒤에 바뀐 것을 붙인 전체를 씀(`grown`, 380MB로 확인). 구조가 손상돼 이것도 안 되는 파일은 열 때 알림(`savable`)
+- 파일을 쓰는 동안 뷰어가 `hvWriting`으로 알려 탭을 바뀐 것으로 다룸. 사본과 추출한 쪽을 쓰는 중에도 Dock 종료와 로그아웃이 창 닫기로 넘어오고, 창 닫기는 쓰기를 기다림
+- 내려받기 폴더의 새 이름은 빈 파일을 먼저 만들어 차지함(`take_name`). 두 탭이 거의 동시에 저장해도 덮지 않음
 - 닫기는 쓰던 것을 기다림: 저장소 쓰기는 읽고 답을 받아 쓰므로, 답을 받기 전에 프레임을 떼면 쓰기가 나가지 않음. `leave`가 `Keeper.idle`, `Bookmarks.idle`, 최근 문서 쓰기(`listed`)를 기다림
 - 보관본 명령(`kept_*`)과 `file_gone`은 메인 스레드 밖에서 돎(`command(async)`). 큰 PDF의 `fsync`와 끊긴 네트워크 드라이브가 화면을 멈추지 않게 함
 - 여는 시간(이 Mac, node, 고치기 전과 뒤): 5MB 1,500쪽 41ms와 67ms, 301MB 300쪽 81ms와 94ms, 501MB 118ms와 158ms, 14MB에 객체 10만 개 42ms와 215ms
@@ -592,7 +604,7 @@ object-src 'none';
 - 확인(코드): 창 하나로 바꾸기 전 새 창을 만드는 자리는 `docs::new_window`이고, 부르는 곳은 셋임
   - 메뉴 「최근 문서」 항목: `menu::clicked`(메뉴 이벤트 처리기) → `menu::act` → `docs::open` → `new_window`
   - 앱의 「파일 열기」 단추·메뉴 「열기」·첫 화면의 최근 문서: 페이지 → `open_document`(동기 명령, `async` 아님) → `docs::open` → `new_window`
-  - 실행 중에 다시 실행: 한 번만 실행 플러그인 콜백 → `open_all` → `new_window`. Windows는 이 콜백을 숨은 창의 `WM_COPYDATA` 처리 안에서 부름(확인, `tauri-plugin-single-instance-2.5.5/src/platform_impl/windows.rs` 197~224줄)
+  - 실행 중에 다시 실행: 한 번만 실행 플러그인 콜백 → `open_all` → `new_window`. Windows는 이 콜백을 숨은 창의 `WM_COPYDATA` 처리 안에서 부름(확인, `tauri-plugin-single-instance-2.5.5/src/platform_impl/windows.rs` 197~224줄). macOS는 다른 스레드에서, 앱이 준비를 마치기 전에도 부르므로 문서를 여는 일은 주 스레드에 맡김(`run_on_main_thread`)
   - macOS 끌어 놓기: 창 이벤트 처리기(`on_window_event`) → `open_all` → `new_window`. Windows는 Tauri 끌어 놓기를 꺼서 이 길이 없음(뷰어가 그 창에서 엶)
 - 확인(문서): Tauri 소스의 `WebviewWindowBuilder::new` 「Known issues」에 「On Windows, this function deadlocks when used in a synchronous command and event handlers」, 「You should use `async` commands and separate threads when creating windows」가 있음(`tauri-2.13.1/src/webview/webview_window.rs` 56~59줄, wry 이슈 583). 공식 문서에 「Commands without the async keyword are executed on the main thread unless defined with #[tauri::command(async)]」가 있음(https://v2.tauri.app/develop/calling-rust/ 「Async Commands」)
 - 확인(Windows 재현): 메뉴 명령(`WM_COMMAND`)으로 「최근 문서」의 둘째 문서를 열면 자식 창이 없는 새 창이 생기고 앱의 모든 창이 응답 없음이 됨. 2분 넘게 풀리지 않았고 CPU 시간이 늘지 않음. 최근 문서 기록에는 남음. 위 「메뉴 이벤트 처리기 안에서 창 만들기」와 맞음
@@ -622,11 +634,12 @@ object-src 'none';
 - 잰 것: 탭이 셋이 될 때까지 WebKit 프로세스는 WebContent 하나, GPU 하나, Networking 하나로 늘지 않음
 - 잰 것(RSS 합, WebContent): 탭 1개 469MB(261MB), 탭 2개 658MB(373MB), 탭 3개 764MB(459MB). 작은 합성 PDF에서 탭 하나가 약 100MB를 더함
 - 잰 것: 전체 화면에 들어간 뒤 WebContent가 799MB가 되었고, 탭을 하나로 줄인 뒤에도 806MB로 남음. 닫은 탭의 메모리를 웹뷰가 언제 돌려주는지(쓰레기 수거, 할당기)는 확인하지 못함
+- 잰 것(2026-12-26, macOS, WebContent의 footprint): 문서 하나 392MB, PDF·md·html 30개(작은 합성 문서)를 한꺼번에 놓은 뒤 376MB, 30개를 차례로 다 본 뒤 2,254MB. 앱은 꺼지지 않고 앞 탭의 판서와 자리가 그대로임. 한 번 읽은 탭은 닫을 때까지 메모리에 둠
 - 추정: 문서마다 창이었다면 둘째 문서부터 WebContent 프로세스가 하나씩 더 생김. 이번 판에서는 생기지 않음. 문서마다 창 판의 같은 값은 이번에 재지 않아 몇 MB 줄었는지는 확인하지 못함
 
 ## 끊겨도 잃지 않게
 
-- 화면이 다시 읽히거나 화면 프로세스가 죽으면 창 화면이 열려 있던 탭을 다시 엶. 경로와 보이는 탭을 `sessionStorage`에 둠(`src/shell/main.ts` `keepTabs`·`openAgain`). 저장하지 않은 변경은 임시 보관에서 되살릴지 물음
+- 화면이 다시 읽히거나 화면 프로세스가 죽으면 창 화면이 열려 있던 탭을 다시 엶. 경로와 보이는 탭을 `sessionStorage`에 둠(`src/shell/main.ts` `keepTabs`·`openAgain`). 저장하지 않은 변경은 임시 보관에서 되살릴지 물음. 「탭 사용」을 꺼 두었어도 열려 있던 문서는 모두 탭으로 엶
 - 다시 연 뒤 60초 안에 또 죽으면 열지 않고 알림. 문서 때문에 되풀이해 죽는 것을 막기 위함
 - 녹화 중이었으면 툴바가 녹화 상태를 이어받고(파일을 닫는 중이었으면 `rec_closed`로 끝을 기다려 알림), 수업 중이었으면 앱이 그때까지를 저장하는 길로 넘김(`class_left`)
 - Windows `guard_win.rs`: 새로고침·찾기 같은 브라우저 단축키를 끔, 화면 프로세스가 죽으면 다시 읽음, 60초 안에 네 번 죽거나 브라우저 프로세스가 죽으면 알리고 끝냄, 로그아웃과 종료 때 물을 것이 있으면 멈추고 물음(`WM_QUERYENDSESSION`). 물을 것의 목록은 macOS와 함께 쓰는 `ending.rs`의 `asks`
@@ -651,6 +664,7 @@ object-src 'none';
 - 앱 설정 읽기는 `platform/app-settings.ts` 한곳(기본값 포함). 창 화면과 설정 페이지가 함께 씀
 - 다시 읽기: 판을 닫으면 창 화면이 각 탭의 뷰어에 `visibilitychange`를 보내 원본 뷰어가 PDF 설정을 다시 읽게 하고, 자신은 앱 설정을 다시 읽음
 - 탭 차례: 열기 요청은 줄(`queued`) 하나로 차례대로 처리함. 저장 물음에 답하기 전에 다음 문서가 끼어들지 않음
+- 잠든 탭(2026-12-26): 개수 제한이 없어 한꺼번에 받은 문서는 이름과 경로만 둔 탭(`Tab.asleep`)으로 만들고, 마지막 문서만 뷰어를 불러옴. 나머지는 `show`가 처음 보일 때 읽음. 닫기는 물을 것이 없어 읽지 않고 지움. MCP가 잠든 탭을 읽으려 하면 보이지 않은 채 읽기를 기다려 답함(`mcp.ts`). 스크립트가 글을 그리는 html과 빌드한 덱은 글이 생길 때까지 2초까지, 아직 오는 중인 html은 1.5초까지 기다린 뒤 있는 글로 답함(`html-bridge.js`). 글이 하나도 없으면 여는 중이라고 답함. 쪽이 없는 PDF와 여는 중인 강의·초안은 빈 글 대신 까닭(암호, 되살리기 물음, 열 수 없음, 여는 중)을 답함(`pages.ts` `whyNoPages`)
 - 바꿔 열기(탭 꺼짐): 보이는 탭의 `viewerClose()`(원본 `closeDocument`가 닫았는지 돌려줌)가 참이면 그 탭에 새 뷰어를 불러옴. 닫는 동안 뷰어가 「문서 없음」을 알려도 탭을 지우지 않게 `next` 표시를 둠
 - 창 닫기: `onCloseRequested`가 탭 차례대로 뷰어의 `viewerLeave(asking)`를 부름(원본 `Saver.leave` 물음 창). 문서를 남기면 null이라 창 닫기를 막음. 아니면 임시 보관을 버리는 함수를 주고, 창 화면은 모든 문서가 답을 마친 뒤에만 부름. 물음 중에 다시 닫으면 떠 있는 물음을 보여 줌
   - 하고 있는 일의 물음도 같은 순서에 이어 붙임(`src/shell/closing.ts`의 `closes`). 끝내는 함수는 모든 물음에 답한 뒤에만 부름. 올리기와 내보내기는 화면이 모르므로 `closing_work`(lib.rs)로 물음
@@ -700,13 +714,13 @@ object-src 'none';
 - 1번(창 높이 줄어듦): 위 「창 자리」
 - 2번(전체 화면에 들면 1/3쪽 맨 위가 2/3쪽으로 넘어감): 원본 `pages.ts`의 크기 맞춤 결함. `ResizeObserver`가 불릴 때 스크롤 상자는 이미 새 높이인데 쪽 자리(`tops`)는 옛 확대의 값임. 다시 맞출 때 화면 가운데 지점을 이 둘로 재니, 높이가 크게 늘면 가운데가 다음 쪽에 떨어지고 그 쪽으로 감. 크기 변화로 다시 맞출 때는 화면 맨 위 지점을 지키게 바꿈(`spotAt`, `setFit`·`applyZoom`의 `at`. 쪽 맞춤이 고르는 줄도 맨 위 쪽으로 정함). 맨 위 지점은 스크롤 상자 높이를 쓰지 않으므로 옛 값과 새 값이 섞이지 않음. 사용자가 바꾸는 확대는 원본처럼 가운데를 지킴. `UPSTREAM.json` patches에 적음
 - 2번과 무관한 지난번 대책: 셋 다 무관함. `html{overflow:hidden}`, 크기가 바뀔 때 `scrollTo(0,0)`, 탭 줄 `scrollLeft`는 창 화면 페이지의 스크롤을 다루고, 쪽이 넘어가는 일은 뷰어 iframe 안 `.main` 스크롤 상자에서 생김. 셋은 툴바 잘림 대책으로 남김
-- 3번(열지 않은 문서가 최근 문서에 들어감): Rust `queue`가 창 화면이 열 곳을 정하기 전에 최근 문서에 넣었음(`Store::remember`). 열 문서 줄에는 경로만 두고, 창 화면이 탭에 뷰어를 불러올 때(`load`) 새 명령 `remember_opening`으로 넣고 받은 id로 뷰어를 엶. 탭 최대로 남은 문서, 탭 꺼짐 「취소」한 문서와 묶음의 나머지는 `load`에 오지 않으므로 들어가지 않음. 허락은 `queue`의 `Picked::allow` 뒤 `Picked::check`로 봄
+- 3번(열지 않은 문서가 최근 문서에 들어감): Rust `queue`가 창 화면이 열 곳을 정하기 전에 최근 문서에 넣었음(`Store::remember`). 열 문서 줄에는 경로만 두고, 창 화면이 탭에 뷰어를 불러올 때(`load`) 새 명령 `remember_opening`으로 넣고 받은 id로 뷰어를 엶. 아직 보지 않은 탭의 문서, 탭 꺼짐 「취소」한 문서와 묶음의 나머지는 `load`에 오지 않으므로 들어가지 않음. 허락은 `queue`의 `Picked::allow` 뒤 `Picked::check`로 봄
 - 4번(탭을 다시 볼 때 쪽이 바뀜): 원인을 코드로 확정하지 못해 고치지 않음
   - 본 것: 3-2에서 a.pdf가 2번 결함으로 2/3쪽으로 넘어감. 뷰어는 자리가 바뀌고 0.5초 뒤와 숨을 때 읽던 자리를 최근 문서에 남김(원본 `keepPlace`). 그래서 4-1에서 a.pdf를 열 때 원본 `goToPlace`가 2/3쪽 자리를 되살렸을 수 있음
   - 본 것: 둘째 탭이 생기면 탭 줄(34px)이 나타나 a.pdf 뷰어 높이가 줆. 폭 맞춤에서는 확대가 그대로라 `applyZoom`이 같은 `scrollTop`을 둠. 숨은 탭은 `visibility:hidden`이라 크기가 바뀌지 않음. 코드로는 이 길로 쪽이 바뀌지 않음
   - b.pdf가 2/2쪽 아래로 열린 것은 최근 문서의 읽던 자리를 되살린 원본 동작임(코드 확인, 실제 `recent.json` 값은 미확인)
   - 필요한 확인: 4-1 전 `recent.json`의 a.pdf `place`, 4-1 직후 쪽 표시. 2번 수정 뒤에는 전체 화면으로 자리가 넘어가지 않으므로 같은 차례로 다시 봄
-- 고치지 않음: 「탭을 더 열 수 없습니다」가 따로 뜬 Windows 메시지 창(`#32770`)임, 창 폭 1000(물리)에서 탭 5개 중 4개만 보임, 「탭 설정은 다음에 여는 문서부터…」 줄이 탭 꺼짐에서도 늘 보임, 같은 파일이 로컬 경로와 `\\localhost` UNC 경로로 최근 문서에 두 줄로 남음
+- 고치지 않음: 창 폭 1000(물리)에서 탭 5개 중 4개만 보임, 「탭 설정은 다음에 여는 문서부터…」 줄이 탭 꺼짐에서도 늘 보임, 같은 파일이 로컬 경로와 `\\localhost` UNC 경로로 최근 문서에 두 줄로 남음
 
 ## 포터블판과 자동 업데이트
 
@@ -788,6 +802,8 @@ object-src 'none';
 - 숨은 창: `visible(false)`, 작업 표시줄 없음. 창 이벤트(창 자리 기억, 탭 비우기, 메뉴 지우기)는 이 창을 건너뜀(`lib.rs`). 권한은 기본 capability에 `export`를 더해 md 설정·파일 명령을 부름. Slidev 주소는 원격이라 권한이 없음
 - 숨은 웹뷰는 프레임을 그리지 않을 수 있어 `requestAnimationFrame` 대신 타이머로 기다림
 - md 쪽 계산: `src/export/layout.ts`(`sheet` 용지를 단 폭에 맞춤, `push` 블록을 다음 쪽으로 보낼 거리, `pages`, `svgOf`, `SlideLines` 쪽마다 판서 모으기). 단위 시험 `test/export-layout.test.ts`
+- 쪽 나누기: `src/md/export.ts`의 `lay`가 블록을 차례로 놓고, 한 쪽보다 긴 것은 `cut`이 안의 블록으로 내려가며 글만 남으면 `cutLines`가 글줄 앞에 빈칸(`.hv-gap`)을 넣음. Windows는 그 빈칸에서 새 쪽을 시작함(`break-before`). 시험 `test/md-export.test.ts`
+- Windows의 `Page.printToPDF`는 `beforeprint`를 불러 원본 화면이 글자를 줄이므로 `src/md/printed.ts`가 막음. `window`의 이벤트는 등록한 차례대로 불려 `viewer.js`보다 먼저 가져와야 함
 - 블록 기준 판서 자리는 화면과 내보내기가 같은 코드(`src/md/blocks.ts`)를 씀. 빈칸을 넣기 전에 블록을 찾아 둠
 - Slidev 쪽 자리: 다리 스크립트(`html-bridge.js`)가 쪽이 바뀔 때와 읽기 답에 `#slide-content`의 화면 자리와 슬라이드 크기를 실어 보냄
 - 새 의존성: `objc2-pdf-kit` 0.3.2(macOS, Zlib OR Apache-2.0 OR MIT). objc2-web-kit에 `WKPDFConfiguration` 기능을 켬
@@ -809,7 +825,7 @@ object-src 'none';
 
 ### macOS
 
-- `src-tauri/swift/Recorder.swift`: ScreenCaptureKit으로 화면·운영체제 소리, AVCaptureSession으로 마이크, AVAssetWriter(VideoToolbox)로 H.264·AAC. `build.rs`가 시스템 `swiftc`로 정적 라이브러리를 만들어 묶음. 새 꾸러미는 받지 않음
+- `src-tauri/swift/Recorder.swift`: ScreenCaptureKit으로 화면·운영체제 소리, AVCaptureSession으로 마이크, AVAssetWriter(VideoToolbox)로 H.264·AAC. 색인은 `mp4.rs`가 앞으로 옮김(`shouldOptimizeForNetworkUse`를 켜면 macOS 27이 파일 옆에 숨은 사본을 남김). `build.rs`가 시스템 `swiftc`로 정적 라이브러리를 만들어 묶음. 새 꾸러미는 받지 않음
 - Swift는 10.15 이상으로 컴파일함(Tauri가 넘기는 기본 10.13에는 마이크 목록·화면 권한 API가 없음). 녹화 자체는 macOS 13 이상에서만 켬. 앱의 `minimumSystemVersion`은 바꾸지 않음
 - 화면에 담지 않을 앱의 창(녹화 정보 창, 방송 제어 창, 방송 표시 창)은 `HiddenWindows` 한 목록에 두고 녹화와 방송이 함께 씀. 지금 화면에 없는 창도 찾아 넣음
 - Swift가 타이머로 최신 화면을 프레임 번호에 맞춰 쓰고, 소리는 Rust로 넘겨 섞은 뒤 다시 받아 씀
@@ -844,35 +860,50 @@ object-src 'none';
 - Tauri 소스(`tauri-apps/tauri` dev 가지): `crates/tauri/src/app.rs`(URI 스킴), `crates/tauri/src/webview/webview_window.rs`(`initialization_script`, `print`), `crates/tauri-utils/src/config.rs`(`FileAssociation`)
 - 판: https://crates.io, https://registry.npmjs.org, https://nodejs.org/dist/index.json, https://github.com/nodejs/Release, https://static.rust-lang.org/dist/channel-rust-stable.toml, https://api.github.com/repos/tauri-apps/tauri-action/releases/latest
 - Slidev: https://sli.dev/guide/, https://sli.dev/features/drawing
-- 원본: `hossam-pdf-viewer` 64ee14e, `hossam-md-viewer` b37cf91, `open-with-slidev` e14f646의 README·DESIGN·소스
+- 원본: `hossam-pdf-viewer` 64ee14e, `hossam-md-viewer` 980d19e, `open-with-slidev` e14f646의 README·DESIGN·소스
 
 ## md·html 보기와 판서
 
 ### md 가져오기
 
-- `upstream/md-viewer/`: hossam-md-viewer b37cf91의 extension(뷰어·설정 페이지·테마·media·빌드된 vendor)과 src 3개, LICENSE(MIT). 뺀 것과 고친 곳은 `UPSTREAM.json`
+- `upstream/md-viewer/`: hossam-md-viewer v0.1.12의 extension(뷰어·설정 페이지·테마·media·빌드된 vendor)과 src 3개, LICENSE(MIT). 뺀 것과 고친 곳은 `UPSTREAM.json`
 - 원본 `viewer.js`에서 고친 곳: 파일 읽기(`window.hvReadFileUrl`), 텍스트 강조의 쓰기 핸들(`window.hvHandleOf`), 수식(`src/md/math.ts`를 거쳐 그리고, 제목과 목차의 글을 적은 글로 읽음)
 - `src/md/chrome.ts`가 `window.chrome`을 대신함: storage.local은 앱 저장소의 `md` 목록(`store_*`), 바뀐 설정은 모든 탭에 알림, 설정 페이지는 앱의 설정 패널에 `md/options.html`로 띄움
 - 파일 읽기: 문서는 `read_file`, 문서가 링크한 그림은 새 명령 `read_near`(고른 문서의 폴더와 그 아래, 그림 확장자만)
+- 링크: `src/md/entry.ts`가 누름을 받아 웹 주소는 `open_web`(http·https·mailto만 기본 브라우저), 파일은 `open_linked(doc, path)`(고른 문서가 링크한, 앱이 여는 형식의 파일)로 새 탭에 엶. 새 창을 여는 링크(PDF의 웹 링크 포함)는 창의 `on_new_window`가 받아 같은 규칙으로 브라우저에 넘기고 창은 열지 않음
+- 읽지 못했거나 파일이 아닌 그림에는 `data-lost`를 두어 PDF 내보내기와 강의가 기다리지 않음
+- 글자: UTF-8, 아니면 CP949로 읽고 UTF-16은 첫 두 바이트로 알아봄(`viewer.js`의 `readText`). 텍스트 강조는 UTF-8 파일에만 씀
+- 텍스트 강조를 쓰기 전에 바뀐 글을 다시 그려 견줌(`keepsShape`). 굵은 글씨나 링크가 깨지면 쓰지 않고 알림
 - 파일 감시는 원본의 주기 확인을 그대로 씀
 - 빌드: `scripts/build.mjs`가 media·CSS를 `dist/md/`에 복사하고 두 페이지의 스크립트를 앱 번들(`md.js`, `md-options.js`)로 바꿔 씀. PDF 내보내기 모듈(`encrypt.js`)은 묶지 않음
 
 ### html 격리
 
-- 출처: Rust가 스킴 `hvdoc`을 등록함(`register_uri_scheme_protocol`). macOS `hvdoc://localhost/<id>/<파일>`, Windows `http://hvdoc.localhost/<id>/<파일>`. 앱 화면(`tauri://localhost`)과 다른 출처임
-- `html_open(path)`: 고른 파일인지 확인한 뒤 문서 폴더에 맞을 수 없는 id(SHA-256 앞 12바이트)를 주고 URL을 돌려줌
-- 처리기: `/<id>/` 아래 경로를 문서 폴더에 붙여 실제 경로로 바꾸고, 폴더 밖이거나 없는 파일은 404. HTML 응답에는 `<head>` 첫머리에 `html-bridge.js`를 넣음
+- 출처: Rust가 스킴 `hvdoc`을 등록함(`register_asynchronous_uri_scheme_protocol`, 답은 메인 스레드 밖에서 만듦). macOS `hvdoc://<id>/<파일>`, Windows `http://hvdoc.<id>.localhost/<파일>`. 문서마다 호스트가 달라 앱 화면(`tauri://localhost`)과도, 다른 문서와도 다른 출처임
+- `html_open(path)`: 고른 파일인지 확인한 뒤 문서에 id를 주고 URL을 돌려줌. id는 이 컴퓨터에만 둔 난수(앱 설정 `htmlSecret`)와 경로로 만든 SHA-256의 앞 12바이트라 다른 문서가 맞힐 수 없고, 다시 열어도 같아 문서가 자기 출처에 남긴 값이 이어짐(macOS는 앱을 끝낼 때까지)
+- 처리기: 호스트로 문서를 찾고 경로를 문서 폴더에 붙여 실제 경로로 바꾸고, 폴더 밖이거나 없는 파일은 404. HTML 응답에는 `<head>` 첫머리에 `html-bridge.js`를 넣음
+- 파일의 일부를 달라는 요청(`Range`)에는 206으로 한 번에 1,000KB까지 줌. WebView2는 이것이 있어야 동영상의 자리를 옮김
+- UTF-16 html은 첫 두 바이트로 알아보고 UTF-8로 바꿔 줌(다리 스크립트를 넣기 위함)
+- 이름의 한글이 모아쓴 것과 자모로 나뉜 것(NFD) 가운데 어느 쪽으로 적혀도 찾음(`files::spelled`, md의 그림과 링크도 같음)
 - 응답 CSP: `default-src 'self'`, 스크립트 `'self' 'unsafe-inline' 'unsafe-eval' blob: https:`, 스타일·글꼴·그림·영상 `'self'`와 `https:`(data·blob 포함), `connect-src 'self'`, `frame-src 'self'`, `form-action 'self'`, `base-uri 'self'`. `nosniff`, `no-store`
 - 틀: `sandbox="allow-scripts allow-same-origin allow-forms allow-modals"`. 팝업, top 이동, 내려받기는 막음. `allow-same-origin`은 페이지가 자기 출처(hvdoc)의 자원과 저장소를 쓰게 할 뿐 앱 출처에는 닿지 않음
-- 빌드한 Slidev 덱(`slidev:version` meta 태그)은 출처를 따로 줌. id는 경로로만 만들어, 덱이 자기 출처에 남긴 값이 다시 열어도 남음. 맨 위의 경로는 덱의 파일, 그다음 앞쪽 폴더 이름을 하나씩 뗀 파일(`--base /repo/`로 빌드한 덱), 확장자 없는 경로는 덱 자신으로 답함(`html.rs`의 `asked`. 강의 파일의 일회용 서버도 같이 씀)
+- 빌드한 Slidev 덱(`slidev:version` meta 태그)은 출처의 맨 위(`/`)에서 엶. 경로는 덱의 파일, 그다음 앞쪽 폴더 이름을 하나씩 뗀 파일(`--base /repo/`로 빌드한 덱), 확장자 없는 경로는 덱 자신으로 답함(`html.rs`의 `asked`. 강의 파일의 일회용 서버도 같이 씀)
 - 앱 CSP에 `frame-src 'self' hvdoc: http://*.localhost`를 더함
-- 한계: 덱이 아닌 html 문서끼리는 같은 출처 `hvdoc://localhost`를 씀. 다른 html 탭의 폴더를 읽으려면 그 id를 알아야 하므로 맞힐 수 없는 id로 막음
+- 한계: 한 폴더의 html은 문서가 달라도 그 폴더의 파일을 읽음(「읽는 범위」)
 - 다리(`html-bridge.js`): 페이지 스크롤과 크기를 탭 화면에 `postMessage`로 알리고, Alt+1~9·⌘/Ctrl + = - 0·Windows Ctrl+O/W/,를 먼저 받아 넘기고, 페이지가 쓰지 않은 글쇠를 판서 글쇠로 넘김. 펜이 켜진 동안 탭 화면이 보낸 휠만 받아 스크롤함
+- 틀(2026-12-27): 같은 문서의 틀(frameset, iframe)마다 다리가 들어가고, 탭 화면은 맨 바깥 다리의 말만 들으므로 안쪽 다리의 링크·글쇠·끌기·오른쪽 클릭을 바깥 다리가 넘김. 자리는 틀의 자리와 배율을 더함. 앱이 내주지 않는 `srcdoc` 틀에는 그것을 가진 페이지의 다리가 자기 스크립트를 넣음. AI의 글 읽기는 틀 안까지 모으고, AI의 그리기는 바깥 페이지의 글만 찾음
+- 틀의 예외(2026-12-27): 주소가 빈 틀(`src=""`, `#`)과 앱이 못 보이는 파일(PDF 등)의 틀은 바깥 페이지가 다 오면 더 기다리지 않고, 날 바이트로 보인 틀은 AI가 읽지 않음. 다리끼리의 메시지(`hv`)는 문서 자신의 `message` 처리기에 가지 않게 멈춤. 글 편집기(`designMode`, shadow DOM의 입력 칸 포함)의 글쇠·오른쪽 클릭·링크는 앱이 받지 않음. `document.body`는 `name="body"`인 틀에 가려질 수 있어 `Document.prototype`의 것으로 읽음
+- 링크(2026-12-27): `a`, `area`, SVG의 `a`(`xlink:href`)를 속성에서 읽어 `document.baseURI`로 풂. 창 이름이 없으면 `<base target>`을 따르고, `_top` 같은 예약어는 대소문자를 가리지 않음
+- 옆 파일 링크(2026-12-27): 그 자리에 보이지 않는 파일(다리의 `SHOWN` 밖)은 탭 화면이 `open_beside`로 넘김. Rust가 문서 출처의 주소로 폴더 안의 파일만 찾아, 앱이 여는 형식(PDF, md, ipynb)은 새 탭으로 열고 나머지는 md의 링크처럼 까닭을 알림. `download` 링크는 웹뷰에 맡김
+- AI가 그릴 자리를 처음 물을 때는 화면 프레임을 기다리지 않고 바로 답함. 다른 창에 가려진 창에는 프레임이 오지 않아, 기다리면 두 번째 판서부터 「문서 페이지가 답하지 않았습니다」가 됨
+- 문서 전체가 멈춰 있고 안쪽 상자가 스크롤되는 페이지는 화면 가운데의, 화면을 절반 넘게 채우는 상자를 따라감. 팝업이 뒤의 긴 문서를 멈춰 둔 동안은 뒤 문서의 자리를 그대로 둠(Android판 `html-bridge.js`와 같은 규칙)
+- 두 가지 모두 페이지가 누름 없이 보낸 것은 받지 않고(`navigator.userActivation`), 1초에 하나만 엶. 웹 링크는 `open_web`으로 넘김
 
 ### 판서·지우기·확대
 
 - `src/ink/ink.ts`: 도구 띠와 SVG 판. 획 매끄럽게·지우기는 upstream `shared/ink.ts`. 「단축키」 설정을 PDF와 같이 씀
-- md·ipynb 자리: 블록(`data-line`·`data-cell`) 기준. 가로는 블록 폭 비율, 세로는 블록 위에서 확대를 뺀 픽셀
+- md·ipynb 자리: 블록(문단·제목·목록 항목·표 줄·코드·셀, `src/md/blocks.ts`) 기준. 가로는 블록 폭 비율, 세로는 블록 위에서 확대를 뺀 픽셀
+- md·ipynb 자리 찾기: 안에 다른 블록이 든 블록(안쪽 목록이 있는 항목 따위)은 제 글이 있을 때만 후보. 문서를 다시 그리면 바뀐 곳의 앞뒤 블록을 맞대어 몇째 블록이 되었는지 찾고, 글이 같은 블록이 늘거나 줄어 가릴 수 없으면 숨기고 알림. 글이 없는 블록은 그림의 주소로 앎. 접은 `<details>` 안의 판서는 알리지 않고 숨기며 펴면 다시 보임
 - html 자리: 페이지의 문서 좌표(스크롤 더함, 확대를 뺌)
 - 판서 지우기: md·ipynb·html은 `Ink.clear()`가 모든 획을 한 단계로 지움. PDF는 `markup.clearPage(page)`가 쪽 전체를 덮는 지우개 한 번(`op: 'erase'`, 획 전체, `drawn: true`)을 보냄. `drawn`은 글자 강조(Highlight)를 남기므로 편집할 수 있고 숨기지 않은 Ink만 지우고 실행 취소 한 번으로 돌아옴
 - PDF 지우개와 글자 강조: 작업자의 `op: 'erase'`가 Highlight의 QuadPoints도 다룸(`engine.ts` `eraseMark`). 「지나간 부분」은 쪽의 글자 상자로 줄을 나눠 닿은 글자를 빼고 남은 구간을 새 quad로 씀. 글자가 없으면 2pt 조각으로 나눔. 세로쓰기와 돌린 쪽은 글자가 놓인 방향으로 가름(실제 문서로는 확인하지 않음). 자동 시험 `test/erase.test.ts`
@@ -893,7 +924,7 @@ object-src 'none';
 - `windowsKey` 형식 고침은 타입 검사만 통과함. 이 함수가 일하는 Windows에서는 확인하지 않음
 - html 문서 틀 안에 초점이 있을 때의 글쇠 넘김: 합성 글쇠는 다른 출처의 틀 안으로 보낼 수 없어 자동 시험이 하지 못함
 - 실제 마우스·펜, 트랙패드 오므리기, 화면 모양(눈으로 보는 확인)
-- Windows 전부(WebView2의 `http://hvdoc.localhost`, 파일 연결, 끌어 놓기). Windows에서 경로 없이 md·html을 끌어 놓으면 PDF 뷰어로 가서 열리지 않을 수 있음
+- Windows 전부(WebView2의 `http://hvdoc.<id>.localhost`, 파일 연결, 끌어 놓기). Windows에서 경로 없이 md·html을 끌어 놓으면 PDF 뷰어로 가서 열리지 않을 수 있음
 - https CDN을 쓰는 html(시험 html은 바깥 자원 없이 만듦)
 
 ## 툴바·Slidev·AI 연결
@@ -945,15 +976,19 @@ object-src 'none';
 
 ### 강의 파일
 
+- 파일 찾기와 읽기(`src-tauri/src/lesson/mod.rs`): 적힌 이름의 한글이 어느 꼴이든 찾고(`file_beside`, `files::spelled`), 찾은 뒤에 강의 폴더 밖을 가리키는 링크를 막음. json은 맨 앞의 BOM을 빼고 읽음(`json_of`)
 - 시각 계산은 `src/lesson/lesson.ts` 한 곳. 재생(`player.ts`)과 영상(`src/shell/lesson.ts`)이 같은 `Picture.draw(t)`로 그림
 - 그리는 방법: PDF 쪽(mupdf 작업자의 `ImageBitmap`)과 판서를 캔버스에 바로 그리고 RGBA로 Rust에 넘김. 창 없는 WKWebView에서 잰 값은 그리기와 꺼내기 3.6ms, 넘기기 2.3ms, 웹뷰 스냅샷은 12ms 이상(1920×1080 한 장)
 - 초안(`draft.json`)
   - `src/draft/draft.ts`의 `readDraft`가 초안을 「음성 길이를 글자로 어림한 `lesson.json`」으로 바꿔 `lesson.ts`의 `read`에 넘김. 검사, 시각 계산, 판서 찾기는 강의 파일의 것을 그대로 씀
   - `src/draft/load.ts`의 `OpenedDraft`는 `load.ts`의 `Opened`를 이어받아 읽는 파일과 읽는 방법만 바꿈
   - 대본 확인 화면은 `draft.html`과 `src/draft/entry.ts`, 문장 판은 `src/draft/review.ts`. 되돌리기·저장·입력 칸은 `src/lesson/edits.ts`(`Edits`), 펜·확대·툴바는 `src/lesson/board.ts`(`Board`), 모양은 `lesson.css`로 강의 재생 탭과 함께 씀
-  - 화면은 2초마다 `draft.json`의 내용과 문서 파일의 크기·고친 때(`draft_glance`)를 보고, 두 번 이어 같은 상태일 때만 다시 읽음. 쓰는 중인 파일을 읽지 않기 위함
+  - 편집 판을 다시 그릴 때 입력 중인 칸은 페이지에서 떼지 않고 둘레만 바꿈(`edits.ts`의 `putAround`). 잠깐이라도 떼면 조합 중인 한글과 커서 자리를 잃음
+  - 누르는 동안 새로 만들어진 단추에는 브라우저가 `click`을 주지 않음. 입력 칸을 떠나게 한 바로 그 누름이 판을 다시 그리므로, 두 화면의 `src/lesson/presses.ts`(`keepPresses`)가 같은 `data-key`와 차례의 새 단추를 대신 누름. 그 수가 달라졌으면 다른 것일 수 있어 누르지 않고, 장면이 바뀌거나 초안을 다시 읽으면 누르던 것을 잊음(`forgetPress`). 글이나 시각이 이름에 든 단추에는 바뀌지 않는 `data-key`를 따로 줌
+  - 판서를 고르면 다 그려진 때로 가되 그 장면을 넘지 않음(`src/lesson/editor.ts`의 `pick`). 장면의 끝은 다음 장면의 시작과 같은 때임
+  - 화면은 2초마다 `draft.json`의 내용과 문서 파일의 크기·고친 때(`draft_glance`)를 보고, 두 번 이어 같은 상태일 때만 다시 읽음. 쓰는 중인 파일을 읽지 않기 위함. 다 읽은 뒤 바꾸기 직전에도 그동안 고친 것이나 연 음성 화면이 있는지 보고, 있으면 읽은 것을 버림(`entry.ts` `readFiles`). Slidev 문서는 읽는 데 몇 초가 걸림
   - 승인은 `src-tauri/src/lesson/approve.rs`가 앱 자료 폴더의 `approvals/<초안 경로의 SHA-256>.json`에 적음. 승인한 `draft.json`의 글, 문서 파일들의 SHA-256, 승인한 때가 듦. `draft_approve`는 화면이 보인 내용과 디스크의 내용이 다르면 적지 않음
-  - 무엇이 바뀌었는지는 `src/draft/approval.ts`의 `changesSince`가 아는 필드만 견주어 계산함. 필드의 차례, 부탁, 모르는 필드로는 승인이 풀리지 않음
+  - 무엇이 바뀌었는지는 `src/draft/approval.ts`의 `changesSince`가 아는 필드만 견주어 계산함. 필드의 차례, 부탁, 모르는 필드로는 승인이 풀리지 않음. 오류가 있는 초안은 견준 결과와 관계없이 승인된 것으로 보지 않음(`OpenedDraft.approved`). 음성 만들기를 시작할 때 화면이 이것을 다시 봄
   - 초안의 글은 `textContent`와 입력 칸의 값으로만 넣고 html로 해석하지 않음
   - 「강의 만들기」의 창은 `src/shell/begin.ts`, 폴더와 빈 초안은 `src-tauri/src/lesson/begin.rs`. 폴더 만들기와 문서 복사는 수업 저장의 `class.rs` `make_folder`를 함께 씀
   - 문장마다 음성을 주는 화면의 공통 부분은 `src/draft/voicing.ts`(문장, 듣기, 목록, 강의 만들기), 읽어 녹음하는 것은 `reader.ts`, 컴퓨터가 만드는 것은 `speaker.ts`, 길 고르기는 `pick.ts`
@@ -962,6 +997,10 @@ object-src 'none';
   - 대본 녹음은 `src/draft/reader.ts`(화면)와 `src-tauri/src/lesson/voice.rs`(문장의 파일, 다듬기, 묶기). 소리는 수업 저장과 같은 `record/tape.rs`의 `Tape`로 받음
     - 묶는 쪽은 문장의 파일과 쓸 구간만 받고, 어디서 온 음성인지 모름. 파일 이름의 종류가 같은 것끼리 소리 크기를 먼저 맞출 뿐임. 시각은 `src/draft/voice.ts`의 `lectureOf`가 `readDraft`에 실제 길이를 넘겨 계산함
     - 장면의 음성은 `audio/.parts/making/`에 모두 만든 뒤 옮기고 `lesson.json`을 씀. 장면마다 만든 때의 초안, 강의의 장면, 문장의 음성은 `audio/.parts/made.json`에 남김
+    - `made.json`은 음성과 함께 옮기고 `lesson.json`은 맨 마지막에 씀. 하나라도 실패하면 음성과 `made.json`을 모두 전의 것으로 되돌림. 강의와 기록이 어긋나면 다음에 만들 때 판서 시각을 두 번 옮기기 때문임. 옮기기 전에 전의 파일을 `.before`로, 옮길 것과 새 `lesson.json`의 SHA-256을 `making/puts.json`으로 남김. 실패했을 때와, 앱이 도중에 끝난 뒤 이 폴더의 음성을 읽거나 만들 때 `settle`이 이것을 보고 다 된 것이면 비우고 아니면 되돌림. 되돌리지 못하면 그대로 두고 다음에 다시 함
+    - 한 초안의 강의는 한 번에 하나만 만듦(`One`). `making/`에서는 앱이 붙인 이름의 파일만 지움
+    - `audio`, `.parts`, `making`, `takes`가 링크이면 음성을 읽지도 쓰지도 않음(`parts`). 받은 폴더의 링크를 따라 밖의 파일을 고치지 않기 위함
+    - 녹음 테이프 `audio/.parts/reading.pcm`은 `Reading`이 버려질 때 지워짐(`TapeFile`). 화면을 닫을 때, 다른 녹음이 마이크를 가져갈 때, 앱이 끝날 때(`end_work`)가 모두 같은 길임
     - 다시 만들 때 무엇을 남길지는 `src/draft/remake.ts`의 `remade`가 `made.json`, 지금의 `lesson.json`, 초안을 견주어 정함. 근거와 확인 표시만 바뀐 것은 바뀐 것으로 치지 않음
     - 이미 있는 `lesson.json`은 읽은 때의 내용과 같을 때만 `save.rs`의 저장 규칙으로 바꿈
     - 이어서 녹음은 화면이 넘긴 때(`voice_mark`)만 적고, 자르기(`voice_cut`)는 다음 문장을 읽는 동안 차례로 함. 한 문장의 끝이 다음 문장의 시작이 됨
@@ -975,7 +1014,7 @@ object-src 'none';
     - Windows: 없는 프록시로 보내는 실행 옵션(`ARGS`)과 `Connection-Allowlist` 머리말. 옵션이 앱 창과 달라 자료 폴더를 따로 둠. WebView2에서는 돌려 보지 않음
     - 화면 옮기기는 자기 출처만 받고, 새 창과 내려받기는 거부함. 저장 자료는 매번 새것(`incognito`)
   - Slidev md의 코드 실행 허락: `stage.rs`의 `may_run`이 Node를 켜기 직전에 판정하고, 허락이 없으면 `asks:run`을 돌려줌. 허락은 재생 탭의 단추와 「영상 만들기」의 확인 창만 넘기고 MCP 도구는 넘기지 않음. 일반 탭의 허락(`slidevFolders`)은 보지 않음
-  - md·ipynb의 읽지 못한 그림: `src/md/lesson.ts`가 읽기에 실패한 주소를 `hvLost`에 모으고, `stage.js`가 그 그림은 기다리지 않고 장면마다 보이는지와 함께 돌려줌. `load.ts`가 처음 보이는 장면의 오류로 적음
+  - md·ipynb의 읽지 못한 그림: `viewer.js`가 `data-lost`로 적고, `stage.js`가 그 그림은 기다리지 않고 장면마다 보이는지와 함께 돌려줌. `load.ts`가 처음 보이는 장면의 오류로 적음
   - 스크롤 막대는 `bare.js`가 모든 틀에서 없앰. 페이지의 스크립트가 폭을 재기 전에 넣음
   - 숨은 창은 `requestAnimationFrame`이 멈추고 타이머가 느림. `stage.js`가 가로채, Rust가 16ms마다 부를 때 실행함
   - 다 그려졌는지는 글꼴, 그림, Mermaid, 보이는 슬라이드 하나, 300ms 동안 변화 없음으로 봄. 끊이지 않고 바뀌는 문서는 5초 뒤에 찍음
@@ -1018,7 +1057,7 @@ object-src 'none';
 - 같은 실행 파일을 `--voice`로 하나 더 켜서 그 프로세스에서만 모델을 엶. 모델이 쓰는 몇 GB가 끝나면 바로 돌아오고, 멈추기는 그 프로세스를 끝내는 것이며, 도구가 죽어도 앱의 저장하지 않은 작업은 남음
 - 표준 입출력으로 한 줄에 JSON 하나씩 주고받음. 첫 줄은 모델 세 파일, 온도, 목소리이고 답은 `{"ready":true}`. 다음 줄부터 문장, 씨앗, 길이의 상한, 쓸 파일이고 답은 `{"endless":…,"heard":…}`. 안 되면 `{"error":…}`
 - `endless`: 상한까지 가서 끊긴 것. 끝나지 않는 문장으로 보고 버리며, 받아쓰지 않음
-- 앱은 `speech/tool.rs`에서 이 프로세스를 하나만 둠. 문장마다 켜지 않고 이어 쓰며, 1분 동안 쓰지 않거나 목소리가 바뀌거나 멈추거나 앱이 끝나면 끝냄. Windows에서는 낮은 우선순위로 켬
+- 앱은 `speech/tool.rs`에서 이 프로세스를 하나만 둠. 문장마다 켜지 않고 이어 쓰며, 1분 동안 쓰지 않거나 목소리가 바뀌거나 멈추거나 앱이 끝나면 끝냄. 모델을 열지 못했거나 밖에서 끝난 프로세스에는 다시 묻지 않고 새로 켬. Windows에서는 낮은 우선순위로 켬
 - 도구의 기록(log)에는 읽는 문장이 들어 있어 어디에도 남기지 않음
 - 도구는 24kHz, 앱의 음성 파일은 48kHz라 드나들 때 `src-tauri/src/speech/mod.rs`에서 바꿈
 
@@ -1041,3 +1080,4 @@ object-src 'none';
 - macOS는 Metal, Windows는 CPU만 씀. Windows x64는 AVX2, FMA, F16C, BMI2가 있는 CPU(2013년 무렵 뒤)가 있어야 하고, 없으면 음성 만들기만 안 된다고 알림. 앱은 그대로 켜짐
 - Windows에서 Visual C++ 실행 라이브러리를 프로그램 안에 넣음(`/MT`). 자동 빌드가 만든 프로그램에 `msvcp140`이 없는지, `--voice`가 답하는지 확인함
 - `cmake` 크레이트는 Visual Studio로 빌드할 때 CMake의 최적화 깃발을 빼므로 `/O2`를 직접 넣음. 빼면 도구가 최적화 없이 만들어짐
+- Windows는 `GGML_LLAMAFILE`을 켬. 받아쓰기를 CPU로 하므로 같은 소리가 38초에서 29초로 줄고 받아쓴 글은 같음(2026-12-26 측정). 맥은 그래픽으로 하므로 켜지 않음

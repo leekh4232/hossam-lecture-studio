@@ -22,12 +22,13 @@ export async function compress(worker: PdfWorker, saver: Saver, doc: number, tar
   if (!bytes) return showToast('파일 크기를 줄이지 못했습니다');
   const text = reduction(target.size, bytes.byteLength);
   if (!text) {
-    return showSheet({
+    showSheet({
       icon: 'info',
       title: '파일 크기를 더 줄일 수 없습니다',
       text: `화질을 그대로 두고 다시 압축해도 지금 크기(${sizeLabel(target.size)})보다 작아지지 않아 저장하지 않았습니다. 이미 압축된 파일이나 사진·스캔이 대부분인 파일은 줄지 않을 수 있습니다.`,
       actions: [{ label: '닫기' }],
     });
+    return;
   }
   await saver.saveAs(undefined, { bytes, text });
 }

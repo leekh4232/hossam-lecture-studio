@@ -141,7 +141,7 @@ export class Reader extends Voicing {
     ArrowRight: () => this.go(this.next(1)),
     ArrowLeft: () => this.go(this.next(-1)),
     R: this.replay,
-    Escape: () => (this.recording ? void this.stop(false) : this.idle && this.host.close()),
+    Escape: () => (this.recording ? void this.stop(false) : this.idle && this.host.close(this)),
   };
 
   protected render(): void {

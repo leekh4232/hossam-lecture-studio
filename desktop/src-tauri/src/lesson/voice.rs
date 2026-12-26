@@ -5,6 +5,7 @@
 //! (record/tape.rs). Nothing of what is heard goes off the computer.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -35,8 +36,14 @@ pub const READING: &str = "reading.pcm";
 /// One sentence as it was just read, until it is known to have a voice.
 const HEARD: &str = "heard.wav";
 const MAKING: &str = "making";
+/// What the computer says of a sentence before the best is picked (speak.rs).
+pub const TAKES: &str = "takes";
+/// What the name of a file there ends in that is the one a new one took the place of.
+const HAD: &str = ".before";
 /// What the lecture was made of, by which the next making tells what changed.
 const MADE: &str = "made.json";
+/// What is being put in its place (`Puts`).
+const PUTS: &str = "puts.json";
 
 /// The folder of the sentences' voices of the draft at `path`, there or not.
 pub fn parts(path: &Path) -> Result<PathBuf, String> {
@@ -44,9 +51,12 @@ pub fn parts(path: &Path) -> Result<PathBuf, String> {
     let folder = folder.ok_or("강의 폴더가 없습니다")?;
     let parts = folder.join(AUDIO).join(PARTS);
     // a link in a folder that came from another leads nowhere else
-    for each in [folder.join(AUDIO), parts.clone()] {
+    let within = [MAKING, TAKES].map(|name| parts.join(name));
+    for each in [folder.join(AUDIO), parts.clone()].iter().chain(&within) {
         if each.is_symlink() {
-            return Err("강의 폴더의 audio가 다른 곳을 가리키는 링크라 쓰지 않습니다".into());
+            return Err(
+                "강의 폴더의 audio나 그 안의 폴더가 다른 곳을 가리키는 링크라 쓰지 않습니다".into(),
+            );
         }
     }
     Ok(parts)
@@ -264,6 +274,10 @@ pub fn voice_parts(
     picked.check(&store, &path)?;
     let parts = parts(&path)?;
     let lesson = files::real(&path.with_file_name(LESSON));
+    if let Some(_one) = One::of(&parts) {
+        // where that cannot be done the making says why
+        let _ = settle(&parts, Some(&lesson));
+    }
     let text = match std::fs::read(&lesson) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -294,6 +308,23 @@ pub fn voice_parts(
 
 // ---------- read by the user ----------
 
+/// The file of a tape, gone with the reading: what was read is in the sentences' files.
+struct TapeFile(PathBuf);
+
+impl Drop for TapeFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// A new file at `path`, never through a link there, which may have come with the folder.
+fn fresh(path: &Path) -> io::Result<File> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => File::create_new(path),
+    }
+}
+
 struct Reading {
     /// The draft, or what else is read (speech/own.rs).
     path: PathBuf,
@@ -302,6 +333,8 @@ struct Reading {
     microphone: Microphone,
     ear: Option<Ear>,
     _awake: Awake,
+    /// The last, as Windows deletes no file that is open: fields are dropped in their order.
+    _file: TapeFile,
 }
 
 /// The draft being read, if any.
@@ -326,8 +359,8 @@ impl Readings {
         let mut reading = self.0.lock().unwrap();
         // one microphone is let go of before the next opens
         drop(reading.take());
-        let sound = File::create(parts.join(READING))
-            .map_err(|e| format!("녹음할 파일을 만들지 못했습니다: {e}"))?;
+        let file = TapeFile(parts.join(READING));
+        let sound = fresh(&file.0).map_err(|e| format!("녹음할 파일을 만들지 못했습니다: {e}"))?;
         let tape = Arc::new(Mutex::new(Tape::new(sound, &microphone)));
         *reading = Some(Reading {
             ear: Some(listen(&microphone, &tape)?),
@@ -336,8 +369,14 @@ impl Readings {
             tape,
             microphone,
             _awake: Awake::keep(app),
+            _file: file,
         });
         Ok(())
+    }
+
+    /// Lets go of the microphone, as the app ends.
+    pub fn end(&self) {
+        self.0.lock().unwrap().take();
     }
 }
 
@@ -484,11 +523,7 @@ pub fn voice_level(path: PathBuf, readings: State<Readings>) -> Option<f32> {
 #[tauri::command(async)]
 pub fn voice_close(path: PathBuf, readings: State<Readings>) {
     let mut reading = readings.0.lock().unwrap();
-    if let Some(reading) = reading.take_if(|reading| reading.path == path) {
-        drop(reading.ear);
-        // what was read is in the sentences' files
-        let _ = std::fs::remove_file(reading.parts.join(READING));
-    }
+    reading.take_if(|reading| reading.path == path);
 }
 
 // ---------- the lecture made of it ----------
@@ -631,44 +666,124 @@ fn make_voices(
     Ok(LOUD - loud > MOST_GAIN)
 }
 
-/// Puts the voices of `scenes` made in `making` in their places for `then`.
-/// When any of it fails those there before are put back, as the lecture there
-/// still is of them.
-fn in_place(
-    folder: &Path,
-    scenes: &[Scene],
-    making: &Path,
-    then: impl FnOnce() -> Result<(), String>,
-) -> Result<(), String> {
-    let why = |e: io::Error| format!("장면의 음성을 바꾸지 못했습니다: {e}");
-    let place = |scene: &Scene| folder.join(&scene.file);
-    let before = |i: usize| making.join(format!("{i}.before.wav"));
-    let mut had = Vec::new();
-    for (i, scene) in scenes.iter().enumerate() {
-        let there = place(scene).exists();
-        if there {
-            std::fs::copy(place(scene), before(i)).map_err(why)?;
-        }
-        had.push(there);
+/// What is being put in its place, kept in `making` until it is, or is put
+/// back: a program that ends halfway leaves a lecture and voices that are not
+/// of each other, which the next look tells by this.
+#[derive(Serialize, Deserialize)]
+struct Puts {
+    /// The stamp of the lesson.json that comes last.
+    lesson: String,
+    /// The voices by their files in the lecture, the first the one of `0.wav`,
+    /// and whether there was one before.
+    voices: Vec<(String, bool)>,
+    /// Whether there was a record before.
+    made: bool,
+}
+
+impl Puts {
+    /// Each file by its name in `making`, its place, and whether there was one before.
+    fn each(&self, parts: &Path) -> Vec<(String, PathBuf, bool)> {
+        let voices = self
+            .voices
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (file, had))| {
+                // the folder may have come from another
+                let name = scene_file(file).ok()?;
+                Some((format!("{i}.wav"), parts.with_file_name(name), *had))
+            });
+        let made = (MADE.into(), parts.join(MADE), self.made);
+        voices.chain([made]).collect()
     }
-    let mut put = 0;
-    let mut all = || {
-        for (i, scene) in scenes.iter().enumerate() {
-            files::rename(&making.join(format!("{i}.wav")), &place(scene))?;
-            put += 1;
-        }
-        Ok(())
-    };
-    let done = all().map_err(why).and_then(|()| then());
-    for (i, scene) in scenes.iter().enumerate() {
-        let _ = match (&done, had[i]) {
-            (Err(_), true) if i < put => files::rename(&before(i), &place(scene)),
-            (Err(_), false) if i < put => std::fs::remove_file(place(scene)),
-            (_, true) => std::fs::remove_file(before(i)),
-            _ => Ok(()),
-        };
+}
+
+/// The name of the scene's voice `file`, which is in the folder of those.
+fn scene_file(file: &str) -> Result<OsString, String> {
+    let path = within(file)?;
+    let name = path
+        .file_name()
+        .filter(|_| path.parent() == Some(Path::new(AUDIO)));
+    name.map(Into::into)
+        .ok_or_else(|| format!("음성은 {AUDIO} 폴더에만 씁니다: {file}"))
+}
+
+/// Puts all of `puts` in its place, those there before kept.
+fn put(parts: &Path, puts: &Puts) -> io::Result<()> {
+    let making = parts.join(MAKING);
+    let each = puts.each(parts);
+    for (name, place, _) in each.iter().filter(|(.., had)| *had) {
+        files::replace(&making.join(format!("{name}{HAD}")), |out| {
+            io::copy(&mut File::open(place)?, out).map(drop)
+        })?;
     }
-    done
+    // from here on what is there is told by it
+    files::replace(&making.join(PUTS), |out| {
+        serde_json::to_writer(out, puts).map_err(Into::into)
+    })?;
+    for (name, place, _) in &each {
+        files::rename(&making.join(name), place)?;
+    }
+    Ok(())
+}
+
+/// Puts back what was there before `puts`, as far as that was not done yet.
+fn put_back(parts: &Path, puts: &Puts) -> io::Result<()> {
+    let making = parts.join(MAKING);
+    for (name, place, had) in puts.each(parts) {
+        let before = making.join(format!("{name}{HAD}"));
+        let is_new = !making.join(&name).exists();
+        if had && before.symlink_metadata().is_ok_and(|of| of.is_file()) {
+            files::rename(&before, &place)?;
+        } else if !had && is_new && place.exists() {
+            std::fs::remove_file(&place)?;
+        }
+    }
+    Ok(())
+}
+
+/// Ends a making that failed, or that the program ended in: all of it is as
+/// made when its lesson.json is there at `lesson` too, and as it was before
+/// otherwise. What cannot be put back stays in `making` for the next time.
+fn settle(parts: &Path, lesson: Option<&Path>) -> io::Result<()> {
+    let making = parts.join(MAKING);
+    let puts = std::fs::read(making.join(PUTS)).ok();
+    if let Some(puts) = puts.and_then(|puts| serde_json::from_slice::<Puts>(&puts).ok()) {
+        // one made again may be alike to the letter
+        let all = puts
+            .each(parts)
+            .iter()
+            .all(|(name, ..)| !making.join(name).exists());
+        let text = lesson.and_then(|lesson| std::fs::read(lesson).ok());
+        let is_there = text.is_some_and(|text| stamp_of_text(&text) == puts.lesson);
+        if !(all && is_there) {
+            put_back(parts, &puts)?;
+        }
+    }
+    clear(&making);
+    Ok(())
+}
+
+/// The making of a lecture of the voices in a folder, one at a time: two would take each other's.
+struct One(PathBuf);
+
+static ALL: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+impl One {
+    /// None while there is one going on.
+    fn of(parts: &Path) -> Option<One> {
+        let mut all = ALL.lock().unwrap();
+        if all.iter().any(|each| each == parts) {
+            return None;
+        }
+        all.push(parts.into());
+        Some(One(parts.into()))
+    }
+}
+
+impl Drop for One {
+    fn drop(&mut self) {
+        ALL.lock().unwrap().retain(|each| *each != self.0);
+    }
 }
 
 /// Makes the voices of `scenes` and then `lesson` as the lesson.json beside
@@ -688,12 +803,13 @@ fn make(
     let folder = path.parent().ok_or("강의 폴더가 없습니다")?;
     let why = |e: io::Error| format!("강의를 저장하지 못했습니다: {e}");
     for Scene { file, .. } in scenes {
-        if within(file)?.parent() != Some(Path::new(AUDIO)) {
-            return Err(format!("음성은 {AUDIO} 폴더에만 씁니다: {file}"));
-        }
+        scene_file(file)?;
     }
-    std::fs::create_dir_all(&making).map_err(why)?;
     let path = folder.join(LESSON);
+    let _one = One::of(&parts).ok_or("이 강의를 만드는 중입니다. 끝난 뒤에 다시 만드세요")?;
+    settle(&parts, Some(&path)).map_err(|e| {
+        format!("만들다 만 강의의 음성을 전의 것으로 되돌리지 못해 만들지 않았습니다: {e}")
+    })?;
     let same = || match std::fs::read(&path) {
         Ok(text) => Some(&*stamp_of_text(&text)) == was,
         Err(e) => e.kind() == io::ErrorKind::NotFound && was.is_none(),
@@ -702,12 +818,7 @@ fn make(
     if !same() {
         return Err(changed.into());
     }
-    // all may be as they were
-    let quiet = !scenes.is_empty() && make_voices(folder, scenes, between, &making)?;
-    if !same() {
-        return Err(changed.into());
-    }
-    in_place(folder, scenes, &making, || match was {
+    let write = || match was {
         // as one edited is, what it was at first kept
         Some(was) => match save(&path, None, was, lesson, false)? {
             Outcome::Saved(_) => Ok(()),
@@ -717,10 +828,57 @@ fn make(
             }
         },
         None => files::replace(&path, |out| out.write_all(lesson.as_bytes())).map_err(why),
-    })?;
-    files::replace(&parts.join(MADE), |out| out.write_all(record.as_bytes())).map_err(why)?;
-    let _ = std::fs::remove_dir(&making);
-    Ok(Made { path, quiet })
+    };
+    let all = || {
+        made(making.clone())?;
+        // all may be as they were
+        let quiet = !scenes.is_empty() && make_voices(folder, scenes, between, &making)?;
+        files::replace(&making.join(MADE), |out| out.write_all(record.as_bytes())).map_err(why)?;
+        if !same() {
+            return Err(changed.into());
+        }
+        // the record with them, as a lecture that is not of it is not told from one edited
+        let puts = Puts {
+            lesson: stamp_of_text(lesson.as_bytes()),
+            voices: scenes
+                .iter()
+                .map(|Scene { file, .. }| (file.clone(), folder.join(file).exists()))
+                .collect(),
+            made: parts.join(MADE).exists(),
+        };
+        put(&parts, &puts).map_err(|e| format!("장면의 음성을 바꾸지 못했습니다: {e}"))?;
+        write()?;
+        Ok(quiet)
+    };
+    let done: Result<_, String> = all();
+    match done {
+        Ok(_) => clear(&making),
+        Err(_) => drop(settle(&parts, None)),
+    }
+    Ok(Made { quiet: done?, path })
+}
+
+/// Whether `name` is of a file the app makes in `making`, also of one it was still writing (`files::replace`).
+fn is_ours(name: &str) -> bool {
+    let whole = name
+        .strip_prefix('.')
+        .and_then(|name| name.split_once(".hv-"));
+    let name = whole.map_or(name, |(name, _)| name);
+    let name = name.strip_suffix(HAD).unwrap_or(name);
+    let is_number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    [MADE, PUTS].contains(&name) || name.strip_suffix(".wav").is_some_and(is_number)
+}
+
+/// Empties `making` of what the app put there.
+fn clear(making: &Path) {
+    // first of all, tried again on Windows: by one that stayed, voices put since would be put back
+    let _ = files::rename(&making.join(PUTS), &making.join(MADE));
+    for entry in std::fs::read_dir(making).into_iter().flatten().flatten() {
+        if entry.file_name().to_str().is_some_and(is_ours) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    let _ = std::fs::remove_dir(making);
 }
 
 /// Makes the lecture of the draft at `path`, which is `stamp` and its
@@ -1027,13 +1185,189 @@ mod tests {
         std::fs::remove_dir_all(folder).unwrap();
     }
 
+    #[test]
+    fn a_making_that_fails_leaves_all_as_it_was() {
+        let folder = empty("voice-failed");
+        let path = folder.join("draft.json");
+        let parts = made(parts(&path).unwrap()).unwrap();
+        write_wav(&parts.join("a.wav"), &tone(0.1, 1000)).unwrap();
+        let scene = |file: &str, name: &str| Scene {
+            file: file.into(),
+            parts: vec![Part {
+                file: format!("audio/.parts/{name}"),
+                from: 0,
+                to: 1000,
+                wrong: None,
+                heard: None,
+                mic: false,
+            }],
+        };
+        let one = [scene("audio/1.wav", "a.wav")];
+        let there = [AUDIO, "draft.json", LESSON];
+        make(&path, None, "{}", &one, 350, "1").unwrap();
+        std::fs::write(&path, "").unwrap();
+        let stamp = stamp_of_text(b"{}");
+
+        // its record cannot take its place: the lecture is not made without
+        std::fs::remove_file(parts.join(MADE)).unwrap();
+        std::fs::create_dir_all(parts.join(MADE).join("in the way")).unwrap();
+        assert!(make(&path, Some(&stamp), "2", &one, 350, "2").is_err());
+        std::fs::remove_dir_all(parts.join(MADE)).unwrap();
+        let read = |file: PathBuf| std::fs::read_to_string(file).unwrap();
+        assert_eq!(read(folder.join(LESSON)), "{}");
+        assert_eq!(names(&folder), there);
+        assert_eq!(names(&parts), ["a.wav"]);
+
+        // the lecture cannot be written: its record is the one before
+        std::fs::write(parts.join(MADE), "1").unwrap();
+        let lesson = folder.join(LESSON);
+        let writable = std::fs::metadata(&lesson).unwrap().permissions();
+        let mut readonly = writable.clone();
+        readonly.set_readonly(true);
+        std::fs::set_permissions(&lesson, readonly).unwrap();
+        assert!(make(&path, Some(&stamp), "2", &one, 350, "2").is_err());
+        std::fs::set_permissions(&lesson, writable).unwrap();
+        assert_eq!(
+            (read(lesson), read(parts.join(MADE))),
+            ("{}".into(), "1".into())
+        );
+        assert_eq!(names(&parts), ["a.wav", MADE]);
+
+        // stopped while the voices are made
+        std::fs::create_dir_all(parts.join(MAKING).join("0.wav")).unwrap();
+        assert!(make(&path, Some(&stamp), "2", &one, 350, "2").is_err());
+        assert_eq!(read(parts.join(MADE)), "1");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_making_the_program_ended_in_is_whole_or_undone() {
+        let folder = empty("voice-ended");
+        let lesson = folder.join(LESSON);
+        let parts = made(parts(&folder.join("draft.json")).unwrap()).unwrap();
+        let making = parts.join(MAKING);
+        let (old, new) = (folder.join("audio/1.wav"), folder.join("audio/2.wav"));
+        let puts = || Puts {
+            lesson: stamp_of_text(b"new"),
+            voices: vec![("audio/1.wav".into(), true), ("audio/2.wav".into(), false)],
+            made: true,
+        };
+        let write = |file: &Path, text: &str| std::fs::write(file, text).unwrap();
+        let read = |file: &Path| std::fs::read_to_string(file).unwrap_or_default();
+        let begin = || {
+            for (file, text) in [(&lesson, "old"), (&old, "old"), (&parts.join(MADE), "old")] {
+                write(file, text);
+            }
+            let _ = std::fs::remove_file(&new);
+            made(making.clone()).unwrap();
+            for name in ["0.wav", "1.wav", MADE] {
+                write(&making.join(name), "new");
+            }
+        };
+        let state = || [&lesson, &old, &new, &parts.join(MADE)].map(|file| read(file));
+
+        // before the lesson.json, all of the voices in their places or some of them
+        for some in [false, true] {
+            begin();
+            put(&parts, &puts()).unwrap();
+            assert_eq!(state(), ["old", "new", "new", "new"]);
+            if some {
+                std::fs::rename(&new, making.join("1.wav")).unwrap();
+            }
+            // undone in part, too
+            files::rename(&making.join("0.wav.before"), &old).unwrap();
+            settle(&parts, Some(&lesson)).unwrap();
+            assert_eq!(state(), ["old", "old", "", "old"]);
+            assert_eq!(names(&parts), [MADE]);
+        }
+        // after it
+        begin();
+        put(&parts, &puts()).unwrap();
+        write(&lesson, "new");
+        settle(&parts, Some(&lesson)).unwrap();
+        assert_eq!(state(), ["new"; 4]);
+        assert_eq!(names(&parts), [MADE]);
+        // before any was put, the lecture alike to the letter
+        begin();
+        write(&lesson, "new");
+        settle(&parts, Some(&lesson)).unwrap();
+        assert_eq!(state(), ["new", "old", "", "old"]);
+        // nor out of the folder of the voices, as one that came from another may say
+        begin();
+        let mut out = puts();
+        out.voices[1] = ("lesson.json".into(), false);
+        write(&making.join(PUTS), &serde_json::to_string(&out).unwrap());
+        std::fs::remove_file(making.join("1.wav")).unwrap();
+        settle(&parts, None).unwrap();
+        assert_eq!(read(&lesson), "old");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn one_lecture_is_made_at_a_time() {
+        let folder = empty("voice-one");
+        let path = folder.join("draft.json");
+        let parts = parts(&path).unwrap();
+        let one = One::of(&parts).unwrap();
+        assert!(make(&path, None, "{}", &[], 0, "").is_err());
+        assert!(One::of(&folder).is_some());
+        drop(one);
+        make(&path, None, "{}", &[], 0, "").unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_tape_goes_with_the_reading() {
+        let folder = empty("voice-tape");
+        let file = TapeFile(folder.join(READING));
+        std::fs::write(&file.0, "heard").unwrap();
+        drop(file);
+        assert!(names(&folder).is_empty());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn writes_nothing_through_a_link_out_of_the_folder() {
         let (folder, outside) = (empty("voice-link"), empty("voice-outside"));
-        std::os::unix::fs::symlink(&outside, folder.join(AUDIO)).unwrap();
-        assert!(parts(&folder.join("draft.json")).is_err());
-        assert!(names(&outside).is_empty());
+        let link = |to: &Path, at: &Path| std::os::unix::fs::symlink(to, at).unwrap();
+        let path = folder.join("draft.json");
+        std::fs::write(outside.join("0.wav"), "theirs").unwrap();
+        for within in [
+            "audio",
+            "audio/.parts",
+            "audio/.parts/making",
+            "audio/.parts/takes",
+        ] {
+            let at = folder.join(within);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            link(&outside, &at);
+            assert!(parts(&path).is_err(), "{within}");
+            assert!(make(&path, None, "{}", &[], 0, "").is_err());
+            std::fs::remove_file(at).unwrap();
+        }
+        // nor through one of the files there
+        let parts = parts(&path).unwrap();
+        let making = made(parts.join(MAKING)).unwrap();
+        for name in [MADE, PUTS, "made.json.before", "0.wav.before"] {
+            link(&outside.join("0.wav"), &making.join(name));
+        }
+        link(&outside.join("0.wav"), &parts.join(READING));
+        fresh(&parts.join(READING))
+            .unwrap()
+            .write_all(b"heard")
+            .unwrap();
+        link(&outside.join("0.wav"), &parts.join(HEARD));
+        write_wav(&parts.join(HEARD), &[0.0]).unwrap();
+        // and what is not the app's stays
+        std::fs::write(making.join("theirs.txt"), "").unwrap();
+        make(&path, None, "{}", &[], 0, "").unwrap();
+        assert_eq!(names(&making), ["theirs.txt"]);
+        assert_eq!(names(&outside), ["0.wav"]);
+        assert_eq!(
+            std::fs::read_to_string(outside.join("0.wav")).unwrap(),
+            "theirs"
+        );
         std::fs::remove_dir_all(folder).unwrap();
         std::fs::remove_dir_all(outside).unwrap();
     }

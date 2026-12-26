@@ -137,15 +137,8 @@ fun ClassHost(
             dismissButton = { TextButton({ ending = false }) { Text(stringResource(R.string.class_end_no)) } },
         )
     }
-    keeping?.notice?.let { notice ->
-        AlertDialog(
-            onDismissRequest = keeper::dismissNotice,
-            text = { Text(stringResource(notice)) },
-            confirmButton = { Button(keeper::togglePause) { Text(stringResource(R.string.class_resume)) } },
-            dismissButton = { TextButton(keeper::dismissNotice) { Text(stringResource(R.string.action_close)) } },
-        )
-    }
-    (state as? ClassState.Told)?.let { ToldDialog(it, onOpen, keeper::dismiss) }
+    keeping?.notice?.let { LostDialog(it, R.string.class_resume, keeper::togglePause, keeper::dismissNotice) }
+    (state as? ClassState.Told)?.let { ToldDialog(it, onOpen, keeper::finishAgain, keeper::dismiss) }
 }
 
 @Composable
@@ -302,6 +295,7 @@ private fun RefusedDialog(
 private fun ToldDialog(
     told: ClassState.Told,
     onOpen: (File) -> Unit,
+    onAgain: () -> Unit,
     onClose: () -> Unit,
 ) {
     AlertDialog(
@@ -322,6 +316,7 @@ private fun ToldDialog(
                     },
                 ) { Text(stringResource(R.string.class_open)) }
             }
+            if (told.again) Button(onAgain) { Text(stringResource(R.string.class_again)) }
         },
         dismissButton = { TextButton(onClose) { Text(stringResource(R.string.action_close)) } },
     )

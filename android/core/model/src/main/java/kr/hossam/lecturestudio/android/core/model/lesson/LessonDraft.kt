@@ -20,6 +20,13 @@ class LessonDraft private constructor(
 
     fun scene(at: Int) = scenes[at] as JsonObject
 
+    /** 장면의 수 */
+    val size get() = scenes.size
+
+    fun idOf(at: Int): JsonElement? = scene(at)["id"]
+
+    fun stepCount(at: Int) = steps(at).size
+
     private fun steps(at: Int) = (scene(at)["steps"] as? JsonArray).orEmpty()
 
     fun step(

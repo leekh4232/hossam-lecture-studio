@@ -13,12 +13,13 @@ import { clock, faultLine, sceneAt } from './lesson.ts';
 import { Opened, runsText } from './load.ts';
 import { Picture } from './picture.ts';
 import { Player } from './player.ts';
+import { keepPresses } from './presses.ts';
 import { boxesOf, namesOf } from './quiz.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('picture');
 const [play, scenes, slider, captions] = [$<HTMLButtonElement>('play'), $<HTMLSelectElement>('scenes'), $<HTMLInputElement>('at'), $('captions')];
-const path = new URLSearchParams(location.search).get('path')!;
+let path = new URLSearchParams(location.search).get('path')!;
 
 let opened: Opened | null = null;
 let picture: Picture | null = null;
@@ -27,6 +28,7 @@ let editor: Editor | null = null;
 let finish: Finish | null = null;
 
 const board = new Board($('view'), $('sheet'), canvas);
+keepPresses(document);
 
 // ---------- what shows ----------
 
@@ -167,13 +169,15 @@ $('before').addEventListener('click', () => step(-1));
 $('after').addEventListener('click', () => step(1));
 scenes.addEventListener('change', () => goTo(scenes.selectedIndex));
 captions.addEventListener('click', () => caption(!picture?.captions));
+/** Whether the file is what the editor has, saved by the answer `yes` to `why` it has to be. */
+async function savedFor(why: string, yes: string): Promise<boolean> {
+  // also what was only taken back, whose scenes are still being read
+  await editor?.settle();
+  return !editor?.dirty || (!(await choose('저장하지 않은 편집이 있습니다', why, [yes, '취소'])) && editor.save());
+}
 $('make').addEventListener('click', async () => {
   pause();
-  if (editor?.dirty) {
-    const answer = await choose('저장하지 않은 편집이 있습니다', '영상은 저장된 강의 파일로 만듭니다. 고친 내용을 넣으려면 먼저 저장하세요.', ['저장하고 만들기', '취소']);
-    if (answer || !(await editor.save())) return;
-  }
-  shell.makeLesson(path);
+  if (await savedFor('영상은 저장된 강의 파일로 만듭니다. 고친 내용을 넣으려면 먼저 저장하세요.', '저장하고 만들기')) shell.makeLesson(path);
 });
 const edit = $('edit');
 function editing(on: boolean): void {
@@ -198,8 +202,8 @@ document.addEventListener('keydown', (event) => {
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || typed || finish?.on) return;
   if (editor?.key(event.key)) return event.preventDefault();
   if (answers(event)) pick(Number(event.key));
-  // the others press the button that has the focus, or go to the next
-  else if ((event.target as Element).closest('button')) return;
+  // a button that has the focus is pressed by these
+  else if ((event.key === ' ' || event.key === 'Enter') && (event.target as Element).closest('button')) return;
   else if (event.key === ' ') toggle();
   else if (event.key === 'ArrowRight' || event.key === 'PageDown') step(1);
   else if (event.key === 'ArrowLeft' || event.key === 'PageUp') step(-1);
@@ -210,7 +214,7 @@ document.addEventListener('keydown', (event) => {
 // ---------- the window's page ----------
 
 takeDrops();
-board.serve(() => editor, { prev: () => step(-1), next: () => step(1), page: (n) => goTo(Number(n) - 1) });
+board.serve(() => editor, { prev: () => step(-1), next: () => step(1), page: (n) => goTo(Number(n) - 1) }, async (asking) => finish?.leave(asking) ?? true);
 // a scene is to the AI what a page is (src/shell/mcp.ts)
 window.hvRead = {
   where: () => ({ page: opened && player ? sceneAt(opened.times, player.now) + 1 : null, pages: opened?.times.length ?? null, kind: '강의 파일(쪽 번호는 장면 번호)' }),
@@ -240,7 +244,8 @@ window.hvLesson = {
   async finish() {
     await window.hvLesson!.opened;
     pause();
-    await finish?.show();
+    // its times, warnings and cover are of the lecture as it is here
+    if (await savedFor('영상은 저장된 강의와 견주어 확인합니다. 먼저 저장하세요. 저장하면 영상을 다시 만들어야 할 수 있습니다.', '저장하고 확인')) await finish?.show();
   },
   unsaved: () => (editor?.dirty ? path : null),
   asking: () => (player && player.asking !== null ? opened!.times[player.asking].scene.id : null),
@@ -272,6 +277,7 @@ if (opened.errors.length) {
 } else {
   const { times, lesson } = opened;
   Object.assign(canvas, { width: lesson!.video.width, height: lesson!.video.height });
+  const report = (dirty: boolean) => shell.report(window, { name, failed: false, dirty: dirty || !!finish?.failed });
   picture = new Picture(opened, false);
   player = new Player(opened);
   picture.picked = null;
@@ -296,8 +302,13 @@ if (opened.errors.length) {
         choices.replaceChildren();
         show();
       },
-      changed: (dirty) => shell.report(window, { name, failed: false, dirty }),
-      goTo: (to) => location.replace(`?path=${encodeURIComponent(to)}`),
+      changed: report,
+      goTo(to) {
+        // what waited for the save, as making the video, is of the new file
+        path = to;
+        shell.moved(window, to);
+        location.replace(`?path=${encodeURIComponent(to)}`);
+      },
     },
     $('panel'),
     $('marks'),
@@ -308,6 +319,9 @@ if (opened.errors.length) {
       goTo(at);
       editing(true);
     },
+    // what is not seen is not changed by the keys either
+    shown: () => editing(false),
+    changed: () => report(editor!.dirty),
   });
   list();
   $('stage').hidden = false;

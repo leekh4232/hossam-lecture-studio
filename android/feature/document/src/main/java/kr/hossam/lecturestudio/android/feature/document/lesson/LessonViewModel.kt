@@ -290,7 +290,13 @@ class LessonViewModel(
                 // 그리는 사이에 다른 쪽으로 갔으면 그 쪽을 다시 그림
                 drawing = null
                 show()
-                picture.prepareAfter(t)
+                try {
+                    picture.prepareAfter(t)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // 그 장면이 되면 다시 읽어 보고 알림
+                }
             }
     }
 
@@ -313,6 +319,11 @@ class LessonViewModel(
             override val now get() = this@LessonViewModel.now
 
             override fun say(text: Int) = this@LessonViewModel.say(text)
+
+            override fun pause() {
+                ready?.player?.pause()
+                show()
+            }
 
             override suspend fun revise(
                 draft: LessonDraft,
@@ -378,15 +389,16 @@ class LessonViewModel(
     ) {
         val editor = editor ?: return
         asking = null
-        if (ready?.opened?.errors?.isNotEmpty() == true) return say(R.string.edit_faulty)
         editor.work {
+            if (ready?.opened?.errors?.isNotEmpty() == true) return@work say(R.string.edit_faulty)
             val draft = editor.draft
             when (val saved = withContext(Dispatchers.IO) { saving.save(uri, draft.text, stamp, force) }) {
                 is LessonSaved.Done -> {
                     stamp = saved.stamp
                     editor.saved(draft)
                     say(R.string.save_done)
-                    then()
+                    // 저장하는 동안 고친 것이 있으면 다시 물음
+                    unlessDirty(then)
                 }
                 LessonSaved.Changed -> asking = EditAsk.Changed(then)
                 LessonSaved.NoPlace -> asking = EditAsk.NoPlace(then)

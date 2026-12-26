@@ -1,5 +1,6 @@
 package kr.hossam.lecturestudio.android.core.model.lesson
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -21,19 +22,32 @@ fun changesSince(
     now: String,
     sameFiles: Boolean,
 ): DraftChanges {
-    val was = jsonOf(approved, LessonFiles.DRAFT).fields()
+    // 규칙이 더 느슨하던 앱에서 승인한 것도 읽음
+    val was = Json.parseToJsonElement(approved.removePrefix("\uFEFF")).fields()
     val new = jsonOf(now, LessonFiles.DRAFT).fields()
     val before = scenesIn(was)
     val after = scenesIn(new)
+    // 승인할 때는 id가 없거나 겹치는 장면이 있을 수 없음
+    val ids = (new["scenes"] as? JsonArray).orEmpty().map { (it as? JsonObject)?.get("id").filledText() }
+    val copied =
+        ids
+            .filterNotNull()
+            .groupingBy { it }
+            .eachCount()
+            .filterValues { it > 1 }
+            .keys
     val sameDocument = sameFiles && was["document"] == new["document"]
     val whole =
         listOfNotNull(
             "강의 제목이 바뀌었습니다".takeIf { was["title"] != new["title"] },
             "영상의 크기나 배경이 바뀌었습니다".takeIf { said(was["video"], LessonFields.VIDEO) != said(new["video"], LessonFields.VIDEO) },
             "문서나 그 옆의 파일이 바뀌었습니다".takeIf { !sameDocument },
-        ) + (before.keys - after.keys).map { "장면 「$it」이(가) 없어졌습니다" }
+            "id가 없는 장면이 있습니다".takeIf { null in ids },
+        ) + (before.keys - after.keys).map { "장면 「$it」이(가) 없어졌습니다" } +
+            copied.map { "id가 「$it」인 장면이 둘 이상입니다" }
     val changed = after.keys.filter { !sameDocument || before[it] != after[it] }
-    return DraftChanges(whole, changed.toSet() + movedOf(before.keys.toList(), after.keys.toList()))
+    // 사본이 있으면 어느 것이 있던 자리인지 모름
+    return DraftChanges(whole, changed.toSet() + copied + movedOf(before.keys - copied, after.keys - copied))
 }
 
 private fun JsonElement?.fields() = this as? JsonObject ?: JsonObject(emptyMap())
@@ -83,8 +97,8 @@ private fun scenesIn(draft: JsonObject): Map<String, String> {
 
 /** 두 차례에서 옮긴 것: 그것만 빼면 나머지의 차례가 같은 가장 적은 것 */
 private fun movedOf(
-    was: List<String>,
-    now: List<String>,
+    was: Set<String>,
+    now: Set<String>,
 ): List<String> {
     val both = now.filter { it in was }
     val places = both.map { was.indexOf(it) }

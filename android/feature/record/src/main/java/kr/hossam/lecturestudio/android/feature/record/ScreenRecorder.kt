@@ -48,6 +48,8 @@ sealed interface RecordState {
         /** 다른 앱으로 나가 저절로 멈춤 */
         val away: Boolean,
         val seconds: Long,
+        /** 마이크가 막혀 저절로 멈췄음을 알림 */
+        val muted: Boolean = false,
     ) : RecordState
 
     data object Finishing : RecordState
@@ -171,7 +173,7 @@ class ScreenRecorder(
         coroutineScope {
             val video = async(Dispatchers.IO) { session.run() }
             while (session.end == null) {
-                show(RecordState.Recording(session.pause, session.away, session.seconds))
+                show(stateOf(session))
                 delay(TICK_MS)
             }
             show(RecordState.Finishing)
@@ -185,8 +187,17 @@ class ScreenRecorder(
     internal fun togglePause() {
         val session = session ?: return
         session.pause = !session.pause
-        show(RecordState.Recording(session.pause, session.away, session.seconds))
+        dismissMuted()
     }
+
+    /** 마이크가 막혔다는 알림을 닫음. 멈춘 것은 그대로임 */
+    internal fun dismissMuted() {
+        val session = session ?: return
+        session.muted = false
+        show(stateOf(session))
+    }
+
+    private fun stateOf(session: RecordSession) = RecordState.Recording(session.pause, session.away, session.seconds, session.muted)
 
     /** 녹화를 끝내고 저장함. 아직 시작하기 전이면 그만둠 */
     internal fun finish(end: RecordEnd = RecordEnd.USER) {

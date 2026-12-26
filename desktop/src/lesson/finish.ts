@@ -36,6 +36,10 @@ export type FinishHost = {
   make(): void;
   /** Shows scene `at` in the scene editor. */
   edit(at: number): void;
+  /** It shows now in place of the lecture. */
+  shown(): void;
+  /** Whether what is typed could not be written changed (`failed`). */
+  changed(): void;
 };
 
 /** How often the files are looked at, in milliseconds. */
@@ -59,9 +63,12 @@ export class Finish {
   private saving: Promise<void> | null = null;
   /** Whether something was typed since it was last written. */
   private dirty = false;
+  /** Whether what is typed could not be written. */
+  failed = false;
 
   private readonly said = make('span', { role: 'status' });
   private readonly again = button('영상 다시 만들기…', () => this.host.make());
+  private readonly retry = button('다시 저장', () => this.typed());
   private readonly approval = button('승인…', () => void this.approve().catch(fail('승인하지 못했습니다')));
   private readonly video = make('video', { controls: true, playsInline: true, preload: 'auto' });
   private readonly found = make('div');
@@ -88,7 +95,7 @@ export class Finish {
       button('유튜브에 올리기…', () => void this.upload().catch(fail('올리기 창을 열지 못했습니다'))),
     ];
     box.append(
-      make('div', { className: 'head' }, button('강의로 돌아가기', () => this.hide()), this.said, this.again, this.approval),
+      make('div', { className: 'head' }, button('강의로 돌아가기', () => this.hide()), this.said, this.retry, this.again, this.approval),
       make(
         'div',
         { className: 'watch' },
@@ -121,6 +128,7 @@ export class Finish {
     await this.read().catch(fail('완성본을 보여 주지 못했습니다'));
     if (!this.finished) return void choose('아직 만든 영상이 없습니다', '「영상 만들기…」로 영상을 만든 뒤에 확인하세요.', ['확인']);
     if (this.on) return;
+    this.host.shown();
     this.box.hidden = false;
     this.behind.hidden = true;
     void this.look();
@@ -136,12 +144,20 @@ export class Finish {
     this.video.pause();
   }
 
+  /** Lets go of what is typed and could not be written once the user says so, `asking` before they are asked; false when they stay. */
+  async leave(asking = () => {}): Promise<boolean> {
+    await this.saving;
+    if (!this.failed) return true;
+    asking();
+    return !(await choose('제목과 설명을 저장하지 못했습니다', '지금 닫으면 완성본 확인에서 쓴 제목과 설명이 없어집니다.', ['닫기', '계속하기']));
+  }
+
   // ---------- the files ----------
 
   private readonly glance = () => invoke<string>('finish_glance', { path: this.path });
 
-  /** Takes the files as they are now, and what they say in place of what is typed when `anew`. */
-  private async read(anew = !this.saving): Promise<void> {
+  /** Takes the files as they are now, and what they say in place of what is typed when `anew`, which what could not be written is not lost by. */
+  private async read(anew = !this.saving && !this.failed): Promise<void> {
     // before they are read, so that one changed meanwhile is seen
     const seen = await this.glance().catch(() => '');
     const finished = await invoke<Finished | null>('finish_standing', { path: this.path });
@@ -175,10 +191,21 @@ export class Finish {
     // not what was approved, nor what can be until it is read
     Object.assign(this.finished!, { approved: false, files: null });
     this.dirty = true;
+    this.fails(false);
     this.render();
     this.saving ??= this.save()
-      .catch(fail('저장하지 못했습니다'))
+      .catch((error) => {
+        this.fails(true);
+        this.render();
+        fail('저장하지 못했습니다')(error);
+      })
       .finally(() => (this.saving = null));
+  }
+
+  private fails(on: boolean): void {
+    if (this.failed === on) return;
+    this.failed = on;
+    this.host.changed();
   }
 
   private async save(): Promise<void> {
@@ -223,6 +250,7 @@ export class Finish {
 
   /** What there is to do before it is approved, or that it is. */
   private stateOf({ wrong, same, redo, approved, approved_at, files }: Finished, faults: string[]): string {
+    if (this.failed) return '제목과 설명을 저장하지 못했습니다';
     if (wrong) return `${wrong}. 영상을 다시 만드세요`;
     if (same === false) return '영상을 만든 뒤 강의가 바뀌었습니다. 영상을 다시 만드세요';
     if (same === null) return '영상을 만드는 동안 강의가 바뀌었거나, 강의 폴더가 너무 커서 견줄 수 없습니다. 강의에 쓰는 파일만 두고 영상을 다시 만드세요';
@@ -241,8 +269,9 @@ export class Finish {
     const { made, same, redo, approved, files, video_is, cover_is } = finished;
     this.said.textContent = this.stateOf(finished, faults);
     this.again.hidden = same === true && !finished.wrong;
+    this.retry.hidden = !this.failed;
     this.approval.hidden = approved;
-    this.approval.disabled = !same || !files || faults.length > 0 || redo.length > 0;
+    this.approval.disabled = this.failed || !same || !files || faults.length > 0 || redo.length > 0;
 
     const show = (el: HTMLVideoElement | HTMLImageElement, file: string, state: string) => {
       const src = `${convertFileSrc(file)}?${encodeURIComponent(state)}`;
@@ -279,6 +308,7 @@ export class Finish {
     const { redo, draft } = this.finished!;
     const marked = redo.includes(scene.id);
     const check = make('input', { type: 'checkbox', checked: marked });
+    check.dataset.key = `redo-${scene.id}`;
     check.addEventListener('change', () => {
       const others = redo.filter((id) => id !== scene.id);
       void invoke('finish_redo', { path: this.path, redo: check.checked ? [...others, scene.id] : others })
@@ -292,7 +322,10 @@ export class Finish {
         this.host.edit(at);
       }),
     ];
-    const line = make('div', { className: 'line' }, button(`${at + 1}. ${scene.chapter ?? scene.id} · ${clock(start)}`, () => this.goTo(at)), make('label', { className: 'check' }, check, '고칠 장면'));
+    const go = button(`${at + 1}. ${scene.chapter ?? scene.id} · ${clock(start)}`, () => this.goTo(at));
+    // its name changes as the lecture is checked
+    go.dataset.key = `scene-${scene.id}`;
+    const line = make('div', { className: 'line' }, go, make('label', { className: 'check' }, check, '고칠 장면'));
     return make('li', {}, line, ...(marked ? [make('div', { className: 'row' }, ...ways)] : []));
   }
 }

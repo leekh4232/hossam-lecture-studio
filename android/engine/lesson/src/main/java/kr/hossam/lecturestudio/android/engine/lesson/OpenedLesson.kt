@@ -1,6 +1,8 @@
 package kr.hossam.lecturestudio.android.engine.lesson
 
 import android.net.Uri
+import android.system.ErrnoException
+import android.system.OsConstants
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -78,9 +80,12 @@ class LessonOpener(
                         opened = make(LessonSource(null, engine, stage, own)).apply { fail(e) }
                         return@withContext
                     }
-                opened = make(LessonSource(source, engine, stage, own)).apply { check() }
+                // 검사하다 그만두어도 닫을 수 있게 먼저 담음
+                val made = make(LessonSource(source, engine, stage, own))
+                opened = made
+                made.check()
             }
-        } catch (e: CancellationException) {
+        } catch (e: Exception) {
             opened?.close()
             throw e
         } finally {
@@ -151,29 +156,32 @@ open class OpenedLesson internal constructor(
         mutableErrors += Fault(null, error.message ?: error.toString())
     }
 
-    internal suspend fun check() {
-        try {
-            check(source.files!!.open(file).use { it.readBytes().decodeToString() })
-        } catch (e: LessonException) {
-            fail(e)
-        } catch (e: IOException) {
-            fail(e)
-        }
-    }
+    internal suspend fun check() = telling { check(source.files!!.open(file).use { it.readBytes().decodeToString() }) }
 
-    private suspend fun check(text: String) {
-        this.text = text
-        try {
+    private suspend fun check(text: String) =
+        telling {
+            this.text = text
             // 문서를 읽지 못하는 까닭은 [LessonSource.show]가 알림
             val read = read(text) { runCatching { source.kindOf(it) }.getOrDefault(LessonKind.PAGES) }
             mutableErrors += read.errors
             mutableWarnings += read.warnings
             lesson = read.lesson
             read.lesson?.let { check(it) }
+        }
+
+    /** [work]가 막힌 까닭을 [errors]에 담음 */
+    private suspend fun telling(work: suspend () -> Unit) {
+        try {
+            work()
         } catch (e: LessonException) {
             fail(e)
         } catch (e: IOException) {
             fail(e)
+        } catch (_: OutOfMemoryError) {
+            // 읽다 만 것을 놓아야 까닭을 보일 메모리가 남음
+            lesson = null
+            times = LessonTimes(emptyList(), emptyList())
+            mutableErrors += Fault(null, "강의가 너무 커 기기의 메모리에 담지 못했습니다. 강의를 나누어 만드세요")
         }
     }
 
@@ -225,6 +233,9 @@ open class OpenedLesson internal constructor(
         } catch (e: LessonException) {
             mutableErrors += Fault(said.id, "음성: ${e.message}")
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: NoSpace) {
+            // 음성이 아니라 기기의 문제라 장면마다 알리지 않음
             throw e
         } catch (_: Exception) {
             // 해독기마다 던지는 예외가 다름
@@ -327,7 +338,7 @@ internal class LessonSource(
         }
         try {
             shown!!.prepare(scenes)
-        } catch (e: LessonException) {
+        } catch (e: Exception) {
             // 그리지 못한 화면에서는 판서를 찾지 않음
             shown!!.close()
             shown = null
@@ -356,7 +367,7 @@ internal class LessonSource(
         withContext(Dispatchers.IO) {
             val copied = copy(audio, "voice")
             try {
-                decodeVoice(copied, File(work, "voice-${decoded++}.pcm")) { ensureActive() }
+                storing { decodeVoice(copied, File(work, "voice-${decoded++}.pcm")) { ensureActive() } }
             } finally {
                 copied.delete()
             }
@@ -368,7 +379,7 @@ internal class LessonSource(
         to: String,
     ): File {
         val target = File(work, to)
-        files!!.open(name).use { from -> target.outputStream().use(from::copyTo) }
+        storing { files!!.open(name).use { from -> target.outputStream().use(from::copyTo) } }
         return target
     }
 
@@ -384,6 +395,20 @@ internal class LessonSource(
     }
 }
 
+/** 강의를 풀어 놓을 저장 공간이 모자람 */
+internal class NoSpace(
+    cause: IOException,
+) : IOException("저장 공간이 모자라 강의를 열지 못했습니다. 공간을 비운 뒤 다시 여세요", cause)
+
+/** 파일에 쓰는 [work]를 함. 저장 공간이 모자라 막히면 [NoSpace]를 던짐 */
+internal inline fun <T> storing(work: () -> T): T =
+    try {
+        work()
+    } catch (e: IOException) {
+        val isFull = generateSequence<Throwable>(e) { it.cause }.any { it is ErrnoException && it.errno == OsConstants.ENOSPC }
+        throw if (isFull) NoSpace(e) else e
+    }
+
 internal fun unsupported(name: String) = "Android판은 Slidev md($name)를 지원하지 않습니다. Slidev로 빌드한 html을 쓰세요"
 
 /** 마지막에 쓴 몇 개만 들고 있음. 보이는 것과 다음 것, 앞의 것까지면 됨 */
@@ -392,20 +417,27 @@ internal class Kept<K, V : Any>(
     private val load: suspend (K) -> V,
 ) {
     private val all = LinkedHashMap<K, V>()
-    private val lock = Mutex()
+    private val loading = Mutex()
 
-    suspend fun get(key: K): V =
-        lock.withLock {
-            val value = all.remove(key) ?: load(key)
-            all[key] = value
-            if (all.size > MOST) all.remove(all.keys.first())?.let(drop)
-            value
-        }
+    /** 다른 것을 읽는 동안에도 이미 든 것은 바로 줌 */
+    suspend fun get(key: K): V = held(key) ?: loading.withLock { held(key) ?: load(key).also { keep(key, it) } }
 
-    fun clear() {
-        all.values.forEach(drop)
-        all.clear()
+    /** 이미 든 것. 마지막에 쓴 것이 됨 */
+    private fun held(key: K): V? = synchronized(all) { all.remove(key)?.also { all[key] = it } }
+
+    private fun keep(
+        key: K,
+        value: V,
+    ) = synchronized(all) {
+        all[key] = value
+        if (all.size > MOST) all.remove(all.keys.first())?.let(drop)
     }
+
+    fun clear() =
+        synchronized(all) {
+            all.values.forEach(drop)
+            all.clear()
+        }
 
     private companion object {
         const val MOST = 3

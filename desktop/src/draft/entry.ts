@@ -14,6 +14,7 @@ import { Board } from '../lesson/board.ts';
 import { choose, copy, make, timeOf } from '../lesson/edits.ts';
 import { runsText } from '../lesson/load.ts';
 import { Picture } from '../lesson/picture.ts';
+import { keepPresses } from '../lesson/presses.ts';
 import { minutesOf, STAGES } from './draft.ts';
 import { OpenedDraft } from './load.ts';
 import { askWay } from './pick.ts';
@@ -37,6 +38,7 @@ let review: Review | null = null;
 /** The draft being given a voice, in place of the review. */
 let voicing: Voicing | null = null;
 const board = new Board($('view'), $('sheet'), canvas);
+keepPresses(document);
 
 // ---------- the slide ----------
 
@@ -119,7 +121,7 @@ function tell(): void {
   const box = $('standing');
   box.hidden = !approval;
   if (approval) {
-    box.querySelector('span')!.textContent = approved ? `${timeOf(approval.at)}에 승인했습니다.` : `${timeOf(approval.at)}에 승인한 뒤 바뀌어 다시 승인해야 합니다. 바뀐 장면 ${changes!.scenes.size}개`;
+    box.querySelector('span')!.textContent = approved ? `${timeOf(approval.at)}에 승인했습니다.` : `${timeOf(approval.at)}에 승인한 뒤 ${errors.length ? '오류가 생겨 고친 뒤' : '바뀌어'} 다시 승인해야 합니다. 바뀐 장면 ${changes!.scenes.size}개`;
     fill(box.querySelector('ul')!, changes!.whole);
     box.querySelector('label')!.hidden = !changes!.scenes.size;
     if (!changes!.scenes.size && review?.onlyChanged) only(false);
@@ -186,7 +188,9 @@ const voicingHost = {
   },
   shown: (at: number) => void draw(at),
   changed: tell,
-  close: closeVoicing,
+  close: (which: Voicing) => {
+    if (voicing === which) closeVoicing();
+  },
   unsaved: (lesson: string) => shell.tabs().some((tab) => tab.path === lesson && tab.dirty),
   made: (lesson: string) => shell.reopen(lesson),
   open: (lesson: string) => shell.openFile(lesson),
@@ -201,8 +205,19 @@ async function begin<T extends Voicing>(next: T, place?: Place): Promise<T> {
 }
 const parts = () => [$('read'), $('scenes'), $('panel')] as const;
 
+/** Whether the window asks for a microphone, which nothing here shows. */
+let picking = false;
+
 /** Has the user read the draft aloud, from `place` on when that is said. */
 async function read(place?: Place): Promise<void> {
+  picking = true;
+  try {
+    await readWith(place);
+  } finally {
+    picking = false;
+  }
+}
+async function readWith(place?: Place): Promise<void> {
   const microphone = await shell.askMicrophone({
     title: '대본 녹음',
     text: '<p>화면에 나오는 문장을 하나씩 읽어 녹음합니다. 모든 문장에 음성이 있으면 강의가 됩니다.</p><p>녹음은 강의 폴더에만 저장하고 앱이 밖으로 보내지 않습니다. 강의 폴더를 iCloud나 OneDrive로 동기화하면 그 서비스에는 올라갑니다.</p>',
@@ -223,11 +238,12 @@ const fail = (error: unknown) => {
 };
 
 const READY = '음성은 승인한 초안으로 만듭니다.';
+/** Whether what shows is the files as they are, read anew when they are not. */
+const fresh = async () => (await glance()) === seen || reread();
 
 /** Gives the draft a voice, once it is known to be as the user approved it and whose voice. */
 $('voice').addEventListener('click', async () => {
-  if (!(await saved(READY))) return;
-  if ((await glance()) !== seen) await reread();
+  if (!(await saved(READY)) || !(await fresh())) return;
   if (!opened!.approved || voicing) return;
   try {
     const way = await askWay(path, opened!.draft!, await readPick());
@@ -249,24 +265,33 @@ function closeVoicing(): void {
   // there are voices of it now, or a lecture
   void opened!.stand().then(tell);
 }
+/** Whether what is being read or made may be cut off, as the draft closes; `asking` before the user is asked. */
+async function leavesVoice(asking = () => {}): Promise<boolean> {
+  if (!voicing || voicing.idle) return true;
+  asking();
+  return !(await choose('녹음하거나 음성을 만드는 중입니다', '지금 닫으면 읽거나 만들고 있는 것은 남지 않습니다. 이미 남긴 문장의 음성은 그대로 있습니다.', ['닫기', '계속하기']));
+}
 $('back').addEventListener('click', closeVoicing);
 $('make').addEventListener('click', () => void voicing?.make());
 
 window.hvVoiceAgain = async (id) => {
   await window.hvDraft;
+  if (opened!.asks) return void choose('문서의 코드를 먼저 허락하세요', '이 초안의 문서는 허락한 뒤에 열립니다. 「허락하고 열기」를 누른 뒤 강의 탭에서 다시 하세요.', ['확인']);
   const scene = opened?.draft?.scenes.findIndex((each) => each.id === id) ?? -1;
   if (scene < 0) return void choose('초안에 없는 장면입니다', `장면 「${id}」은(는) 강의에만 있어 음성을 새로 만들 수 없습니다. 강의의 장면 편집에서 고치세요.`, ['확인']);
   if (voicing && !voicing.idle) return void choose('음성을 만드는 중입니다', '멈추거나 끝난 뒤에 이 장면을 고치세요.', ['확인']);
   if (voicing) closeVoicing();
   review!.goTo(scene);
-  if (!(await saved(READY))) return;
-  if ((await glance()) !== seen) await reread();
+  if (!(await saved(READY)) || !(await fresh())) return;
   if (!opened!.approved) return void choose('대본을 먼저 승인하세요', '초안이 승인된 상태가 아니어서 음성 화면을 열지 않았습니다. 이 장면의 대본을 확인하고 승인한 뒤 「음성 만들기」를 누르세요.', ['확인']);
   const place = { scene, n: 0 };
   await ((await readPick()) ? speak(place) : read(place)).catch(fail);
 };
 window.hvSpeaking = {
   async start() {
+    if (opened!.asks) throw new Error('이 초안의 문서는 코드가 실행되는 것이라 사용자의 허락을 기다립니다. 앱에 열어 두었으니 「허락하고 열기」를 눌러 달라고 한 뒤 다시 하세요');
+    // it may have changed since it was found approved
+    if (!opened!.approved) throw new Error('그 사이에 초안이나 문서가 바뀌어 음성을 만들지 않았습니다. 사용자가 대본 확인 화면에서 바뀐 곳을 보고 다시 승인해야 합니다');
     if (voicing) throw new Error('사용자가 앱에서 이 초안의 음성을 만들고 있습니다');
     if (!(await readPick())) throw new Error('고른 목소리가 없습니다');
     const speaker = await speak();
@@ -275,7 +300,15 @@ window.hvSpeaking = {
       if (right && voicing === speaker) void speaker.make(true);
     });
   },
-  now: () => voicing instanceof Speaker ? { making: voicing.progress, waits_for_user: !!document.querySelector('dialog[open]'), said: voicing.said } : null,
+  asks: () => picking || !!document.querySelector('dialog[open]'),
+  now: () =>
+    voicing && {
+      by: voicing instanceof Speaker ? 'computer' : 'user',
+      idle: voicing.idle,
+      making: voicing instanceof Speaker ? voicing.progress : null,
+      waits_for_user: window.hvSpeaking!.asks(),
+      said: voicing.said,
+    },
 };
 
 // ---------- the AI ----------
@@ -308,15 +341,28 @@ const glance = () => invoke<string>('draft_glance', { path });
 /** Whether the draft is being read. */
 let reading = false;
 
-/** Reads the draft and its document, `allowed` when the user just let its code run. */
-async function readFiles(allowed = false): Promise<void> {
+/**
+ * Reads the draft and its document, `allowed` when the user just let its code
+ * run. False when the user went on meanwhile, as a deck takes long: what is
+ * read is let go of, and the next look (`look`) finds the files changed still.
+ */
+async function readFiles(allowed = false): Promise<boolean> {
   reading = true;
+  const was = review?.value;
   try {
     // before they are read, so that one changed meanwhile is seen
-    seen = await glance().catch(() => '');
+    const now = await glance().catch(() => '');
     const next = await OpenedDraft.at(path, allowed);
+    const changed = !!review?.changedSince(was);
+    if (changed || voicing) {
+      next.close();
+      if (changed) $('outside').hidden = false;
+      return false;
+    }
     opened?.close();
     opened = next;
+    seen = now;
+    return true;
   } finally {
     reading = false;
   }
@@ -377,11 +423,13 @@ async function allowed(): Promise<void> {
   await readFiles(true);
 }
 
-async function reread(): Promise<void> {
+/** False when it stays as it is (`readFiles`). */
+async function reread(): Promise<boolean> {
   const was = review ? opened?.draft?.scenes[review.scene]?.id : undefined;
-  await readFiles();
+  if (!(await readFiles())) return false;
   await allowed();
   show(was);
+  return true;
 }
 
 /** The files as they were at the last look, which one still being written differs from. */
@@ -419,7 +467,7 @@ $('outside').querySelector('button')!.addEventListener('click', async () => {
 
 takeDrops();
 const step = (by: 1 | -1) => void (voicing ?? review?.goTo(review.scene + by));
-board.serve(() => (voicing ? null : review), { prev: () => step(-1), next: () => step(1), page: (n) => void (voicing ?? review?.goTo(Number(n) - 1)) });
+board.serve(() => (voicing ? null : review), { prev: () => step(-1), next: () => step(1), page: (n) => void (voicing ?? review?.goTo(Number(n) - 1)) }, leavesVoice);
 window.hvTakes = () => !!voicing;
 document.addEventListener('keydown', (event) => {
   if (voicing) return voicing.key(event);
@@ -432,7 +480,7 @@ document.addEventListener('keydown', (event) => {
 const textOf = (at: number) => opened!.draft!.scenes[at].sentences.map(({ text }) => text).join('\n');
 // a scene is to the AI what a page is (src/shell/mcp.ts)
 window.hvRead = {
-  where: () => ({ page: review && opened?.draft?.scenes.length ? review.scene + 1 : null, pages: opened?.draft?.scenes.length ?? null, kind: '강의 초안(쪽 번호는 장면 번호)' }),
+  where: () => ({ page: review && opened?.draft?.scenes.length ? review.scene + 1 : null, pages: opened ? (opened.draft?.scenes.length ?? 0) : null, kind: '강의 초안(쪽 번호는 장면 번호)' }),
   shown: async () => (review && opened?.draft?.scenes.length ? textOf(review.scene) : ''),
   selected: async () => '',
   all: async (from = 1, to = Infinity) => (opened?.draft?.scenes ?? []).slice(from - 1, to).map(({ id }, i) => `[${id}] ${textOf(from - 1 + i)}`).join('\n'),

@@ -35,8 +35,13 @@ internal class SoundSource(
 
     fun addTo(mix: FloatArray) = queue.addTo(mix, gain)
 
+    val isSilenced get() = record.isSilenced
+
     fun release() = record.release()
 }
+
+/** 시스템이 이 앱에 소리 없는 것만 주는지: 전화 같은 다른 앱이 마이크를 가져갔거나, 「마이크 액세스」가 꺼져 있음 */
+internal val AudioRecord.isSilenced get() = activeRecordingConfiguration?.isClientSilenced == true
 
 /** 장치들의 소리를 섞어 AAC 트랙 하나로 만듦 */
 internal class SoundTrack(

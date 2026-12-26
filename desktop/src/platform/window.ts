@@ -3,7 +3,7 @@
 // screen, printing on macOS, documents opened as the app opens them, and
 // what the page needs to know of the document this tab shows.
 import { invoke } from '@tauri-apps/api/core';
-import { headers } from './files.ts';
+import { handleOf, headers } from './files.ts';
 import { mac } from './os.ts';
 import { takeDrops } from './drop.ts';
 import { shell } from './shell.ts';
@@ -68,11 +68,17 @@ document.addEventListener('input', ({ target }) => {
   }, 500);
   watch();
 });
+// a file being written, a copy too, is not to be cut off as the app ends
+let writing = false;
+window.hvWriting = (on) => {
+  writing = on;
+  watch();
+};
 const watch = () => {
   const none = !emptyScreen.hidden && sub.textContent === '열린 문서 없음';
   if (none && nameEl.textContent !== APP) nameEl.textContent = document.title = APP;
   const name = none ? null : nameEl.textContent;
-  const state = { name, failed: !emptyScreen.hidden && sub.textContent === '열 수 없음', dirty: !dirty.hidden || typed !== null };
+  const state = { name, failed: !emptyScreen.hidden && sub.textContent === '열 수 없음', dirty: !dirty.hidden || typed !== null || writing };
   const key = JSON.stringify(state);
   if (key === reported) return;
   reported = key;
@@ -88,14 +94,14 @@ for (const text of [sub, nameEl]) new MutationObserver(watch).observe(text, { ch
 // panel over the window's tabs (src/shell/). 번역 is Chrome's translator,
 // which the app does not have (ARCHITECTURE 「옮기지 못함」).
 (window as unknown as { chrome: unknown }).chrome = { runtime: { openOptionsPage: async () => shell.openSettings() } };
-document.head.append(Object.assign(document.createElement('style'), { textContent: '#tr-btn{display:none!important}' }));
+document.head.append(Object.assign(document.createElement('style'), { textContent: '#tr-btn,#more-menu [data-act=translate]{display:none!important}' }));
 
 
 // Whether no file is at a place, as a drive taken out; one that does not answer soon counts as gone too.
 window.fileGone = (path) => Promise.race([invoke<boolean>('file_gone', { path }), new Promise<true>((resolve) => setTimeout(resolve, 2000, true))]);
 
 // A file the viewer hands the browser as a download goes to the downloads folder.
-window.saveDownload = (bytes, name) => invoke('save_download', bytes, headers({ name }));
+window.saveDownload = async (bytes, name) => handleOf(await invoke<string>('save_download', bytes, headers({ name })));
 const click = HTMLAnchorElement.prototype.click;
 HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
   if (!this.download || !this.href.startsWith('blob:')) return click.call(this);

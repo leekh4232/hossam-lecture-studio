@@ -88,6 +88,8 @@ class LessonSaving(
                             else -> throw IOException("unknown lesson")
                         }
                     }
+                    // 상한을 넘은 묶음은 다시 열 수 없음
+                    if (lessonIn(made, packed = true) != text) throw IOException("differs after writing")
                 } != null &&
                     files.write(target, keep = 0, made) == Written.Done
             } catch (_: IOException) {
@@ -195,13 +197,13 @@ private fun temporaryName(name: String) =
 private const val TEMPORARY = ".tmp"
 private const val TEMPORARY_LETTERS = 16
 
-/** 폴더에 든 것을 모두 `.lecture`로 묶음. [lesson]이 lesson.json을 대신하고 원래 것도 남김 */
+/** 폴더에 든 것을 모두 `.lecture`로 묶음. 이 폴더에 전에 묶어 둔 것과 지금 저장하는 파일은 뺌. [lesson]이 lesson.json을 대신하고 원래 것도 남김 */
 private fun FolderLesson.pack(
     lesson: ByteArray,
     out: OutputStream,
 ) {
     val zip = ZipOutputStream(out.buffered())
-    val all = list()
+    val all = list().filterNot { it.last().endsWith(".lecture", ignoreCase = true) }
     for (path in all) {
         zip.putNextEntry(ZipEntry(path.joinToString("/")))
         if (path == listOf(LessonFiles.LESSON)) zip.write(lesson) else open(path, path.last()).use { it.copyTo(zip) }

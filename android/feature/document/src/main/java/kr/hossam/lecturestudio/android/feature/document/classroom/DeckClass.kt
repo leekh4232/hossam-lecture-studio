@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kr.hossam.lecturestudio.android.core.data.files.LECTURES_FOLDER
+import kr.hossam.lecturestudio.android.core.media.safeName
 import kr.hossam.lecturestudio.android.core.model.classroom.ClassLine
 import kr.hossam.lecturestudio.android.core.model.classroom.ClassLines
 import kr.hossam.lecturestudio.android.core.model.classroom.ClassTelling
@@ -20,7 +21,6 @@ import kr.hossam.lecturestudio.android.core.ui.ClassView
 import kr.hossam.lecturestudio.android.core.ui.R
 import kr.hossam.lecturestudio.android.feature.document.ink.InkWatch
 import kr.hossam.lecturestudio.android.feature.document.web.HtmlSite
-import kr.hossam.lecturestudio.android.feature.document.web.WebPage
 import java.io.File
 import java.io.IOException
 
@@ -54,7 +54,8 @@ internal const val SLIDE_WIDTH = 980.0
  * 이 앱은 떠난 슬라이드의 판서를 간직하므로, 떠날 때 사라졌다고 하지 않음. 메인 스레드에서만 씀
  */
 internal class DeckClass(
-    private val page: WebPage,
+    /** 덱의 화면이 알리는 것을 들을 곳을 정함. null이면 그만 들음 */
+    private val listen: (DeckWatch?) -> Unit,
     private val site: HtmlSite,
 ) : ClassView,
     InkWatch,
@@ -67,6 +68,9 @@ internal class DeckClass(
     }
 
     private var going: Going? = null
+
+    /** 시작을 준비할 때부터 문서를 닫은 것을 말할 곳 */
+    private var telling: ClassTelling? = null
     private var place: DeckPlace? = null
     private var heard = CompletableDeferred<DeckPlace>()
 
@@ -101,9 +105,10 @@ internal class DeckClass(
         title: String,
         tell: ClassTelling,
     ): String {
+        telling = tell
         heard = CompletableDeferred()
         before.clear()
-        page.watchDeck(this)
+        listen(this)
         try {
             val place = withTimeoutOrNull(WAIT_MS) { heard.await() } ?: throw ClassRefused(R.string.class_deck_page)
             withContext(Dispatchers.IO) { copyInto(File(folder, DECK)) }
@@ -115,18 +120,21 @@ internal class DeckClass(
             val shown = this.place ?: place
             tell.place(shown.page, shown.click, at)
         } finally {
-            if (going == null) page.watchDeck(null)
+            if (going == null) listen(null)
         }
-        return "$DECK/$name"
+        return "$DECK/$nameInLesson"
     }
+
+    /** 문서 제공자는 강의의 경로에 쓸 수 없는 글자가 든 이름도 줌 */
+    private val nameInLesson get() = safeName(name)
 
     private fun copyInto(deck: File) {
         deck.mkdirs()
-        if (!callsFiles()) return File(deck, name).writeBytes(site.document)
+        if (!callsFiles()) return File(deck, nameInLesson).writeBytes(site.document)
         for (file in deckFiles()) {
             // 문서 제공자가 이상한 이름을 주어도 강의 폴더 밖에 쓰지 않음
             if (file.path.any { it == ".." || '/' in it }) throw IOException("a name out of the folder")
-            val to = File(deck, file.path.joinToString("/"))
+            val to = File(deck, if (file.path == listOf(name)) nameInLesson else file.path.joinToString("/"))
             to.parentFile?.mkdirs()
             val from = site.folder!!.open(file.path) ?: throw IOException("cannot read a file of the deck")
             from.use { to.outputStream().use(it::copyTo) }
@@ -145,12 +153,13 @@ internal class DeckClass(
 
     override suspend fun end() {
         going = null
-        page.watchDeck(null)
+        telling = null
+        listen(null)
     }
 
     /** 문서를 닫았거나 웹뷰가 죽음 */
     fun close() {
-        going?.tell?.closed()
+        telling?.closed()
     }
 
     // ---------- 덱의 화면이 알린 것 ----------

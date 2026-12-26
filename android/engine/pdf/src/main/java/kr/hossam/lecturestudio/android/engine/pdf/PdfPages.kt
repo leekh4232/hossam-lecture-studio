@@ -75,9 +75,11 @@ private fun PDFDocument.addBlank(at: Int) {
     insertPage(at, addPage(Rect(0f, 0f, width, height), 0, newDictionary(), "1 g 0 0 $width $height re f"))
 }
 
+/** 시계 방향으로 돌아간 만큼. 90도가 1 */
+internal fun PDFObject.turns() = Math.floorMod(getInheritable("Rotate").asInteger() / 90, 4)
+
 private fun rotate(page: PDFObject) {
-    val turns = Math.floorMod(page.getInheritable("Rotate").asInteger() / 90 + 1, 4)
-    page.put("Rotate", turns * 90)
+    page.put("Rotate", (page.turns() + 1) % 4 * 90)
 }
 
 /** `rearrangePages`는 양식 목록과 쪽 라벨을 버리므로 쓰지 않고, 빼냈다가 다시 넣음 */

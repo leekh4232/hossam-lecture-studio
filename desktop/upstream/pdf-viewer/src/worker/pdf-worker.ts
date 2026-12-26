@@ -41,8 +41,9 @@ const handlers: { [K in CallName]: Handler<K> } = {
   undo: ({ redo }) => engine.undo(redo),
   font: ({ name, data }) => engine.useFont(name, data),
   pageRefs: () => engine.pageRefs(),
+  pageTurns: () => engine.pageTurns(),
   list: () => engine.list(),
-  save: ({ security, flatten, inPlace }) => engine.save(security, flatten, inPlace),
+  save: ({ security, flatten, inPlace, asks }) => engine.save(security, flatten, inPlace, asks),
   compress: () => engine.compress(),
   commit: ({ data }) => engine.commit(data),
   secure: ({ security }) => engine.secure(security),
@@ -50,6 +51,7 @@ const handlers: { [K in CallName]: Handler<K> } = {
   snapshot: () => engine.snapshot(),
   lecture: () => engine.lecture(),
   unsaved: () => engine.unsaved(),
+  history: () => engine.history(),
 };
 
 /** The document the viewer opened last. */

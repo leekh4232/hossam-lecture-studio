@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::{Request, Response};
 use tauri::{AppHandle, Manager, State};
 
-use crate::files::{body, Picked};
+use crate::files::{self, body, Picked};
 use crate::record::{self, convert, mp4, quality};
 use crate::store::Store;
 
@@ -107,6 +107,12 @@ fn within(name: &str) -> Result<PathBuf, String> {
 
 const TOO_BIG: &str = "강의 파일이 너무 큽니다(2GB까지)";
 
+/// The JSON of `text`, also behind the mark (BOM) that some editors of Windows
+/// begin a file with, which the page leaves out as well.
+pub fn json_of(text: &[u8]) -> serde_json::Result<serde_json::Value> {
+    serde_json::from_slice(text.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(text))
+}
+
 /// The file `name` in the folder of the lesson.json at `lesson`, no link leading out of it followed.
 fn file_beside(lesson: &Path, name: &str) -> Result<PathBuf, String> {
     let clean = within(name)?;
@@ -115,7 +121,9 @@ fn file_beside(lesson: &Path, name: &str) -> Result<PathBuf, String> {
         .and_then(|folder| folder.canonicalize().ok())
         .ok_or("강의 폴더가 없습니다")?;
     let missing = |_| format!("파일이 없습니다: {name}");
-    let file = folder.join(clean).canonicalize().map_err(missing)?;
+    let named = folder.join(clean);
+    let file = files::spelled(&named).unwrap_or(named);
+    let file = file.canonicalize().map_err(missing)?;
     if !file.starts_with(&folder) {
         return Err(format!(
             "강의 폴더 밖을 가리키는 링크는 읽지 않습니다: {name}"
@@ -614,6 +622,21 @@ pub(crate) mod tests {
         ] {
             assert!(within(name).is_err(), "{name}");
         }
+    }
+
+    /// Windows, whose disk tells the two names apart, is where this fails without.
+    #[test]
+    fn a_name_is_found_with_its_hangul_whole_or_apart() {
+        let folder = empty("spelled");
+        let whole = "\u{ac15}\u{c758}.html";
+        let apart = "\u{1100}\u{1161}\u{11bc}\u{110b}\u{1174}.html";
+        for (there, named) in [(whole, apart), (apart, whole)] {
+            std::fs::write(folder.join(there), "one").unwrap();
+            assert!(file_beside(&folder.join(LESSON), named).is_ok());
+            std::fs::remove_file(folder.join(there)).unwrap();
+        }
+        assert!(file_beside(&folder.join(LESSON), whole).is_err());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

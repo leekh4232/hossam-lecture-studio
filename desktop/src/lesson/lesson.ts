@@ -214,10 +214,13 @@ export function read(value: unknown, kind: Kind = 'pages'): { lesson: Lesson | n
       }
     });
     const captions = take(fields, 'captions', Array.isArray, null as unknown[] | null, '목록이');
-    captions?.forEach((caption, n) => {
+    const right = captions?.filter((caption, n): caption is Caption => {
       if (!isFields(caption) || !isTime(caption.start_ms) || !isTime(caption.end_ms) || caption.end_ms <= caption.start_ms || !isText(caption.text)) {
         wrong(`${n + 1}번째 자막: start_ms, 그보다 늦은 end_ms, text가 모두 있어야 합니다`);
-      } else known(caption, CAPTION, `${n + 1}번째 자막의 `);
+        return false;
+      }
+      known(caption, CAPTION, `${n + 1}번째 자막의 `);
+      return true;
     });
     if (fields.chapter !== undefined && !isText(fields.chapter)) wrong('chapter는 챕터의 제목이어야 합니다');
     const { text, audio_text: voiced } = fields;
@@ -236,7 +239,7 @@ export function read(value: unknown, kind: Kind = 'pages'): { lesson: Lesson | n
       duration_ms: take(fields, 'duration_ms', isTime, 0, ms),
       text: take(fields, 'text', (text): text is string => typeof text === 'string', '', '글자'),
       stale,
-      captions: captions as Caption[] | null,
+      captions: right ?? null,
       steps,
       keep_marks: take(fields, 'keep_marks', (on): on is boolean => typeof on === 'boolean', false, 'true나 false'),
       lead_ms: take(fields, 'lead_ms', isTime, 300, ms),

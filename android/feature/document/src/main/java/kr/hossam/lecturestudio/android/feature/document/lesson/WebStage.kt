@@ -97,7 +97,11 @@ class WebStage(
     ) = one.withLock {
         val page = withContext(Dispatchers.IO) { make() }
         val look = settings.all.first()
-        val screen = withContext(Dispatchers.Main) { WebStageScreen(app, video, page) }
+        val screen =
+            withContext(Dispatchers.Main) {
+                if (page !is SitePage) needDrawing(app)
+                WebStageScreen(app, video, page)
+            }
         try {
             screen.load(look)
             work(screen)
@@ -146,10 +150,6 @@ private class TextPage(
     private val app: Context,
     private val document: StageDocument,
 ) : StagePage {
-    init {
-        needDrawing(app)
-    }
-
     private val text = document.read().decodeToString().removePrefix("\uFEFF")
     private val kind = if (document.name.endsWith(".ipynb", ignoreCase = true)) DocumentKind.NOTEBOOK else DocumentKind.MARKDOWN
     private val headers = fence(POLICY.replace("img-src data:", "img-src 'self' data:; connect-src 'self'"))
@@ -218,10 +218,6 @@ private class FormulaPage(
 ) : StagePage {
     private val headers = fence(POLICY)
     override val url = "$ORIGIN/quiz.html"
-
-    init {
-        needDrawing(app)
-    }
 
     override fun answer(request: WebResourceRequest) = app.assets.answer(request, headers)
 }

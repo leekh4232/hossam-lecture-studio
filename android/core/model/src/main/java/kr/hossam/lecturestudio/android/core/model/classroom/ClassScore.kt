@@ -1,7 +1,5 @@
 package kr.hossam.lecturestudio.android.core.model.classroom
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -19,15 +17,41 @@ data class ClassCut(
 )
 
 /** 수업의 lesson.json과, 장면의 음성이 녹음의 어디인지 */
-class ClassLesson(
-    val text: String,
+class ClassLesson internal constructor(
     val cuts: List<ClassCut>,
-)
+    private val head: ClassHead,
+    private val scenes: List<Visit>,
+    private val strokes: List<Stroke>,
+) {
+    /** lesson.json을 [out]에 씀. 같은 쪽을 다시 볼 때마다 획이 되풀이되어 아주 길 수 있으므로 획 하나씩 씀 */
+    fun writeTo(out: Appendable) {
+        val said =
+            buildJsonObject {
+                put("format", LessonFiles.FORMAT)
+                put("version", 1)
+                put("title", head.title)
+                put("document", head.document)
+            }
+        out.append(said.open()).append(",\"scenes\":[")
+        scenes.forEachIndexed { i, scene ->
+            out.append(if (i == 0) "\n" else ",\n").append(jsonOf(scene, i).open())
+            val steps = stepsOf(scene, strokes)
+            steps.forEachIndexed { n, step ->
+                out.append(if (n == 0) ",\"steps\":[\n" else ",\n").append(jsonOf(step, scene).toString())
+            }
+            out.append(if (steps.isEmpty()) "}" else "]}")
+        }
+        out.append("\n]}\n")
+    }
+
+    /** 뒤에 필드를 이어 쓰게 닫지 않은 글 */
+    private fun JsonObject.open() = toString().dropLast(1)
+}
 
 /** 이보다 짧게 머문 쪽은 장면이 되지 않음(ms) */
 private const val SHORTEST = 500
 
-private data class Visit(
+internal data class Visit(
     val from: Long,
     val to: Long,
     val page: Int,
@@ -36,7 +60,7 @@ private data class Visit(
     fun isWhere(other: Visit) = page == other.page && click == other.click
 }
 
-private class Stroke(
+internal class Stroke(
     val from: Long,
     val to: Long,
     val gone: Long?,
@@ -54,24 +78,9 @@ fun classLessonOf(
     if (visits.isEmpty()) return null
     val strokes = strokesOf(notes, visits, total)
     val scenes = scenesOf(visits)
-    val lesson =
-        buildJsonObject {
-            put("format", LessonFiles.FORMAT)
-            put("version", 1)
-            put("title", head.title)
-            put("document", head.document)
-            put("scenes", JsonArray(scenes.mapIndexed { i, scene -> jsonOf(scene, i, strokes) }))
-        }
     val cuts = scenes.mapIndexed { i, scene -> ClassCut(voiceOf(i), scene.from, scene.to) }
-    return ClassLesson(PRETTY.encodeToString(JsonObject.serializer(), lesson), cuts)
+    return ClassLesson(cuts, head, scenes, strokes)
 }
-
-private val PRETTY =
-    Json {
-        prettyPrint = true
-        @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-        prettyPrintIndent = " "
-    }
 
 private fun nameOf(i: Int) = "s${(i + 1).toString().padStart(3, '0')}"
 
@@ -126,21 +135,23 @@ private fun strokesOf(
     }
 }
 
+/** [scene] 동안 그 쪽에 있던 획 */
+private fun stepsOf(
+    scene: Visit,
+    strokes: List<Stroke>,
+) = strokes.filter { it.note.page == scene.page && it.from < scene.to && (it.gone == null || it.gone > scene.from) }
+
+/** 획을 뺀 장면 */
 private fun jsonOf(
     scene: Visit,
     i: Int,
-    strokes: List<Stroke>,
-): JsonObject {
-    val steps = strokes.filter { it.note.page == scene.page && it.from < scene.to && (it.gone == null || it.gone > scene.from) }
-    return buildJsonObject {
-        put("id", nameOf(i))
-        put("page", scene.page)
-        if (scene.click > 0) put("click", scene.click)
-        put("audio", voiceOf(i))
-        if (steps.isNotEmpty()) put("steps", JsonArray(steps.map { jsonOf(it, scene) }))
-        put("lead_ms", 0)
-        put("tail_ms", 0)
-    }
+) = buildJsonObject {
+    put("id", nameOf(i))
+    put("page", scene.page)
+    if (scene.click > 0) put("click", scene.click)
+    put("audio", voiceOf(i))
+    put("lead_ms", 0)
+    put("tail_ms", 0)
 }
 
 private fun jsonOf(

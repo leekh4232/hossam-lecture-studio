@@ -385,21 +385,27 @@ pub fn voice_models_delete(
         return Err("모델을 받는 동안에는 지울 수 없습니다".into());
     }
     now.failed = None;
-    let folder = folder(&app)?;
+    // which has them open
+    tool.stop();
+    delete(&folder(&app)?, id)
+}
+
+fn delete(folder: &Path, id: String) -> Result<(), String> {
     let others = |piece: &Piece| {
         let using = |(other, pieces): &&(&str, &[&Piece])| {
             *other != id && pieces.iter().any(|one| one.file == piece.file)
         };
         let mut others = MODELS.iter().filter(using);
-        others.any(|(_, pieces)| pieces.iter().all(|piece| piece.there(&folder)))
+        others.any(|(_, pieces)| pieces.iter().all(|piece| piece.there(folder)))
     };
     let mut gone = pieces(std::slice::from_ref(&id));
     gone.retain(|piece| !others(piece));
-    // which has them open
-    tool.stop();
     for piece in gone {
-        remove(&folder.join(piece.file))?;
-        remove(&piece.parts(&folder))?;
+        let file = folder.join(piece.file);
+        remove(&file)?;
+        // one being made as the app went away
+        remove(&part(&file))?;
+        remove(&piece.parts(folder))?;
     }
     Ok(())
 }
@@ -673,6 +679,22 @@ mod tests {
         assert_eq!(room(&folder, &ids(&["own"])), both - CODEC.size);
         fs::write(folder.join(OWN.file), "").unwrap();
         assert_eq!(room(&folder, &ids(&["own"])), 0);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn what_was_being_made_is_deleted_too() {
+        let folder = fresh("deleted");
+        let own = folder.join(OWN.file);
+        fs::write(part(&own), "half").unwrap();
+        fs::create_dir_all(OWN.parts(&folder)).unwrap();
+        // what the other voice, which is here whole, uses too
+        for file in [PRESET.file, CODEC.file, HEAR.file] {
+            fs::write(folder.join(file), "").unwrap();
+        }
+        delete(&folder, "own".into()).unwrap();
+        assert!(!part(&own).exists() && !OWN.parts(&folder).exists());
+        assert!(folder.join(PRESET.file).exists() && folder.join(CODEC.file).exists());
         fs::remove_dir_all(folder).unwrap();
     }
 }

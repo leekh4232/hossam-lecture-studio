@@ -24,6 +24,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -58,10 +59,38 @@ const DRAW_OFF: &str = "AI 판서가 꺼져 있어 그리지 않았습니다. Ho
 const GUIDE: &str = include_str!("draft-guide.md");
 const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
+/// The thread that takes the connections, until it is told to end.
+struct Listening {
+    on: Arc<AtomicBool>,
+    thread: JoinHandle<()>,
+}
+
+impl Listening {
+    fn start(listener: TcpListener, serve: impl Fn(TcpStream) + Send + 'static) -> Self {
+        let on = Arc::new(AtomicBool::new(true));
+        let running = on.clone();
+        let thread = std::thread::spawn(move || {
+            while running.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((stream, _)) => serve(stream),
+                    Err(_) => std::thread::sleep(Duration::from_millis(100)),
+                }
+            }
+        });
+        Self { on, thread }
+    }
+
+    /// Returns once the port is free, for a server started right after.
+    fn end(self) {
+        self.on.store(false, Ordering::SeqCst);
+        let _ = self.thread.join();
+    }
+}
+
 /// The server while it runs, and the questions to the window's page waiting for their answers.
 #[derive(Default)]
 pub struct Mcp {
-    running: Mutex<Option<Arc<AtomicBool>>>,
+    running: Mutex<Option<Listening>>,
     /// Why it does not run although it is on.
     error: Mutex<Option<String>>,
     asks: Mutex<HashMap<u64, mpsc::Sender<Value>>>,
@@ -88,17 +117,7 @@ fn port(store: &Store) -> u16 {
 
 /// The key an AI connects with, made once and kept, so that a connection made once goes on working.
 fn key(store: &Store) -> Result<String, String> {
-    if let Some(key) = store
-        .app("mcpKey")
-        .and_then(|value| value.as_str().map(str::to_string))
-    {
-        return Ok(key);
-    }
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
-    let key: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    store.put_app("mcpKey", key.clone().into())?;
-    Ok(key)
+    store.secret("mcpKey")
 }
 
 fn program() -> String {
@@ -154,7 +173,7 @@ fn stop(app: &AppHandle) {
     let mcp = app.state::<Mcp>();
     *mcp.error.lock().unwrap() = None;
     if let Some(running) = mcp.running.lock().unwrap().take() {
-        running.store(false, Ordering::SeqCst);
+        running.end();
     };
 }
 
@@ -178,21 +197,12 @@ fn try_start(app: &AppHandle) -> Result<(), String> {
     let store = app.state::<Store>();
     let key = key(&store)?;
     let listener = listen(port(&store))?;
-    let running = Arc::new(AtomicBool::new(true));
-    *app.state::<Mcp>().running.lock().unwrap() = Some(running.clone());
-    let app = app.clone();
-    std::thread::spawn(move || {
-        // the listener closes as this ends, once the server is turned off
-        while running.load(Ordering::SeqCst) {
-            match listener.accept() {
-                Ok((stream, _)) => {
-                    let (app, key) = (app.clone(), key.clone());
-                    std::thread::spawn(move || serve(&app, &key, stream));
-                }
-                Err(_) => std::thread::sleep(Duration::from_millis(100)),
-            }
-        }
+    let served = app.clone();
+    let listening = Listening::start(listener, move |stream| {
+        let (app, key) = (served.clone(), key.clone());
+        std::thread::spawn(move || serve(&app, &key, stream));
     });
+    *app.state::<Mcp>().running.lock().unwrap() = Some(listening);
     Ok(())
 }
 
@@ -422,13 +432,13 @@ fn tools() -> Value {
         "초안을 검사합니다. 찾은 문제를 하나에서 멈추지 않고 모두 장면 id와 함께 errors(고쳐야 함), warnings(고치는 것이 좋음), hints(앱이 어림으로 찾은 살펴볼 것. 일부러 한 것이면 그대로 둠)로 돌려주고, 어림한 길이(about_ms), 근거가 달린 문장과 확인이 필요한 문장의 수, 장면마다의 문장 수와 길이를 알려 줍니다. 근거의 주소를 열어 보거나 내용이 맞는지 판단하지는 않습니다. 화면은 바뀌지 않습니다. 초안을 쓰거나 고친 뒤마다 부릅니다. Slidev md는 사용자가 앱에서 허락해야 하므로 빌드한 html을 쓰는 편이 낫습니다.",
         json!({ "path": draft })));
     let draft_status = with_path(tool("draft_status", "초안의 단계",
-        "초안이 어느 단계인지(stage), 승인되었는지(approved), 사용자가 남기고 아직 답하지 않은 부탁과 그 장면(notes), 오류와 확인이 필요한 문장의 수를 돌려줍니다. 음성이 있으면 voice에 음성이 있는 문장의 수(ready), 사용자가 들어 볼 문장과 까닭(to_listen, why는 empty 소리 없음, quiet 작음, clipped 찢어짐, differs 받아쓴 글(heard)이 대본과 다름), 폴더에 있는 강의 파일(lecture)을 줍니다. 음성을 만드는 중이면 making에 만든 문장 수(done), 전체(of), 남은 시간(left_ms)이 있고, waits_for_user가 true면 앱이 사용자의 답을 기다리는 것이며, said는 화면에 보인 마지막 알림입니다. 승인은 사용자가 앱에서만 하며 도구로는 할 수 없습니다.",
+        "초안이 어느 단계인지(stage), 승인되었는지(approved), 사용자가 남기고 아직 답하지 않은 부탁과 그 장면(notes), 오류와 확인이 필요한 문장의 수를 돌려줍니다. 음성이 있으면 voice에 음성이 있는 문장의 수(ready), 사용자가 들어 볼 문장과 까닭(to_listen, why는 empty 소리 없음, quiet 작음, clipped 찢어짐, differs 받아쓴 글(heard)이 대본과 다름), 폴더에 있는 강의 파일(lecture)을 줍니다. 음성 화면이 열려 있으면 by(computer 컴퓨터가 만듦, user 사용자가 녹음함)와 idle(false면 녹음하거나 만드는 중)이 있습니다. 음성을 만드는 중이면 making에 만든 문장 수(done), 전체(of), 남은 시간(left_ms)이 있고, waits_for_user가 true면 앱이 사용자의 답을 기다리는 것이며, said는 화면에 보인 마지막 알림입니다. 승인은 사용자가 앱에서만 하며 도구로는 할 수 없습니다.",
         json!({ "path": draft })));
     let draft_make = with_path(changing("draft_make", "초안의 음성과 강의 만들기",
-        "승인된 초안의 음성을 이 컴퓨터에서 만들기 시작하고 바로 답합니다. 음성이 없는 문장만 만들고, 만든 것마다 받아써서 대본과 견줍니다. 모두 맞으면 강의 파일(lesson.json)까지 만듭니다. 목소리는 사용자가 앱에서 골라 둔 것만 쓰며 도구로는 고를 수 없습니다. 승인되지 않았거나, 고른 목소리가 없거나, 모델이나 참고 음성이 없으면 만들지 않고 사용자가 할 일을 알려 줍니다. 진행은 draft_status로 보고, 들어 볼 문장(to_listen)이 남으면 사용자가 앱에서 듣고 정한 뒤 「강의 만들기」를 누르게 합니다. 몇 분에서 수십 분이 걸릴 수 있습니다.",
+        "승인된 초안의 음성을 이 컴퓨터에서 만들기 시작하고 바로 답합니다. 음성이 없는 문장만 만들고, 만든 것마다 받아써서 대본과 견줍니다. 모두 맞으면 강의 파일(lesson.json)까지 만듭니다. 목소리는 사용자가 앱에서 골라 둔 것만 쓰며 도구로는 고를 수 없습니다. 승인되지 않았거나, 고른 목소리가 없거나, 모델이나 참고 음성이 없거나, 문서의 코드 실행을 아직 허락하지 않았거나, 사용자가 녹음 화면을 쓰는 중이면 만들지 않고 사용자가 할 일을 알려 줍니다. 진행은 draft_status로 보고, 들어 볼 문장(to_listen)이 남으면 사용자가 앱에서 듣고 정한 뒤 「강의 만들기」를 누르게 합니다. 몇 분에서 수십 분이 걸릴 수 있습니다.",
         json!({ "path": draft })));
     let draft_open = with_path(changing("draft_open", "대본 확인 화면 열기",
-        "초안을 앱의 탭에 열어 사용자가 슬라이드와 대본을 보고, 고치고, 부탁을 남기고, 승인하게 합니다. 이미 열린 초안은 파일을 다시 읽습니다. draft_check로 오류를 없앤 뒤 부릅니다. 승인하지는 않으며, 사용자가 승인할 때까지 기다립니다. 앱이 창을 앞으로 가져오지는 않습니다.",
+        "초안을 앱의 탭에 열어 사용자가 슬라이드와 대본을 보고, 고치고, 부탁을 남기고, 승인하게 합니다. 이미 열린 초안은 파일을 다시 읽습니다. 사용자가 음성 화면을 열어 두었으면 다시 열지 않습니다. draft_check로 오류를 없앤 뒤 부릅니다. 승인하지는 않으며, 사용자가 승인할 때까지 기다립니다. 앱이 창을 앞으로 가져오지는 않습니다.",
         json!({ "path": draft })));
     json!([
         tool("viewer_now", "지금 화면",
@@ -566,7 +576,7 @@ fn draft(app: &AppHandle, what: &str, args: &Value) -> Result<Value, String> {
     let mut content = vec![json!({ "type": "text", "text": GUIDE })];
     if args.get("path").is_some_and(|path| !path.is_null()) {
         let text = std::fs::read(file()?).map_err(|e| format!("초안을 읽지 못했습니다: {e}"))?;
-        let draft: Value = serde_json::from_slice(&text)
+        let draft = crate::lesson::json_of(&text)
             .map_err(|e| format!("draft.json을 읽지 못했습니다: {e}"))?;
         content.push(json!({ "type": "text", "text": asked_in(&draft) }));
     }
@@ -810,6 +820,14 @@ fn post(port: u16, key: &str, body: &str) -> Option<(u16, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_turned_off_leaves_its_port_at_once() {
+        let listener = listen(0).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        Listening::start(listener, |_| ()).end();
+        assert!(listen(port).is_ok());
+    }
 
     #[test]
     fn a_notification_has_no_answer() {

@@ -5,7 +5,7 @@
 // the dot by the document's name shows that it differs from its file, as it
 // was opened or last saved.
 import type { Change, Edited, History, PageSize } from '../shared/protocol.ts';
-import { isTyping } from './dom.ts';
+import { isTyping, sheetOpen } from './dom.ts';
 import type { PdfWorker } from './worker-client.ts';
 
 const NONE: History = { undo: false, redo: false, dirty: false };
@@ -26,6 +26,8 @@ export class Edits {
   private readonly making = new Set<Promise<unknown>>();
   /** Closes the note, text box or form field being typed in, which asks for its change. */
   finishTyping: () => void = () => {};
+  /** Hears of an undo or a redo as it is asked for (PC판). */
+  onUndo: () => void = () => {};
 
   /**
    * `onEdited` hears of the pages a change, an undo or a redo changed, or of
@@ -66,7 +68,8 @@ export class Edits {
   }
 
   async undo(redo: boolean): Promise<void> {
-    if (!(redo ? this.history.redo : this.history.undo)) return;
+    if (sheetOpen() || !(redo ? this.history.redo : this.history.undo)) return;
+    this.onUndo();
     const doc = this.doc;
     const result = await this.track(this.worker.request('undo', doc, { redo }).catch(() => null));
     if (result && doc === this.doc) this.edited(result);

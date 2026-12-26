@@ -115,7 +115,7 @@ private val PARTS =
         Part("kotlinx.serialization", "1.13.0", License.APACHE),
         Part("Okio", "3.17.0", License.APACHE),
         Part("Protocol Buffers (datastore-preferences-external-protobuf)", "1.3.0", License.BSD),
-        Part("Hossam MD Viewer", "0.1.9", License.MD_VIEWER),
+        Part("Hossam MD Viewer", "0.1.12", License.MD_VIEWER),
         Part("marked", "12.0.2", License.MARKED),
         Part("KaTeX", "0.19.2", License.KATEX),
         Part("highlight.js", "11.11.1", License.HIGHLIGHT_JS),

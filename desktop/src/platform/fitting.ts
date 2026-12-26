@@ -1,6 +1,6 @@
 // The names of the files the app makes, on both systems.
 
-/** What a file's name may get around it: ` (99)` and `.mp4` (record/mod.rs), and `.` and `.hv-<pid>` while its index is moved (files.rs). */
+/** What a file's name may get around it: ` (99)` and `.mp4` (record/mod.rs). */
 const AFTER_NAME = 24;
 /** How much of a path on Windows is left for what is around a lecture's folder and in it. */
 export const AROUND = ' '.repeat(160);

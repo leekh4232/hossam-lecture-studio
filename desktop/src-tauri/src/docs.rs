@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
+use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::files::Picked;
@@ -226,7 +227,12 @@ pub fn new_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let mut builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .title(APP)
         .inner_size(SIZE.0, SIZE.1)
-        .initialization_script_for_all_frames(include_str!("no-reload.js"));
+        .initialization_script_for_all_frames(include_str!("no-reload.js"))
+        // a web link of a document, which opens a window of its own, goes to the browser
+        .on_new_window(|url, _| {
+            crate::menu::browse_web(url.as_str());
+            NewWindowResponse::Deny
+        });
     #[cfg(feature = "test-driver")]
     if crate::test_driver::hidden() {
         builder = builder.visible(false).focused(false);
@@ -235,7 +241,8 @@ pub fn new_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     if let Some((place, scale)) = place {
         builder = builder
             .inner_size(place.width, place.height)
-            .maximized(place.maximized);
+            // on Windows below, once the size it goes back to is right
+            .maximized(place.maximized && !cfg!(windows));
         builder = match scale {
             Some(scale) => builder.position(place.x / scale, place.y / scale),
             None => builder.center(),
@@ -268,11 +275,12 @@ pub fn new_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     // (unconfirmed, ARCHITECTURE 「확인하지 못한 것」)
     #[cfg(windows)]
     if let Some((place, scale)) = place {
-        if !place.maximized {
-            let _ = window.set_size(tauri::LogicalSize::new(place.width, place.height));
-            if scale.is_some() {
-                let _ = window.set_position(tauri::PhysicalPosition::new(place.x, place.y));
-            }
+        let _ = window.set_size(tauri::LogicalSize::new(place.width, place.height));
+        if scale.is_some() {
+            let _ = window.set_position(tauri::PhysicalPosition::new(place.x, place.y));
+        }
+        if place.maximized {
+            let _ = window.maximize();
         }
     }
     #[cfg(not(target_os = "macos"))]
@@ -390,6 +398,29 @@ pub fn open_document(
 ) -> Result<(), String> {
     picked.check(&store, &path)?;
     open(&app, path)
+}
+
+/// Opens the document at `path` that `doc`, one the user picked, links and the
+/// user pressed: the press picks it. Only the kinds the app shows.
+#[tauri::command]
+pub fn open_linked(
+    app: AppHandle,
+    doc: PathBuf,
+    path: PathBuf,
+    picked: tauri::State<Picked>,
+    store: tauri::State<Store>,
+) -> Result<(), String> {
+    picked.check(&store, &doc)?;
+    open_found(&app, crate::files::spelled(&path))
+}
+
+/// Opens the file a document links, if it is there and of a kind the app shows.
+pub fn open_found(app: &AppHandle, file: Option<PathBuf>) -> Result<(), String> {
+    let file = file.ok_or("파일이 없습니다")?;
+    if !is_document(&file) {
+        return Err("이 앱에서 여는 형식이 아닙니다".into());
+    }
+    open(app, file)
 }
 
 /// Puts a document the shell opens in a tab at the top of the recent list,

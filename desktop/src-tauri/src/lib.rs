@@ -122,6 +122,7 @@ fn end_work(app: &tauri::AppHandle) {
     feedback::settle_on_exit(app);
     lesson::cancel_on_exit(app);
     class::end_on_exit(app);
+    app.state::<lesson::voice::Readings>().end();
     slidev::stop_all(app);
     app.state::<speech::tool::Tool>().stop();
     broadcast::end_on_exit(app);
@@ -158,6 +159,7 @@ macro_rules! commands {
             files::read_file,
             files::read_near,
             html::html_open,
+            html::open_beside,
             slidev::slidev_find,
             slidev::slidev_start,
             slidev::slidev_stop,
@@ -188,6 +190,8 @@ macro_rules! commands {
             fonts::list_fonts,
             fonts::read_font,
             docs::open_document,
+            docs::open_linked,
+            menu::open_web,
             docs::take_openings,
             docs::remember_opening,
             docs::tabs_changed,
@@ -303,10 +307,12 @@ pub fn run() {
     let builder = tauri::Builder::default()
         // first, so that a second run hands its files over before starting anything
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            docs::open_all(
-                app,
-                docs::documents_in(args.into_iter().skip(1), std::path::Path::new(&cwd)),
-            );
+            let documents =
+                docs::documents_in(args.into_iter().skip(1), std::path::Path::new(&cwd));
+            // macOS calls this on another thread as soon as the app begins; the
+            // main one comes to it once the app is set up
+            let main = app.clone();
+            let _ = app.run_on_main_thread(move || docs::open_all(&main, documents));
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -326,7 +332,7 @@ pub fn run() {
         .manage(speech::tool::Tool::default())
         .manage(broadcast::Broadcaster::default())
         .manage(youtube::Youtube::default())
-        .register_uri_scheme_protocol(html::SCHEME, html::serve)
+        .register_asynchronous_uri_scheme_protocol(html::SCHEME, html::serve)
         .setup(|app| {
             #[cfg(all(feature = "test-driver", target_os = "macos"))]
             if test_driver::hidden() {

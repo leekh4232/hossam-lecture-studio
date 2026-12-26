@@ -1,8 +1,7 @@
 //! The MP4 a recording ends as (DESIGN 「녹화」 파일): YouTube asks for the
 //! movie's index (`moov`) before its samples (`mdat`), "Fast Start". The
-//! system's writer is asked for it; should it write the index after the
-//! samples, it is moved to the front here, the samples' offsets (`stco`,
-//! `co64`) moved with it.
+//! system's writers write the index after the samples; it is moved to the
+//! front here, the samples' offsets (`stco`, `co64`) moved with it.
 
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
