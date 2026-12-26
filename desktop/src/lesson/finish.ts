@@ -85,7 +85,7 @@ export class Finish {
       button('제목 복사', () => void copy(copies[0], this.title.value)),
       button('설명 복사', () => void copy(copies[1], this.description.value)),
       button('폴더에서 보기', () => void invoke('rec_reveal', { path: this.finished!.made.video })),
-      button('유튜브 연결…', () => void invoke('youtube_show')),
+      button('유튜브에 올리기…', () => void this.upload().catch(fail('올리기 창을 열지 못했습니다'))),
     ];
     box.append(
       make('div', { className: 'head' }, button('강의로 돌아가기', () => this.hide()), this.said, this.again, this.approval),
@@ -210,6 +210,12 @@ export class Finish {
     const kept = await invoke<boolean>('finish_approve', { path: this.path, files });
     await this.read();
     if (!kept) await choose('승인하지 않았습니다', '그 사이에 영상이나 자료, 강의가 바뀌었습니다. 다시 읽은 내용을 확인한 뒤 승인하세요.', ['확인']);
+  }
+
+  /** Opens the window where the user uploads it, which reads the files itself. */
+  private async upload(): Promise<void> {
+    await this.saving;
+    await invoke('youtube_show', { path: this.path });
   }
 
   // ---------- the screen ----------

@@ -40,6 +40,7 @@ fn main() {
             "pick_client",
             "connect",
             "check",
+            "upload_go",
             "stop",
             "disconnect",
             "open_link",
