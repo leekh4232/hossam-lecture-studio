@@ -17,7 +17,7 @@ cmake = "0.1.58"
 cc = "1.15.0"
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 percent-encoding = "2"
 tauri-plugin-single-instance = "2.5.5"

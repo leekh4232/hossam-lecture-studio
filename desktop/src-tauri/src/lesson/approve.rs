@@ -106,10 +106,10 @@ fn parts(path: &Path, document: &str) -> Result<Vec<Entry>, String> {
     Ok(all)
 }
 
-/// The seal of the document of the draft at `path`: by what all its files have in them.
-fn seal(path: &Path, document: &str) -> Result<String, String> {
-    let mut all = Sha256::new();
-    for (name, file, meta) in parts(path, document)? {
+/// The seal of `all`: by what each has in it.
+fn seal_of(all: Vec<Entry>) -> Result<String, String> {
+    let mut seal = Sha256::new();
+    for (name, file, meta) in all {
         let unread = |e: io::Error| format!("파일을 읽지 못했습니다: {name} ({e})");
         let (kind, what) = if meta.is_symlink() {
             let to = std::fs::read_link(&file).map_err(unread)?;
@@ -121,9 +121,53 @@ fn seal(path: &Path, document: &str) -> Result<String, String> {
             ("file", files::hash_of(&file).map_err(unread)?)
         };
         // each of a length told or fixed, so that no two folders read alike
-        all.update(format!("{kind} {} {name} {what} ", name.len()));
+        seal.update(format!("{kind} {} {name} {what} ", name.len()));
     }
-    Ok(hex(&all.finalize()))
+    Ok(hex(&seal.finalize()))
+}
+
+/// The seal of the document of the draft at `path`: by what all its files have in them.
+fn seal(path: &Path, document: &str) -> Result<String, String> {
+    seal_of(parts(path, document)?)
+}
+
+/// All that the lecture at `path` is, but for `made`, which was made of it.
+fn whole(path: &Path, made: &[&Path]) -> Result<Vec<Entry>, String> {
+    let unread = |e: io::Error| format!("강의 파일을 읽지 못했습니다: {e}");
+    if is_packed(path) {
+        let meta = path.metadata().map_err(unread)?;
+        return Ok(vec![(String::new(), path.into(), meta)]);
+    }
+    let lesson: serde_json::Value =
+        serde_json::from_slice(&read_beside(path, LESSON)?).map_err(|e| e.to_string())?;
+    let mut all = parts(path, lesson["document"].as_str().unwrap_or_default())?;
+    all.retain(|(_, file, _)| !made.iter().any(|made| files::real(file) == **made));
+    let scenes = lesson["scenes"].as_array().into_iter().flatten();
+    let voices = scenes.filter_map(|scene| scene["audio"].as_str());
+    for name in [LESSON].into_iter().chain(voices) {
+        let file = file_beside(path, name)?;
+        let meta = file.metadata().map_err(unread)?;
+        all.push((name.into(), file, meta));
+    }
+    Ok(all)
+}
+
+/// The seal of the lecture at `path`, but for `made`, which was made of it.
+pub fn seal_whole(path: &Path, made: &[&Path]) -> Result<String, String> {
+    seal_of(whole(path, made)?)
+}
+
+/// Tells one state of the lecture at `path` from another by the sizes and times of its files alone.
+pub fn glance_whole(path: &Path, made: &[&Path]) -> String {
+    glance_of(whole(path, made).unwrap_or_default())
+}
+
+fn glance_of(all: Vec<Entry>) -> String {
+    let mut seal = Sha256::new();
+    for (name, _, meta) in all {
+        seal.update(format!("{name} {} {:?} ", meta.len(), meta.modified().ok()));
+    }
+    hex(&seal.finalize())
 }
 
 /// What the draft.json at `path` has, and the document it names.
@@ -134,10 +178,16 @@ fn draft_at(path: &Path) -> Result<(String, Option<String>), String> {
     Ok((text, document))
 }
 
-/// Where the approval of the draft at `path` is kept.
-fn kept(root: &Path, path: &Path) -> PathBuf {
+/// Where what the app keeps of the file at `path` is, in its own `folder`.
+pub fn kept(root: &Path, folder: &str, path: &Path) -> PathBuf {
     let name = hex(&Sha256::digest(path.to_string_lossy().as_bytes()));
-    root.join(FOLDER).join(format!("{name}.json"))
+    root.join(folder).join(format!("{name}.json"))
+}
+
+/// Milliseconds since 1970.
+pub fn now() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.unwrap_or_default().as_millis() as u64
 }
 
 /// Whether there is a voice of a scene or of a sentence in the lecture's `folder`.
@@ -157,7 +207,7 @@ fn standing(root: &Path, path: &Path) -> Result<Standing, String> {
         Some(Err(wrong)) => (None, Some(wrong)),
         None => (None, None),
     };
-    let approval = std::fs::read(kept(root, path))
+    let approval = std::fs::read(kept(root, FOLDER, path))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .filter(|approval: &Approval| approval.path == *path);
@@ -179,14 +229,13 @@ fn approve(root: &Path, path: &Path, stamp: &str, files: &str) -> Result<bool, S
     if save::stamp_of_text(draft.as_bytes()) != stamp || seal(path, &document)? != files {
         return Ok(false);
     }
-    let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let approval = Approval {
         path: path.clone(),
-        at: now.unwrap_or_default().as_millis() as u64,
+        at: now(),
         draft,
         files: files.into(),
     };
-    let to = kept(root, path);
+    let to = kept(root, FOLDER, path);
     let bytes = serde_json::to_vec(&approval).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(root.join(FOLDER))
         .and_then(|()| files::replace(&to, |out| out.write_all(&bytes)))
@@ -240,15 +289,9 @@ pub fn draft_glance(
 ) -> Result<String, String> {
     picked.check(&store, &path)?;
     let (_, document) = draft_at(&path)?;
-    let mut all = Sha256::new();
     // one that is not there is told of by the check
-    for (name, _, meta) in document
-        .and_then(|document| parts(&path, &document).ok())
-        .unwrap_or_default()
-    {
-        all.update(format!("{name} {} {:?} ", meta.len(), meta.modified().ok()));
-    }
-    Ok(hex(&all.finalize()))
+    let all = document.and_then(|document| parts(&path, &document).ok());
+    Ok(glance_of(all.unwrap_or_default()))
 }
 
 /// Opens a source of a draft in the browser: a web address alone.

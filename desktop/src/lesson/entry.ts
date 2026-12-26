@@ -8,7 +8,8 @@ import { shell } from '../platform/shell.ts';
 import { Board } from './board.ts';
 import { Editor } from './editor.ts';
 import { choose } from './edits.ts';
-import { faultLine, sceneAt } from './lesson.ts';
+import { Finish } from './finish.ts';
+import { clock, faultLine, sceneAt } from './lesson.ts';
 import { Opened, runsText } from './load.ts';
 import { Picture } from './picture.ts';
 import { Player } from './player.ts';
@@ -23,15 +24,12 @@ let opened: Opened | null = null;
 let picture: Picture | null = null;
 let player: Player | null = null;
 let editor: Editor | null = null;
+let finish: Finish | null = null;
 
 const board = new Board($('view'), $('sheet'), canvas);
 
 // ---------- what shows ----------
 
-const clock = (ms: number) => {
-  const s = Math.floor(ms / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
 let drawn = '';
 
 /** Shows the time the player is at, and goes on with each frame while it plays. */
@@ -177,10 +175,12 @@ $('make').addEventListener('click', async () => {
   shell.makeLesson(path);
 });
 const edit = $('edit');
-edit.addEventListener('click', () => {
-  editor!.show(!editor!.on);
-  edit.setAttribute('aria-pressed', String(editor!.on));
-});
+function editing(on: boolean): void {
+  editor!.show(on);
+  edit.setAttribute('aria-pressed', String(on));
+}
+edit.addEventListener('click', () => editing(!editor!.on));
+$('finished').addEventListener('click', () => shell.finishLesson(path));
 $('warnings').addEventListener('click', () => {
   const { warnings, hints } = opened!;
   const parts = [['경고', warnings], ['살펴볼 것(그대로도 괜찮을 수 있음)', hints]] as const;
@@ -191,7 +191,7 @@ $('failed').querySelector('button')!.addEventListener('click', () => location.re
 
 document.addEventListener('keydown', (event) => {
   const typed = (event.target as Element).closest('input, select, textarea, dialog');
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || typed) return;
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || typed || finish?.on) return;
   if (editor?.key(event.key)) return event.preventDefault();
   if ((event.target as Element).closest('button')) return;
   if (event.key === ' ') toggle();
@@ -221,14 +221,21 @@ let settled = (_: Opened) => {};
 window.hvLesson = {
   opened: new Promise((resolve) => (settled = resolve)),
   play(scene, withCaptions) {
+    finish?.hide();
     if (withCaptions !== undefined) caption(withCaptions);
     goTo(scene);
     start();
   },
   pause() {
+    finish?.pause();
     if (!opened || !player?.playing) return null;
     pause();
     return { scene: opened.times[sceneAt(opened.times, player.now)].scene.id, at_ms: Math.round(player.now) };
+  },
+  async finish() {
+    await window.hvLesson!.opened;
+    pause();
+    await finish?.show();
   },
   unsaved: () => (editor?.dirty ? path : null),
   asking: () => (player && player.asking !== null ? opened!.times[player.asking].scene.id : null),
@@ -290,6 +297,13 @@ if (opened.errors.length) {
     $('panel'),
     $('marks'),
   );
+  finish = new Finish($('finish'), $('stage'), path, opened, {
+    make: () => $('make').click(),
+    edit(at) {
+      goTo(at);
+      editing(true);
+    },
+  });
   list();
   $('stage').hidden = false;
   board.bar.title(name, `강의 파일 · 장면 ${times.length}개 · 판서는 저장되지 않음`);

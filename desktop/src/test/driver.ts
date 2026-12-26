@@ -64,6 +64,7 @@ type Step =
   | { do: 'theme'; dark: boolean }
   | { do: 'look'; look: Look; folded?: boolean }
   | { do: 'press'; on: string; settings?: boolean; window?: boolean }
+  | { do: 'finish'; press?: string; over?: string; nth?: number; type?: [string, string]; seek?: number; after?: number }
   | { do: 'lesson'; press?: string; at?: number; key?: string; menu?: string; type?: [string, string]; drag?: { from: [number, number]; to: [number, number]; corner?: number; alt?: boolean }; after?: number }
   | { do: 'class'; press?: 'start' | 'pause' | 'end' | 'close'; menu?: string; tool?: 'pen' | 'marker' | 'eraser' | 'fade'; stroke?: [from: number, to: number, y: number]; after?: number }
   | { do: 'begin'; type?: Record<string, string>; press?: string; after?: number }
@@ -661,6 +662,26 @@ async function run(step: Step): Promise<Entry> {
       button.click();
       await sleep(600);
       return { shown: button.checkVisibility(), ...(step.settings ? {} : toolsNow()) };
+    }
+    case 'finish': {
+      // the video made of a lecture, looked at: a button pressed there or `over` it in the window, a field typed in, and what it shows a while after
+      const doc = view().document;
+      const said: string[] = [];
+      window.hvAnswer = view().hvAnswer = (what) => said.push(what) > 0;
+      if (step.over) (await until(() => document.querySelector<HTMLElement>(step.over!), 5_000)).click();
+      if (step.press) (await until(() => doc.querySelectorAll<HTMLElement>(step.press!)[step.nth ?? 0], 5_000)).click();
+      if (step.type) {
+        const field = doc.querySelector<HTMLInputElement>(step.type[0])!;
+        field.value = step.type[1];
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      const video = doc.querySelector('video');
+      if (step.seek !== undefined && video) video.currentTime = step.seek;
+      await sleep(step.after ?? 500);
+      const all = (selector: string, of: ParentNode = doc) => [...of.querySelectorAll<HTMLElement>(selector)].filter((each) => each.checkVisibility()).map((each) => `${each.textContent!.trim()}${(each as HTMLButtonElement).disabled ? ' -' : ''}`);
+      const fields = [...doc.querySelectorAll<HTMLTextAreaElement>('#made > label > :is(input, textarea)')].map(({ value }) => value);
+      const cover = doc.querySelector<HTMLImageElement>('#made .cover');
+      return { said, tab: view().location.pathname, on: doc.getElementById('finish')?.hidden === false, head: all('#finish .head > *'), found: all('#made h3, #made > div > ol button'), fields, counts: all('#made > label > span'), refused: all('#made .errors li'), scenes: all('#made .scenes button'), video: video && { at: video.currentTime, length: video.duration, width: video.videoWidth, ready: video.readyState, error: video.error?.message, paused: video.paused }, cover: cover && [cover.naturalWidth, cover.naturalHeight, cover.src.split('?')[1]], asked: doc.querySelector('dialog')?.textContent, making: all('.hv-making > *', document) };
     }
     case 'lesson': {
       // the player of a lecture: a button pressed, a key, a time gone to, a field of the editor typed in, or a drag over the picture in fractions of it, and what it shows a while after

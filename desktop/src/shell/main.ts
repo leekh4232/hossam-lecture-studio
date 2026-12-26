@@ -329,6 +329,13 @@ const takeAll = (openings: Opening[]) =>
   });
 /** Opens the lecture or the draft at `path`, which the app made. */
 const openPicked = (path: string) => void takeAll([{ path }]);
+/** The page of the lecture or the draft at `path`, shown in its tab; none where it could not be opened. */
+async function shownPage(path: string): Promise<Window | null> {
+  await takeAll([{ path }]);
+  const tab = tabs.find((each) => each.path === path);
+  await tab?.started;
+  return (tab && viewOf(tab)) ?? null;
+}
 /** Shows the lecture file or the draft at `path` for the app's MCP, read anew when a tab has it already; its tab, once its player started. */
 async function openLesson(path: string): Promise<Tab> {
   const showing = tabs.find((tab) => tab.path === path);
@@ -518,6 +525,15 @@ const shell: Shell = {
   castState,
   castKey,
   makeLesson: (path) => void makeLesson(path),
+  async finishLesson(path) {
+    const lesson = (await shownPage(path))?.hvLesson;
+    const stamp = await invoke<string>('lesson_stamp', { path }).catch(() => null);
+    // one changed since it was opened is not what the video shows
+    const old = lesson && !lesson.unsaved() && (await lesson.opened).stamp !== stamp;
+    if (old) shell.reopen(path);
+    void (old ? (await shownPage(path))?.hvLesson : lesson)?.finish();
+  },
+  voiceAgain: async (path, id) => void (await shownPage(path))?.hvVoiceAgain?.(id),
   askMicrophone,
   closeMicrophone: (path) => void invoke('voice_close', { path }),
   stopSpeaking: () => void invoke('voice_say_stop'),

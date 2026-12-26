@@ -66,6 +66,10 @@ export interface Shell {
   talkToAi(): void;
   /** 「영상 만들기」 of the lecture file at `path` (src/shell/lesson.ts). */
   makeLesson(path: string): void;
+  /** Shows the video made of the lecture file at `path`, for the user to look at, in its tab. */
+  finishLesson(path: string): void;
+  /** Has the user give scene `id` of the draft at `path` another voice, in its tab. */
+  voiceAgain(path: string, id: string): void;
   /** Asks for a microphone in a dialog of the window; null when there is none to be had (src/shell/record.ts). */
   askMicrophone(ask: MicrophoneAsk): Promise<Microphone | null>;
   /** Lets go of the microphone of the draft at `path` being read, whose tab is gone (src-tauri/src/lesson/voice.rs). */
@@ -177,6 +181,8 @@ declare global {
       play(scene: number, captions?: boolean): void;
       /** Pauses it; where it was, or null when it was not playing. */
       pause(): { scene: string; at_ms: number } | null;
+      /** Shows the video made of it (src/lesson/finish.ts). */
+      finish(): Promise<void>;
       /** The path of the lecture while it has changes not saved, else null. */
       unsaved(): string | null;
       /** The scene whose question waits for the user's answer, or null. */
@@ -184,6 +190,8 @@ declare global {
     };
     /** The draft of a lecture in its tab (src/draft/entry.ts), once it is checked and shows. */
     hvDraft?: Promise<OpenedDraft>;
+    /** Shows where scene `id` of it is given another voice, or its script when it is not approved. */
+    hvVoiceAgain?(id: string): Promise<void>;
     /** Its voice made by the computer, as the app's MCP has it made. */
     hvSpeaking?: {
       /** Makes what has no voice in the one the user picked, and then the lecture when all are right. */

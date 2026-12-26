@@ -44,6 +44,19 @@ export function captionOn(context: CanvasRenderingContext2D | OffscreenCanvasRen
   return { lines, size, line, box: [left, bottom - lines.length * line - size * 0.5, left + wide, bottom] };
 }
 
+/** `opened` as its video shows it at `t`, without subtitles, as a PNG. */
+export async function pictureAt(opened: Opened, t: number): Promise<Uint8Array> {
+  const { width, height } = opened.lesson!.video;
+  const canvas = Object.assign(document.createElement('canvas'), { width, height });
+  const picture = new Picture(opened, false);
+  await picture.ready(t);
+  picture.draw(canvas.getContext('2d', { alpha: false })!, t);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
+  if (!blob) throw new Error('그림을 만들지 못했습니다');
+  // bytes, as the app's page does not know the buffer of a frame for one
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
 export class Picture {
   /** Whether the subtitles are drawn over the page. */
   captions: boolean;

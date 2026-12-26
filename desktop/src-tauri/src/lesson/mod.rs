@@ -17,7 +17,7 @@ use std::sync::Mutex;
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::{Request, Response};
 use tauri::{AppHandle, Manager, State};
 
@@ -27,6 +27,7 @@ use crate::store::Store;
 
 pub mod approve;
 pub mod begin;
+pub mod finish;
 pub mod save;
 pub mod speak;
 pub mod stage;
@@ -239,6 +240,9 @@ const PART: &str = ".hv-lesson-";
 const LEFT_FOR: Duration = Duration::from_secs(3600);
 /// The pieces on their way to the encoder at most: it waits for the page, or the page for it.
 const WAITING: usize = 4;
+/// What the files for YouTube beside a video end with.
+const ABOUT: &str = "youtube.txt";
+const COVER: &str = "cover.png";
 
 /// What an encoder is given to make a file.
 struct Format {
@@ -276,17 +280,22 @@ struct Job {
     part: PathBuf,
     folder: PathBuf,
     name: String,
+    cover: Option<Vec<u8>>,
 }
 
 #[derive(Default)]
 pub struct Maker(Mutex<Option<Job>>);
 
-/// Where a video made, its subtitles and its chapters are.
-#[derive(Serialize)]
+/// Where a video made and what was saved beside it are.
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Made {
     video: PathBuf,
     subtitles: Option<PathBuf>,
     chapters: Option<PathBuf>,
+    /// The title and the description for YouTube.
+    about: Option<PathBuf>,
+    /// The picture YouTube shows for it.
+    cover: Option<PathBuf>,
 }
 
 /// What is saved beside a video, where it has any.
@@ -294,6 +303,8 @@ pub struct Made {
 struct Beside {
     srt: Option<String>,
     chapters: Option<String>,
+    about: Option<String>,
+    cover: Option<Vec<u8>>,
 }
 
 /// Writes the pieces as they come; an error for a file given up before its end.
@@ -337,6 +348,7 @@ fn start(format: Format, folder: PathBuf, name: String) -> Job {
         part,
         folder,
         name,
+        cover: None,
     }
 }
 
@@ -369,26 +381,30 @@ fn name_it(part: &Path, folder: &Path, name: &str, beside: Beside) -> Result<Mad
     if let Err(e) = mp4::fast_start(part) {
         eprintln!("cannot move the index of {}: {e}", part.display());
     }
-    let video = record::unused(folder, name, &["srt", "chapters.txt"]);
+    let video = record::unused(folder, name, &["srt", "chapters.txt", ABOUT, COVER]);
     let mut saved = Vec::new();
-    let mut save = |what: &str, ext: &str, text: Option<String>| {
-        let Some(text) = text else { return Ok(None) };
+    let mut save = |what: &str, ext: &str, bytes: Option<Vec<u8>>| {
+        let Some(bytes) = bytes else { return Ok(None) };
         let path = video.with_extension(ext);
         let mut file = File::create_new(&path)
             .map_err(|e| format!("{what} 파일을 저장하지 못했습니다: {e}"))?;
         saved.push(path.clone());
-        file.write_all(text.as_bytes())
+        file.write_all(&bytes)
             .map_err(|e| format!("{what} 파일을 저장하지 못했습니다: {e}"))?;
         Ok(Some(path))
     };
-    let made = save("자막", "srt", beside.srt).and_then(|subtitles| {
-        let chapters = save("챕터", "chapters.txt", beside.chapters)?;
+    let made = save("자막", "srt", beside.srt.map(Into::into)).and_then(|subtitles| {
+        let chapters = save("챕터", "chapters.txt", beside.chapters.map(Into::into))?;
+        let about = save("유튜브 자료", ABOUT, beside.about.map(Into::into))?;
+        let cover = save("표지 그림", COVER, beside.cover)?;
         crate::files::rename(part, &video)
             .map_err(|e| format!("영상 파일에 이름을 붙이지 못했습니다: {e}"))?;
         Ok(Made {
             video: video.clone(),
             subtitles,
             chapters,
+            about,
+            cover,
         })
     });
     if made.is_err() {
@@ -503,16 +519,42 @@ pub fn lesson_make_again(maker: State<Maker>, times: u32) -> Result<(), String> 
     hand(&maker, Piece::Again(times))
 }
 
-/// Ends the video, with `srt` as its subtitles and `chapters` for YouTube beside it.
+/// The picture YouTube shows for the video being made, a PNG.
+#[tauri::command(async)]
+pub fn lesson_make_cover(maker: State<Maker>, request: Request<'_>) -> Result<(), String> {
+    let mut job = maker.0.lock().unwrap();
+    let going = job.as_mut().ok_or("만들고 있는 영상이 없습니다")?;
+    going.cover = Some(body(&request)?.to_vec());
+    Ok(())
+}
+
+/// Ends the video of the lecture at `path`, with `srt` as its subtitles, and
+/// `chapters` and `about` for YouTube beside it, and keeps that it is to be
+/// looked at (finish.rs); `seal` is what the lecture was as it began.
 #[tauri::command(async)]
 pub fn lesson_make_end(
     maker: State<Maker>,
+    store: State<Store>,
+    path: PathBuf,
+    seal: Option<String>,
     srt: Option<String>,
     chapters: Option<String>,
+    about: String,
 ) -> Result<Made, String> {
     let job = maker.0.lock().unwrap().take();
-    job.ok_or("만들고 있는 영상이 없습니다")?
-        .end(Beside { srt, chapters })
+    let mut job = job.ok_or("만들고 있는 영상이 없습니다")?;
+    let cover = job.cover.take();
+    let made = job.end(Beside {
+        srt,
+        chapters,
+        about: Some(about),
+        cover,
+    })?;
+    // the video is there, whether or not it can be approved
+    if let Err(e) = finish::keep(store.root(), &path, seal, &made) {
+        eprintln!("cannot keep what was made of {}: {e}", path.display());
+    }
+    Ok(made)
 }
 
 /// Gives up the video being made, if any, leaving nothing of it.
@@ -672,6 +714,8 @@ pub(crate) mod tests {
             .end(Beside {
                 srt: Some("1\n".into()),
                 chapters: Some("00:00 a\n".into()),
+                about: Some("강의\n".into()),
+                cover: Some(vec![1]),
             })
             .unwrap();
         assert!(std::fs::metadata(&made.video).unwrap().len() > 1000);
@@ -683,6 +727,8 @@ pub(crate) mod tests {
             "강의.mp4",
             "강의.srt",
             "강의.chapters.txt",
+            "강의.cover.png",
+            "강의.youtube.txt",
             "강의 (2).srt",
             "강의 (3).chapters.txt",
             "강의 (4).mp4",

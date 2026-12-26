@@ -327,6 +327,12 @@ export function chaptersOf(times: Timed[], title: string): { chapters: Chapter[]
   return { chapters, warnings };
 }
 
+/** `ms` of a lecture as a clock tells it. */
+export function clock(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${two(s % 60)}`;
+}
+
 const two = (n: number, digits = 2) => String(n).padStart(digits, '0');
 
 /** `chapters` as the lines YouTube takes in a description, of a video of `total` milliseconds. */
