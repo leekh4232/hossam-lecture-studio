@@ -3,6 +3,7 @@ package kr.hossam.lecturestudio.android.core.data.files
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract.Document
 import androidx.test.core.app.ApplicationProvider
 import kr.hossam.lecturestudio.android.core.model.AppError
@@ -87,6 +88,17 @@ class DocumentFilesTest {
                 .inputStream()
                 .use { FileFingerprint.of(it.channel) }
         assertEquals(expected, files.fingerprint(uri))
+    }
+
+    /** 파이프는 채널의 크기가 늘 0이라, 채널로 세면 다른 파일끼리 같은 문서로 보임 */
+    @Test
+    fun pipesAreReadToTheEnd() {
+        val opened = ParcelFileDescriptor.open(folder.newFile("a.md").apply { writeText("abc") }, ParcelFileDescriptor.MODE_READ_ONLY)
+        val pipe =
+            object : ParcelFileDescriptor(opened) {
+                override fun getStatSize() = -1L
+            }
+        assertEquals(FileFingerprint.of("abc".byteInputStream()), FileFingerprint.of(pipe))
     }
 
     @Test

@@ -12,7 +12,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonException
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonFiles
-import kr.hossam.lecturestudio.android.core.model.lesson.byName
+import kr.hossam.lecturestudio.android.core.model.lesson.lessonPath
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -157,7 +157,7 @@ private fun partsOf(
     document: String,
 ): List<Pair<String, File>> {
     val real = RealFolder(folder)
-    val file = byName(document) { real.file(it) ?: throw LessonException("파일이 없습니다: $document") }
+    val file = real.file(lessonPath(document)) ?: throw LessonException("파일이 없습니다: $document")
     val itself = "" to file
     if (file.extension.equals("pdf", ignoreCase = true)) return listOf(itself)
     val all = mutableListOf(itself)

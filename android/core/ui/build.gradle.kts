@@ -14,6 +14,9 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 dependencies {
@@ -22,4 +25,10 @@ dependencies {
     api(libs.compose.material3)
     // Share의 FileProvider
     implementation(libs.activity.compose)
+
+    testImplementation(libs.junit)
+    // 화면 배치 시험
+    testImplementation(libs.robolectric)
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
 }

@@ -145,7 +145,7 @@ class DocumentFiles(
     fun fingerprint(uri: Uri): String? {
         val descriptor = openDescriptor(uri, "r") ?: return null
         return try {
-            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { FileFingerprint.of(it.channel) }
+            FileFingerprint.of(descriptor)
         } catch (_: IOException) {
             null
         }
