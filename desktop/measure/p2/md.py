@@ -94,11 +94,13 @@ def t_mark(a):
     mk="(async()=>{P.click('#v-marker %s');await P.sleep(900);return P.q('#v-toast').hidden?'':P.q('#v-toast').textContent})()"
     for word,sel,want in (('고유하나','[data-tag=b]','고유하나'),('고유두울','[data-tag=i]','고유두울'),('고유세엣','[data-tag=u]','고유세엣'),('고유네엣','[data-color=yellow]','고유네엣'),('고유다섯','[data-color=pink]','고유다섯')):
         s=a.js(SEL%json.dumps(word)); t=a.js(mk%sel); ok(89,f'강조 {sel} {word}',s is True and t=='' ,t)
-    for c in ('green','blue'):
-        a.js(SEL%json.dumps('첫째')); a.js(mk%f'[data-color={c}]')
+    for c,w in (('green','첫째'),('blue','둘째')):
+        s=a.js(SEL%json.dumps(w)); t=a.js(mk%f'[data-color={c}]'); ok(89,f'강조 {c} {w}',s is True and t=='',t)
+    t=rd(p); import re; marks=re.findall(r'<mark([^>]*)>([^<]*)</mark>',t); ok(89,'네 색이 저마다 다른 태그로 원본에 들어감',{x[1] for x in marks}=={'고유네엣','고유다섯','첫째','둘째'} and len({x[0] for x in marks})==4,marks)
+    c=a.js("[...P.d().querySelectorAll('#v-doc mark')].map(e=>P.v().getComputedStyle(e).backgroundColor)"); ok(89,'화면의 네 색이 서로 다름',len(c)==4 and len(set(c))==4,c)
     t=rd(p); log(t); ok(89,'원본에 태그로 들어감','<b>고유하나</b>' in t and '<i>고유두울</i>' in t and '<u>고유세엣</u>' in t and '<mark' in t.split('고유네엣')[0][-60:] and '고유다섯' in t)
-    r=a.js("(()=>({m:P.d().querySelectorAll('#v-doc mark').length,b:P.q('#v-bm-count').textContent}))()"); ok(90,'형광펜이 북마크에 모임',r['m']>=3 and r['b']=='3',r)
-    r=a.js("(async()=>{P.click('#v-right [data-tab=bookmarks]');await P.sleep(200);const b=P.d().querySelectorAll('#v-bookmarks .v-bm');b[0].click();await P.sleep(200);return b.length})()"); ok(90,'북마크를 누름',r==3,r)
+    r=a.js("(()=>({m:P.d().querySelectorAll('#v-doc mark').length,b:P.q('#v-bm-count').textContent}))()"); ok(90,'형광펜이 북마크에 모임',r['m']==4 and r['b']=='4',r)
+    r=a.js("(async()=>{P.click('#v-right [data-tab=bookmarks]');await P.sleep(200);const b=P.d().querySelectorAll('#v-bookmarks .v-bm');b[0].click();await P.sleep(200);return b.length})()"); ok(90,'북마크를 누름',r==4,r)
     a.js(SEL%json.dumps('고유하나')); a.js(mk%'#v-marker-clear' if False else "(async()=>{P.click('#v-marker-clear');await P.sleep(900)})()"); ok(89,'강조 지우기','<b>고유하나</b>' not in rd(p) and '고유하나' in rd(p))
     q=a.f('문서','씨피.md'); was=open(q,'rb').read(); a.open(q); a.js(SEL%json.dumps('english')); t=a.js(mk%'[data-tag=b]'); ok(89,'UTF-8이 아닌 파일은 그대로 두고 알림',open(q,'rb').read()==was and 'UTF-8' in t,t)
     q=a.f('문서','읽기만.md'); os.chmod(q,0o444); a.open(q); a.js(SEL%json.dumps('바꿀수없는')); t=a.js(mk%'[data-tag=b]'); ok(89,'읽기 전용은 알림','못했습니다' in t,t); os.chmod(q,0o644)

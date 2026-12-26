@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       run: { required: true }
-      what: { required: true, default: '["md","extra","mdlesson","narrow"]' }
+      what: { required: true, default: '["md","extra","mdlesson","narrow","tabs","wk:fuzz","wk:ink,again,reset,pdf","export:md,ipynb"]' }
 permissions: { contents: read, actions: read }
 jobs:
   app:
@@ -23,7 +23,7 @@ jobs:
           powershell -c "New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' | New-ItemProperty -Name 'hossam-lecture-studio.exe' -Value '--remote-debugging-port=9333 --mute-audio'" > /dev/null
           pip install -q pymupdf
           powershell -c "Set-WinUserLanguageList ko-KR,en-US -Force" || true
-          case "${{ matrix.what }}" in node*|probe*) ;; *deck*|export*|fixed*|klass*) npm i -g @slidev/cli @slidev/theme-default > /dev/null 2>&1; npm ls -g --depth 0;; esac
+          case "${{ matrix.what }}" in node*|probe*|export:md*) ;; *deck*|export*|fixed*|klass*) npm i -g @slidev/cli @slidev/theme-default > /dev/null 2>&1; npm ls -g --depth 0;; esac
           python desktop/measure/p2/run.py "$(find app -name 'hossam-lecture-studio.exe' | head -1)" ${{ matrix.what }}
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

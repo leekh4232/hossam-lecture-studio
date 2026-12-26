@@ -17,7 +17,7 @@ window.fetch=async(url,init)=>{
   if(m){ let b=init&&init.body; try{b=JSON.parse(typeof b==='string'?b:new TextDecoder().decode(b))}catch{}
     const text=(b&&(b.message||b.name))||''; const a=answers.find(a=>new RegExp(a[0],'s').test(m[1]+' '+text));
     said.push([m[1],text,b&&b.buttons]);
-    if(a){ const val=typeof a[1]==='function'?a[1](b):a[1]; return new Response(JSON.stringify(val===undefined?null:val),{status:200,headers:{'Tauri-Response':'ok','Content-Type':'application/json'}}) }
+    { const val=!a?(m[1]==='plugin:dialog|message'?'Cancel':null):(typeof a[1]==='function'?a[1](b):a[1]); return new Response(JSON.stringify(val===undefined?null:val),{status:200,headers:{'Tauri-Response':'ok','Content-Type':'application/json'}}) }
   }
   return real(url,init)};
 const press=(w,type,x)=>new w.PointerEvent(type,{bubbles:true,cancelable:true,composed:true,pointerId:9,pointerType:'pen',isPrimary:true,button:0,buttons:type==='pointerup'?0:1,clientX:x[0],clientY:x[1],pressure:.5});

@@ -1,0 +1,11 @@
+async(seed       )=>{const random=(n       )=>(seed=(seed*48271)%2147483647)%n;const $=(id       )=>document.getElementById(id) ;const D=$('v-doc');
+ const texts=()=>{const o       =[];const w=document.createTreeWalker(D,NodeFilter.SHOW_TEXT);while(w.nextNode()){const t=w.currentNode        ;if(t.data.trim()&&!t.parentElement .closest('.hv-math'))o.push(t)}return o};
+ const nodes=texts();if(!nodes.length)return null;const f=random(nodes.length),l=Math.min(nodes.length-1,f+random(5));const from=random(2)?0:random(nodes[f].length),to=random(2)?nodes[l].length:random(nodes[l].length+1);if(f===l&&from>=to)return null;const mid=(t     ,i       )=>/[\udc00-\udfff]/.test(t.data[i]??'');if(mid(nodes[f],from)||mid(nodes[l],to))return null;
+ const state=(tag       )=>{let s='';let m='';for(const t of texts()){const on=t.parentElement .closest(tag)?'1':t.parentElement .closest('code')?'c':'0';for(const ch of t.data)if(ch.trim()){s+=ch;m+=on.repeat(ch.length)}}return [s,m]};
+ let a=0,b=0;{let k=0;nodes.forEach((t,i)=>{for(let j=0;j<t.length;j++){if(i===f&&j===from)a=k;if(i===l&&j===to)b=k;if(t.data[j].trim())k++}if(i===l&&to===t.length)b=k})}
+ getSelection() .setBaseAndExtent(nodes[f],from,nodes[l],to);D.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));for(let i=0;i<4;i++)await new Promise(r=>setTimeout(r));if($('v-marker').hidden)return null;
+ const bs=[...$('v-marker').querySelectorAll                   ('button:not(:disabled)')];const B=bs[random(bs.length)];const tag=B.dataset.tag;const adding=!!tag&&B.getAttribute('aria-pressed')!=='true';const before=tag?state(tag):['',''];const all=state('b');
+ $('v-toast').hidden=true;const drawn=D.firstElementChild ;B.click();for(let i=0;i<800&&drawn.isConnected&&$('v-toast').hidden;i++)await new Promise(r=>setTimeout(r,3));
+ if(drawn.isConnected)return {wrote:false,said:$('v-toast').textContent,sel:[a,b]};
+ const after=tag?state(tag):['',''];let wrong=0;if(adding&&after[0]===before[0])for(let i=0;i<after[1].length;i++)if((i<a||i>=b)&&before[1][i]==='0'&&after[1][i]==='1')wrong++;
+ return {wrote:true,same:state('b')[0].replace(/[*_~]/g,'')===all[0].replace(/[*_~]/g,''),wrong,tag:B.outerHTML.slice(0,60),adding,sel:all[0].slice(a,b)}}
