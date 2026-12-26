@@ -16,12 +16,14 @@ import { fileUrl } from '../md/paths.ts';
 import { handDrop } from '../platform/drop.ts';
 import { talkToAi } from './ai.ts';
 import { beginLecture } from './begin.ts';
+import { closes, type Question } from './closing.ts';
 import { classState, endClass, followClass, toggleClass } from './class.ts';
 import { cancelLesson, makeLesson, makingLesson } from './lesson.ts';
 import { serveMcp } from './mcp.ts';
 import { castKey, castState, castStop, castToggle, followBroadcast } from './broadcast.ts';
 import { askMicrophone, followRecording, readRecordKeys, recordKey, recState, togglePause, toggleRecording } from './record.ts';
 import { mac, windowsKey } from '../platform/os.ts';
+import { followUpdate } from './update.ts';
 import type { Shell, TabKey } from './api.ts';
 
 const APP = 'Hossam Lecture Studio';
@@ -191,6 +193,7 @@ function load(tab: Tab, opening?: Opening): void {
       console.error('cannot open', error);
       tab.view = 'pdf';
       go('viewer.html');
+      void message(`문서를 열지 못했습니다.\n\n${error}`, { title: baseName(opening.path), kind: 'error' });
     },
   );
 }
@@ -232,6 +235,7 @@ function add(opening?: Opening): Tab {
 }
 
 function show(tab: Tab): void {
+  shell.closeSettings(); // it lies over the tabs
   // a lecture is not heard from a tab out of sight
   if (shown && shown !== tab) viewOf(shown)?.hvLesson?.pause();
   shown = tab;
@@ -630,46 +634,58 @@ const CLASS_CLOSES = {
   making: { said: '수업을 강의로 만들고 있습니다. 지금 닫으면 다음에 앱을 켤 때 마무리합니다. 닫을까요?', close: '닫기', stay: '계속 만들기' },
 };
 
-// The window asks before it closes about each document with changes not
-// saved, showing it, with the viewer's own question as 문서 닫기 has.
-void win.onCloseRequested(async (event) => {
-  // closed again while a question is there: it stays to be answered
-  if (asking && tabs.includes(asking) && viewOf(asking)?.document.querySelector('.sheet[open]')) {
-    show(asking);
-    return event.preventDefault();
-  }
+/** Asks in each tab about its document with changes not saved, showing it, with the viewer's own question as 문서 닫기 has. */
+const leaveTabs: Question = async () => {
   const letGo: (() => Promise<void>)[] = [];
   for (const tab of [...tabs]) {
     const leave = viewOf(tab)?.viewerLeave;
     if (!leave) continue;
     const left = await leave(() => {
       asking = tab;
-      shell.closeSettings(); // it lies over the tabs
       show(tab);
     });
     asking = null;
-    if (!left) return event.preventDefault();
+    if (!left) return false;
     letGo.push(left);
   }
+  return () => Promise.all(letGo.map((each) => each()));
+};
+
+/** What the app does that closing cuts off, as closing_work (lib.rs) tells of what this page does not know. */
+type Work = { uploading: boolean; exporting: boolean };
+/** What the closing window asks about each thing going on, and what ends it; none when it is not. */
+const ENDS: ((work: Work) => { said: string; close: string; stay: string; end: () => unknown } | null)[] = [
   // a broadcast going on ends only once asked (docs/broadcast/ARCHITECTURE.md 「스스로 바뀌는 경우」)
-  if (castState().stage !== 'off') {
-    const close = await ask('방송 중입니다. 방송을 끄고 닫을까요?', { title: APP, kind: 'warning', okLabel: '방송 끄고 닫기', cancelLabel: '취소' });
-    if (!close) return event.preventDefault();
-    await castStop();
+  () => (castState().stage === 'off' ? null : { said: '방송 중입니다. 방송을 끄고 닫을까요?', close: '방송 끄고 닫기', stay: '취소', end: castStop }),
+  () => {
+    const klass = classState();
+    return klass && { ...CLASS_CLOSES[klass], end: () => endClass('', true) };
+  },
+  () => (makingLesson() ? { said: '강의 영상을 만들고 있습니다. 취소하고 닫을까요?', close: '취소하고 닫기', stay: '계속 만들기', end: cancelLesson } : null),
+  // these two end with the window (lib.rs)
+  ({ uploading }) => (uploading ? { said: '유튜브에 올리고 있습니다. 올리기를 그만두고 닫을까요?', close: '그만두고 닫기', stay: '계속 올리기', end: () => {} } : null),
+  ({ exporting }) => (exporting ? { said: 'PDF를 내보내고 있습니다. 그만두고 닫을까요?', close: '그만두고 닫기', stay: '계속 내보내기', end: () => {} } : null),
+];
+const endsOf =
+  (work: Work) =>
+  (what: (typeof ENDS)[number]): Question =>
+  async () => {
+    const going = what(work);
+    if (!going) return null;
+    const { said, close: okLabel, stay: cancelLabel, end } = going;
+    return (await ask(said, { title: APP, kind: 'warning', okLabel, cancelLabel })) && end;
+  };
+
+// The window asks before it closes about each document with changes not
+// saved and what goes on in the app.
+void win.onCloseRequested(async (event) => {
+  // closed again while a question is there: it stays to be answered
+  if (asking && tabs.includes(asking) && viewOf(asking)?.document.querySelector('.sheet[open]')) {
+    show(asking);
+    return event.preventDefault();
   }
-  const klass = classState();
-  if (klass) {
-    const { said, close: okLabel, stay } = CLASS_CLOSES[klass];
-    const close = await ask(said, { title: APP, kind: 'warning', okLabel, cancelLabel: stay });
-    if (!close) return event.preventDefault();
-    await endClass('', true);
-  }
-  if (makingLesson()) {
-    const close = await ask('강의 영상을 만들고 있습니다. 취소하고 닫을까요?', { title: APP, kind: 'warning', okLabel: '취소하고 닫기', cancelLabel: '계속 만들기' });
-    if (!close) return event.preventDefault();
-    cancelLesson();
-  }
-  await Promise.all(letGo.map((each) => each()));
+  const work = await invoke<Work>('closing_work');
+  if (!(await closes([leaveTabs, ...ENDS.map(endsOf(work))]))) event.preventDefault();
 });
 
 // The app opens a file dropped on the window itself (macOS), so the viewer
@@ -747,5 +763,5 @@ const classShown = () => {
   const frame = shown && viewOf(shown);
   return frame && shown?.name && !shown.loading ? { frame, name: shown.name, path: shown.path } : null;
 };
-await Promise.all([followClass(classShown, openPicked), followRecording(() => shown?.name?.replace(DOCUMENT, '') ?? null), followBroadcast()]);
+await Promise.all([followClass(classShown, openPicked), followRecording(() => shown?.name?.replace(DOCUMENT, '') ?? null), followBroadcast(), followUpdate(win, recState)]);
 

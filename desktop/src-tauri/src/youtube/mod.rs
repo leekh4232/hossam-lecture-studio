@@ -375,6 +375,11 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Whether a lecture goes up now.
+pub fn uploading(app: &AppHandle) -> bool {
+    app.state::<Youtube>().inner.lock().unwrap().now.phase == Phase::Uploading
+}
+
 /// Closes the window with the app's own, so that the app ends with it.
 pub fn close(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {

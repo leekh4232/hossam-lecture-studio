@@ -89,7 +89,7 @@ pub fn revive(window: &WebviewWindow) {
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
 /// Answers the system before it logs off or shuts down, as quit.rs does on
-/// macOS: with something to save or a broadcast going on the app stays, and
+/// macOS: with something to save or going on the app stays, and
 /// asks as its window closes.
 pub fn answer_shutdown(window: &WebviewWindow) {
     let _ = APP.set(window.app_handle().clone());
@@ -112,16 +112,24 @@ unsafe extern "system" fn proc(
 ) -> LRESULT {
     let app = APP.get();
     match message {
-        WM_QUERYENDSESSION if app.is_some_and(stays) => {
+        WM_QUERYENDSESSION => {
+            crate::ending::set_session(true);
+            if !app.is_some_and(stays) {
+                return DefSubclassProc(hwnd, message, wparam, lparam);
+            }
             // what the system shows for the app that holds it up
-            let _ =
-                ShutdownBlockReasonCreate(hwnd, w!("저장하지 않은 변경이 있거나 방송 중입니다"));
+            let _ = ShutdownBlockReasonCreate(
+                hwnd,
+                w!("저장하지 않은 변경이 있거나 하고 있는 일이 있습니다"),
+            );
             let window = app.and_then(|app| app.get_webview_window(crate::docs::MAIN));
             // not from inside the window's own procedure
             std::thread::spawn(move || window.map(|window| window.close()));
             LRESULT(0)
         }
         WM_ENDSESSION => {
+            // another program or the user may have kept the session
+            crate::ending::set_session(wparam.0 != 0);
             let _ = ShutdownBlockReasonDestroy(hwnd);
             if let (true, Some(window)) = (
                 wparam.0 != 0,
@@ -137,7 +145,5 @@ unsafe extern "system" fn proc(
 
 /// Whether the app is not to end yet.
 fn stays(app: &AppHandle) -> bool {
-    crate::feedback::holds(app)
-        || app.state::<crate::docs::Tabs>().unsaved()
-        || crate::broadcast::going(app)
+    crate::feedback::holds(app) || crate::ending::asks(app)
 }
