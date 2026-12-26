@@ -290,12 +290,12 @@ object-src 'none';
 ### Slidev HTML 격리
 
 - 실제 방식(주인 지시 2026-12-20). 아래 초안(`hvslide://` 스킴, `initialization_script`)은 쓰지 않음
-- 빌드한 HTML: 덱마다 자기 출처 `hvdoc://<id>/`(Windows `http://hvdoc.<id>.localhost/`)의 맨 위에서 엶(「html 격리」). Slidev의 라우터가 주소의 경로를 쪽 번호로 읽어, 일반 html처럼 `/<id>/<파일>`로 열면 해시 라우트가 아닌 덱이 404를 보임. `html.rs`가 응답 앞에 넣는 다리 스크립트(`html-bridge.js`)가 `meta[property="slidev:version"]`을 보고 덱이면 쪽 번호를 알림
+- 빌드한 HTML: 덱마다 자기 출처 `hvdoc://<id>/`(Windows `http://hvdoc.<id>.localhost/`)의 맨 위에서 엶(「html 격리」). Slidev의 라우터가 주소의 경로를 쪽 번호로 읽어, 일반 html처럼 `/<파일>`로 열면 해시 라우트가 아닌 덱이 404를 보임. `html.rs`가 응답 앞에 넣는 다리 스크립트(`html-bridge.js`)가 `meta[property="slidev:version"]`을 보고 덱이면 쪽 번호를 알림
 - 덱의 코드 실행 허락: `slidev_start`가 덱의 실제 폴더를 앱 설정 `slidevFolders`와 견주어, 없으면 Node를 켜지 않고 `asks:run`을 돌려줌. 허락은 탭의 「허락하고 보기」만 `allowed`로 넘김. 폴더 문자열이 똑같을 때만 맞으므로 하위 폴더와 옮긴 폴더는 다시 물음
 - md 원본: Slidev 개발 서버 주소 `http://localhost:<포트>`를 탭 화면(`html.html?slidev=<경로>`)의 틀에 엶. 출처가 달라 앱 IPC에 닿지 않음. 앱 CSP `frame-src`에 `http://localhost:*`를 더함
 - 다리 스크립트 넣기: Slidev를 `node --require <앱 자료>/slidev-hook.cjs`로 띄움. 훅이 Node `http.ServerResponse.prototype.end`를 감싸 `text/html` 응답의 `<head>` 뒤에 `window.__hvSlides=true`와 다리 스크립트를 넣고 `content-length`·`etag`를 뺌. Slidev 소스는 고치지 않음
 - 훅은 Open with Slidev(MIT)의 두 고침도 함께 함: 대괄호 든 경로를 피하는 `unplugin-vue-components` 정규식 고침, 포트마다 다른 Vite 캐시 폴더(`HV_SLIDEV_PORT`)
-- 훅은 덱이 Slidev와 다른 드라이브에 있을 때(Windows)도 고침: Slidev 53은 그 경로가 `..`로 시작하지 않아 자기가 덱 폴더에 설치된 줄 알고, Vite가 Slidev의 꾸러미를 묶지 않아 슬라이드가 비어 보임. `v-click` 같은 Slidev의 부품도 덱의 드라이브에서만 찾아 나오지 않으므로 부품이 있는 드라이브에서 찾게 함
+- 훅은 덱이 Slidev와 다른 드라이브에 있을 때(Windows)도 고침: Slidev 53은 그 경로가 `..`로 시작하지 않아 자기가 덱 폴더에 설치된 줄 알고, Vite가 Slidev의 꾸러미를 묶지 않아 슬라이드가 비어 보임. `v-click` 같은 Slidev의 부품도 덱의 드라이브에서만 찾아 나오지 않으므로 부품이 있는 드라이브에서 찾게 함. 같은 이름은 먼저 찾은 것이 보이므로 덱의 드라이브를 먼저, 한 드라이브의 것은 Slidev처럼 한 번에 찾음
 - 다리 스크립트는 postMessage로만 말함: 스크롤, 쪽 번호(`{kind:'slide', n}`), 글쇠, 우클릭 자리, 파일 끌기. 탭 화면은 휠과 쪽 넘김(`{hv:'go', next}`)만 보냄
 
 - 한 파일 HTML은 인라인 스크립트가 가득해 앱 CSP 안에서 돌릴 수 없음(추정, 앞선 분석)
@@ -663,7 +663,7 @@ object-src 'none';
 - 앱 설정 읽기는 `platform/app-settings.ts` 한곳(기본값 포함). 창 화면과 설정 페이지가 함께 씀
 - 다시 읽기: 판을 닫으면 창 화면이 각 탭의 뷰어에 `visibilitychange`를 보내 원본 뷰어가 PDF 설정을 다시 읽게 하고, 자신은 앱 설정을 다시 읽음
 - 탭 차례: 열기 요청은 줄(`queued`) 하나로 차례대로 처리함. 저장 물음에 답하기 전에 다음 문서가 끼어들지 않음
-- 잠든 탭(2026-12-26): 개수 제한이 없어 한꺼번에 받은 문서는 이름과 경로만 둔 탭(`Tab.asleep`)으로 만들고, 마지막 문서만 뷰어를 불러옴. 나머지는 `show`가 처음 보일 때 읽음. 닫기는 물을 것이 없어 읽지 않고 지움. MCP가 잠든 탭을 읽으려 하면 보이지 않은 채 읽기를 기다려 답함(`mcp.ts`). 스크립트가 글을 그리는 html과 빌드한 덱은 글이 생길 때까지 2초까지 기다림(`html-bridge.js`). 쪽이 없는 PDF는 빈 글 대신 까닭(암호, 되살리기 물음, 열 수 없음, 여는 중)을 답함(`pages.ts` `whyNoPages`)
+- 잠든 탭(2026-12-26): 개수 제한이 없어 한꺼번에 받은 문서는 이름과 경로만 둔 탭(`Tab.asleep`)으로 만들고, 마지막 문서만 뷰어를 불러옴. 나머지는 `show`가 처음 보일 때 읽음. 닫기는 물을 것이 없어 읽지 않고 지움. MCP가 잠든 탭을 읽으려 하면 보이지 않은 채 읽기를 기다려 답함(`mcp.ts`). 스크립트가 글을 그리는 html과 빌드한 덱은 글이 생길 때까지 2초까지, 아직 오는 중인 html은 1.5초까지 기다린 뒤 있는 글로 답함(`html-bridge.js`). 글이 하나도 없으면 여는 중이라고 답함. 쪽이 없는 PDF와 여는 중인 강의·초안은 빈 글 대신 까닭(암호, 되살리기 물음, 열 수 없음, 여는 중)을 답함(`pages.ts` `whyNoPages`)
 - 바꿔 열기(탭 꺼짐): 보이는 탭의 `viewerClose()`(원본 `closeDocument`가 닫았는지 돌려줌)가 참이면 그 탭에 새 뷰어를 불러옴. 닫는 동안 뷰어가 「문서 없음」을 알려도 탭을 지우지 않게 `next` 표시를 둠
 - 창 닫기: `onCloseRequested`가 탭 차례대로 뷰어의 `viewerLeave(asking)`를 부름(원본 `Saver.leave` 물음 창). 문서를 남기면 null이라 창 닫기를 막음. 아니면 임시 보관을 버리는 함수를 주고, 창 화면은 모든 문서가 답을 마친 뒤에만 부름. 물음 중에 다시 닫으면 떠 있는 물음을 보여 줌
   - 하고 있는 일의 물음도 같은 순서에 이어 붙임(`src/shell/closing.ts`의 `closes`). 끝내는 함수는 모든 물음에 답한 뒤에만 부름. 올리기와 내보내기는 화면이 모르므로 `closing_work`(lib.rs)로 물음
@@ -801,6 +801,8 @@ object-src 'none';
 - 숨은 창: `visible(false)`, 작업 표시줄 없음. 창 이벤트(창 자리 기억, 탭 비우기, 메뉴 지우기)는 이 창을 건너뜀(`lib.rs`). 권한은 기본 capability에 `export`를 더해 md 설정·파일 명령을 부름. Slidev 주소는 원격이라 권한이 없음
 - 숨은 웹뷰는 프레임을 그리지 않을 수 있어 `requestAnimationFrame` 대신 타이머로 기다림
 - md 쪽 계산: `src/export/layout.ts`(`sheet` 용지를 단 폭에 맞춤, `push` 블록을 다음 쪽으로 보낼 거리, `pages`, `svgOf`, `SlideLines` 쪽마다 판서 모으기). 단위 시험 `test/export-layout.test.ts`
+- 쪽 나누기: `src/md/export.ts`의 `lay`가 블록을 차례로 놓고, 한 쪽보다 긴 것은 `cut`이 안의 블록으로 내려가며 글만 남으면 `cutLines`가 글줄 앞에 빈칸(`.hv-gap`)을 넣음. Windows는 그 빈칸에서 새 쪽을 시작함(`break-before`). 시험 `test/md-export.test.ts`
+- Windows의 `Page.printToPDF`는 `beforeprint`를 불러 원본 화면이 글자를 줄이므로 `src/md/printed.ts`가 막음. `window`의 이벤트는 등록한 차례대로 불려 `viewer.js`보다 먼저 가져와야 함
 - 블록 기준 판서 자리는 화면과 내보내기가 같은 코드(`src/md/blocks.ts`)를 씀. 빈칸을 넣기 전에 블록을 찾아 둠
 - Slidev 쪽 자리: 다리 스크립트(`html-bridge.js`)가 쪽이 바뀔 때와 읽기 답에 `#slide-content`의 화면 자리와 슬라이드 크기를 실어 보냄
 - 새 의존성: `objc2-pdf-kit` 0.3.2(macOS, Zlib OR Apache-2.0 OR MIT). objc2-web-kit에 `WKPDFConfiguration` 기능을 켬
@@ -876,18 +878,20 @@ object-src 'none';
 
 ### html 격리
 
-- 출처: Rust가 스킴 `hvdoc`을 등록함(`register_asynchronous_uri_scheme_protocol`, 답은 메인 스레드 밖에서 만듦). macOS `hvdoc://localhost/<id>/<파일>`, Windows `http://hvdoc.localhost/<id>/<파일>`. 앱 화면(`tauri://localhost`)과 다른 출처임
-- `html_open(path)`: 고른 파일인지 확인한 뒤 문서 폴더에 맞을 수 없는 id(SHA-256 앞 12바이트)를 주고 URL을 돌려줌
-- 처리기: `/<id>/` 아래 경로를 문서 폴더에 붙여 실제 경로로 바꾸고, 폴더 밖이거나 없는 파일은 404. HTML 응답에는 `<head>` 첫머리에 `html-bridge.js`를 넣음
+- 출처: Rust가 스킴 `hvdoc`을 등록함(`register_asynchronous_uri_scheme_protocol`, 답은 메인 스레드 밖에서 만듦). macOS `hvdoc://<id>/<파일>`, Windows `http://hvdoc.<id>.localhost/<파일>`. 문서마다 호스트가 달라 앱 화면(`tauri://localhost`)과도, 다른 문서와도 다른 출처임
+- `html_open(path)`: 고른 파일인지 확인한 뒤 문서에 id를 주고 URL을 돌려줌. id는 이 컴퓨터에만 둔 난수(앱 설정 `htmlSecret`)와 경로로 만든 SHA-256의 앞 12바이트라 다른 문서가 맞힐 수 없고, 다시 열어도 같아 문서가 자기 출처에 남긴 값이 이어짐(macOS는 앱을 끝낼 때까지)
+- 처리기: 호스트로 문서를 찾고 경로를 문서 폴더에 붙여 실제 경로로 바꾸고, 폴더 밖이거나 없는 파일은 404. HTML 응답에는 `<head>` 첫머리에 `html-bridge.js`를 넣음
 - 파일의 일부를 달라는 요청(`Range`)에는 206으로 한 번에 1,000KB까지 줌. WebView2는 이것이 있어야 동영상의 자리를 옮김
 - UTF-16 html은 첫 두 바이트로 알아보고 UTF-8로 바꿔 줌(다리 스크립트를 넣기 위함)
 - 이름의 한글이 모아쓴 것과 자모로 나뉜 것(NFD) 가운데 어느 쪽으로 적혀도 찾음(`files::spelled`, md의 그림과 링크도 같음)
 - 응답 CSP: `default-src 'self'`, 스크립트 `'self' 'unsafe-inline' 'unsafe-eval' blob: https:`, 스타일·글꼴·그림·영상 `'self'`와 `https:`(data·blob 포함), `connect-src 'self'`, `frame-src 'self'`, `form-action 'self'`, `base-uri 'self'`. `nosniff`, `no-store`
 - 틀: `sandbox="allow-scripts allow-same-origin allow-forms allow-modals"`. 팝업, top 이동, 내려받기는 막음. `allow-same-origin`은 페이지가 자기 출처(hvdoc)의 자원과 저장소를 쓰게 할 뿐 앱 출처에는 닿지 않음
-- 빌드한 Slidev 덱(`slidev:version` meta 태그)은 출처를 따로 줌. id는 경로로만 만들어, 덱이 자기 출처에 남긴 값이 다시 열어도 남음. 맨 위의 경로는 덱의 파일, 그다음 앞쪽 폴더 이름을 하나씩 뗀 파일(`--base /repo/`로 빌드한 덱), 확장자 없는 경로는 덱 자신으로 답함(`html.rs`의 `asked`. 강의 파일의 일회용 서버도 같이 씀)
+- 빌드한 Slidev 덱(`slidev:version` meta 태그)은 출처의 맨 위(`/`)에서 엶. 경로는 덱의 파일, 그다음 앞쪽 폴더 이름을 하나씩 뗀 파일(`--base /repo/`로 빌드한 덱), 확장자 없는 경로는 덱 자신으로 답함(`html.rs`의 `asked`. 강의 파일의 일회용 서버도 같이 씀)
 - 앱 CSP에 `frame-src 'self' hvdoc: http://*.localhost`를 더함
-- 한계: 덱이 아닌 html 문서끼리는 같은 출처 `hvdoc://localhost`를 씀. 다른 html 탭의 폴더를 읽으려면 그 id를 알아야 하므로 맞힐 수 없는 id로 막음
+- 한계: 한 폴더의 html은 문서가 달라도 그 폴더의 파일을 읽음(「읽는 범위」)
 - 다리(`html-bridge.js`): 페이지 스크롤과 크기를 탭 화면에 `postMessage`로 알리고, Alt+1~9·⌘/Ctrl + = - 0·Windows Ctrl+O/W/,를 먼저 받아 넘기고, 페이지가 쓰지 않은 글쇠를 판서 글쇠로 넘김. 펜이 켜진 동안 탭 화면이 보낸 휠만 받아 스크롤함
+- 틀(2026-12-27): 같은 문서의 틀(frameset, iframe)마다 다리가 들어가고, 탭 화면은 맨 바깥 다리의 말만 들으므로 안쪽 다리의 링크·글쇠·끌기·오른쪽 클릭을 바깥 다리가 넘김. 자리는 틀의 자리와 배율을 더함. 앱이 내주지 않는 `srcdoc` 틀에는 그것을 가진 페이지의 다리가 자기 스크립트를 넣음. AI의 글 읽기는 틀 안까지 모으고, AI의 그리기는 바깥 페이지의 글만 찾음
+- 링크(2026-12-27): `a`, `area`, SVG의 `a`(`xlink:href`)를 속성에서 읽어 `document.baseURI`로 풂. 창 이름이 없으면 `<base target>`을 따르고, `_top` 같은 예약어는 대소문자를 가리지 않음
 - AI가 그릴 자리를 처음 물을 때는 화면 프레임을 기다리지 않고 바로 답함. 다른 창에 가려진 창에는 프레임이 오지 않아, 기다리면 두 번째 판서부터 「문서 페이지가 답하지 않았습니다」가 됨
 - 문서 전체가 멈춰 있고 안쪽 상자가 스크롤되는 페이지는 화면 가운데의, 화면을 절반 넘게 채우는 상자를 따라감. 팝업이 뒤의 긴 문서를 멈춰 둔 동안은 뒤 문서의 자리를 그대로 둠(Android판 `html-bridge.js`와 같은 규칙)
 - 웹 링크는 탭 화면이 `open_web`으로 넘김. 페이지가 누름 없이 보낸 것은 받지 않음(`navigator.userActivation`)
@@ -916,7 +920,7 @@ object-src 'none';
 - `windowsKey` 형식 고침은 타입 검사만 통과함. 이 함수가 일하는 Windows에서는 확인하지 않음
 - html 문서 틀 안에 초점이 있을 때의 글쇠 넘김: 합성 글쇠는 다른 출처의 틀 안으로 보낼 수 없어 자동 시험이 하지 못함
 - 실제 마우스·펜, 트랙패드 오므리기, 화면 모양(눈으로 보는 확인)
-- Windows 전부(WebView2의 `http://hvdoc.localhost`, 파일 연결, 끌어 놓기). Windows에서 경로 없이 md·html을 끌어 놓으면 PDF 뷰어로 가서 열리지 않을 수 있음
+- Windows 전부(WebView2의 `http://hvdoc.<id>.localhost`, 파일 연결, 끌어 놓기). Windows에서 경로 없이 md·html을 끌어 놓으면 PDF 뷰어로 가서 열리지 않을 수 있음
 - https CDN을 쓰는 html(시험 html은 바깥 자원 없이 만듦)
 
 ## 툴바·Slidev·AI 연결
@@ -976,6 +980,8 @@ object-src 'none';
   - `src/draft/load.ts`의 `OpenedDraft`는 `load.ts`의 `Opened`를 이어받아 읽는 파일과 읽는 방법만 바꿈
   - 대본 확인 화면은 `draft.html`과 `src/draft/entry.ts`, 문장 판은 `src/draft/review.ts`. 되돌리기·저장·입력 칸은 `src/lesson/edits.ts`(`Edits`), 펜·확대·툴바는 `src/lesson/board.ts`(`Board`), 모양은 `lesson.css`로 강의 재생 탭과 함께 씀
   - 편집 판을 다시 그릴 때 입력 중인 칸은 페이지에서 떼지 않고 둘레만 바꿈(`edits.ts`의 `putAround`). 잠깐이라도 떼면 조합 중인 한글과 커서 자리를 잃음
+  - 누르는 동안 새로 만들어진 단추에는 브라우저가 `click`을 주지 않음. 입력 칸을 떠나게 한 바로 그 누름이 판을 다시 그리므로, 두 화면의 `src/lesson/presses.ts`(`keepPresses`)가 같은 `data-key`와 차례의 새 단추를 대신 누름. 그 수가 달라졌으면 다른 것일 수 있어 누르지 않음
+  - 판서를 고르면 다 그려진 때로 가되 그 장면을 넘지 않음(`src/lesson/editor.ts`의 `pick`). 장면의 끝은 다음 장면의 시작과 같은 때임
   - 화면은 2초마다 `draft.json`의 내용과 문서 파일의 크기·고친 때(`draft_glance`)를 보고, 두 번 이어 같은 상태일 때만 다시 읽음. 쓰는 중인 파일을 읽지 않기 위함. 다 읽은 뒤 바꾸기 직전에도 그동안 고친 것이나 연 음성 화면이 있는지 보고, 있으면 읽은 것을 버림(`entry.ts` `readFiles`). Slidev 문서는 읽는 데 몇 초가 걸림
   - 승인은 `src-tauri/src/lesson/approve.rs`가 앱 자료 폴더의 `approvals/<초안 경로의 SHA-256>.json`에 적음. 승인한 `draft.json`의 글, 문서 파일들의 SHA-256, 승인한 때가 듦. `draft_approve`는 화면이 보인 내용과 디스크의 내용이 다르면 적지 않음
   - 무엇이 바뀌었는지는 `src/draft/approval.ts`의 `changesSince`가 아는 필드만 견주어 계산함. 필드의 차례, 부탁, 모르는 필드로는 승인이 풀리지 않음. 오류가 있는 초안은 견준 결과와 관계없이 승인된 것으로 보지 않음(`OpenedDraft.approved`). 음성 만들기를 시작할 때 화면이 이것을 다시 봄

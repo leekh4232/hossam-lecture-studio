@@ -35,19 +35,26 @@ console.log(JSON.stringify(['C:/data/node_modules', 'E:/data/node_modules', 'E:/
   }
 });
 
-test('the components of another drive are looked for from it', () => {
+test('the components of a drive are looked for at once from it, the deck\'s first', () => {
   // the search of unplugin-vue-components 32.1.0 the hook finds
-  const from = said('unplugin-vue-components/dist/src.mjs', `
-const globSync = ([glob], { cwd, absolute }) => [[glob, cwd, absolute]]
-const ctx = { options: { globs: ['C:/data/client/builtin/*.ts', 'e:/강의/deck/components/*.ts'] } }
-const root = 'E:/강의/deck'
+  const looked = (root: string, globs: string[]) => said('unplugin-vue-components/dist/src.mjs', `
+const globSync = (globs, { cwd, absolute }) => [[globs, cwd, absolute]]
+const ctx = { options: { globs: ${JSON.stringify(globs)} } }
+const root = ${JSON.stringify(root)}
 	const files = globSync(ctx.options.globs, {
 		cwd: root,
 		absolute: true,
 	});
 console.log(JSON.stringify(files))`);
-  assert.deepEqual(from, [
-    ['C:/data/client/builtin/*.ts', 'C:/', true],
-    ['e:/강의/deck/components/*.ts', 'E:/강의/deck', true],
+  const slidev = ['C:/data/client/builtin/*.ts', 'C:/data/theme/components/*.ts'];
+  const deck = 'e:/강의/deck/components/*.ts';
+  assert.deepEqual(looked('E:/강의/deck', [...slidev, deck]), [
+    [[deck], 'E:/강의/deck', true],
+    [slidev, 'C:/', true],
   ]);
+  // all on one drive, or on a system without them: as Slidev has it
+  for (const root of ['c:/deck', '/강의/deck']) {
+    const globs = [...slidev.map((glob) => (root[0] === '/' ? glob.slice(2) : glob)), `${root}/components/*.ts`];
+    assert.deepEqual(looked(root, globs), [[globs, root, true]]);
+  }
 });

@@ -38,7 +38,7 @@ export class Browser {
   asked: string[] = [];
   answer = 'Cancel';
   /** What the page of 「PDF로 내보내기」 told the app last. */
-  told: { error?: string; rects?: unknown[]; paper?: unknown[] } | null = null;
+  told: { error?: string; rects?: [number, number, number, number][]; paper?: [number, number]; scale?: number } | null = null;
   private calls = 0;
   private waiting = new Map<number, { done(result: any): void; fail(error: Error): void }>();
 
@@ -97,6 +97,8 @@ export class Browser {
 
   /** The app's commands (src-tauri/src/), as far as the md viewer needs them. */
   private async invoke(command: string, args: any, body: Buffer): Promise<Buffer | string> {
+    // a page told it is on Windows gives a path with its separators, from after its first
+    const plain = (path: string) => (path.includes('\\') ? `/${path.replaceAll('\\', '/')}` : path);
     switch (command) {
       case 'store_all':
         return JSON.stringify([...this.settings].map(([id, value]) => ({ id, value })));
@@ -107,10 +109,10 @@ export class Browser {
         this.settings.delete(args.id);
         return 'null';
       case 'read_near':
-        if (!args.path.startsWith(dirname(args.doc) + sep)) throw new Error('not in the folder');
-        return readFile(args.path);
+        if (!plain(args.path).startsWith(dirname(plain(args.doc)) + sep)) throw new Error('not in the folder');
+        return readFile(plain(args.path));
       case 'read_file':
-        return readFile(args.path);
+        return readFile(plain(args.path));
       case 'write_file':
         await writeFile(args.path, body);
         return JSON.stringify({ id: '', size: body.length });
@@ -138,7 +140,7 @@ export class Browser {
   }
 
   /** A page of dist/. `run` takes an expression, or a function and its arguments. */
-  async open(address: string, { width = 1400, height = 800 } = {}) {
+  async open(address: string, { width = 1400, height = 800, windows = false } = {}) {
     const { targetId } = await this.send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await this.send('Target.attachToTarget', { targetId, flatten: true });
     const run = async (code: string | ((...args: any[]) => unknown), ...args: unknown[]): Promise<any> => {
@@ -166,10 +168,18 @@ export class Browser {
     };
     await this.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${app})()` }, sessionId);
     await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+    if (windows) await this.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36' }, sessionId);
     await this.send('Page.navigate', { url: `http://127.0.0.1:${(this.server.address() as AddressInfo).port}/${address}` }, sessionId);
     return {
       run,
       until: (code: string) => until(code, () => run(code).catch(() => false)),
+      /** The page as a PDF, by the commands the app gives WebView2 (src-tauri/src/export.rs). */
+      print: async ({ paper: [paperWidth, paperHeight], scale }: { paper: [number, number]; scale: number }) => {
+        await this.send('Emulation.setEmulatedMedia', { media: 'screen' }, sessionId);
+        const margins = { marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0 };
+        const { data } = await this.send('Page.printToPDF', { printBackground: true, displayHeaderFooter: false, ...margins, scale, preferCSSPageSize: false, paperWidth, paperHeight }, sessionId);
+        return Buffer.from(data, 'base64');
+      },
       close: () => this.send('Target.closeTarget', { targetId }),
     };
   }
