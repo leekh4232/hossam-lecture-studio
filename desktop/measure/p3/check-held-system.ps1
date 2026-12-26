@@ -30,22 +30,22 @@ function Hold([scriptblock]$work) {
     $holder = Get-Process -Id ([int](Get-Content $flag))
     try { & $work; if ($holder.HasExited) { throw 'the process that had the program open was closed' } } finally { Stop-ScheduledTask hvhold; Start-Sleep 1 }
 }
-function Fresh([datetime]$since) {
-    if (-not (Test-Path $exe)) { throw 'no program after the install' }
-    if ((Get-Item $exe).CreationTime -lt $since) { throw 'the program was not put in anew' }
+# The number of the program's file: another once it was put in anew. Its times
+# do not tell, as Windows gives a file made in the place of one just gone that one's.
+function Get-Number { (fsutil file queryFileID $exe) -join '' }
+function Install([string]$arguments) {
+    $was = Get-Number
+    Hold { Run $Setup "$arguments /D=$dir" }
+    if ((Get-Number) -eq $was) { throw 'the program was not put in anew' }
 }
 
 Run $Setup "/S /D=$dir"
-$at = Get-Date
-Hold { Run $Setup "/S /D=$dir" }
-Fresh $at
+Install '/S'
 
 # an update while an AI has the app's bridge running
 $bridge = Start-Helper $exe @('--mcp-stdio')
 try {
-    $at = Get-Date
-    Hold { Run $Setup "/S /UPDATE /D=$dir" }
-    Fresh $at
+    Install '/S /UPDATE'
     $bridge.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"ping"}')
     if ($bridge.StandardOutput.ReadLine() -notmatch '"id":1') { throw 'the bridge does not answer after the update' }
 } finally { $bridge.Kill(); $bridge.WaitForExit() }
