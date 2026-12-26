@@ -35,26 +35,45 @@ console.log(JSON.stringify(['C:/data/node_modules', 'E:/data/node_modules', 'E:/
   }
 });
 
-test('the components of a drive are looked for at once from it, the deck\'s first', () => {
-  // the search of unplugin-vue-components 32.1.0 the hook finds
-  const looked = (root: string, globs: string[]) => said('unplugin-vue-components/dist/src.mjs', `
-const globSync = (globs, { cwd, absolute }) => [[globs, cwd, absolute]]
-const ctx = { options: { globs: ${JSON.stringify(globs)} } }
+/** The calls the hook makes of the search of unplugin-vue-components 32.1.0 for `folders` of components, and the files it gives, of each call in the order of their names as Slidev's search has them. */
+function looked(root: string, folders: string[]): { calls: unknown[]; files: string[] } {
+  return said('unplugin-vue-components/dist/src.mjs', `
+const calls = []
+const globSync = (globs, { cwd, absolute }) => {
+  calls.push([globs, cwd, absolute])
+  return globs.map((glob) => glob.replace('*', 'Arrow')).sort()
+}
+const ctx = { options: { globs: ${JSON.stringify(folders.map((folder) => `${folder}/*.vue`))} } }
 const root = ${JSON.stringify(root)}
 	const files = globSync(ctx.options.globs, {
 		cwd: root,
 		absolute: true,
 	});
-console.log(JSON.stringify(files))`);
-  const slidev = ['C:/data/client/builtin/*.ts', 'C:/data/theme/components/*.ts'];
-  const deck = 'e:/강의/deck/components/*.ts';
-  assert.deepEqual(looked('E:/강의/deck', [...slidev, deck]), [
-    [[deck], 'E:/강의/deck', true],
-    [slidev, 'C:/', true],
+console.log(JSON.stringify({ calls, files }))`) as { calls: unknown[]; files: string[] };
+}
+
+test('the components of a drive are looked for at once from it', () => {
+  const slidev = ['C:/data/client/builtin', 'C:/data/theme/components'];
+  const globs = slidev.map((folder) => `${folder}/*.vue`);
+  assert.deepEqual(looked('E:/강의/deck', [...slidev, 'e:/강의/deck/components']).calls, [
+    [globs, 'C:/', true],
+    [['e:/강의/deck/components/*.vue'], 'E:/강의/deck', true],
   ]);
   // all on one drive, or on a system without them: as Slidev has it
-  for (const root of ['c:/deck', '/강의/deck']) {
-    const globs = [...slidev.map((glob) => (root[0] === '/' ? glob.slice(2) : glob)), `${root}/components/*.ts`];
-    assert.deepEqual(looked(root, globs), [[globs, root, true]]);
+  assert.deepEqual(looked('c:/deck', [...slidev, 'c:/deck/components']).calls, [[[...globs, 'c:/deck/components/*.vue'], 'c:/deck', true]]);
+  assert.deepEqual(looked('/deck', ['/data/builtin', '/deck/components']).calls, [[['/data/builtin/*.vue', '/deck/components/*.vue'], '/deck', true]]);
+});
+
+test('the deck\'s own components come first wherever it is, and the others stay as they were', () => {
+  const slidev = ['/Library/Application Support/client/builtin', '/Library/Application Support/theme/components'];
+  for (const root of ['/Documents/[01] 강의', '/Library/CloudStorage/deck', 'E:/deck', 'E:/']) {
+    const top = root.replace(/\/$/, '');
+    // a theme kept in the deck's folder is none of its own components
+    const theme = `${top}/a-theme/components`;
+    const { files } = looked(root, [...slidev, theme, `${top}/components`]);
+    const others = files.filter((file) => file !== `${top}/components/Arrow.vue`);
+    assert.equal(files[0], `${top}/components/Arrow.vue`, root);
+    assert.equal(files.length, 4);
+    if (root[0] === '/') assert.deepEqual(others, [...others].sort(), root);
   }
 });
