@@ -61,6 +61,8 @@ while time.time()-t<60:
         if page(): break
     except OSError: pass
     time.sleep(1)
+else:
+    log('not up',p.poll()); print(subprocess.run(['powershell','-c',"Get-CimInstance Win32_Process | ? {$_.Name -match 'hossam|webview2'} | % { $_.Name+' '+$_.CommandLine.Substring(0,[Math]::Min(700,$_.CommandLine.Length)) }; Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-4)} | select -First 8 | % { $_.ProviderName+': '+$_.Message }; Add-Type -A System.Windows.Forms,System.Drawing; $b=New-Object Drawing.Bitmap 1024,768; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); $b.Save('screen.png')"],capture_output=True,text=True,errors='replace')); sys.exit(1)
 time.sleep(6); log('up',js(f"{FD}.title"))
 js("void window.__TAURI_INTERNALS__.invoke('voice_models_get',{ids:['preset','hear']}).catch(e=>window.__why=String(e))"); t=time.time()
 while time.time()-t<1500:

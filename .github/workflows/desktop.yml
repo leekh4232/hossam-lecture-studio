@@ -15,3 +15,6 @@ jobs:
           mkdir app && cd app && 7z x -y "$(find ../got -name '*portable.zip')" > /dev/null && cd ..
           powershell -c '(Get-CimInstance Win32_Processor).Name; (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors; [int]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB); (Get-PSDrive C).Free/1GB'
           python desktop/measure/voice.py "$(find app -name 'hossam-lecture-studio.exe' | head -1)" desktop/measure/ten
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: screen, path: screen.png, retention-days: 1 }
