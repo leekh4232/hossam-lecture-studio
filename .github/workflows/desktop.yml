@@ -21,7 +21,7 @@ jobs:
       - run: mkdir -p t/app && cp src-tauri/target/debug/hossam-lecture-studio.exe t/app/ && cp -r src-tauri/windows/portable/data t/app/ && cd t/app && 7z a ../p2-portable.zip .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with: { name: p2-test-windows, path: desktop/t/p2-portable.zip, retention-days: 1 }
-      - run: cd src-tauri && cargo test --lib -- credential --include-ignored; cargo test --lib -- files:: html:: slidev:: mcp::
+      - run: 'cd src-tauri && cargo test --lib -- credential --include-ignored; cargo test --lib -- files:: html:: slidev:: mcp::'
   app:
     needs: test-build
     if: ${{ !cancelled() && (inputs.run != 'build' || needs.test-build.result == 'success') }}
