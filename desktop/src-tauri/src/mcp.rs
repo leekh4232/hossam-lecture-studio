@@ -117,17 +117,7 @@ fn port(store: &Store) -> u16 {
 
 /// The key an AI connects with, made once and kept, so that a connection made once goes on working.
 fn key(store: &Store) -> Result<String, String> {
-    if let Some(key) = store
-        .app("mcpKey")
-        .and_then(|value| value.as_str().map(str::to_string))
-    {
-        return Ok(key);
-    }
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
-    let key: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    store.put_app("mcpKey", key.clone().into())?;
-    Ok(key)
+    store.secret("mcpKey")
 }
 
 fn program() -> String {
