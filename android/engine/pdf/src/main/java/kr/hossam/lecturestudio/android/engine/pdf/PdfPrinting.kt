@@ -27,7 +27,7 @@ internal fun printPdf(
 ) = withPdf(source, password) { document ->
     val access = document.readAccess()
     check(access.allows(Permission.PRINT)) { "printing is not allowed" }
-    if (pages.size < document.countPages()) document.rearrangePages(pages.toIntArray())
+    if (pages.size < document.countPages()) document.keepPages(pages)
     document.bake(marks, true)
     if (!marks) {
         for (page in 0 until document.countPages()) document.findPage(page).delete("Annots")

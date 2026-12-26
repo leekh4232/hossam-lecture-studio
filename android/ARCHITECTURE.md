@@ -731,7 +731,8 @@ interface Compressible { suspend fun writeSmaller(to: OutputTarget, progress: (L
 | --- | --- |
 | `open`, `password`, `unlocked`, `unlock`, `access` | `PdfOpener`, `PdfAccess` |
 | `render`, `text`, `lines`, `find`, `select`, `links`, `outline` | `PdfRenderer`, `PdfText`, `PdfOutline` |
-| `assemble`, `move`, `unlink`, `insert`, `extract`, `dropDeadDests` | `PdfPages` |
+| `assemble`, `move`, `unlink`, `insert`, `extract` | `PdfPages` |
+| `dropDeadDests` | `PdfDeadPages` |
 | `journaled`, `undo`, `history`, `unsaved`, `dropSaves` | `PdfJournal` |
 | `change`, `apply`, `redraw`, `draw`, `shade`, `addKoreanWidths` | `PdfAnnots` |
 | `restyle`, `fitText`, `laidOut`, `lineWidths`, `drawText` | `PdfTextBox` |
@@ -997,7 +998,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 ### 전체 저장(S21)
 
 - 증분 저장을 할 수 없을 때. 원래 파일 내용을 통째로 새 내용으로 바꿈. 고쳐서 연 파일, 쪽을 바꾼 문서, 글이나 판서를 지우거나 바꾼 문서가 여기 해당함. 쪽 바꾸기와 지우기를 모두 실행 취소하면 다시 증분 저장
-- 1단계 임시 파일 쓰기: `pdf.save(stream, "garbage")`. 지운 쪽의 객체를 버려 파일을 줄임. 쪽을 바꿨으면 원본 `dropDeadDests`(지운 쪽으로 가는 이름 붙은 목적지 지우기)를 먼저 함
+- 1단계 임시 파일 쓰기: `pdf.save(stream, "garbage")`. 지운 쪽의 객체를 버려 파일을 줄임. 쪽을 바꿨으면 `dropDeadPages`를 먼저 함. 이름 붙은 목적지, 처음 열 자리, 양식 목록, 태그가 지운 쪽을 가리키면 그 쪽의 글과 그림이 파일에 남으므로, 가리키는 것을 지우고 지운 쪽의 내용을 비움. 추출과 인쇄도 같음
 - 2단계 확인: 임시 파일을 암호와 함께 열어 고치지 않고 열리는지와 쪽 수, 주석과 양식 칸의 수가 같은지 봄. 다르면 실패
 - 3단계 원래 파일 바꾸기: 열린 문서를 먼저 닫고(옛 바이트를 읽으면 안 됨) `PendingSaves.commit`을 L = 0으로 부름
   - SAF에는 다른 파일과 자리를 바꾸는(원자적 이름 바꾸기) 방법이 없어서 도중에 실패하면 원래 파일이 망가진 채 남을 수 있음(알려진 위험). 이때 임시 파일을 지우지 않고 다른 이름으로 저장을 권하는 창을 띄우며, 다음에 그 문서를 열 때 이어서 끝냄
@@ -1103,7 +1104,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 | 추출 | 지금 상태의 사본을 따로 열어 `rearrangePages(int[])`로 고른 쪽만 남기고 `CreateDocument`로 받은 곳에 저장. 판서·메모, 암호, 권한이 그대로 남음 |
 
 - 잘라내기: 잘라낸 쪽을 `PageOrganizer`에 두고 흐리게 그림(S28의 9쪽). 붙여넣기 때 옮기기 명령 하나로 옮김. 잘라내기만으로는 문서가 바뀌지 않음
-- 원본 `unlink`(지운 쪽을 가리키는 링크·목차 정리)와 `dropDeadDests`를 그대로 옮김
+- 원본 `unlink`(지운 쪽을 가리키는 링크·목차 정리)와 `dropDeadDests`를 옮기고, `dropDeadDests`는 양식, 태그까지 다루는 `dropDeadPages`로 넓힘
 - 쪽 모드 작은 그림은 옆 칸 작은 쪽 캐시를 함께 씀. 쪽 동작 뒤 보이는 쪽을 다시 그리고, 새 그림이 나올 때까지 옛 그림을 보임
 - 다른 PDF 넣기는 파일 크기와 상관없이 위 진행 줄만 보임. 도중에 취소할 수 없음
 

@@ -508,7 +508,7 @@ internal class PdfAnnotator(
 private fun PDFPage.remove(annot: PDFAnnotation) {
     val left = annot.`object`
     deleteAnnotation(annot)
-    (left.names() - BARE_KEYS).forEach { left.delete(it) }
+    left.clearAnnot()
 }
 
 private fun PDFPage.withAnnot(
@@ -585,9 +585,6 @@ private val PDFAnnotation.kind: AnnotKind?
             PDFAnnotation.TYPE_STAMP -> AnnotKind.PICTURE.takeIf { `object`.get(PICTURE_KEY)?.isDictionary == true }
             else -> null
         }
-
-/** 속을 비운 주석에 남기는 것 */
-private val BARE_KEYS = setOf("Type", "Subtype", "Rect")
 
 private const val NOTE_SIZE = 16f
 private const val NOTE_COLOR = 0xFFD60A

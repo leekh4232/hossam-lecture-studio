@@ -149,7 +149,7 @@ class DocumentSaver(
                 writeCopy(document, copy, security = null, onStep) == null &&
                     engine.print(copy, password, pages, marks, target) == null
             } finally {
-                withContext(NonCancellable + Dispatchers.IO) { copy.delete() }
+                toTheEnd { copy.delete() }
             }
         }
 
@@ -176,7 +176,7 @@ class DocumentSaver(
             made = make()
             return made
         } finally {
-            if (!made) withContext(NonCancellable + Dispatchers.IO) { target.delete() }
+            if (!made) toTheEnd { target.delete() }
         }
     }
 
@@ -186,7 +186,7 @@ class DocumentSaver(
         target: Uri,
     ): Boolean =
         makeNew(target) {
-            withContext(NonCancellable + Dispatchers.IO) { files.write(target, keep = 0, made) == Written.Done }
+            toTheEnd { files.write(target, keep = 0, made) == Written.Done }
         }
 
     /** 저장 창에서 만들었지만 쓰지 않을 [target]을 지움. 이미 있던 파일을 골랐으면 그대로 둠 */
@@ -199,13 +199,13 @@ class DocumentSaver(
         target: Uri,
         make: suspend () -> Boolean,
     ): Boolean {
-        val isNew = withContext(NonCancellable + Dispatchers.IO) { files.isEmpty(target) }
+        val isNew = toTheEnd { files.isEmpty(target) }
         var made = false
         try {
             made = make()
             return made
         } finally {
-            if (!made && isNew) withContext(NonCancellable + Dispatchers.IO) { files.delete(target) }
+            if (!made && isNew) toTheEnd { files.delete(target) }
         }
     }
 
@@ -234,9 +234,9 @@ class DocumentSaver(
                     if (finish(copy, made) != null || !opensWhole(made, password, Whole(pages), security)) return@makeNew false
                 }
                 onStep(SaveStep.Replacing, 0)
-                withContext(NonCancellable + Dispatchers.IO) { files.write(target, keep = 0, content) == Written.Done }
+                toTheEnd { files.write(target, keep = 0, content) == Written.Done }
             } finally {
-                withContext(NonCancellable + Dispatchers.IO) {
+                toTheEnd {
                     copy.delete()
                     made.delete()
                 }
@@ -304,6 +304,12 @@ class DocumentSaver(
         }
     }
 }
+
+/**
+ * 취소되어도 [block]을 끝내고 결과를 돌려줌. `withContext(NonCancellable + Dispatchers.IO)`는 디스패처가 바뀌므로,
+ * 그 사이에 취소되면 다 한 일의 결과 대신 취소 예외를 던져 다 쓴 파일을 지우게 됨
+ */
+private suspend fun <T> toTheEnd(block: suspend () -> T): T = withContext(NonCancellable) { withContext(Dispatchers.IO) { block() } }
 
 /** 저장한 파일에 들어 있어야 할 것. [marks]가 null이면 쪽 수만 봄 */
 private class Whole(

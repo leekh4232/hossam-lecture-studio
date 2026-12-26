@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kr.hossam.lecturestudio.android.core.data.AppStores
@@ -22,11 +23,13 @@ import kr.hossam.lecturestudio.android.core.model.InkTool
 import kr.hossam.lecturestudio.android.core.model.PageGeometry
 import kr.hossam.lecturestudio.android.core.model.PageSize
 import kr.hossam.lecturestudio.android.core.ui.R
+import kr.hossam.lecturestudio.android.engine.api.EditableDocument
 import kr.hossam.lecturestudio.android.feature.document.output.Captures
 import kr.hossam.lecturestudio.android.feature.document.output.WorkFiles
 import kr.hossam.lecturestudio.android.feature.document.save.DocumentEvent
 import kr.hossam.lecturestudio.android.feature.document.save.DocumentSaver
 import kr.hossam.lecturestudio.android.feature.document.save.SaveDialog
+import kr.hossam.lecturestudio.android.feature.document.save.SaveStep
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -409,5 +412,23 @@ class DocumentSaveTest {
         model.insertPages(Uri.fromFile(file("inserted.pdf")))
         idleUntil("inserting") { said.size == 3 }
         assertEquals(DocumentEvent.Say(R.string.pages_insert_late), said.last())
+    }
+
+    @Test
+    fun finishedCopyStaysWhenTheScreenIsClosedMeanwhile() {
+        val model = open(file("a.pdf"))
+        val document = (model.state.value.load as DocumentLoad.Ready).document as EditableDocument
+        val copy = file("copy.pdf", text = "")
+        val saver = DocumentSaver(files, stores.pendingSaves, engine)
+        val saving =
+            scope.launch(Dispatchers.Main) {
+                val job = coroutineContext.job
+                saver.saveAs(document, Uri.fromFile(copy), password = null, security = null, flatten = false, onStep = { step, _ ->
+                    if (step == SaveStep.Replacing) job.cancel()
+                })
+            }
+        idleUntil("copying") { saving.isCompleted }
+        assertTrue(saving.isCancelled)
+        assertEquals("page\npage\n", copy.readText())
     }
 }

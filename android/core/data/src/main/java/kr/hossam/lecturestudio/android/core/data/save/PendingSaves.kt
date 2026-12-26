@@ -136,10 +136,13 @@ class PendingSaves(
         origin: ParcelFileDescriptor,
         target: Uri,
     ): Boolean =
-        withContext(NonCancellable + Dispatchers.IO) {
-            val save = find(uri) ?: return@withContext false
-            (save.keep == 0L || files.copyFront(origin, save.keep, target)) &&
-                files.write(target, save.keep, File(save.path)) == Written.Done
+        // 디스패처를 함께 바꾸면 취소되었을 때 결과 대신 취소 예외를 던져, 부르는 쪽이 다 쓴 [target]을 지움
+        withContext(NonCancellable) {
+            withContext(Dispatchers.IO) {
+                val save = find(uri) ?: return@withContext false
+                (save.keep == 0L || files.copyFront(origin, save.keep, target)) &&
+                    files.write(target, save.keep, File(save.path)) == Written.Done
+            }
         }
 
     private suspend fun find(uri: Uri) = recorded(null) { dao.find(uri.toString()) }

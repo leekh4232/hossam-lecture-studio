@@ -10,10 +10,10 @@ import kr.hossam.lecturestudio.android.engine.api.PageCommand
 import kr.hossam.lecturestudio.android.engine.api.Permission
 import java.io.File
 
-// 쪽 바꾸기(ARCHITECTURE 「쪽 정리」). 원본 `engine.ts`의 `assemble`·`insert`·`dropDeadDests`를 옮김. 모두 엔진 스레드에서만 부름
+// 쪽 바꾸기(ARCHITECTURE 「쪽 정리」). 원본 `engine.ts`의 `assemble`·`insert`를 옮김. 모두 엔진 스레드에서만 부름
 
 /** 쪽을 바꾼 저널 단계의 이름은 이것으로 시작함 */
-private const val PAGE_STEP = "pages "
+internal const val PAGE_STEP = "pages "
 
 internal fun isPageStep(name: String?) = name?.startsWith(PAGE_STEP) == true
 
@@ -50,7 +50,7 @@ internal fun PDFDocument.changePages(command: PageCommand) =
         is PageCommand.Insert -> insert(command)
     }
 
-private inline fun PDFDocument.pageStep(
+internal inline fun PDFDocument.pageStep(
     name: String,
     change: () -> Unit,
 ) {
@@ -151,33 +151,8 @@ internal fun PDFDocument.extractLeavesOut(pages: List<Int>): Boolean {
     }
 }
 
-/**
- * 문서에 없는 쪽을 가리키는 이름 붙은 목적지를 지움. 남아 있으면 지운 쪽의 내용이 `garbage`로 저장해도 파일에 남음.
- * 저장하고 버릴 문서에만 함
- */
-internal fun PDFDocument.dropDeadDests() =
-    pageStep("clean") {
-        val pages = (0 until countPages()).mapTo(HashSet()) { findPage(it).asIndirect() }
-
-        fun isDead(dest: PDFObject): Boolean {
-            val page = placeIn(dest).get(0)
-            return page.isIndirect && page.asIndirect() !in pages
-        }
-        // PDF 1.1의 목적지 사전
-        val root = trailer.get("Root")
-        val dests = root.get("Dests")
-        dests.names().filter { isDead(dests.get(it)) }.forEach(dests::delete)
-        // PDF 1.2의 이름 나무
-        walk(root.get("Names").get("Dests")) { node ->
-            val pairs = node.get("Names").items().chunked(2)
-            val kept = pairs.filter { it.size == 2 && !isDead(it[1]) }
-            if (kept.size < pairs.size) node.put("Names", newArray().also { kept.flatten().forEach(it::append) })
-            node.get("Kids").items()
-        }
-    }
-
 /** 목적지의 배열. 사전에 싸여 있으면 꺼냄 */
-private fun placeIn(dest: PDFObject): PDFObject = if (dest.isDictionary) dest.get("D") else dest
+internal fun placeIn(dest: PDFObject): PDFObject = if (dest.isDictionary) dest.get("D") else dest
 
 /** [first]부터 [visit]가 돌려준 사전으로 이어 감. 깨진 파일은 돌고 돌 수 있어 한 번씩만 봄 */
 internal fun walk(

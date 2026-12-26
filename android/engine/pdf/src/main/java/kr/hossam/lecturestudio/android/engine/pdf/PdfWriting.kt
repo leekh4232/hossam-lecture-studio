@@ -72,7 +72,7 @@ internal fun PDFDocument.saveCopy(
         base.channel.copyTo(file.channel, base.size, onWrite)
         save(SaveStream(base.channel, base.size, file.channel, base.size, onWrite), "incremental")
     } else {
-        if (hasPageSteps()) dropDeadDests()
+        if (hasPageSteps()) dropDeadPages()
         val options = (if (smaller) SMALLER else "garbage") + saveOption(security)
         save(SaveStream(base.channel, keep = 0, file.channel, backStart = 0, onWrite), options)
     }
@@ -96,7 +96,7 @@ internal fun extractPdf(
     pages: List<Int>,
     target: File,
 ) = withPdf(source, password) {
-    it.rearrangePages(pages.toIntArray())
+    it.keepPages(pages)
     it.save(target.path, "garbage")
 }
 
