@@ -1,6 +1,7 @@
 package kr.hossam.lecturestudio.android.core.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.text.Normalizer
 
@@ -20,8 +21,10 @@ class AddressesTest {
     @Test
     fun namesFromAMacAreFound() {
         val apart = Normalizer.normalize("그림.png", Normalizer.Form.NFD)
-        assertEquals(listOf("그림.png", apart), spellings("그림.png"))
-        assertEquals(listOf(apart, "그림.png"), spellings(apart))
-        assertEquals(listOf("a.png"), spellings("a.png"))
+        assertEquals(1, mapOf(apart to 1).named("그림.png"))
+        assertEquals(1, mapOf("그림.png" to 1).named(apart))
+        // 둘 다 있으면 적힌 것
+        assertEquals(2, mapOf("그림.png" to 1, apart to 2).named(apart))
+        assertNull(mapOf(apart to 1).named("그림"))
     }
 }

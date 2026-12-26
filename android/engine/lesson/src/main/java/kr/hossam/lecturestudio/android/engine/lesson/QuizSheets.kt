@@ -22,6 +22,8 @@ internal class QuizSheets(
     private class Drawn(
         val sheet: QuizSheet,
         val pictures: List<Saved>,
+        /** 수식을 그리지 못해 적은 글로 보이는 까닭. 모두 그렸으면 null */
+        val trouble: String? = null,
     )
 
     private class Saved(
@@ -32,38 +34,39 @@ internal class QuizSheets(
 
     private val sheets = ConcurrentHashMap<Pair<LessonVideo, Quiz>, Drawn>()
     private val pictures =
-        Kept<Pair<LessonVideo, Quiz>, List<FormulaPicture>>({}) { key ->
-            drawn(key.first, key.second).pictures.map {
+        Kept<Drawn, List<FormulaPicture>>({}) { drawn ->
+            drawn.pictures.map {
                 val picture = BitmapFactory.decodeFile(it.file.path) ?: throw IOException("수식 그림을 읽지 못했습니다")
                 FormulaPicture(picture, it.place, it.answers)
             }
         }
     private var saved = 0
 
-    /** 수식을 그리지 못해 적은 글로 보이는 까닭. 모두 그렸으면 null */
-    var trouble: String? = null
-        private set
-
-    /** [quizzes]의 화면을 준비함. 수식이 없으면 웹뷰를 열지 않음 */
+    /** [quizzes]의 화면을 준비함. 수식이 없으면 웹뷰를 열지 않음. 수식을 그리지 못했으면 그 까닭을 돌려줌 */
     suspend fun prepare(
         video: LessonVideo,
         quizzes: List<Quiz>,
-    ) {
+    ): String? {
+        val trouble = { quizzes.firstNotNullOfOrNull { sheets[video to it]?.trouble } }
         val (written, plain) = quizzes.filter { !sheets.containsKey(video to it) }.partition { QuizTexts.written(it).any(::mayHaveFormula) }
         for (quiz in plain) drawn(video, quiz)
-        if (written.isEmpty()) return
+        if (written.isEmpty()) return trouble()
+        // 앞서 다른 문제 때문에 함께 그리지 못한 것도 다시 그림
+        val waiting = (written + quizzes.filter { sheets[video to it]?.trouble != null }).distinct().toMutableList()
         try {
             stage.openFormulas(video) { screen ->
-                for (quiz in written) {
+                for (quiz in waiting.toList()) {
                     val texts = quizTextsIn(screen.read(QuizTexts.written(quiz)))
                     val sheet = QuizSheet(video, quiz, QuizTexts.of(texts))
                     sheets[video to quiz] = Drawn(sheet, draw(screen, video, sheet))
+                    waiting -= quiz
                 }
             }
         } catch (e: LessonException) {
-            // 수식을 못 그려도 강의는 엶. 적은 글 그대로 보임([drawn])
-            trouble = e.message
+            // 수식을 못 그려도 강의는 엶. 적은 글 그대로 보임
+            for (quiz in waiting) sheets[video to quiz] = Drawn(QuizSheet(video, quiz), emptyList(), e.message)
         }
+        return trouble()
     }
 
     fun get(
@@ -80,7 +83,7 @@ internal class QuizSheets(
     suspend fun formulas(
         video: LessonVideo,
         quiz: Quiz,
-    ): List<FormulaPicture> = withContext(Dispatchers.IO) { pictures.get(video to quiz) }
+    ): List<FormulaPicture> = withContext(Dispatchers.IO) { pictures.get(drawn(video, quiz)) }
 
     /** 수식을 모두 제자리에 놓고, 처음부터 보이는 것과 정답을 보일 때 보이는 것을 나누어 받음 */
     private suspend fun draw(

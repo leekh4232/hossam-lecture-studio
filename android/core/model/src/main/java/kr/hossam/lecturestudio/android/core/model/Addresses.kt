@@ -26,9 +26,12 @@ fun unescaped(text: String): String =
         }
     }
 
-/** 한글을 모으거나 풀어 적은 이름까지, [name]의 파일을 찾아볼 이름들. 맥에서 온 파일은 이름이 풀려 있을 수 있음 */
-fun spellings(name: String): List<String> =
-    listOf(name, Normalizer.normalize(name, Normalizer.Form.NFC), Normalizer.normalize(name, Normalizer.Form.NFD)).distinct()
+/** 한글을 모아 적은 이름. 맥에서 온 파일은 이름이 풀려 있을 수 있어, 이름을 견줄 때 둘 다 모음 */
+fun composed(name: String): String = Normalizer.normalize(name, Normalizer.Form.NFC)
+
+/** 이름이 [name]인 것. 똑같이 적은 것이 없으면 한글을 모으거나 풀어 적은 것 */
+fun <T> Map<String, T>.named(name: String): T? =
+    this[name] ?: composed(name).let { same -> entries.find { composed(it.key) == same }?.value }
 
 private val ESCAPED = Regex("(?:%[0-9A-Fa-f]{2})+")
 

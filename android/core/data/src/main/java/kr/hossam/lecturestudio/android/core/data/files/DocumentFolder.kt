@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import kr.hossam.lecturestudio.android.core.model.named
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -16,7 +17,7 @@ interface DocumentFolder {
     /** 폴더의 이름. 모르면 빈 글 */
     val name: String get() = ""
 
-    /** 폴더에서 [path]를 따라간 파일. 없거나 읽을 수 없으면 null */
+    /** 폴더에서 [path]를 따라간 파일. 한글을 모으거나 풀어 적은 이름도 찾음. 없거나 읽을 수 없으면 null */
     fun open(path: List<String>): InputStream?
 
     /** [path]를 따라가면 심볼릭 링크로 폴더 밖에 나가는지. 문서 제공자는 링크를 알려 주지 않으므로 모르면 거짓 */
@@ -64,7 +65,7 @@ internal class TreeFolder(
 
     override fun open(path: List<String>): InputStream? =
         try {
-            val file = path.fold(top) { folder, name -> children(folder)[name]?.id ?: return null }
+            val file = path.fold(top) { folder, name -> children(folder).named(name)?.id ?: return null }
             resolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, file))
         } catch (_: Exception) {
             // 권한이 사라졌거나 파일이 아니라 폴더임. 제공자마다 던지는 예외가 다름
@@ -161,5 +162,14 @@ internal class RealFolder(
             .filter { it.isFile && !skips(it.name) && !Files.isSymbolicLink(it.toPath()) }
             .map { FolderFile(it.relativeTo(root).path.split('/'), it.length()) }
 
-    private fun follow(path: List<String>) = File(root, path.joinToString("/")).canonicalFile
+    private fun follow(path: List<String>) = path.fold(root, ::inside).canonicalFile
+
+    private fun inside(
+        folder: File,
+        name: String,
+    ): File {
+        val file = File(folder, name)
+        if (file.exists()) return file
+        return folder.listFiles()?.associateBy { it.name }?.named(name) ?: file
+    }
 }

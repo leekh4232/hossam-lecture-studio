@@ -60,7 +60,20 @@ class LessonFilesTest {
     @Test
     fun `a name is found with its Hangul whole or taken apart`() {
         val apart = Normalizer.normalize("문서.pdf", Normalizer.Form.NFD)
-        open(pack(apart to "x")).use { files -> assertEquals('x'.code, files.open("문서.pdf").read()) }
+        open(pack(apart to "x", "그림/$apart" to "y")).use { files ->
+            assertEquals('x'.code, files.open("문서.pdf").read())
+            // 폴더와 파일의 이름이 서로 다르게 적혀 있음
+            assertEquals('y'.code, files.open("그림/문서.pdf").read())
+        }
+    }
+
+    /** 웹뷰가 동영상의 자리를 옮기려면 크기를 알아야 함 */
+    @Test
+    fun `the size of a file is known before it is read`() {
+        open(pack("a.mp4" to "가나다".repeat(1000))).use { files -> assertEquals(9000L, files.open("a.mp4").use { it.length() }) }
+        val file = folder.newFile().apply { writeText("abc") }
+        assertEquals(3L, file.inputStream().use { it.length() })
+        assertEquals(0L, ByteArray(3).inputStream().length())
     }
 
     @Test

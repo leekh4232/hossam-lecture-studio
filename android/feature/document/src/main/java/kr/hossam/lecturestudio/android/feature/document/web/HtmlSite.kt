@@ -10,9 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kr.hossam.lecturestudio.android.core.data.files.DocumentFolder
 import kr.hossam.lecturestudio.android.core.model.classroom.callsFiles
-import kr.hossam.lecturestudio.android.core.model.spellings
+import kr.hossam.lecturestudio.android.core.model.lesson.length
 import kr.hossam.lecturestudio.android.core.model.unescaped
-import java.io.FileInputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -78,7 +77,7 @@ internal class HtmlSite(
         val folder = folder ?: return false
         return callsFiles(document.inUtf8().decodeToString(), base) { path ->
             path != listOf(name) &&
-                folder.find(path)?.use { true } == true
+                folder.open(path)?.use { true } == true
         }
     }
 
@@ -123,7 +122,7 @@ internal class HtmlSite(
     ): WebResourceResponse? {
         val type = typeOf(path.last())
         if (type == HTML) return folder?.read(path)?.let(::page)
-        val file = folder?.find(path) ?: return null
+        val file = folder?.open(path) ?: return null
         val part = partOf(range, file.length()) ?: return found(type, file)
         // 앞부분은 웹뷰가 `Range`를 보고 스스로 건너뜀(웹뷰 162). 여기서도 건너뛰면 두 번이 됨
         return WebResourceResponse(type, null, 206, "Partial Content", HEADERS + part.headers, Front(file, part.last + 1))
@@ -242,21 +241,9 @@ private fun DocumentFolder.holds(
         false
     }
 
-/** 한글을 모으거나 풀어 적은 이름으로도 찾음 */
-private fun DocumentFolder.find(path: List<String>): InputStream? =
-    spellings(path.joinToString("/")).firstNotNullOfOrNull { open(it.split('/')) }
-
-/** 파일이 아니라 흘러 오는 것이면 0 */
-private fun InputStream.length(): Long =
-    try {
-        (this as? FileInputStream)?.channel?.size() ?: 0
-    } catch (_: IOException) {
-        0
-    }
-
 private fun DocumentFolder.read(path: List<String>): ByteArray? =
     try {
-        find(path)?.use { it.readBytes() }
+        open(path)?.use { it.readBytes() }
     } catch (_: IOException) {
         null
     }
