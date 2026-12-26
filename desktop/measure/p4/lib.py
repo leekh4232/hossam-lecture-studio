@@ -114,7 +114,7 @@ if WIN:
         time.sleep(.4)
     class App:
         def __init__(s,exe,*files):
-            s.exe=exe; s.yes=True; s.c={}; s.said=[]
+            APPS.append(s); s.exe=exe; s.yes=True; s.c={}; s.said=[]
             s.err=open(os.path.join(HERE,'stderr.txt'),'ab'); s.p=subprocess.Popen([exe,*files],stderr=s.err)
             until(lambda: s.js("document.readyState=='complete'&&!!window.hvShell"),60); time.sleep(4)
         def con(s,label):
@@ -174,7 +174,7 @@ else:
     class App:
         PORT=47911
         def __init__(s,exe,*files,env={}):
-            s.err=open(os.path.join(HERE,'stderr.txt'),'ab'); s.n=0
+            s.err=open(os.path.join(HERE,'stderr.txt'),'ab'); s.n=0; APPS.append(s)
             s.p=subprocess.Popen([exe,*files],stderr=s.err,stdout=s.err,env={**os.environ,'HV_TEST_HIDDEN':'1','HV_TEST_CAST':'1','HV_TEST_PORT':str(s.PORT),**env})
             until(lambda: s.js("document.readyState=='complete'&&!!window.hvShell"),60); time.sleep(3)
             s.js("window.__said=[],window.__yes=true,window.hvAnswer=t=>(window.__said.push(t),window.__yes),1")
@@ -208,7 +208,7 @@ class Viewer:
     def __init__(s,url,port=9444):
         import tempfile; s.dir=tempfile.mkdtemp(prefix='p4-viewer'); s.port=port
         s.p=subprocess.Popen([VIEWER[0],'--headless=new','--no-first-run','--autoplay-policy=no-user-gesture-required','--mute-audio',f'--remote-debugging-port={port}',f'--user-data-dir={s.dir}','--window-size=1280,720',url],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        s.c=until(lambda: page(port,':47800'),30)
+        s.c=until(lambda: page(port,':47800'),30); until(lambda: s.js("!!document.querySelector('#code-error')"),10)
     def js(s,code): return s.c.js(code)
     def now(s): return s.js("(()=>{const v=document.querySelector('#video'),q=v.getVideoPlaybackQuality(),m=document.querySelector('#message-layer');return JSON.stringify({w:v.videoWidth,h:v.videoHeight,frames:q.totalVideoFrames,dropped:q.droppedVideoFrames,t:v.currentTime,said:m.hidden?'':document.querySelector('#message-title').textContent,mic:document.querySelector('#mic-state').textContent,code:!document.querySelector('#code-layer').hidden,err:document.querySelector('#code-error').textContent,tracks:v.srcObject?.getTracks().map(t=>t.kind+':'+t.muted)})})()")
     def light(s): return s.js("(()=>{const v=document.querySelector('#video'),c=document.createElement('canvas');c.width=64;c.height=36;const x=c.getContext('2d');x.drawImage(v,0,0,64,36);const d=x.getImageData(0,0,64,36).data;let n=0;for(let i=0;i<d.length;i+=4)n+=d[i]+d[i+1]+d[i+2];return Math.round(n/(64*36*3))})()")
@@ -222,10 +222,14 @@ class Viewer:
         import shutil; shutil.rmtree(s.dir,ignore_errors=True)
 FR="document.querySelector('#frames iframe.shown').contentDocument"
 FW="document.querySelector('#frames iframe.shown').contentWindow"
+APPS=[]
 def part(f):
     try: log('######',f.__name__); f()
     except Exception as e:
         import traceback; check('-',f.__name__,False,traceback.format_exc()[-600:]); shot('err-'+f.__name__)
+    for a in APPS:
+        if a.p.poll() is None: a.kill()
+    APPS.clear()
 def finish():
     bad=[r for r in RESULTS if not r[2]]; log('=====',len(RESULTS),'가지 가운데 에러',len(bad),bad)
 def mic(on):

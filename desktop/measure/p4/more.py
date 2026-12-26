@@ -50,10 +50,10 @@ def deck():
     top=os.path.join(HERE,'deck'); os.makedirs(top,exist_ok=True); md=os.path.join(top,'slides.md'); open(md,'w',encoding='utf-8').write("---\ntheme: none\ntitle: 시험 덱\n---\n\n# 하나\n\n<v-click>가</v-click>\n\n<v-click>나</v-click>\n\n---\n\n# 둘\n\n---\n\n# 셋\n")
     a=App(EXE,md,**({} if WIN else {'env':ENV})); keep(a)
     ready=f"!!{FW}.hvClass&&!!{FR}.querySelector('.hv-ink')&&!!{FR}.querySelector('iframe')"; asked=0
-    for _ in range(100):
+    for _ in range(70):
         if a.js(ready): break
-        q=a.js(f"[...{FR}.querySelectorAll('button')].filter(b=>b.checkVisibility()&&/설치|Slidev로 보기|슬라이드로/.test(b.textContent)).map(b=>b.textContent.trim()).join('|')"); 
-        if q and asked<4: asked+=1; log('단추',q); a.js(f"([...{FR}.querySelectorAll('button')].find(b=>b.checkVisibility()&&/설치|Slidev로 보기|슬라이드로/.test(b.textContent)).click(),1)")
+        q=a.js(f"[...{FR}.querySelectorAll('button')].filter(b=>b.checkVisibility()&&/설치|Slidev로 보기|슬라이드로|허락|실행/.test(b.textContent)).map(b=>b.textContent.trim()).join('|')"); 
+        if q and asked<8: asked+=1; log('단추',q); a.js(f"([...{FR}.querySelectorAll('button')].find(b=>b.checkVisibility()&&/설치|Slidev로 보기|슬라이드로|허락|실행/.test(b.textContent)).click(),1)")
         d=a.dialog(1); log('물음',d) if d else 0; time.sleep(2)
     time.sleep(6); shot('deck'); check('182','덱이 열림',a.js(ready),a.js(f"{FR}.body.innerText.slice(0,300)")); ok,t=classgo(a); check('182','덱 수업 시작',ok and '복사' in t,(t,panelnow(a))); time.sleep(1.5)
     menu=a.js(f"Object.keys({FW}.viewerMenu||{{}}).join()"); log('메뉴',menu); a.js(f"({FW}.viewerMenu.tool?.('pen'),1)"); time.sleep(.5); stroke(a,True); time.sleep(1); nx=f"({FW}.document.body.dispatchEvent(new ({FW}.KeyboardEvent)('keydown',{{key:'ArrowRight',code:'ArrowRight',bubbles:true,cancelable:true}})),1)"

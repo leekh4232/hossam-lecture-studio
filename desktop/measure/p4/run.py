@@ -7,7 +7,9 @@ DOC=os.path.join(HERE,'p4.pdf'); pdf(DOC)
 MIC=os.environ.get('P4_MIC')!='none'
 ENV={} if WIN else {'HV_TEST_DOCUMENTS':os.path.join(HERE,'docs'),'HV_TEST_KEPT':os.path.join(HERE,'kept')}
 if not WIN: os.makedirs(ENV['HV_TEST_DOCUMENTS'],exist_ok=True)
+N=[0]
 def start(*files):
+    N[0]+=1; mine=os.path.join(HERE,f'p4-{WHAT[0]}{N[0]}.pdf'); shutil.copy(DOC,mine); files=[mine if f==DOC else f for f in files]
     a=App(EXE,*files,**({} if WIN else {'env':ENV})); until(lambda: a.js(f"!!{FR}.querySelector('#pages .page canvas')"),20)
     if WIN: log('앞으로',a.front()==a.main())
     return a
@@ -23,6 +25,7 @@ def begin(a,scope='window',how=None):
     ok=until(lambda: pick(a),10); a.js(f"(document.querySelector('.hv-rec-pick input[value={scope}]').click(),1)"); return ok
 def go(a,secs=12):
     a.js("(window.__counts=[],window.__watch=setInterval(()=>{const t=document.querySelector('.hv-count')?.textContent;if(t&&__counts.at(-1)!==t)__counts.push(t)},50),document.querySelector('.hv-rec-pick [value=start]').click(),1)")
+    a.miss=None if MIC else a.dialog(10)
     s=until(lambda: phase(a) in('recording',) or (WIN and any(c=='#32770' for _,c,_ in windows(a.p.pid))) or (not WIN and a.js('window.__said.length')),secs); a.js("(clearInterval(window.__watch),1)")
     return phase(a),a.js("JSON.stringify(window.__counts)")
 def newest(): return max(glob.glob(os.path.join(OUT,'*.mp4')),key=os.path.getmtime,default=None)
@@ -33,7 +36,7 @@ def ended(a,no,name,secs,near=2.5):
     check('177',name+' 파일(색인 앞, 화면과 소리)',info and info['boxes'].index('moov')<info['boxes'].index('mdat') and v and s and abs(v[1]-secs)<near and abs(v[1]-s[1])<.7,(secs,info))
     left=[x for x in os.listdir(OUT) if x.startswith('.')]; check('177',name+' 임시 사본이 남지 않음',not left,left); return f
 def missing(a):
-    if not MIC: d=a.dialog(8); check('50','장치 없는 알림',d and '없이 녹화합니다' in d,d)
+    if not MIC: d=a.miss; check('50','장치 없는 알림',d and '없이 녹화합니다' in d,d)
 
 def record():
     a=start(DOC); keep(a); b=bar(a); check('162','시작 전 툴바',b[0]=='idle' and b[1][0]=='녹화 시작' and not b[1][2] and b[2][2],b)
@@ -53,6 +56,7 @@ def record():
     press(a,'rec-btn'); s=time.time()-t0-off; f=ended(a,'169','창 녹화',s); check('172','끝나면 정보 창이 닫힘',not a.has('rec-info')); check('162','끝난 툴바',until(lambda: bar(a)[1][0]=='녹화 시작',5),bar(a))
     if WIN:
         kept=a.js(f"{INV}('store_all',{{name:'app'}}).then(x=>JSON.stringify(x))"); check('172','옮긴 자리 기억','111' in kept and '222' in kept,re.findall(r'.{0,30}recordInfoAt.{0,60}',kept))
+    a.kill()
 def keys():
     a=start(DOC); keep(a,scope='display',height=1080,fps=60)
     def k(c,vk):
@@ -64,7 +68,7 @@ def keys():
     else: a.js("(document.querySelector('.hv-rec-pick [value=cancel]').click(),1)")
     check('166','취소',until(lambda: not pick(a),4) and phase(a)=='idle')
     if WIN: a.click((r[0]+r[2])/2,r[1]+(r[3]-r[1])*.7)
-    k('R',0x52); until(lambda: pick(a),6); a.js("(document.querySelector('.hv-rec-pick [value=start]').click(),1)"); check('167','카운트',until(lambda: a.js("!!document.querySelector('.hv-count')"),10)); missing(a) if not MIC else 0
+    k('R',0x52); until(lambda: pick(a),6); a.js("(document.querySelector('.hv-rec-pick [value=start]').click(),1)"); 0 if MIC else a.dialog(8); check('167','카운트',until(lambda: a.js("!!document.querySelector('.hv-count')"),10)); 
     n=len(os.listdir(OUT))
     if WIN: key(0x1B)
     else: a.js("(document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})),1)")
