@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       run: { required: true }
-      what: { required: true, default: '["md","extra mdlesson","export:md,ipynb","mcp:lesson","deck:leave"]' }
+      what: { required: true, default: '["md","extra","mdlesson","narrow"]' }
 permissions: { contents: read, actions: read }
 jobs:
   app:
