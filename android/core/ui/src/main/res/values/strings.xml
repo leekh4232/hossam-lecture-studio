@@ -3,6 +3,7 @@
     <string name="app_name">Hossam Lecture Studio</string>
     <string name="action_search">찾기</string>
     <string name="action_settings">설정</string>
+    <string name="action_help">도움말</string>
     <string name="action_open_file">파일 열기</string>
     <string name="action_back">뒤로</string>
     <string name="action_close">닫기</string>

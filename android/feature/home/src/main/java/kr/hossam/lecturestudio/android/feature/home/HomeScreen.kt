@@ -84,6 +84,7 @@ import kr.hossam.lecturestudio.android.core.ui.LocalCaseColors
 import kr.hossam.lecturestudio.android.core.ui.LocalLook
 import kr.hossam.lecturestudio.android.core.ui.NewNoteDialog
 import kr.hossam.lecturestudio.android.core.ui.R
+import kr.hossam.lecturestudio.android.core.ui.openManual
 import kr.hossam.lecturestudio.android.core.ui.shareDocuments
 import kr.hossam.lecturestudio.android.core.ui.tape
 
@@ -266,6 +267,7 @@ private fun HomeTopBar(
     onQuery: (String?) -> Unit,
     record: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
     val look = LocalLook.current
     val colors = MaterialTheme.colorScheme
     Row(
@@ -281,8 +283,8 @@ private fun HomeTopBar(
             ActionButton(R.drawable.ic_close, R.string.action_close) { onQuery(null) }
         } else {
             val case = look == Look.CASE
-            // 이름표가 화면 가운데에 오게 찾기 단추만큼 앞을 비움
-            if (case) Spacer(Modifier.width(KEY_SIZE))
+            // 이름표가 화면 가운데에 오게 찾기와 도움말 단추만큼 앞을 비움
+            if (case) Spacer(Modifier.width(KEY_SIZE * 2))
             Box(Modifier.weight(1f).padding(horizontal = 20.dp), if (case) Alignment.Center else Alignment.CenterStart) {
                 val tag = Modifier.rotate(-1f).tape(LocalCaseColors.current.tape).padding(horizontal = 22.dp, vertical = 4.dp)
                 Text(
@@ -294,6 +296,7 @@ private fun HomeTopBar(
                 )
             }
             ActionButton(R.drawable.ic_search, R.string.action_search) { onQuery("") }
+            ActionButton(R.drawable.ic_help, R.string.action_help, onClick = context::openManual)
         }
         record()
     }
