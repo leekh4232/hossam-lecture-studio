@@ -336,7 +336,35 @@
       {
         "file": "extension/viewer.css",
         "why": "폭 1100px 이하인 창에서 미니맵 · 북마크가 메뉴로 켜도 보이지 않던 결함: 목차처럼 문서 위에 띄움. 원본은 그 단추를 함께 숨김"
-      }
+      },
+   {
+    "file": "extension/viewer.js marked, piecesOf, once, keepsShape",
+    "why": "원본에도 있는 결함: 여러 문단에 걸친 <b> 따위를 지울 때 문단마다 복제된 태그의 같은 자리를 거듭 잘라 글이 지워짐. 같은 자리는 한 번만 자르고, 글이 짧아지는 저장은 *, _, ~만 빠질 때 받음"
+   },
+   {
+    "file": "extension/viewer.js rangeOf",
+    "why": "원본에도 있는 결함: 여러 문단에 걸친 태그의 한 문단만 골라 강조하면 앞 문단까지 강조됨"
+   },
+   {
+    "file": "extension/viewer.js sourceSpots, pick",
+    "why": "개체가 아닌 「Q&A;」나 앞부분만 개체인 「&copyleft;」의 글을 강조하면 빈 태그만 들어가던 결함"
+   },
+   {
+    "file": "extension/viewer.js strays",
+    "why": "고른 글에 짝 없는 </u> 따위가 있으면 새로 그은 밑줄이 거기서 끊기던 결함: 그 태그를 함께 지움"
+   },
+   {
+    "file": "extension/viewer.js parseCells",
+    "why": "원본에도 있는 결함: 노트북의 한 셀에서 닫지 않은 태그가 뒤 셀로 번지고 뒤 셀의 강조를 지우지 못함. 셀마다 따로 읽음(vendor/render.js가 셀에 주는 클래스의 모양으로 나누므로 그것이 바뀌면 함께 고침)"
+   },
+   {
+    "file": "extension/viewer.js confine",
+    "why": "이름이 childNodes나 replaceWith인 입력칸이 든 <form>이 있으면 문서를 그리지 못하던 결함"
+   },
+   {
+    "file": "extension/viewer.js show",
+    "why": "그림이 다 오면 읽던 자리로 되돌릴 때, 그사이 바뀐 앱의 확대(문서의 zoom)를 곱하고, AI가 그린 곳으로 옮긴 뒤(hv-moved, src/md/entry.ts)에는 되돌리지 않음"
+   }
     ],
     "taken in part": "v0.1.12 (980d19e): only what fixes a fault in the app was taken from b37cf91..980d19e, the rest of the files stays as in b37cf91. src/, extension/vendor/render.js and extension/settings.js decodePath are as in v0.1.12"
   }

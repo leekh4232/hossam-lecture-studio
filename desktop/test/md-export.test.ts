@@ -6,7 +6,7 @@ import { basename } from 'node:path';
 import { after, before, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import * as mupdf from 'mupdf';
-import { Browser, skip, until } from './browser.ts';
+import { Browser, notebook, skip, until } from './browser.ts';
 
 let chrome: Browser;
 if (!skip) {
@@ -16,7 +16,6 @@ if (!skip) {
 
 const code = (source: string) => ({ cell_type: 'code', metadata: {}, execution_count: 1, source, outputs: [] });
 const markdown = (source: string) => ({ cell_type: 'markdown', metadata: {}, source });
-const notebook = (...cells: object[]) => JSON.stringify({ cells, metadata: {}, nbformat: 4, nbformat_minor: 5 });
 
 /** `path` laid out as 「PDF로 내보내기」 does, on a column 736 wide with `strokes`; tells where its pages are. */
 async function laidOut(path: string, strokes: unknown[] = [], windows = false) {

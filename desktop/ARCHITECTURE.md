@@ -900,6 +900,7 @@ object-src 'none';
 
 - `src/ink/ink.ts`: 도구 띠와 SVG 판. 획 매끄럽게·지우기는 upstream `shared/ink.ts`. 「단축키」 설정을 PDF와 같이 씀
 - md·ipynb 자리: 블록(문단·제목·목록 항목·표 줄·코드·셀, `src/md/blocks.ts`) 기준. 가로는 블록 폭 비율, 세로는 블록 위에서 확대를 뺀 픽셀
+- md·ipynb 자리 찾기: 안에 다른 블록이 든 블록(안쪽 목록이 있는 항목 따위)은 제 글이 있을 때만 후보. 문서를 다시 그리면 바뀐 곳의 앞뒤 블록을 맞대어 몇째 블록이 되었는지 찾고, 글이 같은 블록이 늘거나 줄어 가릴 수 없으면 숨기고 알림. 글이 없는 블록은 그림의 주소로 앎. 접은 `<details>` 안의 판서는 알리지 않고 숨기며 펴면 다시 보임
 - html 자리: 페이지의 문서 좌표(스크롤 더함, 확대를 뺌)
 - 판서 지우기: md·ipynb·html은 `Ink.clear()`가 모든 획을 한 단계로 지움. PDF는 `markup.clearPage(page)`가 쪽 전체를 덮는 지우개 한 번(`op: 'erase'`, 획 전체, `drawn: true`)을 보냄. `drawn`은 글자 강조(Highlight)를 남기므로 편집할 수 있고 숨기지 않은 Ink만 지우고 실행 취소 한 번으로 돌아옴
 - PDF 지우개와 글자 강조: 작업자의 `op: 'erase'`가 Highlight의 QuadPoints도 다룸(`engine.ts` `eraseMark`). 「지나간 부분」은 쪽의 글자 상자로 줄을 나눠 닿은 글자를 빼고 남은 구간을 새 quad로 씀. 글자가 없으면 2pt 조각으로 나눔. 세로쓰기와 돌린 쪽은 글자가 놓인 방향으로 가름(실제 문서로는 확인하지 않음). 자동 시험 `test/erase.test.ts`
