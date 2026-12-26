@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
@@ -85,21 +85,42 @@ pub fn plain(path: &Path) -> PathBuf {
 
 /// The file at `path` whichever way its Korean names are written on the disk:
 /// those of macOS may be in parts (NFD) where a document names them whole,
-/// which are different names to Windows.
+/// which are different names to Windows. A document gives the path, which may
+/// be of any length: gone down from its top, up to the first name not there.
 pub fn spelled(path: &Path) -> Option<PathBuf> {
     use icu_normalizer::{ComposingNormalizerBorrowed, DecomposingNormalizerBorrowed};
     if path.exists() {
         return Some(path.to_path_buf());
     }
-    let folder = spelled(path.parent()?)?;
-    let name = path.file_name()?.to_str()?;
-    [
-        ComposingNormalizerBorrowed::new_nfc().normalize(name),
-        DecomposingNormalizerBorrowed::new_nfd().normalize(name),
-    ]
-    .iter()
-    .map(|name| folder.join(&**name))
-    .find(|file| file.exists())
+    let mut found = PathBuf::new();
+    for part in path.components() {
+        let next = found.join(part);
+        found = match part {
+            Component::Normal(name) if !next.exists() => {
+                let name = name.to_str()?;
+                [
+                    ComposingNormalizerBorrowed::new_nfc().normalize(name),
+                    DecomposingNormalizerBorrowed::new_nfd().normalize(name),
+                ]
+                .iter()
+                .map(|name| found.join(&**name))
+                .find(|file| file.exists())?
+            }
+            _ => next,
+        };
+    }
+    Some(found)
+}
+
+/// Whether `path`, which a document gives, is on the drive or the network
+/// share `known` is on, told by its text alone: Windows signs in to another
+/// computer as soon as a path of it is looked at.
+pub fn same_disk(known: &Path, path: &Path) -> bool {
+    let disk = |path: &Path| match plain(path).components().next() {
+        Some(Component::Prefix(disk)) => Some(disk.as_os_str().to_ascii_lowercase()),
+        _ => None,
+    };
+    disk(known) == disk(path)
 }
 
 /// The raw body of a request, which a page sends file bytes in instead of JSON.
@@ -221,6 +242,10 @@ pub fn read_near(
     store: State<Store>,
 ) -> Result<Response, String> {
     picked.check(&store, &doc)?;
+    let outside = || format!("not a picture of the document's folder: {}", path.display());
+    if !same_disk(&doc, &path) {
+        return Err(outside());
+    }
     let folder = doc
         .parent()
         .ok_or("no folder")?
@@ -235,10 +260,7 @@ pub fn read_near(
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| PICTURES.contains(&ext.to_ascii_lowercase().as_str()));
     if !picture || !file.starts_with(&folder) {
-        return Err(format!(
-            "not a picture of the document's folder: {}",
-            path.display()
-        ));
+        return Err(outside());
     }
     std::fs::read(&file)
         .map(Response::new)
@@ -547,7 +569,30 @@ mod tests {
         }
         assert_eq!(spelled(&folder.join("그림/없음.png")), None);
         assert_eq!(spelled(&folder.join("없음/표.png")), None);
+        // as long as a document likes
+        assert_eq!(spelled(&folder.join("a/".repeat(30_000))), None);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn tells_another_disk_by_the_path_alone() {
+        let same = |known: &str, path: &str| same_disk(Path::new(known), Path::new(path));
+        assert!(same("/a/b.md", "/a/c.png"));
+        if cfg!(windows) {
+            assert!(same(r"\\?\C:\a\b.md", r"c:\a\c.png"));
+            assert!(same(r"\\?\UNC\pc\share\b.md", r"\\PC\share\c.png"));
+            for other in [
+                r"\\pc\share\c.png",
+                "//pc/share/c.png",
+                r"\\?\UNC\pc\share\c.png",
+                r"\\.\pipe\c.png",
+                r"D:\c.png",
+                "///pc/share/c.png",
+            ] {
+                assert!(!same(r"C:\a\b.md", other), "{other}");
+            }
+            assert!(!same(r"\\pc\share\b.md", r"\\other\share\c.png"));
+        }
     }
 
     #[test]

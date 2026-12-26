@@ -221,7 +221,11 @@ fn file_of(opened: &Opened, url: &Uri) -> Option<PathBuf> {
 
 /// The file `name` beside `from`, when it is in `folder` or below.
 fn file_in(folder: &Path, from: &Path, name: &str) -> Option<PathBuf> {
-    let file = files::spelled(&from.join(name))?.canonicalize().ok()?;
+    let file = from.join(name);
+    if !files::same_disk(folder, &file) {
+        return None;
+    }
+    let file = files::spelled(&file)?.canonicalize().ok()?;
     (file.starts_with(folder) && file.is_file()).then_some(file)
 }
 

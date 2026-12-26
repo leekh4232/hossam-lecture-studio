@@ -6,12 +6,13 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { DeckClass } from '../src/html/class.ts';
 import type { Ink } from '../src/ink/ink.ts';
+import { slideUrl } from '../src/slidev/url.ts';
 
 const source = readFileSync(new URL('../src-tauri/src/html-bridge.js', import.meta.url), 'utf8');
 
 type El = Record<string, any>;
 /** A page `height` high in a window of 1000 by 800, with a `box` at its middle that may scroll; `held` keeps the page still. */
-function open({ height, box, held = false }: { height: number; box?: El; held?: boolean }) {
+function open({ height, box, held = false, frames = [] }: { height: number; box?: El; held?: boolean; frames?: string[] }) {
   const said: El[] = [];
   const heard: Record<string, ((event: El) => void)[]> = {};
   const el = (own: El): El => {
@@ -34,6 +35,7 @@ function open({ height, box, held = false }: { height: number; box?: El; held?: 
     document: { scrollingElement: root, documentElement: root, body, querySelector: () => null, getElementById: () => null, elementFromPoint: () => ({ parentElement: inner ?? body, style: {} }) },
   };
   page.window = page;
+  Object.assign(page, { length: frames.length }, frames.map((name) => ({ name, length: 0 })));
   vm.runInNewContext(source, page);
   return {
     root, inner, went,
@@ -90,6 +92,23 @@ test('a link to the web goes to the tab, one beside the page stays', () => {
   assert.equal(press({ ...own, target: '_blank' }).stopped, true);
   assert.deepEqual(went, [own.href]);
   assert.equal(press({ protocol: 'javascript:', host: '', href: 'javascript:void 0' }).stopped, false);
+});
+
+test('a link opens in the frame of the document it names', () => {
+  const { press, went } = open({ height: 800, frames: ['본문'] });
+  const own = { protocol: 'hvdoc:', host: 'localhost', href: 'hvdoc://localhost/a/c.html' };
+  assert.equal(press({ ...own, target: '본문' }).stopped, false);
+  assert.deepEqual(went, []);
+  assert.equal(press({ ...own, target: '없는 틀' }).stopped, true);
+  assert.equal(press({ ...own, target: '_top' }).stopped, true);
+  assert.deepEqual(went, [own.href, own.href]);
+});
+
+test('a deck whose server starts again goes on at its slide', () => {
+  const base = 'http://localhost:3030/';
+  assert.equal(slideUrl(base, null, false), base);
+  assert.equal(slideUrl(base, 3, false), `${base}3`);
+  assert.match(slideUrl(base, 3, true), /^http:\/\/localhost:3030\/\?again=\d+#\/3$/);
 });
 
 test('a deck loaded anew while a class is kept is asked for its clicks again', async () => {

@@ -42,6 +42,9 @@ pub struct Servers {
     running: Mutex<HashMap<String, Server>>,
     /// The ids of the tabs gone, for which none starts any more.
     closed: Mutex<HashSet<String>>,
+    /// The port each tab's server had last, also one that ended: the page left
+    /// in the tab goes on asking it, and would show another deck that had it.
+    ports: Mutex<HashMap<String, u16>>,
 }
 
 struct Server {
@@ -403,7 +406,7 @@ pub fn start(app: &AppHandle, path: &Path, id: String, lecture: bool) -> Result<
         return Err("missing: Node.js 또는 Slidev".into());
     };
     // a tab starting its deck again lets go of the server it had
-    stop(app, &id);
+    end(app, &id);
     let hook = hook_file(store.root())?;
     let name = file.file_name().ok_or("no name")?;
     let command = |port: u16| {
@@ -445,7 +448,8 @@ pub fn start(app: &AppHandle, path: &Path, id: String, lecture: bool) -> Result<
             if gone || from > FIRST_PORT && !servers.contains_key(&id) {
                 return Err("closed".into());
             }
-            let taken: Vec<u16> = servers.values().map(|server| server.port).collect();
+            let mut ports = state.ports.lock().unwrap();
+            let taken = ports_of_others(&ports, &id);
             let port = free_port(from, &taken).ok_or("빈 포트를 찾지 못했습니다")?;
             let mut child = quiet(&mut command(port))
                 .spawn()
@@ -454,6 +458,7 @@ pub fn start(app: &AppHandle, path: &Path, id: String, lecture: bool) -> Result<
             end_with_app(&child);
             let said = said_by(&mut child);
             servers.insert(id.clone(), Server { child, port });
+            ports.insert(id.clone(), port);
             (port, said)
         };
         if let Some(url) = answered(app, &id, port, &said)? {
@@ -566,8 +571,20 @@ fn answered(
     }
 }
 
-/// Ends the server `id` the app started, with what it started.
+/// Ends the server `id` for good, whose page is gone: its port is free again.
 pub fn stop(app: &AppHandle, id: &str) {
+    end(app, id);
+    app.state::<Servers>().ports.lock().unwrap().remove(id);
+}
+
+/// The ports the tabs other than `id` have or had last.
+fn ports_of_others(ports: &HashMap<String, u16>, id: &str) -> Vec<u16> {
+    let others = ports.iter().filter(|(tab, _)| *tab != id);
+    others.map(|(_, port)| *port).collect()
+}
+
+/// Ends the server `id` the app started, with what it started.
+fn end(app: &AppHandle, id: &str) {
     let servers = app.state::<Servers>();
     let Some(Server { mut child, .. }) = servers.running.lock().unwrap().remove(id) else {
         return;
@@ -836,8 +853,17 @@ fn install_node(app: &AppHandle, data: &Path, work: &Path) -> Result<PathBuf, St
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{find_cli, free_port, left_of, let_run, lets, npm_beside};
+    use super::{find_cli, free_port, left_of, let_run, lets, npm_beside, ports_of_others};
     use crate::store::Store;
+
+    #[test]
+    fn a_port_is_of_its_tab_until_the_tab_is_gone() {
+        let ports = [("a".to_string(), 3030), ("b".to_string(), 3031)].into();
+        assert_eq!(ports_of_others(&ports, "a"), [3031]);
+        let mut all = ports_of_others(&ports, "new");
+        all.sort();
+        assert_eq!(all, [3030, 3031]);
+    }
 
     #[test]
     fn keeps_a_leave_for_its_folder_and_no_slidev_of_a_deck() {

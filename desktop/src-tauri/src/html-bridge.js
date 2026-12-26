@@ -93,7 +93,7 @@
     const n = /\/(\d+)\/?$/.exec(where.split('?')[0])?.[1] ?? null;
     if (n === slide) return;
     slide = n;
-    up({ kind: 'slide', n: n === null ? null : Number(n), total: window.__slidev__?.nav?.total ?? null, box: slideBox() });
+    up({ kind: 'slide', n: n === null ? null : Number(n), hash: location.hash.startsWith('#/'), total: window.__slidev__?.nav?.total ?? null, box: slideBox() });
   };
   for (const name of ['pushState', 'replaceState']) {
     const was = history[name];
@@ -196,14 +196,32 @@
 
   // A link to the web goes to the browser, by the tab's page: the frame may
   // open no window, and has the document's page to keep. One to a page beside
-  // it that asks for a window opens in place.
+  // it opens in the frame of the document it names (a table of contents with
+  // an iframe, a frameset), and one that asks for a window opens in place.
+  /** The document's outermost page: the tab's, over it, is of another origin. */
+  const outermost = () => {
+    let page = window;
+    try {
+      while (page.parent !== page && page.parent.document) page = page.parent;
+    } catch {}
+    return page;
+  };
+  const hasFrame = (page, name) =>
+    Array.from({ length: page.length ?? 0 }, (_, i) => page[i]).some((frame) => {
+      try {
+        return frame.name === name || hasFrame(frame, name);
+      } catch {
+        return false;
+      }
+    });
   addEventListener('click', (e) => {
     const a = e.target.closest?.('a[href]');
     if (!a || e.defaultPrevented) return;
     const own = a.protocol === location.protocol && a.host === location.host;
-    if (own ? !a.target || a.target === '_self' : !/^(https?|mailto):$/.test(a.protocol)) return;
+    const to = own && outermost();
+    if (own ? !a.target || a.target === '_self' || (a.target === '_parent' && to !== window) || hasFrame(to, a.target) : !/^(https?|mailto):$/.test(a.protocol)) return;
     e.preventDefault();
-    if (own) location.assign(a.href);
+    if (own) (a.target === '_top' ? to : window).location.assign(a.href);
     else up({ kind: 'link', href: a.href });
   });
 
