@@ -31,6 +31,7 @@ function app() {
     go: async () => void did.push('go'),
     pause: (on) => (did.push(on ? 'pause' : 'resume'), paused[on ? 0 : 1]!.promise),
     stop: () => (did.push('stop'), stopped.promise),
+    closed: () => (did.push('closed'), stopped.promise),
     tellEnded: async ({ path, error }) => void did.push(`told ${path} ${error}`),
   });
   return { flow, did, opened, counted, paused, stopped, state: () => state };
@@ -142,4 +143,26 @@ test('two quick presses on 다시 시작 go on once, and the time goes on (112)'
   assert.equal(state().phase, 'recording');
   assert.ok(state().paused < 1000);
   assert.equal(elapsed(state(), state().since + state().paused + 5000), '00:05');
+});
+
+test('a page read anew while the file is closed waits for it, and goes on with one that records', async () => {
+  const ending = app();
+  void ending.flow.takeOver('ending', { ...ending.state(), phase: 'ending' });
+  assert.equal(ending.state().phase, 'ending');
+  ending.stopped.answer(FILE);
+  await settle();
+  assert.deepEqual(ending.did, ['closed', 'told /a.mp4 null']);
+  assert.equal(ending.state().phase, 'idle');
+  // one ending by itself is told by its event
+  const itself = app();
+  void itself.flow.takeOver('ending', null);
+  itself.stopped.answer(null);
+  await settle();
+  assert.equal(itself.state().phase, 'ending');
+  await itself.flow.ended(FILE);
+  assert.equal(itself.state().phase, 'idle');
+
+  const on = app();
+  await on.flow.takeOver('recording', { ...on.state(), phase: 'recording', since: 5, paused: 2 });
+  assert.deepEqual([on.state().phase, on.state().since, on.state().paused], ['recording', 5, 2]);
 });

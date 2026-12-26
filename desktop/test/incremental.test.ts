@@ -121,3 +121,72 @@ test('a locked file keeps its passwords in what changed, save after save', () =>
   doc.destroy();
   assert.deepEqual(kinds(twice, 'user'), [['Text'], ['Ink']]);
 });
+
+test('when what changed cannot be opened again after the file, the document stays with its changes and is saved whole', (t) => {
+  const file = bookletPdf(2);
+  engine.open(file.slice());
+  engine.change(NOTE);
+  // as when mupdf has no memory left for the document once more
+  let opens = 0;
+  const open = mupdf.Document.openDocument.bind(mupdf.Document);
+  const mock = t.mock.method(mupdf.Document, 'openDocument', (...args: Parameters<typeof open>) => {
+    if (++opens === 1) throw new Error('out of memory');
+    return open(...args);
+  });
+  const saved = engine.save(null, false, true);
+  mock.mock.restore();
+  assert.ok(saved instanceof Uint8Array, 'the whole file');
+  assert.deepEqual(kinds(saved)[0], ['Text']);
+  engine.commit(saved.buffer);
+  engine.change(INK);
+  const again = engine.save(null, false, true);
+  assert.ok(again instanceof Uint8Array);
+  assert.deepEqual(kinds(again).slice(0, 2), [['Text'], ['Ink']]);
+});
+
+test('a save in place that fails altogether leaves the document as it was', (t) => {
+  engine.open(bookletPdf(2));
+  engine.change(NOTE);
+  const mock = t.mock.method(mupdf.Document, 'openDocument', () => {
+    throw new Error('out of memory');
+  });
+  assert.throws(() => engine.save(null, false, true));
+  mock.mock.restore();
+  assert.equal(engine.overlay(0).annots.length, 1);
+  assert.equal(engine.unsaved().steps?.length, 1);
+  const saved = engine.save(null, false, true);
+  assert.ok(saved instanceof Uint8Array);
+  assert.deepEqual(kinds(saved)[0], ['Text']);
+});
+
+test('bytes saved in place without the changes are not taken', (t) => {
+  const file = bookletPdf(2);
+  engine.open(file.slice());
+  engine.change(NOTE);
+  let saves = 0;
+  const save = mupdf.PDFDocument.prototype.saveToBuffer;
+  const mock = t.mock.method(mupdf.PDFDocument.prototype, 'saveToBuffer', function (this: mupdf.PDFDocument, options: string) {
+    return ++saves === 1 ? new mupdf.Buffer(file) : save.call(this, options);
+  });
+  const saved = engine.save(null, false, true);
+  mock.mock.restore();
+  assert.ok(saved instanceof Uint8Array, 'the whole file');
+  assert.deepEqual(kinds(saved)[0], ['Text']);
+});
+
+test('a file too large to be copied is still saved in place after its changes could not be kept', () => {
+  // zeros after the file, and where its table starts once more
+  const file = bookletPdf(1);
+  const end = file.subarray(Buffer.from(file).lastIndexOf('startxref'));
+  const large = new Uint8Array(400_000_000);
+  large.set(file);
+  large.set(end, large.length - end.length);
+  engine.open(large);
+  engine.change(NOTE);
+  assert.throws(engine.snapshot);
+  const saved = appended(engine.save(null, false, true));
+  assert.equal(saved.keep, large.length);
+  assert.ok(saved.tail.byteLength < 100_000);
+  engine.commit(saved.tail.buffer);
+  assert.equal(engine.overlay(0).annots.length, 1);
+});

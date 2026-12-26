@@ -58,7 +58,7 @@ test('what was changed in the draft comes in, and is asked of where both were', 
   const now = draftOf([scene('a', { say: ['새 다라', '끝입니다'] }), scene('n'), scene('b', { say: ['새 다라', '끝입니다'] }), scene('c', { say: [{ say: '가나다라', unsure: '확인' }, '끝입니다'] })], { title: '새 제목' });
   const lesson = put(put(first.lesson, 'b', moves), 'c', moves);
   const what = { value: now, parts: voices(4), lesson, made, files };
-  assert.deepEqual(clashesOf(what), ['b']);
+  assert.deepEqual(clashesOf(what), [{ id: 'b', gone: false }]);
   const mine = remade(what, new Set(['b']), tidy);
   assert.deepEqual([idsOf(mine.lesson), mine.lesson.title], [['a', 'n', 'b', 'c'], '새 제목']);
   assert.deepEqual(at(mine.lesson, 'b'), at(lesson, 'b'));
@@ -67,7 +67,7 @@ test('what was changed in the draft comes in, and is asked of where both were', 
   assert.deepEqual(at(mine.lesson, 'c').steps, moves.steps);
   assert.deepEqual([at(mine.lesson, 'a').text, at(mine.lesson, 'a').audio_text], ['새 다라 끝입니다', '새 다라 끝입니다']);
   // asked of again, as it is still not what the draft says
-  assert.deepEqual(clashesOf({ ...what, lesson: mine.lesson, made: mine.made }), ['b']);
+  assert.deepEqual(clashesOf({ ...what, lesson: mine.lesson, made: mine.made }), [{ id: 'b', gone: false }]);
 
   const theirs = remade(what, none, tidy);
   assert.equal(at(theirs.lesson, 'b').text, '새 다라 끝입니다');
@@ -80,6 +80,19 @@ test('the order is the draft\'s once that changed, and one gone from it goes', (
   assert.deepEqual(of(['a', 'b', 'c']), ['c', 'b', 'a']);
   assert.deepEqual(of(['b', 'a', 'c']), ['b', 'a', 'c']);
   assert.deepEqual(of(['a', 'c']), ['c', 'a']);
+});
+
+test('a scene edited in the lecture is asked of when it is gone from the draft', () => {
+  const lesson = put(first.lesson, 'b', moves);
+  const what = { value: draftOf([scene('a'), scene('b2'), scene('c')]), parts: voices(3), lesson, made, files };
+  assert.deepEqual(clashesOf(what), [{ id: 'b', gone: true }]);
+  const mine = remade(what, new Set(['b']), tidy);
+  assert.deepEqual([idsOf(mine.lesson).toSorted(), at(mine.lesson, 'b')], [['a', 'b', 'b2', 'c'], at(lesson, 'b')]);
+  assert.ok(!mine.voices.some(({ file }) => file === at(lesson, 'b').audio), 'its voice is not written over');
+  // it is the user's from now on
+  const next = { ...what, lesson: mine.lesson, made: mine.made };
+  assert.deepEqual([clashesOf(next), idsOf(remade(next, none, tidy).lesson)], [[], idsOf(mine.lesson)]);
+  assert.deepEqual(idsOf(remade(what, none, tidy).lesson).toSorted(), ['a', 'b2', 'c']);
 });
 
 test('a scene of the user\'s own stays, and its voice is not written over', () => {

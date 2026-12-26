@@ -391,6 +391,8 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(windows)]
     let builder = crate::docs::windows_webview(builder);
     let window = builder.build()?;
+    #[cfg(windows)]
+    crate::guard_win::no_browser_keys(&window);
     let app = app.clone();
     window.on_window_event(move |event| {
         let WindowEvent::CloseRequested { api, .. } = event else {

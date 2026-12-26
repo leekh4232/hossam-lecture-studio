@@ -78,8 +78,8 @@ export interface Shell {
   stopSpeaking(): void;
   /** Opens the file at `path`, which the app made, in a tab. */
   openFile(path: string): void;
-  /** Reads the file at `path`, which the app made anew, again in its tab when there is one. */
-  reopen(path: string): void;
+  /** Reads the file at `path`, which the app made anew, again in its tab when there is one; false when it was left, as it has changes not saved. */
+  reopen(path: string): boolean;
   /** The viewer `frame` has started. */
   ready(frame: Window): void;
   /** Shows 환경 설정 over the tabs: the app's, or `page`, as the md viewer's own (md/options.html). */
@@ -165,6 +165,8 @@ declare global {
     viewerLeave?(asking: () => void): Promise<(() => Promise<void>) | null>;
     /** PC판: writes a file into the downloads folder; fails when it could not (platform/window.ts). */
     saveDownload?(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<unknown>;
+    /** PC판: whether no file is at `path` now (platform/window.ts). */
+    fileGone?(path: string): Promise<boolean>;
     /** Does the menu bar's item `id` in this viewer (platform/menu.ts). */
     hvMenu?(id: string): void;
     /** Shows the look, the fold and the tabs as the window's page has them now (platform/look.ts). */

@@ -77,6 +77,8 @@ pub enum Phase {
     Ready,
     Recording,
     Paused,
+    /// Its file is being closed.
+    Ending,
 }
 
 /// What the system has for recording, as 설정 and the start show it.
@@ -277,6 +279,8 @@ struct Meters {
 pub struct Recorder {
     session: One<Session>,
     phase: Mutex<Phase>,
+    /// What the last one the user ended became, for a page that did not see it end (`rec_closed`).
+    last: Mutex<Option<Ended>>,
     meters: Mutex<Meters>,
     /// Where the window of the recording was moved to, until it closes (info.rs).
     info_at: Mutex<Option<(f64, f64)>>,
@@ -371,6 +375,7 @@ pub async fn rec_start(
 ) -> Result<Vec<Source>, String> {
     let recorder = app.state::<Recorder>();
     recorder.session.begin()?;
+    recorder.last.lock().unwrap().take();
     let opened = open_session(&app, &window, options);
     let (session, answer) = match opened {
         Ok(session) => {
@@ -487,11 +492,23 @@ pub async fn rec_stop(app: AppHandle) -> Option<Ended> {
     end(&app, None, false)
 }
 
+/// What the recording being ended became, once its file is closed, for a page
+/// read anew meanwhile, which `rec_stop` no longer answers; none when it ended
+/// by itself, which `rec-ended` tells.
+#[tauri::command(async)]
+pub fn rec_closed(app: AppHandle) -> Option<Ended> {
+    let recorder = app.state::<Recorder>();
+    recorder.session.wait_closed();
+    let last = recorder.last.lock().unwrap().take();
+    last
+}
+
 /// Ends the recording, `why` when the app does; the window is told as one
 /// ending `by_itself` begins to (`rec-ending`).
 fn end(app: &AppHandle, why: Option<&str>, by_itself: bool) -> Option<Ended> {
     let recorder = app.state::<Recorder>();
     let session = recorder.session.close()?;
+    *recorder.phase.lock().unwrap() = Phase::Ending;
     if by_itself {
         let _ = app.emit_to(MAIN, "rec-ending", ());
     }
@@ -506,14 +523,18 @@ fn end(app: &AppHandle, why: Option<&str>, by_itself: bool) -> Option<Ended> {
     } else if let Err(e) = mp4::fast_start(&session.path) {
         eprintln!("cannot move the index of {}: {e}", session.path.display());
     }
+    let ended = Ended {
+        path: kept.then(|| session.path.display().to_string()),
+        error: told(why.map(str::to_string).or(failed), closed.err(), kept),
+    };
+    if !by_itself {
+        *recorder.last.lock().unwrap() = Some(ended.clone());
+    }
     *recorder.phase.lock().unwrap() = Phase::Idle;
     recorder.session.closed();
     // only now: it waits for the main thread, which waits for the file as the app quits
     crate::menu::refresh(app);
-    Some(Ended {
-        path: kept.then(|| session.path.display().to_string()),
-        error: told(why.map(str::to_string).or(failed), closed.err(), kept),
-    })
+    Some(ended)
 }
 
 /// What the user is told of a recording that ended for `why` by itself, and

@@ -5,8 +5,9 @@
 //! changes kept until they are saved (임시 보관) as files of their own, as they
 //! are whole PDFs.
 
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,7 +16,7 @@ use serde_json::{json, Value};
 use tauri::ipc::{Request, Response};
 use tauri::{AppHandle, Manager, State};
 
-use crate::files::{body, header, replace, Picked};
+use crate::files::{body, header, rename, replace, Picked};
 
 const STORES: [&str; 6] = ["recent", "signatures", "bookmarks", "settings", "app", "md"];
 /// Recent documents kept, as in the extension; older ones are dropped. 최근
@@ -47,16 +48,39 @@ impl Store {
         }
     }
 
-    /// Runs `with` on the list of store `name`, read from its file the first time.
-    fn with<T>(&self, name: &'static str, with: impl FnOnce(&mut Vec<Value>) -> T) -> T {
+    /// Runs `with` on the list of store `name`, read from its file the first
+    /// time. One that cannot be read, as while another program holds it, is
+    /// read again the next time: taken for empty, it would be written so.
+    fn with<T>(
+        &self,
+        name: &'static str,
+        with: impl FnOnce(&mut Vec<Value>) -> T,
+    ) -> Result<T, String> {
         let mut lists = self.lists.lock().unwrap();
-        let list = lists.entry(name).or_insert_with(|| {
-            std::fs::read(self.file(name))
-                .ok()
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-                .unwrap_or_default()
-        });
-        with(list)
+        let list = match lists.entry(name) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(self.read(name).map_err(|e| {
+                eprintln!("cannot read the store {name}: {e}");
+                e.to_string()
+            })?),
+        };
+        Ok(with(list))
+    }
+
+    /// The list in the file of store `name`, empty before it is made. A file
+    /// that is no list is put aside, and an empty one takes its place.
+    fn read(&self, name: &str) -> std::io::Result<Vec<Value>> {
+        let file = self.file(name);
+        let bytes = match std::fs::read(&file) {
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(vec![]),
+            read => read?,
+        };
+        serde_json::from_slice(&bytes).or_else(|e| {
+            let aside = self.folder.join(format!("{name}.broken-{}.json", now_ms()));
+            eprintln!("the store {name} is broken, kept as {aside:?}: {e}");
+            rename(&file, &aside)?;
+            Ok(vec![])
+        })
     }
 
     /// The app's data folder, which holds the store and what the app installs (slidev.rs).
@@ -85,7 +109,7 @@ impl Store {
             }
             .map_err(|e| e.to_string())?;
             replace(&self.file(name), |out| out.write_all(&bytes)).map_err(|e| e.to_string())
-        })
+        })?
     }
 
     /// The app's setting `id`, none when it was never changed.
@@ -95,6 +119,7 @@ impl Store {
                 .find(|v| id_of(v) == Some(id))
                 .and_then(|v| v.get("value").cloned())
         })
+        .ok()?
     }
 
     /// Sets the app's setting `id` to `value`.
@@ -116,6 +141,7 @@ impl Store {
     fn shown_recent(&self) -> Vec<Value> {
         let count = self.recent_count();
         self.with("recent", |list| shown(list, count))
+            .unwrap_or_default()
     }
 
     pub fn recent_has(&self, path: &Path) -> bool {
@@ -123,6 +149,7 @@ impl Store {
         self.with("recent", |list| {
             list.iter().any(|entry| same_path(entry, &path))
         })
+        .unwrap_or(false)
     }
 
     /// The files of the recent list and their names, the last opened first.
@@ -146,9 +173,7 @@ impl Store {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        let opened_at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis() as u64);
+        let opened_at = now_ms();
         let mut id = String::new();
         self.change("recent", |list| {
             let same = list.iter().position(|entry| same_path(entry, &path_text));
@@ -186,6 +211,13 @@ fn sort_recent(list: &mut [Value]) {
     list.sort_by_key(|entry| std::cmp::Reverse(opened(entry)));
 }
 
+/// Now, in milliseconds since 1970.
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
 /// A number that differs from run to run, for ids made in the same millisecond.
 fn rand_part() -> u64 {
     use std::hash::{BuildHasher, RandomState};
@@ -198,15 +230,15 @@ pub fn store_all(store: State<Store>, name: String) -> Result<Vec<Value>, String
     Ok(if name == "recent" {
         store.shown_recent()
     } else {
-        store.with(name, |list| list.clone())
+        store.with(name, |list| list.clone())?
     })
 }
 
 #[tauri::command]
 pub fn store_get(store: State<Store>, name: String, id: String) -> Result<Option<Value>, String> {
-    Ok(store.with(store_name(&name)?, |list| {
+    store.with(store_name(&name)?, |list| {
         list.iter().find(|v| id_of(v) == Some(&id)).cloned()
-    }))
+    })
 }
 
 /// Puts `value` in store `name` in place of the record of the same id. A
@@ -270,9 +302,13 @@ fn same_path(entry: &Value, path: &str) -> bool {
     entry.get("path").and_then(Value::as_str) == Some(path)
 }
 
-/// The files of the changes kept for the file of fingerprint `id`: its bytes and what is known of them.
+/// The files of the changes kept as `id`: the bytes and what is known of
+/// them. `id` is the fingerprint of the file changed, then a space and what
+/// tells its place (upstream shared/kept.ts), which earlier versions left out.
 fn kept_files(store: &Store, id: &str) -> Result<(PathBuf, PathBuf), String> {
-    if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+    let (file, place) = id.split_once(' ').unwrap_or((id, "0"));
+    let plain = |text: &str| text.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+    if file.len() != 64 || !(1..=64).contains(&place.len()) || !plain(file) || !plain(place) {
         return Err(format!("not a fingerprint: {id}"));
     }
     let folder = store.kept_folder();
@@ -282,22 +318,26 @@ fn kept_files(store: &Store, id: &str) -> Result<(PathBuf, PathBuf), String> {
     ))
 }
 
-/// Keeps the raw request body as the changes of the file whose fingerprint is
-/// the `id` header, with the record in the `record` header (percent-encoded
-/// JSON: name, keptAt, size).
-#[tauri::command]
+/// Keeps the raw request body as the changes `id` (a header); `kept_record` tells of them then.
+#[tauri::command(async)]
 pub fn kept_put(store: State<Store>, request: Request<'_>) -> Result<(), String> {
-    let (id, record) = (header(&request, "id")?, header(&request, "record")?);
-    serde_json::from_str::<Value>(&record).map_err(|e| e.to_string())?;
-    let (data, info) = kept_files(&store, &id)?;
+    let (data, _) = kept_files(&store, &header(&request, "id")?)?;
     std::fs::create_dir_all(store.kept_folder()).map_err(|e| e.to_string())?;
     let bytes = body(&request)?;
-    replace(&data, |out| out.write_all(bytes)).map_err(|e| e.to_string())?;
-    replace(&info, |out| out.write_all(record.as_bytes())).map_err(|e| e.to_string())
+    replace(&data, |out| out.write_all(bytes)).map_err(|e| e.to_string())
+}
+
+/// Keeps what is known of the changes `id` just put: name, path, keptAt, size
+/// and how their pages go with those of the file.
+#[tauri::command(async)]
+pub fn kept_record(store: State<Store>, id: String, record: Value) -> Result<(), String> {
+    let (_, info) = kept_files(&store, &id)?;
+    let bytes = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
+    replace(&info, |out| out.write_all(&bytes)).map_err(|e| e.to_string())
 }
 
 /// What is known of the changes kept for file `id`, without their bytes; None when there are none.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn kept_info(store: State<Store>, id: String) -> Result<Option<Value>, String> {
     let (_, info) = kept_files(&store, &id)?;
     Ok(std::fs::read(info)
@@ -306,7 +346,7 @@ pub fn kept_info(store: State<Store>, id: String) -> Result<Option<Value>, Strin
 }
 
 /// The bytes of the changes kept for file `id`, sent raw.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn kept_get(store: State<Store>, id: String) -> Result<Response, String> {
     let (data, _) = kept_files(&store, &id)?;
     std::fs::read(data)
@@ -314,8 +354,8 @@ pub fn kept_get(store: State<Store>, id: String) -> Result<Response, String> {
         .map_err(|e| e.to_string())
 }
 
-/// What is known of every file's kept changes, with their fingerprints as `id`.
-#[tauri::command]
+/// What is known of every file's kept changes, with their `id`.
+#[tauri::command(async)]
 pub fn kept_list(store: State<Store>) -> Vec<Value> {
     let Ok(entries) = std::fs::read_dir(store.kept_folder()) else {
         return vec![];
@@ -335,7 +375,14 @@ pub fn kept_list(store: State<Store>) -> Vec<Value> {
         .collect()
 }
 
-#[tauri::command]
+/// Whether no file is at `path`, the place of a file whose changes are kept.
+/// Off the main thread, as a network drive cut off takes long to answer.
+#[tauri::command(async)]
+pub fn file_gone(path: PathBuf) -> bool {
+    !path.exists()
+}
+
+#[tauri::command(async)]
 pub fn kept_delete(store: State<Store>, id: String) -> Result<(), String> {
     let (data, info) = kept_files(&store, &id)?;
     for file in [data, info] {
@@ -386,5 +433,75 @@ pub fn unwritable(dir: &Path) -> Option<String> {
             None
         }
         Err(error) => Some(error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store(name: &str) -> Store {
+        let folder = std::env::temp_dir().join(format!("hv-store-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        Store::new(folder)
+    }
+
+    #[test]
+    fn a_store_that_cannot_be_read_is_not_written_over() {
+        let store = store("unread");
+        // a folder in the file's place, which cannot be read as a file
+        let file = store.file("app");
+        std::fs::create_dir(&file).unwrap();
+        assert!(store.put_app("theme", json!("dark")).is_err());
+        assert_eq!(store.app("theme"), None);
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::write(&file, r#"[{"id":"tabs","value":false}]"#).unwrap();
+        store.put_app("theme", json!("dark")).unwrap();
+        let again = Store::new(store.folder.clone());
+        assert_eq!(
+            (again.app("tabs"), again.app("theme")),
+            (Some(json!(false)), Some(json!("dark")))
+        );
+        std::fs::remove_dir_all(&store.folder).unwrap();
+    }
+
+    #[test]
+    fn a_broken_store_is_kept_aside() {
+        let store = store("broken");
+        std::fs::write(store.file("signatures"), r#"[{"id":"a""#).unwrap();
+        store
+            .change("signatures", |list| list.push(json!({ "id": "b" })))
+            .unwrap();
+        let aside = std::fs::read_dir(&store.folder)
+            .unwrap()
+            .flatten()
+            .find(|entry| entry.file_name().to_string_lossy().contains(".broken-"))
+            .unwrap();
+        assert_eq!(std::fs::read(aside.path()).unwrap(), br#"[{"id":"a""#);
+        std::fs::remove_dir_all(&store.folder).unwrap();
+    }
+
+    #[test]
+    fn kept_changes_are_found_by_file_and_place() {
+        let store = store("kept");
+        let file = "a1".repeat(32);
+        for id in [
+            file.clone(),
+            format!("{file} {}", "b2".repeat(32)),
+            format!("{file} 0f8fad5b-d9cb-469f-a165-70867728950e"),
+        ] {
+            assert!(kept_files(&store, &id).is_ok(), "{id}");
+        }
+        for id in [
+            "../a".into(),
+            format!("{file} "),
+            format!("{file} ../../a"),
+            format!("{file} a b"),
+            file[1..].to_string(),
+        ] {
+            assert!(kept_files(&store, &id).is_err(), "{id}");
+        }
+        std::fs::remove_dir_all(&store.folder).unwrap();
     }
 }
