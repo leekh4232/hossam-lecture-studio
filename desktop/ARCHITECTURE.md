@@ -195,9 +195,9 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 
 ### 있는 명령
 
-- 파일(`files.rs`): `read_file(path)`, `write_file`(본문=바이트, `path` 헤더), `write_after`(헤더 `path`·`keep`·`size`. 앞 `keep` 바이트를 두고 본문을 붙임. 파일 크기가 `size`와 다르면 쓰지 않음), `hash_file(path)`, `pick_open(filters)`, `pick_save(name, folder, filters)`, `save_download`(내려받기 폴더에 겹치지 않는 이름)
+- 파일(`files.rs`): `read_file(path)`, `write_file`(본문=바이트, `path` 헤더), `write_after`(헤더 `path`·`keep`·`size`. 앞 `keep` 바이트를 두고 본문을 붙임. 파일 크기가 `size`와 다르면 쓰지 않음), `hash_file(path)`, `pick_open(filters)`, `pick_save(name, folder, filters)`, `save_download`(내려받기 폴더에 겹치지 않는 이름. 이름에 쓸 수 없는 글자는 `_`로 바꾸고, 쓴 파일의 경로를 돌려줌). 읽고 쓰는 명령은 모두 메인 스레드 밖에서 돎(`#[tauri::command(async)]`)
 - 허락: 고른 파일 목록(`Picked`)에 있거나 최근 문서에 있는 경로만 읽고 씀. 경로는 링크를 따라간 실제 경로로 맞춤
-- 쓰기: 같은 폴더 임시 파일 `.<이름>.hv-<pid>-<번호>`에 쓰고 `sync_all`, 권한 복사, 이름 바꾸기. 번호는 쓰기마다 달라, 같은 파일을 두 곳에서 함께 써도 서로의 임시 파일을 건드리지 않음
+- 쓰기: 같은 폴더 임시 파일 `.hv-<pid>-<번호>`에 쓰고 `sync_all`, 권한 복사, 이름 바꾸기. 파일 이름을 넣지 않아 이름이 255바이트인 파일도 저장됨. 번호는 쓰기마다 달라, 같은 파일을 두 곳에서 함께 써도 서로의 임시 파일을 건드리지 않음
 - 밖에서 바뀐 파일: `write_file`의 `was` 헤더는 뷰어가 알고 있는 파일의 SHA-256. 지금 파일과 다르면 쓰지 않고 `changed`를 돌려줌(비어 있으면 견주지 않음). 뷰어가 덮어쓸지 묻고, 덮어쓰기로 하면 `was` 없이 다시 부름
 - 저장소(`store.rs`): `store_all`, `store_get`, `store_put`, `store_delete`(recent·signatures·bookmarks·settings, 앱 데이터 폴더 `store/<이름>.json`), `kept_put`, `kept_record`, `kept_info`, `kept_get`, `kept_list`, `kept_delete`(`store/kept/<지문> <자리>.pdf`와 `.json`). 최근 문서는 20개. 읽지 못한 목록은 비었다고 보지 않고 오류로 돌려주며, 깨진 파일은 `<이름>.broken-<때>.json`으로 옮겨 남김
 - 글꼴(`fonts.rs`): `list_fonts`, `read_font(name)`(fontdb)
@@ -502,6 +502,9 @@ object-src 'none';
 - 「옮기지 못함」(번역)은 단추를 숨김.
 - 저장한 뒤에는 실행 취소 기록이 저장 때부터 다시 시작함. 바뀐 부분만 덧붙인 뒤 문서를 다시 열기 때문임. 원본과 다른 동작임
 - 다른 이름으로 저장하거나 파일 전체로 저장한 뒤에는 다음 제자리 저장도 파일 전체로 씀(큰 파일에서는 실패할 수 있음)
+- 쪽이나 주석을 지우거나, 메모·글 상자의 글과 양식 값을 바꾸거나, 실행 취소했으면 덧붙이지 않고 파일 전체를 씀(`leaves`). 덧붙이면 앞 내용이 파일 안에 남기 때문임. 저장한 적이 없는 것도 같음. mupdf의 덧붙임 저장은 그사이 만든 객체를 모두 씀
+- 전체를 쓰지 못하면(360MB보다 큰 파일, 메모리 부족) 덧붙이고, 지우거나 바꾸기 전 내용이 남았다고 저장 알림에 적음(`left`)
+- 전체를 새로 쓰면 전자 서명이 깨지므로, 서명된 문서면 같은 파일에 쓰기 전에 물음(`breaksSignature`, 「다른 이름으로 저장」 「그대로 저장」 「취소」). 덧붙임 저장은 서명을 지키므로 묻지 않음
 - 임시 보관(변경 10초 뒤, 계속 쓰면 60초마다)은 원본처럼 문서 전체를 복사함. 파일이 360MB(`COPIED`)보다 크면 복사하지 않고 보관하지 못했다고 알림. 엔진의 메모리가 모자라 실패하면 그 뒤의 제자리 저장까지 실패하기 때문임(500MB에서 재현, 2026-12-26)
 
 ### 저장이 판서를 잃지 않게
@@ -510,6 +513,8 @@ object-src 'none';
 - 열 때 모든 객체를 읽어 수리를 먼저 끝냄(`repairNow`). 사본, 끼워 넣는 PDF, 강의의 원본도 같음
 - 저장한 바이트를 다시 열어 쪽과 주석의 수를 견줌(`mustHold`). 다르면 저장하지 않은 것으로 봄. 덧붙임 저장이 이 견주기에서 떨어지면 파일 전체 저장으로 넘어감
 - 360MB(`COPIED`)보다 큰 파일은 전체를 새로 쓰지 못함. 다른 이름으로 저장할 때와 밖에서 바뀐 파일을 덮어쓸 때는 연 바이트 뒤에 바뀐 것을 붙인 전체를 씀(`grown`, 380MB로 확인). 구조가 손상돼 이것도 안 되는 파일은 열 때 알림(`savable`)
+- 파일을 쓰는 동안 뷰어가 `hvWriting`으로 알려 탭을 바뀐 것으로 다룸. 사본과 추출한 쪽을 쓰는 중에도 Dock 종료와 로그아웃이 창 닫기로 넘어오고, 창 닫기는 쓰기를 기다림
+- 내려받기 폴더의 새 이름은 빈 파일을 먼저 만들어 차지함(`take_name`). 두 탭이 거의 동시에 저장해도 덮지 않음
 - 닫기는 쓰던 것을 기다림: 저장소 쓰기는 읽고 답을 받아 쓰므로, 답을 받기 전에 프레임을 떼면 쓰기가 나가지 않음. `leave`가 `Keeper.idle`, `Bookmarks.idle`, 최근 문서 쓰기(`listed`)를 기다림
 - 보관본 명령(`kept_*`)과 `file_gone`은 메인 스레드 밖에서 돎(`command(async)`). 큰 PDF의 `fsync`와 끊긴 네트워크 드라이브가 화면을 멈추지 않게 함
 - 여는 시간(이 Mac, node, 고치기 전과 뒤): 5MB 1,500쪽 41ms와 67ms, 301MB 300쪽 81ms와 94ms, 501MB 118ms와 158ms, 14MB에 객체 10만 개 42ms와 215ms
@@ -814,7 +819,7 @@ object-src 'none';
 
 ### macOS
 
-- `src-tauri/swift/Recorder.swift`: ScreenCaptureKit으로 화면·운영체제 소리, AVCaptureSession으로 마이크, AVAssetWriter(VideoToolbox)로 H.264·AAC. `build.rs`가 시스템 `swiftc`로 정적 라이브러리를 만들어 묶음. 새 꾸러미는 받지 않음
+- `src-tauri/swift/Recorder.swift`: ScreenCaptureKit으로 화면·운영체제 소리, AVCaptureSession으로 마이크, AVAssetWriter(VideoToolbox)로 H.264·AAC. 색인은 `mp4.rs`가 앞으로 옮김(`shouldOptimizeForNetworkUse`를 켜면 macOS 27이 파일 옆에 숨은 사본을 남김). `build.rs`가 시스템 `swiftc`로 정적 라이브러리를 만들어 묶음. 새 꾸러미는 받지 않음
 - Swift는 10.15 이상으로 컴파일함(Tauri가 넘기는 기본 10.13에는 마이크 목록·화면 권한 API가 없음). 녹화 자체는 macOS 13 이상에서만 켬. 앱의 `minimumSystemVersion`은 바꾸지 않음
 - 화면에 담지 않을 앱의 창(녹화 정보 창, 방송 제어 창, 방송 표시 창)은 `HiddenWindows` 한 목록에 두고 녹화와 방송이 함께 씀. 지금 화면에 없는 창도 찾아 넣음
 - Swift가 타이머로 최신 화면을 프레임 번호에 맞춰 쓰고, 소리는 Rust로 넘겨 섞은 뒤 다시 받아 씀

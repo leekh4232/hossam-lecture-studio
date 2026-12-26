@@ -241,7 +241,8 @@ pub fn new_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     if let Some((place, scale)) = place {
         builder = builder
             .inner_size(place.width, place.height)
-            .maximized(place.maximized);
+            // on Windows below, once the size it goes back to is right
+            .maximized(place.maximized && !cfg!(windows));
         builder = match scale {
             Some(scale) => builder.position(place.x / scale, place.y / scale),
             None => builder.center(),
@@ -274,11 +275,12 @@ pub fn new_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     // (unconfirmed, ARCHITECTURE 「확인하지 못한 것」)
     #[cfg(windows)]
     if let Some((place, scale)) = place {
-        if !place.maximized {
-            let _ = window.set_size(tauri::LogicalSize::new(place.width, place.height));
-            if scale.is_some() {
-                let _ = window.set_position(tauri::PhysicalPosition::new(place.x, place.y));
-            }
+        let _ = window.set_size(tauri::LogicalSize::new(place.width, place.height));
+        if scale.is_some() {
+            let _ = window.set_position(tauri::PhysicalPosition::new(place.x, place.y));
+        }
+        if place.maximized {
+            let _ = window.maximize();
         }
     }
     #[cfg(not(target_os = "macos"))]

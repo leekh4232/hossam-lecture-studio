@@ -9,9 +9,17 @@ import { shell } from './shell.ts';
 /** The bytes of the file at `path`, sent raw rather than as JSON. */
 const readPath = (path: string) => invoke<ArrayBuffer>('read_file', { path });
 
-/** Headers of a command whose body is raw bytes; header values are ASCII, so text goes percent-encoded. */
+/**
+ * Headers of a command whose body is raw bytes; header values are ASCII, so
+ * text goes percent-encoded. An empty value is left out on every system, as
+ * WebView2 hands none on to the app.
+ */
 export const headers = (values: Record<string, string | number>) => ({
-  headers: Object.fromEntries(Object.entries(values).map(([name, value]) => [name, encodeURIComponent(String(value))])),
+  headers: Object.fromEntries(
+    Object.entries(values)
+      .filter(([, value]) => value !== '')
+      .map(([name, value]) => [name, encodeURIComponent(String(value))]),
+  ),
 });
 
 const baseName = (path: string) => path.split(/[\\/]/).at(-1) ?? path;

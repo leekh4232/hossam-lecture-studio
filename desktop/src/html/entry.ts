@@ -223,7 +223,7 @@ function key(event: Extract<Said, { kind: 'key' }>): void {
   if (shell.tabKey(event) || shell.recordKey(event) || zoom.key(event)) return;
   const id = windowsKey({ ...event, defaultPrevented: false });
   if (id) menuKey(id);
-  else if (!event.altKey && !event.ctrlKey && !event.metaKey) ink.press(event.code);
+  else if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) ink.press(event.code);
 }
 
 // ---------- what the app's MCP reads (src/shell/mcp.ts) ----------

@@ -114,7 +114,7 @@ export class Permissions {
       ['pages', '쪽 추가·삭제·끼워 넣기', this.state('assemble')],
       ['print', NAMES.print, this.state('print')],
       ['outline', NAMES.copy, this.state('copy')],
-      ['bookmark', '북마크(브라우저에 저장)', 'ok'],
+      ['bookmark', '북마크(이 컴퓨터에 저장)', 'ok'],
     ];
     return rows.flatMap(([name, label, state]) => {
       const what = document.createElement('span');

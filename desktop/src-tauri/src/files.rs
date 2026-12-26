@@ -55,6 +55,16 @@ pub fn header<'a>(
         .map_err(|e| e.to_string())
 }
 
+/// The fingerprint the file written must still have, in the `was` header;
+/// empty without one, as the page sends no empty header.
+fn was<'a>(request: &'a Request<'_>) -> Result<std::borrow::Cow<'a, str>, String> {
+    if request.headers().contains_key("was") {
+        header(request, "was")
+    } else {
+        Ok("".into())
+    }
+}
+
 /// The path of a file as the app keeps it, its links followed, so that one
 /// file has one path whichever way it was opened; a file not made yet keeps
 /// its name in its folder's path.
@@ -148,7 +158,6 @@ pub fn replace_while(
     fill: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
     ready: impl FnMut() -> io::Result<()>,
 ) -> io::Result<()> {
-    let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     // a read-only file stays as it is: the rename would replace it on macOS, not on Windows
     if std::fs::metadata(path).is_ok_and(|meta| meta.permissions().readonly()) {
         return Err(io::Error::new(
@@ -156,11 +165,11 @@ pub fn replace_while(
             "the file is read-only",
         ));
     }
-    // each write has its own, as two of one file may go on at once
+    // each write has its own, as two of one file may go on at once; without
+    // the file's name, which may be as long as a name can be
     static WRITES: AtomicU64 = AtomicU64::new(0);
     let temp = path.with_file_name(format!(
-        ".{}.hv-{}-{}",
-        name.to_string_lossy(),
+        ".hv-{}-{}",
         std::process::id(),
         WRITES.fetch_add(1, Ordering::Relaxed)
     ));
@@ -214,7 +223,7 @@ fn rename_while(
 }
 
 /// The bytes of a file the user picked, sent to the page raw instead of as JSON.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_file(
     path: PathBuf,
     picked: State<Picked>,
@@ -234,7 +243,7 @@ const PICTURES: [&str; 9] = [
 ];
 
 /// The bytes of a picture an md document the user picked links (`PICTURES`).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_near(
     doc: PathBuf,
     path: PathBuf,
@@ -270,8 +279,8 @@ pub fn read_near(
 /// Writes the raw request body over the picked file whose path is in the
 /// `path` header, percent-encoded, as header values are ASCII only. One that
 /// is there and has not the fingerprint in the `was` header is left alone
-/// (`CHANGED`); an empty `was` writes over any.
-#[tauri::command]
+/// (`CHANGED`); without a `was` it is written over.
+#[tauri::command(async)]
 pub fn write_file(
     request: Request<'_>,
     picked: State<Picked>,
@@ -279,7 +288,7 @@ pub fn write_file(
 ) -> Result<Written, String> {
     let path = PathBuf::from(&*header(&request, "path")?);
     picked.check(&store, &path)?;
-    write_over(&path, &header(&request, "was")?, body(&request)?)
+    write_over(&path, &was(&request)?, body(&request)?)
 }
 
 /// What a write fails with when another program changed the file since the page read or wrote it.
@@ -363,7 +372,7 @@ impl<W> Hashing<W> {
 /// body after them, in place of the rest (DESIGN 「큰 파일」: only what changed
 /// is written after the file). A file without the fingerprint in the `was`
 /// header, which the page last knew it by, is left alone (`CHANGED`).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn write_after(
     request: Request<'_>,
     picked: State<Picked>,
@@ -374,7 +383,7 @@ pub fn write_after(
     let keep = header(&request, "keep")?
         .parse()
         .map_err(|e: std::num::ParseIntError| e.to_string())?;
-    write_tail(&path, keep, &header(&request, "was")?, body(&request)?)
+    write_tail(&path, keep, &was(&request)?, body(&request)?)
 }
 
 fn write_tail(path: &Path, keep: u64, was: &str, tail: &[u8]) -> Result<Written, String> {
@@ -495,42 +504,57 @@ pub async fn pick_save(
 
 /// Writes the raw request body as a new file in the downloads folder, named
 /// as the `name` header says, or with a number added when that name is taken:
-/// what a browser does with a download. Its name.
-#[tauri::command]
-pub fn save_download(app: AppHandle, request: Request<'_>) -> Result<String, String> {
-    let name = header(&request, "name")?;
-    let name = Path::new(&*name)
-        .file_name()
-        .ok_or("no file name")?
-        .to_string_lossy()
-        .into_owned();
-    download(&app, &name, body(&request)?)
+/// what a browser does with a download. Its path, now picked.
+#[tauri::command(async)]
+pub fn save_download(
+    app: AppHandle,
+    request: Request<'_>,
+    picked: State<Picked>,
+) -> Result<PathBuf, String> {
+    let name = file_name(&header(&request, "name")?);
+    let path = download(&app, &name, body(&request)?)?;
+    picked.allow(&path);
+    Ok(path)
+}
+
+/// `name` as a file may have it on either system: `_` for what a name cannot hold.
+fn file_name(name: &str) -> String {
+    name.replace(|c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c), "_")
 }
 
 /// Writes `bytes` as a new file named `name` in the downloads folder, with a
-/// number added when that name is taken (`save_download`); its name.
-pub fn download(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<String, String> {
+/// number added when that name is taken (`save_download`); its path.
+pub fn download(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     let folder = app.path().download_dir().map_err(|e| e.to_string())?;
     let (stem, ext) = match name.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() => (stem.to_string(), format!(".{ext}")),
         _ => (name.to_string(), String::new()),
     };
-    let path = (0..1000)
-        .map(|n| {
-            folder.join(if n == 0 {
-                name.to_string()
-            } else {
-                format!("{stem} ({n}){ext}")
-            })
+    let names = (0..1000).map(|n| {
+        folder.join(if n == 0 {
+            name.to_string()
+        } else {
+            format!("{stem} ({n}){ext}")
         })
-        .find(|path| !path.exists())
-        .ok_or("no free name")?;
-    replace(&path, |out| out.write_all(bytes)).map_err(|e| e.to_string())?;
-    Ok(path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned())
+    });
+    let path = take_name(names).map_err(|e| e.to_string())?;
+    if let Err(e) = replace(&path, |out| out.write_all(bytes)) {
+        let _ = std::fs::remove_file(&path);
+        return Err(e.to_string());
+    }
+    Ok(real(&path))
+}
+
+/// Makes an empty file at the first of `paths` where there is none, which no
+/// other write at the same time then takes.
+fn take_name(paths: impl Iterator<Item = PathBuf>) -> io::Result<PathBuf> {
+    for path in paths {
+        match File::create_new(&path) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            made => return made.map(|_| path),
+        }
+    }
+    Err(io::Error::other("no free name"))
 }
 
 #[cfg(test)]
@@ -630,6 +654,23 @@ mod tests {
     }
 
     #[test]
+    fn names_taken_at_once_are_not_the_same() {
+        let folder = empty("names");
+        std::fs::write(folder.join("0"), "there").unwrap();
+        let taken: std::collections::HashSet<PathBuf> = std::thread::scope(|scope| {
+            let takers: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| take_name((0..100).map(|n| folder.join(n.to_string()))).unwrap())
+                })
+                .collect();
+            takers.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        assert_eq!(taken.len(), 8);
+        assert_eq!(std::fs::read(folder.join("0")).unwrap(), b"there");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn writes_of_one_file_at_once_do_not_mix() {
         let folder = empty("at-once");
         let path = folder.join("a.lecture");
@@ -647,5 +688,22 @@ mod tests {
         assert!([300_000, 10].contains(&bytes.len()) && bytes.iter().all(|b| *b == bytes[0]));
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn writes_a_file_whose_name_is_as_long_as_can_be() {
+        let folder = empty("long");
+        // 255 bytes, the most a name may have
+        let path = folder.join(format!("{}{}", "가".repeat(84), "abc"));
+        replace(&path, |out| out.write_all(b"a")).unwrap();
+        replace(&path, |out| out.write_all(b"b")).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"b");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_download_keeps_its_whole_name() {
+        assert_eq!(file_name("1/2학기: 강의?.pdf"), "1_2학기_ 강의_.pdf");
+        assert_eq!(file_name(r"a\b.pdf"), "a_b.pdf");
     }
 }

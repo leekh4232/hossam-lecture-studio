@@ -39,8 +39,7 @@ private final class LessonFile {
         guard let format = mixFormat() else { throw fault("소리의 형식을 만들지 못했습니다") }
         self.format = format
         self.fps = fps
-        writer = try AVAssetWriter(outputURL: URL(fileURLWithPath: path), fileType: .mp4)
-        writer.shouldOptimizeForNetworkUse = true
+        writer = try mp4Writer(path)
         videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings(writer, width, height, fps, videoBitrate))
         audioIn = AVAssetWriterInput(mediaType: .audio, outputSettings: soundSettings(audioBitrate))
         adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoIn, sourcePixelBufferAttributes: [

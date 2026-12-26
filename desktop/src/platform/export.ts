@@ -6,6 +6,7 @@
 // 「저장 위치」 says.
 import { invoke } from '@tauri-apps/api/core';
 import { ask, message } from '@tauri-apps/plugin-dialog';
+import { shell } from './shell.ts';
 import type { Settings } from '../../upstream/pdf-viewer/src/shared/settings.ts';
 
 /** What the hidden window lays out: the page to open, its size, and what that page is given. */
@@ -47,7 +48,8 @@ export async function exportPdf(what: Job, name: string, settings: Settings, pic
   let to: { downloads: string } | { path: string } = { downloads: file };
   if (pick || settings.saveTo === 'pick') {
     const path = await invoke<string | null>('pick_save', { name: file, folder: null, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
-    if (!path) return;
+    // the file of another tab is not written over (files.ts showSaveFilePicker)
+    if (!path || (await shell.inOtherTab(window, path))) return;
     to = { path };
   }
   busy = true;
