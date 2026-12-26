@@ -165,6 +165,8 @@ function redraw(): void {
 }
 new ResizeObserver(redraw).observe(doc);
 new MutationObserver(redraw).observe(doc, { childList: true });
+// 「화면 모양」 moves the text without a change of its size (look-page.css)
+new MutationObserver(redraw).observe(document.documentElement, { attributeFilter: ['data-look'] });
 addEventListener('resize', redraw);
 // a code block or a table scrolled in itself takes what the AI drew on it along
 viewer.addEventListener('scroll', (event) => event.target !== viewer && redraw(), { capture: true, passive: true });

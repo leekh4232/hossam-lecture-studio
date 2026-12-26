@@ -251,6 +251,7 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 ### 앱 화면 CSP
 
 - Tauri는 설정에 CSP가 있을 때만 적용하고, 묶은 스크립트의 해시와 nonce를 빌드할 때 붙임(확인, https://v2.tauri.app/security/csp/ 원문)
+- `style-src`에는 nonce를 붙이지 않게 함(`dangerousDisableAssetCspModification`). 화면 html에 `<style>`이 있으면 Tauri가 nonce를 붙이고, nonce가 있으면 웹뷰가 `'unsafe-inline'`을 무시해 앱이 나중에 넣는 CSS(판서, 녹화 단추, 우클릭 판)가 그 화면(html, 초안)에서만 막혔음(확인, 2026-12-26). 스크립트의 nonce와 해시는 그대로임
 - 뼈대가 쓰는 값(확인, `src-tauri/tauri.conf.json`). 기술 검증에서 이 값으로 mupdf.js WASM과 모듈 워커가 돎
 
 ```text
