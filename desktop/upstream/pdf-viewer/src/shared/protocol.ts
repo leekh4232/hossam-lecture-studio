@@ -122,8 +122,8 @@ export type Overlay = { annots: Annot[]; fields: Field[] };
 
 /** One change to the document, which one undo takes back. */
 export type Change =
-  // `instead` of the mark made last, as the line of a triple click takes the place of the word of its double click (PC판)
-  | { op: 'mark'; page: number; kind: MarkKind; rects: Rect[]; color: Color; instead?: boolean }
+  // `instead` of the mark with that ref, if nothing was changed since: the line of a triple click takes the place of the word of its double click (PC판)
+  | { op: 'mark'; page: number; kind: MarkKind; rects: Rect[]; color: Color; instead?: number }
   | { op: 'note'; page: number; at: Point; color: Color; contents: string }
   /** A text box, in `font` or without one in the default font. */
   | { op: 'text'; page: number; rect: Rect; color: Color; size: number; contents: string; font?: Font }
