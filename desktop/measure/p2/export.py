@@ -26,7 +26,7 @@ def t_md(a):
     ok(108,'내보낸 뒤 화면은 그대로',a.js("P.q('#v-viewer').scrollTop")==y0)
     a.js("P.answer('message.*PDF 사본','PDF로 저장')"); f=export(a,"P.click('#save-btn')",'가 (1).pdf'); ok(108,'저장 단추는 묻고 사본으로',f,a.js("P.said"))
     a.js("(P.unanswer(),P.answer('message.*PDF 사본','취소'))"); a.js("P.click('#save-btn')"); time.sleep(1); ok(108,'취소하면 만들지 않음',a.js("!P.q('.hv-notice')||!P.q('.hv-notice').textContent.includes('중')"))
-    q=a.f('고른곳.pdf'); shutil.copy(os.path.join(HERE,'p.pdf'),q); a.open(q); full=a.js("hvShell.tabs().find(t=>t.shown).path"); a.js("P.show('가.md')"); was=os.path.getsize(q)
+    q=a.f('고른곳.pdf'); shutil.copy(os.path.join(HERE,'p.pdf'),q); a.open(q); full=a.js("hvShell.tabs().find(t=>t.shown).path"); a.js('P.close()'); a.js("P.show('가.md')"); was=os.path.getsize(q)
     a.js(f"(P.unanswer(),P.answer('pick_save',{json.dumps(full)}))"); a.js("P.click('#save-as-btn')"); r=until(lambda: os.path.getsize(q)!=was,40); time.sleep(.5); ok(108,'다른 이름으로 저장',r and pdf(q)['n']>=3,a.js("P.said.slice(-2)")); a.js("P.unanswer()")
 def t_ipynb(a):
     """30 109: ipynb"""
