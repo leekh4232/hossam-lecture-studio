@@ -1,5 +1,5 @@
 import re,sys
-src=open(__file__.replace('slide.py','app.py'),encoding='utf-8').read(); src=src[:src.rindex("for n,f in (")]
+src=open(__file__.replace('slide.py','app.py'),encoding='utf-8').read(); src=src[:src.rindex("only=sys")]
 exec(compile(src,'app.py','exec'))
 def inv(what,args='{}',wait=170):
     js(f"(()=>{{window.__r=null;window.__TAURI_INTERNALS__.invoke('{what}',{args}).then(v=>window.__r='됨 '+JSON.stringify(v),e=>window.__r='오류 '+String(e))}})()")

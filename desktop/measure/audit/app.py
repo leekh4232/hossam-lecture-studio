@@ -5,7 +5,7 @@ EXE=os.path.abspath(sys.argv[1]); HERE=os.path.abspath(os.path.dirname(__file__)
 def log(*a): print(time.strftime('%H:%M:%S'),*a,flush=True)
 class CDP:
     def __init__(s,url):
-        host,path=url[5:].split('/',1); h,p=host.split(':'); s.s=socket.create_connection((h,int(p)),20); s.s.settimeout(60); s.n=0
+        host,path=url[5:].split('/',1); h,p=host.split(':'); s.s=socket.create_connection((h,int(p)),20); s.s.settimeout(20); s.n=0
         s.s.sendall(f'GET /{path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\nSec-WebSocket-Version: 13\r\n\r\n'.encode())
         b=b''
         while b'\r\n\r\n' not in b: b+=s.s.recv(1)
@@ -62,7 +62,7 @@ def window(pid):
         return 1
     U.EnumWindows(each,0); return got[0] if got else None
 def front(pid):
-    h=window(pid); key(0x12); U.SetForegroundWindow(ctypes.c_void_p(h)); time.sleep(1); return U.GetForegroundWindow()==(h&0xffffffff) or U.GetForegroundWindow()
+    h=window(pid); r=(ctypes.c_long*4)(); U.GetWindowRect(ctypes.c_void_p(h),r); click((r[0]+r[2])/2,r[1]+8); time.sleep(1); return U.GetForegroundWindow()==(h&0xffffffff) or U.GetForegroundWindow()
 def key(*ks):
     for k in ks: U.keybd_event(k,U.MapVirtualKeyW(k,0),0,0)
     for k in reversed(ks): U.keybd_event(k,U.MapVirtualKeyW(k,0),2,0)
@@ -127,4 +127,6 @@ def video():
     for t in targets():
         if t['type']=='iframe': log('틀',t['url'][:80],CDP(t['webSocketDebuggerUrl']).do('Runtime.evaluate',expression=code,awaitPromise=True,returnByValue=True).get('result',{}).get('value'))
     shot('video'); end(p)
-for n,f in (('새로 고침',f5),('찾기',find),('초점',focus),('html 동영상',video),('멀쩡한 닫기',plainclose),('화면 프로세스 종료',kill)): part(n,f)
+only=sys.argv[2:]
+for n,f in (('새로 고침',f5),('찾기',find),('초점',focus),('html 동영상',video),('멀쩡한 닫기',plainclose),('화면 프로세스 종료',kill)): 
+    if not only or f.__name__ in only: part(n,f)
