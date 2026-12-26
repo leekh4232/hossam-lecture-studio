@@ -1,0 +1,14 @@
+await until(()=>now().hvDraft);await w.hvDraft;await until(()=>!$('stage').hidden);await sleep(500);const path=new URLSearchParams(w.location.search).get('path');
+const rows=()=>all('#scenes button');const says=()=>all('[data-key=say]',$('panel'));const type=async(el,v)=>{el.focus();el.value=v;el.blur();await sleep(500)};
+ok(249,'읽기와 단계',rows().length===2,$('summary').textContent);rows()[1].click();await sleep(300);ok(251,'장면 고르기',rows()[1].getAttribute('aria-current')==='true');rows()[0].click();await sleep(300);
+press('판서 보기',$('panel'));await sleep(600);ok(251,'판서 다시 보기',!$('sheet').hidden);
+await type(says()[0],'고친 문장 첫입니다');ok(252,'문장 고치기',says()[0].value==='고친 문장 첫입니다',status());press('아래에 문장 더하기',$('panel'));await sleep(500);ok(252,'더하기',says().length===3);all('button',$('panel')).filter(b=>b.textContent==='문장 지우기')[1].click();await sleep(500);ok(252,'지우기',says().length===2);
+press('확인함',$('panel'));await sleep(500);ok(252,'확인함',!btn('확인함',$('panel')));await type(F('note'),'쉽게 써 주세요');ok(252,'부탁',rows()[0].textContent.includes('부탁'));w.viewerMenu.undo();await sleep(500);ok(252,'되돌리기',!rows()[0].textContent.includes('부탁'));w.viewerMenu.redo();await sleep(500);
+w.viewerMenu.save();await sleep(1200);const d1=await file(path);ok(252,'저장',d1.scenes[0].note==='쉽게 써 주세요'&&!JSON.stringify(d1).includes('unsure'),status(),d1.scenes[0].say);
+$('approve').click();await answer('승인');await until(()=>!$('voice').hidden);ok(254,'승인',!$('voice').hidden);rows()[1].click();await sleep(300);await type(says()[0],'승인 뒤에 고침');w.viewerMenu.save();await sleep(1200);ok(254,'고치면 승인이 풀림',$('voice').hidden&&!$('approve').hidden,$('standing').querySelector('span').textContent);
+$('standing').querySelector('input').click();await sleep(300);ok(251,'바뀐 장면만 보기',rows().length===1,rows().map(r=>r.textContent));$('standing').querySelector('input').click();await sleep(200);
+say('!밖에서');await until(()=>rows().some(r=>r.textContent.includes('밖에서 고친')),12000);rows()[0].click();await sleep(300);ok(250,'밖에서 고친 파일 다시 읽기',says()[0].value==='밖에서 고친 문장입니다',says()[0].value);
+says()[0].focus();says()[0].value='저장하지 않은 글';says()[0].dispatchEvent(new w.Event('input',{bubbles:true}));says()[0].blur();await sleep(500);say('!밖에서2');await until(()=>!$('outside').hidden,12000);ok(250,'편집 중이면 읽지 않고 알림',!$('outside').hidden&&says()[0].value==='저장하지 않은 글');
+$('outside').querySelector('button').click();await sleep(400);const q=dlg();if(q){say('   물음',q.textContent);q.querySelectorAll('button')[0].click()}await until(()=>says()[0]?.value==='두 번째로 고친 문장입니다',6000);ok(250,'파일 다시 읽기',says()[0].value==='두 번째로 고친 문장입니다',says()[0].value);
+$('approve').click();await answer('승인');await until(()=>!$('voice').hidden);$('voice').click();const way=await until(dlg);ok(256,'음성 만들기의 길',!!way,way?.textContent.slice(0,200));press('취소',way);await sleep(300);
+window.hvShell.tabs;const b=document.querySelector('dialog.hv-begin');

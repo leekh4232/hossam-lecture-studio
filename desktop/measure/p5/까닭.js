@@ -1,0 +1,1 @@
+await until(()=>now().hvLesson,3000);await until(()=>$('wait').hidden,14000);say('기다림',$('wait').hidden,'오류',all('#failed li').map(x=>x.textContent),'경고',$('warnings')?.textContent,'장면',$('scenes')?.options.length);

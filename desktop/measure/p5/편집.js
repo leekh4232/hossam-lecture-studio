@@ -1,0 +1,26 @@
+await until(()=>now().hvLesson);await w.hvLesson.opened;await until(()=>!$('stage').hidden);await sleep(500);
+const path=new URLSearchParams(w.location.search).get('path'),was=await file(path);
+const go=async(i)=>{$('scenes').selectedIndex=i;$('scenes').dispatchEvent(new w.Event('change',{bubbles:true}));await sleep(300)};
+const list=()=>all('ol li button',$('panel')).map(b=>b.textContent);
+const seek=async(t)=>{$('at').value=String(t);$('at').dispatchEvent(new w.Event('input',{bubbles:true}));$('at').dispatchEvent(new w.Event('change',{bubbles:true}));await sleep(300)};
+await go(0);await seek(1000);$('edit').click();await sleep(400);ok(216,'편집 열기',!$('panel').hidden,list());
+press('형광펜',$('panel'));await dragTo([.1,.33],[.4,.36]);ok(227,'형광펜 더하기',list().length===2,list(),status());
+press('네모',$('panel'));await dragTo([.6,.6],[.8,.8],{altKey:true});ok(227,'Alt로 자리에 더하기',list().length===3,list());
+await seek(2300);if(!F('do')){all('ol li button',$('panel')).at(-1).click();await sleep(300)}
+const fr=()=>$('marks').querySelector('.frame')?.style.left;const f0=fr();await dragTo([.7,.7],[.65,.6],{altKey:true});ok(228,'옮기기',fr()!==f0,f0,fr());
+const cor=$('marks').querySelector('[data-corner="3"]');const w0=$('marks').querySelector('.frame')?.style.width;if(cor){const r=cor.getBoundingClientRect(),l=$('marks').getBoundingClientRect(),x=(r.left+4-l.left)/l.width,y=(r.top+4-l.top)/l.height;await dragTo([x,y],[x+.08,y+.05],{on:cor})}ok(228,'크기 바꾸기',$('marks').querySelector('.frame')?.style.width!==w0,w0,$('marks').querySelector('.frame')?.style.width);
+await put('do','circle');say('   종류',list().at(-1));await put('color','#00aa00');await put('start_ms','700');ok(229,'색과 시각',F('color')?.value==='#00aa00'&&list().at(-1).includes('0.7초'),list().at(-1));
+await dragTo([.65,.6],[.14,.22],{altKey:true});press('글에 맞추기',$('panel'));await sleep(500);ok(230,'글에 맞추기',!!F('target')||status()==='그 자리에 글이 없습니다',list().at(-1),status());
+const n=[...$('panel').querySelectorAll('.picked button')].find(b=>b.textContent.startsWith('지금 시각'));n?.click();await sleep(400);ok(230,'지금 시각에 시작',!!n,list().at(-1));
+all('ol li button',$('panel'))[0].click();await sleep(300);await put('target','beta');ok(229,'가리키는 글',list()[0].includes('beta'),list()[0],status());say('nth 전',performance.now()|0);await put('nth','1');say('nth 뒤',performance.now()|0,list()[0]);
+all('ol li button',$('panel')).at(-1).click();await sleep(300);say('고름',list().at(-1));const k=list().length;K(d.body,'Delete');await sleep(500);ok(230,'Delete로 지우기',list().length===k-1,k,list().length);
+const ids=()=>all('option',$('scenes')).map(o=>o.textContent);const i0=ids();press('뒤로',$('panel'));await sleep(600);const i1=ids();press('앞으로',$('panel'));await sleep(600);ok(231,'순서 바꾸기',i0.join()!==i1.join(),i1);
+await put('chapter','새 챕터');await put('text','고친 대본');ok(232,'챕터와 대본',!!$('panel').querySelector('.stale'),status());
+press('자막 더하기',$('panel'));await sleep(500);await put('caption-2','더한 자막');ok(233,'자막 더하기와 고치기',F('caption-2')?.value==='더한 자막');press('자막 지우기',$('panel'));await sleep(500);ok(233,'자막 지우기',!F('caption-2'));
+await go(3);F('quiz').click();await sleep(500);const qk=all('[data-key]',$('panel')).map(e=>e.dataset.key);say('   문제 칸',qk);
+await put('question','새 문제');await put('choice-0','가');await put('choice-1','나');await put('answer','2');await put('think_ms','3000');await until(()=>!all('.errors li',$('panel')).length&&F('answer')?.value==='2',4000);ok(234,'문제 만들기',F('question').value==='새 문제'&&!all('.errors li',$('panel')).length,all('.errors li',$('panel')).map(x=>x.textContent));
+const before=ids().length;press('장면 지우기',$('panel'));await until(()=>ids().length===before-1,4000);ok(231,'장면 지우기',ids().length===before-1);
+press('되돌리기',$('panel'));await until(()=>ids().length===before,4000);ok(224,'되돌리기 단추',ids().length===before);press('다시 하기',$('panel'));await until(()=>ids().length===before-1,4000);ok(224,'다시 하기 단추',ids().length===before-1);w.viewerMenu.undo();await until(()=>ids().length===before,4000);ok(225,'메뉴의 실행 취소',ids().length===before);
+w.viewerMenu.save();await until(()=>w.hvLesson.unsaved()===null,5000);await sleep(300);const is=await file(path);ok(235,'저장',is.scenes[0].chapter==='새 챕터'&&is.scenes[0].text==='고친 대본'&&is.scenes[0].audio_text==='첫 장면의 대본입니다',status(),is.scenes[0].steps);
+ok(235,'문제가 저장됨',is.scenes[3].quiz?.answer===2,is.scenes[3].quiz);const wait=w.viewerLeave(()=>{});ok(226,'저장한 뒤에는 묻지 않음',(await wait)!==null);
+await go(0);await put('chapter','또 바꿈');const l2=w.viewerLeave(()=>{});const q=await answer('취소');ok(226,'저장하지 않고 닫을 때 물음',!!q&&(await l2)===null,q);

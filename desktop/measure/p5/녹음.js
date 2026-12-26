@@ -1,0 +1,14 @@
+const mute=()=>{const p=w.AudioBufferSourceNode.prototype;if(!p.__m){p.__m=p.connect;p.connect=function(){const g=this.context.createGain();g.gain.value=0;p.__m.call(this,g);g.connect(this.context.destination)}}};
+await inv('store_put',{name:'app',value:{id:'record',value:{synthetic:true}}});
+await until(()=>now().hvDraft);await w.hvDraft;await until(()=>!$('stage').hidden);await sleep(500);mute();
+const said=()=>d.querySelector('.note[role=status]')?.textContent;const state=()=>d.querySelector('.state')?.textContent;const cur=()=>d.querySelector('.now')?.textContent;const key=(k,code)=>K(d.body,k,{code});
+$('approve').click();await answer('승인');await until(()=>!$('voice').hidden);$('voice').click();let x=await until(dlg);x.querySelector('input[value=mic]').click();x.dispatchEvent(new w.Event('change'));press('녹음 준비',x);
+const m=await until(()=>document.querySelector('dialog.hv-rec-pick[open]')??dlg()?.querySelector('[value=start]')?.closest('dialog'));say('   마이크 창',m?.textContent.replace(/\s+/g,' ').slice(0,200));m.querySelector('[value=start]').click();await until(()=>cur());ok(257,'녹음 화면',cur()==='첫 문장입니다',state());
+const rec=()=>w.hvSpeaking.now()?.idle===false;
+key(' ','Space');await until(rec);await sleep(1500);key('Escape','Escape');await until(()=>!rec());await sleep(300);ok(257,'취소(Esc)',/녹음 안 함/.test(state()),state());
+key(' ','Space');await until(rec);await sleep(1800);say('   녹음 중',state(),d.querySelector('.level b').style.width);key(' ','Space');await until(()=>/녹음함|들어 볼 것/.test(state()),6000);ok(257,'녹음과 끝(Space)',/녹음함/.test(state()),state(),said());
+key(' ','Space');await until(rec);await sleep(1500);key('Enter','Enter');await until(()=>cur()==='둘째 문장입니다',6000);ok(257,'끝내고 다음(Enter)',cur()==='둘째 문장입니다',said());
+key('ArrowLeft','ArrowLeft');await sleep(200);key('r','KeyR');ok(259,'녹음 듣기(R)',!!(await until(()=>all('button').some(b=>b.textContent.startsWith('처음부터 듣기')),4000)),said());key('ArrowRight','ArrowRight');await sleep(200);ok(257,'화살표',cur()==='둘째 문장입니다');
+key('c','KeyC');await until(rec);await sleep(1500);key(' ','Space');await until(()=>cur()==='셋째 문장입니다');await sleep(1500);key(' ','Space');await until(()=>!rec(),6000);await sleep(800);ok(257,'이어서 녹음(C)',/3\/3/.test($('summary').textContent)||/3\/3문장/.test(d.body.textContent),said(),all('#scenes button').map(b=>b.textContent));
+key(' ','Space');await until(rec);await sleep(1500);let asked=0;const leave=w.viewerLeave(()=>asked++);x=await until(dlg);ok(257,'녹음 중 닫기에 물음',!!x,x?.textContent.slice(0,60));press('계속하기',x);ok(257,'계속하면 남음',(await leave)===null);key('Escape','Escape');await until(()=>!rec());await sleep(400);
+$('make').click();for(;;){x=await until(dlg,20000);if(!x||x.querySelector('h3').textContent!=='이대로 강의를 만들까요?')break;press('만들기',x);await until(()=>!x.isConnected)}ok(260,'녹음으로 강의 만들기',x?.querySelector('h3').textContent==='강의를 만들었습니다',x?.textContent.slice(0,150));press('닫기',x);await sleep(300);

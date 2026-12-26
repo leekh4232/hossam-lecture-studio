@@ -1,0 +1,8 @@
+const head=()=>document.querySelector('.hv-making b')?.textContent;await until(()=>now().hvLesson);await w.hvLesson.opened;await until(()=>!$('stage').hidden);await sleep(400);const fin=()=>$('finish');
+press('영상 만들기…');const x=await until(()=>document.querySelector('dialog.hv-pick[open]'));x.querySelector('input').checked=false;x.querySelector('[value=start]').click();await until(()=>head()==='영상을 저장했습니다'||head()==='영상을 만들지 못했습니다',60000);ok(237,'영상',head()==='영상을 저장했습니다',head());
+const rv=[...document.querySelectorAll('.hv-making button')].map(b=>b.value+':'+b.textContent);say('   판',rv);document.querySelector('.hv-making [value=show],.hv-making [value=reveal]')?.click();say('   폴더',await hand('바깥창'));await hand('앞으로');
+document.querySelector('.hv-making [value=finish]').click();await until(()=>!fin().hidden);await until(()=>fin().querySelector('video').readyState>=2);await hand('앞으로');
+w.focus();press('제목 복사',fin());await sleep(500);const t=await hand('클립보드');ok(239,'제목 복사',t===fin().querySelector('aside input').value,t);press('설명 복사',fin());await sleep(500);const t2=await hand('클립보드');ok(239,'설명 복사',t2.replace(/\r/g,'')===fin().querySelector('textarea').value.trim(),t2);
+press('폴더에서 보기',fin());const f=await hand('바깥창');ok(237,'폴더에서 보기',f.some(([c])=>c==='CabinetWClass'),f);await hand('앞으로');
+press('승인…',fin());await answer('승인');await until(()=>btn('승인…',fin()).hidden);press('유튜브에 올리기…',fin());await sleep(3500);const l=await hand('창들');ok(268,'올리기 창',l.some(x=>x.includes('youtube')),l);
+const y=await hand('유튜브 '+window.__D+'/client.json',40000);ok(271,'JSON 파일 고르기',/true \| false/.test(y?.[2]),y);ok(275,'연결 끊기로 지움',/^false/.test(y?.[3]),y?.[3]);

@@ -1,0 +1,12 @@
+const g=(id)=>document.getElementById(id),st=()=>g('standing').textContent,note=()=>g('note').textContent,shown=(id)=>!g(id).hidden&&!g(id).closest('section[hidden]');
+const idle=()=>g('close').textContent==='닫기';const agree=async()=>{const x=await until(()=>g('sure').open&&g('sure'),4000);const t=x?.textContent.replace(/\s+/g,' ');x?.querySelector('.main').click();return t};
+await until(()=>shown('login'));ok(269,'상태 받기(연결 전)',shown('login')&&!shown('setup'));
+document.querySelector('[data-link=permissions],[data-link=terms],[data-link]').click();await sleep(700);
+g('connect').click();await until(()=>shown('connected')&&idle(),15000);ok(272,'구글에 연결',shown('connected'),note());ok(274,'채널 확인(401 뒤 새 토큰)',g('channel').textContent==='시험 채널',g('channel').textContent);
+await until(()=>shown('go'));ok(269,'강의가 보임',g('title').textContent.length>0,g('title').textContent,g('beside').textContent);
+document.querySelector('[name=privacy][value=unlisted]').click();g('go').click();say('   물음',await agree());await until(()=>!idle());await sleep(1500);say('   올리는 중',note());ok(280,'올리는 동안 멈추기',g('close').textContent==='멈추기');K(document.body,'Escape');await until(idle,12000);ok(280,'Esc로 멈춤',idle(),note(),st());
+ok(276,'이어서 올리기',g('go').textContent==='이어서 올리기…',g('go').textContent);g('go').click();if(g('sure').open)await agree();await until(()=>!idle(),3000);await until(idle,20000);ok(278,'표지를 받지 않으면 남은 것으로',g('go').textContent==='남은 것 다시 하기'&&shown('without'),note(),st());
+g('go').click();if(g('sure').open)await agree();await until(()=>!idle(),3000);await until(idle,20000);ok(276,'남은 것 다시 하기',shown('without'),note());
+g('without').click();say('   물음',await agree());await until(()=>!idle(),3000);await until(idle,20000);ok(277,'이대로 공개 상태 바꾸기',!shown('without'),note(),st());
+if(shown('go')){g('go').click();if(g('sure').open)await agree();await until(()=>!idle(),3000);await until(idle,20000)}ok(279,'다 올린 뒤에는 올리기 단추가 없음',!shown('go'),note(),st());
+g('disconnect').click();await sleep(200);g('leave').querySelector('[value=disconnect]').click();await until(()=>shown('setup'),8000);ok(275,'연결 끊기',shown('setup'),note());ok(271,'파일 고르기 단추',!!g('pick'));say("YTEND");

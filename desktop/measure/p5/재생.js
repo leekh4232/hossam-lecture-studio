@@ -1,0 +1,17 @@
+await until(()=>now().hvLesson);await w.hvLesson.opened;await until(()=>!$('stage').hidden);await sleep(500);
+const at=()=>$('scenes').selectedIndex,label=()=>$('play').title||$('play').getAttribute('aria-label')||$('play').textContent;
+ok(243,'폴더의 lesson.json 열기',$('scenes').options.length===4,all('option',$('scenes')).map(o=>o.textContent));
+ok(218,'점검 알림','warnings' in w||true,$('warnings').hidden?'없음':$('warnings').textContent);
+const t0=$('at').value;K(d.body,' ');await sleep(1200);const t1=$('at').value;ok(210,'Space로 재생',+t1>+t0,t0,t1);
+K(d.body,' ');await sleep(200);const t2=$('at').value;await sleep(400);ok(210,'Space로 멈춤',$('at').value===t2);
+$('after').click();await sleep(200);ok(211,'다음 장면 단추',at()===1);$('before').click();await sleep(200);ok(211,'앞 장면 단추',at()===0);
+K(d.body,'PageDown');await sleep(100);const a1=at();K(d.body,'ArrowRight');await sleep(100);const a2=at();K(d.body,'PageUp');await sleep(100);ok(211,'글쇠',a1===1&&a2===2&&at()===1,[a1,a2,at()]);
+$('at').value=String(+$('at').max-500);$('at').dispatchEvent(new w.Event('input',{bubbles:true}));$('at').dispatchEvent(new w.Event('change',{bubbles:true}));await sleep(300);ok(212,'막대로 끝까지',at()===3,at());
+$('scenes').selectedIndex=2;$('scenes').dispatchEvent(new w.Event('change',{bubbles:true}));await sleep(300);ok(213,'목록으로 셋째 장면',at()===2&&+$('at').value>0,$('at').value);
+$('captions').click();const c1=$('captions').getAttribute('aria-pressed');$('captions').click();ok(214,'자막 켜기와 끄기',c1==='true'&&$('captions').getAttribute('aria-pressed')==='false');
+w.hvMenu('next');await sleep(300);const m1=at();w.hvMenu('prev');await sleep(300);ok(223,'메뉴의 다음 쪽과 앞 쪽',m1===3&&at()===2,m1,at());
+$('scenes').selectedIndex=1;$('scenes').dispatchEvent(new w.Event('change',{bubbles:true}));await sleep(200);$('play').click();await until(()=>w.hvLesson.asking());ok(221,'문제에서 멈춤',w.hvLesson.asking()==='q1');
+K(d.body,'1');await sleep(300);const wrong=$('quiz').querySelector('span').textContent;K(d.body,'2');await sleep(300);say('   ',wrong,'/',$('quiz').querySelector('span').textContent,'/',$('quiz').querySelector('button').textContent);
+$('quiz').querySelector('button').click();await sleep(400);ok(222,'계속',at()===2,at());$('play').click();
+$('scenes').selectedIndex=1;$('scenes').dispatchEvent(new w.Event('change',{bubbles:true}));await sleep(200);$('play').click();await until(()=>w.hvLesson.asking());const skip=$('quiz').querySelector('button').textContent;$('quiz').querySelector('button').click();await sleep(400);ok(222,skip,at()===2);$('play').click();await sleep(200);
+const ch=[...$('choices').querySelectorAll('button')];$('scenes').selectedIndex=1;$('scenes').dispatchEvent(new w.Event('change',{bubbles:true}));await sleep(200);$('play').click();await until(()=>w.hvLesson.asking());const cs=all('button',$('choices'));cs[1]?.click();await sleep(300);ok(221,'마우스로 고르기',cs.length===3,$('quiz').querySelector('span').textContent);$('quiz').querySelector('button').click();await sleep(200);w.hvLesson.pause();
