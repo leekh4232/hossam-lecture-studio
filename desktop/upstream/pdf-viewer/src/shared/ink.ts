@@ -113,9 +113,10 @@ function simplify(line: Point[], tolerance: number): Point[] {
 function densify(line: Point[], step: number): Point[] {
   const dense: Point[] = line.slice(0, 1);
   for (let i = 1; i < line.length; i++) {
-    const [[ax, ay], b] = [line[i - 1], line[i]];
-    const n = Math.ceil(distance(line[i - 1], b) / step);
-    for (let k = 1; k < n; k++) dense.push([ax + ((b[0] - ax) * k) / n, ay + ((b[1] - ay) * k) / n]);
+    const [a, b] = [line[i - 1], line[i]];
+    const n = Math.ceil(distance(a, b) / step);
+    // what else a point has (worker/pens.ts) goes along as its place does
+    for (let k = 1; k < n; k++) dense.push(a.map((v, j) => v + ((b[j] - v) * k) / n) as Point);
     dense.push(b);
   }
   return dense;
