@@ -54,7 +54,7 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
     icons/icon.png, icon.ico  있음. icon.ico는 Windows 빌드에 필요해 `tauri icon`으로 icon.png에서 만듦
     tauri.conf.json           있음. 식별자 kr.hossam.lecturestudio.desktop, 묶음 대상은 app만(dmg·NSIS는 Actions에서 고름)
     slidev-runtime/           있음. 앱이 설치할 Slidev의 package.json, package-lock.json
-  docs/                       개발 문서. 소개 페이지(hossam.kr/apps/hossam-lecture-studio)의 원본은 hossam-main 저장소에 있음
+  docs/                       개발 문서. 소개 페이지는 hossam-main 저장소의 apps/hossam-lecture-studio/
 ../.github/workflows/desktop.yml 있음. PR·수동 실행·desktop-v* 태그에서 두 운영체제 빌드
   THIRD_PARTY_NOTICES.md      나중
   LICENSE                     있음. AGPL-3.0 전문
@@ -251,6 +251,7 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 ### 앱 화면 CSP
 
 - Tauri는 설정에 CSP가 있을 때만 적용하고, 묶은 스크립트의 해시와 nonce를 빌드할 때 붙임(확인, https://v2.tauri.app/security/csp/ 원문)
+- `style-src`에는 nonce를 붙이지 않게 함(`dangerousDisableAssetCspModification`). 화면 html에 `<style>`이 있으면 Tauri가 nonce를 붙이고, nonce가 있으면 웹뷰가 `'unsafe-inline'`을 무시해 앱이 나중에 넣는 CSS(판서, 녹화 단추, 우클릭 판)가 그 화면(html, 초안)에서만 막혔음(확인, 2026-12-26). 스크립트의 nonce와 해시는 그대로임
 - 뼈대가 쓰는 값(확인, `src-tauri/tauri.conf.json`). 기술 검증에서 이 값으로 mupdf.js WASM과 모듈 워커가 돎
 
 ```text

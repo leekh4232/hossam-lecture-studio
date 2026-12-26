@@ -933,7 +933,7 @@
 - 기존 PC 앱 관례(hossam-repo-sync, SoriAmp)를 따름: 공개 저장소, `desktop-v*` 태그로 GitHub Actions가 macOS·Windows를 빌드해 릴리스에 붙임, 앱 안 업데이트(확인하고 묻고 설치), 서명·공증 없음과 처음 열 때 경고 푸는 법 안내(확인, 앞선 분석)
 - 하나 더해짐: Tauri 업데이터는 자체 서명 키(무료)가 꼭 필요함. 이것은 Apple 공증이나 Windows 코드 서명과 다른 것임(확인, https://v2.tauri.app/plugin/updater/)
 - 서명이 없으므로 macOS Gatekeeper와 Windows SmartScreen 경고는 남음. 푸는 법은 `docs/DISTRIBUTION.md`에 적고 README에서 이음
-- 소개 페이지: 주소는 `https://hossam.kr/apps/hossam-lecture-studio/`. 원본은 공개 저장소 [`leekh4232/hossam-main`](https://github.com/leekh4232/hossam-main)의 `apps/hossam-lecture-studio/`에 있음
+- 소개 페이지: https://hossam.kr/apps/hossam-lecture-studio/
 - Windows는 설치 파일(NSIS `setup.exe`)과 함께 포터블판 zip(`Hossam Lecture Studio_<판>_x64-portable.zip`)도 올림(주인 지시 2026-12-20)
   - zip 안: `hossam-lecture-studio.exe`, `data` 폴더(안내 `README.txt`), `LICENSE.txt`, `mupdf-LICENSE.txt`, `voice-LICENSE.txt`. 풀어서 바로 실행함
   - exe 옆에 `data` 폴더가 있으면 설정·최근 문서·임시 보관 자료(`data/store`)와 WebView2 자료(`data/webview`)를 모두 거기에 둠. USB로 옮겨도 따라감(주인 결정 2026-12-20)
@@ -977,7 +977,7 @@
 | 9 | 파일 연결 | `.pdf`·`.md`를 「다음으로 열기」에만. 0.2.0 판에서 `.ipynb`·`.html`·`.htm`도 같게 | 기본 프로그램으로 등록 |
 | 10 | macOS 빌드 | Apple 실리콘만 | 유니버설 |
 | 11 | 묶음 식별자 | `kr.hossam.lecturestudio.desktop`(2026-12-25에 바꿈) | |
-| 12 | 소개 페이지 주소 | `https://hossam.kr/apps/hossam-lecture-studio/`(2026-12-26에 바꿈) | |
+| 12 | 소개 페이지 주소 | `hossam.kr/apps/hossam-lecture-studio/`(2026-12-26에 바꿈) | |
 | 13 | Windows 빌드 | x64만 | arm64 빌드 |
 | 14 | 이미 열린 문서를 다시 열 때 | 그 탭으로 감, 창도 앞으로(2026-12-20에 바꿈) | 새 창, 새 탭 |
 
