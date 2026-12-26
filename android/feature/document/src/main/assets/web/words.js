@@ -2,6 +2,8 @@
 // 낱말을 나누는 법은 places.js와 같아야 함: 같은 문단 안에서는 태그가 바뀌어도 한 낱말로 이어짐
 (slides) => {
   const SKIPPED = 'script, style, noscript, template, textarea, select, title, [hidden]';
+  // 수식 하나는 적은 글 그대로 한 낱말임(docs/MATH.md)
+  const FORMULA = '.hv-math';
   const INLINE = /^(inline|contents|ruby.*)$/;
   const root = (slides && document.getElementById('slide-content')) || document.getElementById('v-doc') || document.body;
   const seen = (el) => {
@@ -25,18 +27,25 @@
   };
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
     if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
-    if (node.matches(SKIPPED)) return NodeFilter.FILTER_REJECT;
-    return node.localName === 'br' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+    if (node.matches(SKIPPED) || node.parentElement?.matches(FORMULA)) return NodeFilter.FILTER_REJECT;
+    return node.localName === 'br' || node.matches(FORMULA) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
   });
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.nodeType !== Node.TEXT_NODE || !node.data.trim()) {
+    const formula = node.dataset?.written;
+    if (!formula && !node.data?.trim()) {
       word = null;
       continue;
     }
     if (!seen(node.parentElement)) continue;
-    const own = blockOf(node.parentElement);
+    const own = blockOf(formula ? node : node.parentElement);
     if (own !== block) word = null;
     block = own;
+    if (formula) {
+      const rects = [...node.querySelectorAll('.katex-html > .katex-base')].map((part) => part.getBoundingClientRect());
+      if (rects[0]?.bottom >= 0 && rects[0].top <= innerHeight) rects.forEach((rect, i) => add(i ? '' : formula.replace(/\s+/g, ' '), rect));
+      else word = null;
+      continue;
+    }
     for (const { 0: part, index } of node.data.matchAll(/\s+|[^\s]+/g)) {
       if (!part.trim()) {
         word = null;

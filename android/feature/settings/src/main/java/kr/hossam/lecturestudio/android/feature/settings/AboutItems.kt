@@ -87,6 +87,7 @@ private enum class License(
     HIGHLIGHT_JS("BSD 3-Clause License", "licenses/highlight.js-BSD-3-Clause.txt"),
     MD_VIEWER("MIT License", "licenses/hossam-md-viewer-MIT.txt"),
     MARKED("MIT License", "licenses/marked-MIT.txt"),
+    KATEX("MIT License", "licenses/KaTeX-MIT.txt"),
 }
 
 private class Part(
@@ -95,7 +96,7 @@ private class Part(
     val license: License,
 )
 
-/** 앱에 든 다른 이의 것. 이름, 판, 라이선스는 받아 온 의존성의 POM과 글꼴 파일에서 읽음. `libs.versions.toml`이나 `assets/web/md-viewer`를 고치면 함께 고침 */
+/** 앱에 든 다른 이의 것. 이름, 판, 라이선스는 받아 온 의존성의 POM과 글꼴 파일에서 읽음. `libs.versions.toml`이나 `assets/web`의 `md-viewer`나 `katex`를 고치면 함께 고침 */
 private val PARTS =
     listOf(
         Part("MuPDF (com.artifex.mupdf:fitz)", "1.28.5", License.AGPL),
@@ -116,6 +117,7 @@ private val PARTS =
         Part("Protocol Buffers (datastore-preferences-external-protobuf)", "1.3.0", License.BSD),
         Part("Hossam MD Viewer", "0.1.9", License.MD_VIEWER),
         Part("marked", "12.0.2", License.MARKED),
+        Part("KaTeX", "0.19.2", License.KATEX),
         Part("highlight.js", "11.11.1", License.HIGHLIGHT_JS),
         Part("DOMPurify", "3.5.1", License.APACHE),
     )
