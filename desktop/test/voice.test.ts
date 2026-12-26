@@ -20,7 +20,7 @@ const draft = {
     { id: 'q1', page: 1, say: ['끝입니다'], quiz: { question: '무엇', choices: ['가', '나'], answer: 1 } },
   ],
 };
-const part = (from: number, to: number): Part => ({ file: 'audio/.parts/x.wav', from, to, wrong: null });
+const part = (from: number, to: number): Part => ({ file: 'audio/.parts/x.wav', from, to, wrong: null, heard: null, mic: true });
 
 test('a sentence is told by what is read and how often it was before', () => {
   assert.deepEqual(spokenOf(readDraft(draft).draft), [

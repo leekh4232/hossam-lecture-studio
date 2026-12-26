@@ -5,7 +5,10 @@
 
 mod convert;
 mod engine;
+mod hear;
 pub mod models;
+pub mod own;
+pub mod tool;
 
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
@@ -15,12 +18,15 @@ use serde_json::{json, Value};
 
 use crate::lesson::voice::{samples_of, write_wav};
 use engine::{Engine, Voice, RATE};
+use hear::Listener;
 
 /// What `--voice` is started with, its first line: the files of the models and whose voice it is.
 #[derive(Deserialize)]
 struct Start {
     talker: String,
     codec: String,
+    /// That which hears what was made.
+    hear: String,
     temperature: f32,
     voice: Whose,
 }
@@ -44,18 +50,24 @@ struct Say {
     file: PathBuf,
 }
 
+/// The models in memory, and how freely they speak.
+struct Speaker {
+    engine: Engine,
+    listener: Listener,
+    temperature: f32,
+}
+
 /// `hossam-lecture-studio --voice`: a line of JSON for each line it reads, `{"ready":true}` for the first.
 pub fn serve() {
     let mut lines = io::stdin().lock().lines().map_while(Result::ok);
     let Some(first) = lines.next() else { return };
-    let (mut engine, temperature) = match open(&first) {
+    let mut speaker = match open(&first) {
         Ok(opened) => opened,
         Err(why) => return tell(json!({ "error": why })),
     };
     tell(json!({ "ready": true }));
     for line in lines {
-        let made = say(&mut engine, temperature, &line);
-        tell(made.unwrap_or_else(|why| json!({ "error": why })));
+        tell(say(&mut speaker, &line).unwrap_or_else(|why| json!({ "error": why })));
     }
 }
 
@@ -64,7 +76,7 @@ fn tell(what: Value) {
     let _ = writeln!(out, "{what}").and_then(|()| out.flush());
 }
 
-fn open(line: &str) -> Result<(Engine, f32), String> {
+fn open(line: &str) -> Result<Speaker, String> {
     let start: Start = serde_json::from_str(line).map_err(|e| e.to_string())?;
     let heard;
     let voice = match &start.voice {
@@ -76,17 +88,27 @@ fn open(line: &str) -> Result<(Engine, f32), String> {
             Voice::Of(&heard, said)
         }
     };
-    let engine = Engine::open(&start.talker, &start.codec, voice)?;
-    Ok((engine, start.temperature))
+    Ok(Speaker {
+        engine: Engine::open(&start.talker, &start.codec, voice)?,
+        listener: Listener::open(&start.hear)?,
+        temperature: start.temperature,
+    })
 }
 
-fn say(engine: &mut Engine, temperature: f32, line: &str) -> Result<Value, String> {
+fn say(speaker: &mut Speaker, line: &str) -> Result<Value, String> {
     let one: Say = serde_json::from_str(line).map_err(|e| e.to_string())?;
-    let samples = engine.say(&one.say, one.seed, temperature, one.seconds)?;
+    let samples = speaker
+        .engine
+        .say(&one.say, one.seed, speaker.temperature, one.seconds)?;
     let seconds = samples.len() as f32 / RATE as f32;
     write_wav(&one.file, &doubled(&samples)).map_err(|e| format!("음성을 쓰지 못했습니다: {e}"))?;
     // the engine counts in pieces of 80 ms
-    Ok(json!({ "seconds": seconds, "endless": seconds > one.seconds - 0.1 }))
+    let endless = seconds > one.seconds - 0.1;
+    // what does not end is not kept, whatever is said in it
+    let heard = (!endless)
+        .then(|| speaker.listener.hear(&samples))
+        .transpose()?;
+    Ok(json!({ "endless": endless, "heard": heard }))
 }
 
 /// Half of a filter that lets what is under a quarter of the rate through: its

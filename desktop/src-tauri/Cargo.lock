@@ -1530,6 +1530,7 @@ name = "hossam-lecture-studio"
 version = "0.1.0"
 dependencies = [
  "block2",
+ "cc",
  "cmake",
  "fontdb",
  "getrandom 0.3.4",

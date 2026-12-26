@@ -126,7 +126,7 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 - `upstream/pdf-viewer/`: 원본 저작권 표시(© 2026 이광호)와 AGPL 그대로
 - `upstream/md-viewer/`: 원본 `LICENSE`(MIT 전문)와 `THIRD_PARTY_NOTICES.md`를 폴더 안에 그대로 둠. MIT는 저작권 표시와 허락 문구를 함께 두면 AGPL 앱에 넣을 수 있음
 - 저장소 맨 위 `THIRD_PARTY_NOTICES.md`: mupdf.js(AGPL-3.0-or-later), marked(MIT), highlight.js와 그 테마 CSS(BSD-3-Clause), DOMPurify 3.5.1(Apache-2.0 OR MPL-2.0, 원본처럼 Apache-2.0으로 씀. 확인 `hossam-md-viewer/extension/THIRD_PARTY_NOTICES.md`), Feather 아이콘·색 테마(MIT), md 렌더러 묶음에 든 culori·fflate·html-entities·node-html-better-parser(MIT), tslib(0BSD), 나눔고딕(SIL OFL 1.1, NHN), Geist(SIL OFL 1.1), Tauri와 Rust 크레이트(MIT·Apache-2.0 등, `cargo` 목록으로 만듦)
-- `upstream/qwentts.cpp/`: 음성 도구. 복사하지 않고 Git 서브모듈로 커밋 f7e9ad5에 묶음. qwentts.cpp와 그 안의 ggml 모두 MIT. 두 허가문을 빌드 때 `VOICE-LICENSE.txt`로 묶어 「정보와 라이선스」의 「음성 도구」와 포터블 zip에 넣음
+- `upstream/qwentts.cpp/`: 음성 도구. 복사하지 않고 Git 서브모듈로 커밋 f7e9ad5에 묶음. qwentts.cpp와 그 안의 ggml 모두 MIT. 받아쓰기는 `upstream/whisper.cpp/`를 커밋 96ec4d9(v1.9.6, MIT)에 묶음. 세 허가문을 빌드 때 `VOICE-LICENSE.txt`로 묶어 「정보와 라이선스」의 「음성 도구」와 포터블 zip에 넣음
 - 앱의 「정보와 라이선스」 화면이 이 파일과 저장소 주소를 보여 줌
 - 「불편한 점 보내기」가 직접 쓰는 크레이트: reqwest 0.13.5(MIT OR Apache-2.0), rustls 0.23.49(Apache-2.0 OR ISC OR MIT), security-framework 3.7.0(MIT OR Apache-2.0, macOS만). 모두 업데이터가 이미 가져오던 판이라 새로 들어온 크레이트는 없음. 셋 다 MIT로 쓸 수 있어 AGPL-3.0-or-later 앱에 넣을 수 있음
 
@@ -899,8 +899,11 @@ object-src 'none';
   - 무엇이 바뀌었는지는 `src/draft/approval.ts`의 `changesSince`가 아는 필드만 견주어 계산함. 필드의 차례, 부탁, 모르는 필드로는 승인이 풀리지 않음
   - 초안의 글은 `textContent`와 입력 칸의 값으로만 넣고 html로 해석하지 않음
   - 「강의 만들기」의 창은 `src/shell/begin.ts`, 폴더와 빈 초안은 `src-tauri/src/lesson/begin.rs`. 폴더 만들기와 문서 복사는 수업 저장의 `class.rs` `make_folder`를 함께 씀
+  - 문장마다 음성을 주는 화면의 공통 부분은 `src/draft/voicing.ts`(문장, 듣기, 목록, 강의 만들기), 읽어 녹음하는 것은 `reader.ts`, 컴퓨터가 만드는 것은 `speaker.ts`, 길 고르기는 `pick.ts`
+    - 문장의 파일은 `<말의 해시>-<차례>.<종류>.wav`. 종류는 `mic`, `preset`, `own-<참고 음성의 해시>`. 녹음이 있으면 녹음을, 없으면 고른 목소리를, 고른 것이 없으면 마지막에 만든 것을 씀
+    - 만들기의 순서는 화면이 정하고 Rust는 한 문장씩 만듦(`voice_say`, `src-tauri/src/lesson/speak.rs`). 세 번까지 만들고 받아쓴 글과 견주는 것도 여기서 함
   - 대본 녹음은 `src/draft/reader.ts`(화면)와 `src-tauri/src/lesson/voice.rs`(문장의 파일, 다듬기, 묶기). 소리는 수업 저장과 같은 `record/tape.rs`의 `Tape`로 받음
-    - 묶는 쪽은 문장의 파일과 쓸 구간만 받고, 어디서 온 음성인지 모름. 시각은 `src/draft/voice.ts`의 `lectureOf`가 `readDraft`에 실제 길이를 넘겨 계산함
+    - 묶는 쪽은 문장의 파일과 쓸 구간만 받고, 어디서 온 음성인지 모름. 파일 이름의 종류가 같은 것끼리 소리 크기를 먼저 맞출 뿐임. 시각은 `src/draft/voice.ts`의 `lectureOf`가 `readDraft`에 실제 길이를 넘겨 계산함
     - 장면의 음성은 `audio/.parts/making/`에 모두 만든 뒤 옮기고 `lesson.json`을 씀. 장면마다 만든 때의 초안, 강의의 장면, 문장의 음성은 `audio/.parts/made.json`에 남김
     - 다시 만들 때 무엇을 남길지는 `src/draft/remake.ts`의 `remade`가 `made.json`, 지금의 `lesson.json`, 초안을 견주어 정함. 근거와 확인 표시만 바뀐 것은 바뀐 것으로 치지 않음
     - 이미 있는 `lesson.json`은 읽은 때의 내용과 같을 때만 `save.rs`의 저장 규칙으로 바꿈
@@ -948,8 +951,9 @@ object-src 'none';
 ### 도는 방식
 
 - 같은 실행 파일을 `--voice`로 하나 더 켜서 그 프로세스에서만 모델을 엶. 모델이 쓰는 몇 GB가 끝나면 바로 돌아오고, 멈추기는 그 프로세스를 끝내는 것이며, 도구가 죽어도 앱의 저장하지 않은 작업은 남음
-- 표준 입출력으로 한 줄에 JSON 하나씩 주고받음. 첫 줄은 모델 두 파일, 온도, 목소리이고 답은 `{"ready":true}`. 다음 줄부터 문장, 씨앗, 길이의 상한, 쓸 파일이고 답은 `{"seconds":…,"endless":…}`. 안 되면 `{"error":…}`
-- `endless`: 상한까지 가서 끊긴 것. 끝나지 않는 문장으로 보고 버릴 수 있게 함
+- 표준 입출력으로 한 줄에 JSON 하나씩 주고받음. 첫 줄은 모델 세 파일, 온도, 목소리이고 답은 `{"ready":true}`. 다음 줄부터 문장, 씨앗, 길이의 상한, 쓸 파일이고 답은 `{"endless":…,"heard":…}`. 안 되면 `{"error":…}`
+- `endless`: 상한까지 가서 끊긴 것. 끝나지 않는 문장으로 보고 버리며, 받아쓰지 않음
+- 앱은 `speech/tool.rs`에서 이 프로세스를 하나만 둠. 문장마다 켜지 않고 이어 쓰며, 1분 동안 쓰지 않거나 목소리가 바뀌거나 멈추거나 앱이 끝나면 끝냄. Windows에서는 낮은 우선순위로 켬
 - 도구의 기록(log)에는 읽는 문장이 들어 있어 어디에도 남기지 않음
 - 도구는 24kHz, 앱의 음성 파일은 48kHz라 드나들 때 `src-tauri/src/speech/mod.rs`에서 바꿈
 
@@ -957,10 +961,14 @@ object-src 'none';
 
 - `src-tauri/src/speech/engine.rs`: C API(`qwen.h`)를 부르는 곳. 구조체를 손으로 옮겨 적었으므로, 서브모듈의 커밋을 바꾸면 헤더와 다시 견줌. 시험이 도구의 기본값으로 자리가 맞는지 확인함
 - `src-tauri/src/speech/mod.rs`: `--voice`의 한 줄씩 주고받기
+- `src-tauri/src/speech/hear.rs`, `hear.cpp`: whisper.cpp로 받아쓰기. 구조체를 값으로 넘기는 API라 C++ 파일로 얇게 감쌈
+- `src-tauri/src/speech/tool.rs`: 그 프로세스를 켜고 끄고 문장을 시키는 곳
+- `src-tauri/src/speech/own.rs`: 참고 음성. 앱 자료 자리의 `voice-own/`(`own.wav`, 읽은 글 `own.json`)에만 두고, 녹음은 대본 녹음의 명령을 함께 씀
 - `src-tauri/src/speech/models.rs`: 모델의 주소, 크기, SHA-256을 적어 두고 받고 지움. 받는 일은 앱의 스레드가 하므로 설정을 닫아도 이어짐. `voice-models/parts/`에 받고, 다 되면 `voice-models/`의 `own.gguf`, `preset.gguf`, `codec.gguf`, `hear.bin`이 됨. 자리는 `app_local_data_dir`(포터블판은 `data`)
 - `src-tauri/src/speech/convert.rs`: 공식 가중치(safetensors)를 도구의 GGUF Q8_0으로 바꿈. 도구의 `convert.py`와 `quantize.cpp`를 옮긴 것이라, 서브모듈의 커밋을 바꾸면 그 둘과 다시 견줌. 무시해 둔 시험 `whole_models`가 실제 가중치를 바꿔 줌
-- `src/platform/voice-models.ts`: 설정 「음성」
+- `src/platform/voice-models.ts`, `voice-own.ts`: 설정 「음성」의 모델과 내 목소리
 - `src-tauri/build.rs`의 `voice`: CMake로 `qwen-core`와 ggml을 정적 라이브러리로 만들어 붙임
+- `src-tauri/build.rs`의 `hear`: whisper.cpp의 `src/whisper.cpp` 하나만 qwentts.cpp의 ggml 헤더로 컴파일함. whisper.cpp에 든 ggml은 쓰지 않음. ggml이 둘이면 이름이 부딪힘. 어느 한쪽의 커밋을 바꾸면 둘이 맞는지 다시 빌드하고 받아쓰기를 견줌
 
 ### 빌드
 

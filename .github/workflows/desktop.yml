@@ -119,9 +119,10 @@ jobs:
       - name: Voice engine
         run: |
           program=src-tauri/target/${{ matrix.target }}/release/hossam-lecture-studio
-          answer=$(echo '{"talker":"none","codec":"none","temperature":0.6,"voice":{"named":"none"}}' | "$program" --voice)
+          answer=$(echo '{"talker":"none","codec":"none","hear":"none","temperature":0.6,"voice":{"named":"none"}}' | "$program" --voice)
           echo "$answer"
-          [[ $answer == '{"error":'*none* ]]
+          # said out: the bash of macOS (3.2) does not stop at a [[ ]] that fails
+          [[ $answer == '{"error":'*none* ]] || exit 1
           if [[ -f $program.exe ]] && grep -aiqE 'msvcp140|vcruntime140' "$program.exe"; then
             echo "::error::the program needs Visual C++'s runtime"
             exit 1

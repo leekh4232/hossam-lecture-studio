@@ -9,7 +9,7 @@ import type { Fields } from '../src/lesson/lesson.ts';
 const target = { area: [0.1, 0.1, 0.2, 0.2] };
 const scene = (id: string, more: object = {}) => ({ id, page: 1, say: ['가나다라', '끝입니다'], steps: [{ do: 'box', target, on: '다라' }], ...more });
 const draftOf = (scenes: object[], more: object = {}) => ({ format: 'hossam-lecture-draft', version: 1, title: '강의', document: 'a.pdf', about: { topic: '주제' }, scenes, ...more });
-const part = (length: number): Part => ({ file: 'audio/.parts/x.wav', from: 0, to: length, wrong: null });
+const part = (length: number): Part => ({ file: 'audio/.parts/x.wav', from: 0, to: length, wrong: null, heard: null, mic: true });
 const voices = (n: number, first = 1000) => Array.from({ length: n }, () => [part(first), part(500)]);
 const none = new Set<string>();
 const tidy = (id: string) => id;

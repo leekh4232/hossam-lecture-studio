@@ -28,6 +28,7 @@ use crate::store::Store;
 pub mod approve;
 pub mod begin;
 pub mod save;
+pub mod speak;
 pub mod stage;
 pub mod voice;
 

@@ -31,7 +31,7 @@
   - `src/shell/lesson.ts`: 영상 만들기의 차례와 진행 판, MCP `lesson_*`의 답
   - `src-tauri/src/lesson/`: 강의 폴더·묶음 안의 파일만 읽기, 운영체제 압축기로 MP4 쓰기(macOS `swift/Lesson.swift`, Windows `win.rs`)
 - 창을 띄우지 않는 시험: `--features test-driver`로 만든 앱을 `HV_TEST_HIDDEN=1`로 켬. 창·Dock 아이콘 없이 돌고 앞으로 나오지 않음. 숨은 웹뷰는 화면 갱신(`requestAnimationFrame`)이 멈추고 타이머가 느려짐
-- 음성 도구: `src-tauri/src/speech/`와 Git 서브모듈 `upstream/qwentts.cpp`. 저장소를 받은 뒤 `git submodule update --init --recursive`를 한 번 하고, CMake가 있어야 함. 자세한 것은 [`ARCHITECTURE.md`](../ARCHITECTURE.md) 「음성 도구」
+- 음성 도구: `src-tauri/src/speech/`와 Git 서브모듈 `upstream/qwentts.cpp`, `upstream/whisper.cpp`. 저장소를 받은 뒤 `git submodule update --init --recursive`를 한 번 하고, CMake가 있어야 함. 자세한 것은 [`ARCHITECTURE.md`](../ARCHITECTURE.md) 「음성 도구」
 - `scripts/build.mjs`: 프런트엔드를 esbuild로 묶음
 - `../.github/workflows/desktop.yml`: 두 운영체제 자동 빌드
 - `DESIGN.md`, `ARCHITECTURE.md`: 설계 문서

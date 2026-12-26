@@ -15,6 +15,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use super::convert::{self, Tell};
+use super::tool::Tool;
 use crate::awake::Awake;
 use crate::record::free_space;
 use crate::store;
@@ -266,12 +267,26 @@ pub struct Standing {
 
 /// Beside the web view's data and not the settings: on Windows what is in the
 /// other folder may be carried from computer to computer.
-pub fn folder(app: &AppHandle) -> Result<PathBuf, String> {
-    let data = match store::portable() {
-        Some(folder) => folder.clone(),
-        None => app.path().app_local_data_dir().map_err(|e| e.to_string())?,
-    };
-    Ok(data.join("voice-models"))
+pub fn data(app: &AppHandle) -> Result<PathBuf, String> {
+    match store::portable() {
+        Some(folder) => Ok(folder.clone()),
+        None => app.path().app_local_data_dir().map_err(|e| e.to_string()),
+    }
+}
+
+fn folder(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(data(app)?.join("voice-models"))
+}
+
+/// The files the voice `id` is made with: its own, the codec, and that by which it is heard.
+pub fn files_of(app: &AppHandle, id: &str) -> Result<[PathBuf; 3], String> {
+    let folder = folder(app)?;
+    let own = if id == "own" { &OWN } else { &PRESET };
+    let pieces = [own, &CODEC, &HEAR];
+    if !pieces.iter().all(|piece| piece.there(&folder)) {
+        return Err("음성을 만들 모델이 없습니다. 설정 「음성」에서 먼저 받으세요".into());
+    }
+    Ok(pieces.map(|piece| folder.join(piece.file)))
 }
 
 #[tauri::command(async)]
@@ -362,6 +377,7 @@ pub fn voice_models_stop(models: State<Models>) {
 pub fn voice_models_delete(
     app: AppHandle,
     models: State<Models>,
+    tool: State<Tool>,
     id: String,
 ) -> Result<(), String> {
     let mut now = models.now.lock().unwrap();
@@ -379,6 +395,8 @@ pub fn voice_models_delete(
     };
     let mut gone = pieces(std::slice::from_ref(&id));
     gone.retain(|piece| !others(piece));
+    // which has them open
+    tool.stop();
     for piece in gone {
         remove(&folder.join(piece.file))?;
         remove(&piece.parts(&folder))?;
@@ -386,7 +404,7 @@ pub fn voice_models_delete(
     Ok(())
 }
 
-fn remove(path: &Path) -> Result<(), String> {
+pub fn remove(path: &Path) -> Result<(), String> {
     let removed = if path.is_dir() {
         fs::remove_dir_all(path)
     } else {
@@ -394,7 +412,7 @@ fn remove(path: &Path) -> Result<(), String> {
     };
     removed.or_else(|e| match e.kind() {
         std::io::ErrorKind::NotFound => Ok(()),
-        _ => Err(format!("모델을 지우지 못했습니다: {e}")),
+        _ => Err(format!("지우지 못했습니다: {e}")),
     })
 }
 

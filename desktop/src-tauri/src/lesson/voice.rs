@@ -4,6 +4,7 @@
 //! is not asked there: here the user reads it, on the same tape as a class
 //! (record/tape.rs). Nothing of what is heard goes off the computer.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -23,13 +24,14 @@ use crate::record::tape::{
     cut, listen, samples, samples_in, wav_header, Ear, Microphone, Tape, BYTES, FRAMES,
 };
 use crate::record::{free_space, DISK_LEFT};
+use crate::speech::tool::Voice;
 use crate::store::Store;
 
 /// The folder of the scenes' voices, and in it that of the sentences'.
 const AUDIO: &str = "audio";
 const PARTS: &str = ".parts";
 /// What the microphone hears while the user reads, and the scenes' voices until all are made.
-const READING: &str = "reading.pcm";
+pub const READING: &str = "reading.pcm";
 /// One sentence as it was just read, until it is known to have a voice.
 const HEARD: &str = "heard.wav";
 const MAKING: &str = "making";
@@ -37,7 +39,7 @@ const MAKING: &str = "making";
 const MADE: &str = "made.json";
 
 /// The folder of the sentences' voices of the draft at `path`, there or not.
-fn parts(path: &Path) -> Result<PathBuf, String> {
+pub fn parts(path: &Path) -> Result<PathBuf, String> {
     let folder = path.parent().and_then(|folder| folder.canonicalize().ok());
     let folder = folder.ok_or("강의 폴더가 없습니다")?;
     let parts = folder.join(AUDIO).join(PARTS);
@@ -51,7 +53,7 @@ fn parts(path: &Path) -> Result<PathBuf, String> {
 }
 
 /// Makes the folder `parts`.
-fn made(parts: PathBuf) -> Result<PathBuf, String> {
+pub fn made(parts: PathBuf) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&parts)
         .map_err(|e| format!("음성을 둘 폴더를 만들지 못했습니다: {e}"))?;
     Ok(parts)
@@ -62,25 +64,66 @@ fn made(parts: PathBuf) -> Result<PathBuf, String> {
 /// A sentence by what is read, and which of those that read alike in the lecture it is.
 #[derive(Deserialize)]
 pub struct Sentence {
-    say: String,
+    pub say: String,
     nth: u32,
 }
 
+/// The kind of a voice read by the user, among those the computer makes (speech/tool.rs `Voice::kind`).
+const MIC: &str = "mic";
+
 impl Sentence {
-    /// The file of its voice, read by the user.
-    fn file(&self) -> String {
+    fn key(&self) -> String {
         let hash = approve::hex(&Sha256::digest(self.say.as_bytes()));
-        format!("{}-{}.mic.wav", &hash[..16], self.nth)
+        format!("{}-{}", &hash[..16], self.nth)
     }
+
+    /// The file of its voice of `kind`.
+    pub fn name(&self, kind: &str) -> String {
+        format!("{}.{kind}.wav", self.key())
+    }
+}
+
+/// The sentence and the kind that the file `name` is the voice of.
+fn kind_of(name: &str) -> Option<(&str, &str)> {
+    name.strip_suffix(".wav")?.split_once('.')
+}
+
+/// The voice of `sentence` among the files `names` in `parts`: the user's
+/// reading before all, else the one `picked`, else the last made.
+fn voice_of(
+    parts: &Path,
+    names: &[String],
+    sentence: &Sentence,
+    picked: Option<&str>,
+) -> Option<Part> {
+    let key = sentence.key();
+    let mine = names
+        .iter()
+        .filter_map(|name| kind_of(name))
+        .filter(|(of, _)| *of == key);
+    let mut kinds: Vec<&str> = mine.map(|(_, kind)| kind).collect();
+    if kinds.contains(&MIC) {
+        kinds = vec![MIC];
+    } else if let Some(picked) = picked {
+        kinds.retain(|kind| *kind == picked);
+    }
+    let made_at = |kind: &&str| {
+        let file = parts.join(sentence.name(kind));
+        file.metadata().and_then(|of| of.modified()).ok()
+    };
+    let kind = kinds.into_iter().max_by_key(made_at)?;
+    part_of(parts, &sentence.name(kind))
 }
 
 /// What is wrong with a voice, which the user is told of at once.
 #[derive(Serialize, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
-enum Wrong {
+pub enum Wrong {
     Empty,
     Quiet,
     Clipped,
+    /// What is heard in one made by the computer is not what it was to say.
+    Differs,
 }
 
 /// A sentence's voice: its file beside the draft, and the milliseconds of it that are kept.
@@ -91,6 +134,12 @@ pub struct Part {
     to: u64,
     #[serde(skip_deserializing)]
     wrong: Option<Wrong>,
+    /// What is heard in it, where that differs.
+    #[serde(skip_deserializing)]
+    heard: Option<String>,
+    /// Whether the user read it.
+    #[serde(skip_deserializing)]
+    mic: bool,
 }
 
 /// How long the pieces are by which a voice is told from the quiet around it, 10 ms.
@@ -106,7 +155,7 @@ const NOTHING: f32 = 0.0056; // -45 dBFS
 const LITTLE: f32 = 0.0126; // -38 dBFS
 
 /// Where the voice in `samples` is, in milliseconds with a little of the quiet around it, and what is wrong with it.
-fn voice_in(samples: &[f32]) -> (u64, u64, Option<Wrong>) {
+pub fn voice_in(samples: &[f32]) -> (u64, u64, Option<Wrong>) {
     let loud =
         |piece: &[f32; PIECE]| (piece.iter().map(|s| s * s).sum::<f32>() / PIECE as f32).sqrt();
     let pieces: Vec<f32> = samples.as_chunks().0.iter().map(loud).collect();
@@ -157,14 +206,30 @@ pub fn samples_of(path: &Path) -> io::Result<Vec<f32>> {
     Ok(samples_in(sound))
 }
 
+/// Where it is kept what is heard in the voice `name`, while that is not what it was to say.
+pub fn doubt_of(parts: &Path, name: &str) -> PathBuf {
+    parts.join(name).with_extension("json")
+}
+
 /// The voice in the file `name` in `parts`; none while there is none that can be read.
-fn part_of(parts: &Path, name: &str) -> Option<Part> {
-    let (from, to, wrong) = voice_in(&samples_of(&parts.join(name)).ok()?);
+pub fn part_of(parts: &Path, name: &str) -> Option<Part> {
+    let (from, to, mut wrong) = voice_in(&samples_of(&parts.join(name)).ok()?);
+    let made = kind_of(name).is_some_and(|(_, kind)| kind != MIC);
+    let doubt = made
+        .then(|| std::fs::read(doubt_of(parts, name)).ok())
+        .flatten();
+    let heard = doubt.map(|heard| serde_json::from_slice(&heard).unwrap_or_default());
+    // no microphone to come nearer to
+    if made && wrong != Some(Wrong::Empty) {
+        wrong = heard.is_some().then_some(Wrong::Differs);
+    }
     Some(Part {
         file: format!("{AUDIO}/{PARTS}/{name}"),
         from,
         to,
         wrong,
+        heard,
+        mic: !made,
     })
 }
 
@@ -189,8 +254,10 @@ struct Lesson {
 
 #[tauri::command(async)]
 pub fn voice_parts(
+    app: AppHandle,
     path: PathBuf,
     sentences: Vec<Sentence>,
+    voice: Option<Voice>,
     picked: State<Picked>,
     store: State<Store>,
 ) -> Result<Voiced, String> {
@@ -202,18 +269,20 @@ pub fn voice_parts(
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(format!("강의 파일을 읽지 못했습니다: {e}")),
     };
-    let audio = std::fs::read_dir(parts.with_file_name(""))
-        .into_iter()
-        .flatten();
+    let names = |folder: &Path| -> Vec<String> {
+        let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        entries
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect()
+    };
+    let voices = names(&parts);
+    let kind = voice.and_then(|voice| voice.kind(&app));
     Ok(Voiced {
         parts: sentences
             .iter()
-            .map(|one| part_of(&parts, &one.file()))
+            .map(|one| voice_of(&parts, &voices, one, kind.as_deref()))
             .collect(),
-        files: audio
-            .flatten()
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .collect(),
+        files: names(&parts.with_file_name("")),
         lesson: text.map(|text| Lesson {
             path: lesson,
             stamp: stamp_of_text(&text),
@@ -226,7 +295,7 @@ pub fn voice_parts(
 // ---------- read by the user ----------
 
 struct Reading {
-    /// The draft.
+    /// The draft, or what else is read (speech/own.rs).
     path: PathBuf,
     parts: PathBuf,
     tape: Arc<Mutex<Tape>>,
@@ -239,6 +308,39 @@ struct Reading {
 #[derive(Default)]
 pub struct Readings(Mutex<Option<Reading>>);
 
+impl Readings {
+    /// Opens `microphone` for what is at `path` to be read, its tape in the folder `parts`.
+    pub fn open(
+        &self,
+        app: &AppHandle,
+        path: PathBuf,
+        parts: PathBuf,
+        microphone: Microphone,
+    ) -> Result<(), String> {
+        if crate::class::on(app) {
+            return Err("수업을 저장하는 동안에는 녹음할 수 없습니다".into());
+        }
+        if free_space(&parts).is_some_and(|free| free < DISK_LEFT * 2) {
+            return Err("녹음을 둘 디스크의 공간이 1GB보다 적어 녹음할 수 없습니다".into());
+        }
+        let mut reading = self.0.lock().unwrap();
+        // one microphone is let go of before the next opens
+        drop(reading.take());
+        let sound = File::create(parts.join(READING))
+            .map_err(|e| format!("녹음할 파일을 만들지 못했습니다: {e}"))?;
+        let tape = Arc::new(Mutex::new(Tape::new(sound, &microphone)));
+        *reading = Some(Reading {
+            ear: Some(listen(&microphone, &tape)?),
+            path,
+            parts,
+            tape,
+            microphone,
+            _awake: Awake::keep(app),
+        });
+        Ok(())
+    }
+}
+
 /// Opens `microphone` for the draft at `path` to be read; what is heard is kept only between `voice_go` and `voice_pause`.
 #[tauri::command(async)]
 pub fn voice_open(
@@ -250,28 +352,8 @@ pub fn voice_open(
     store: State<Store>,
 ) -> Result<(), String> {
     picked.check(&store, &path)?;
-    if crate::class::on(&app) {
-        return Err("수업을 저장하는 동안에는 대본을 녹음할 수 없습니다".into());
-    }
     let parts = made(parts(&path)?)?;
-    if free_space(&parts).is_some_and(|free| free < DISK_LEFT * 2) {
-        return Err("강의 폴더의 디스크 공간이 1GB보다 적어 녹음할 수 없습니다".into());
-    }
-    let mut reading = readings.0.lock().unwrap();
-    // one microphone is let go of before the next opens
-    drop(reading.take());
-    let sound = File::create(parts.join(READING))
-        .map_err(|e| format!("녹음할 파일을 만들지 못했습니다: {e}"))?;
-    let tape = Arc::new(Mutex::new(Tape::new(sound, &microphone)));
-    *reading = Some(Reading {
-        ear: Some(listen(&microphone, &tape)?),
-        path,
-        parts,
-        tape,
-        microphone,
-        _awake: Awake::keep(&app),
-    });
-    Ok(())
+    readings.open(&app, path, parts, microphone)
 }
 
 /// The reading of the draft at `path`, which another's takes the microphone from.
@@ -384,7 +466,7 @@ pub fn voice_cut(
         std::fs::remove_file(&heard).map_err(why)?;
         return Ok(Cut { part, to });
     }
-    let name = sentence.file();
+    let name = sentence.name(MIC);
     files::rename(&heard, &parts.join(&name)).map_err(why)?;
     let part = part_of(&parts, &name);
     Ok(Cut { part, to })
@@ -437,18 +519,58 @@ pub struct Made {
     quiet: bool,
 }
 
-/// The voice of `scene` of the lecture in `folder` as it was recorded, `between` milliseconds between its sentences.
-fn sound_of(folder: &Path, scene: &Scene, between: u64) -> Result<Vec<f32>, String> {
+/// What the voices of one source have alike in the name of `file`, whatever that is.
+fn source_of(file: &str) -> &str {
+    let name = file.rsplit('/').next();
+    name.and_then(kind_of).map_or("", |(_, kind)| kind)
+}
+
+/// How much louder the voices of each source are made for all to be as loud as
+/// the loudest: a microphone and the computer are not by themselves. None for
+/// those of a single one, which are as they are.
+fn evened(folder: &Path, scenes: &[Scene]) -> Result<HashMap<String, f32>, String> {
+    let mut each: HashMap<String, Loudness> = HashMap::new();
+    for part in scenes.iter().flat_map(|scene| &scene.parts) {
+        let sound = voice_kept(folder, part)?;
+        let loudness = each.entry(source_of(&part.file).into());
+        loudness.or_insert_with(Loudness::new).hear(&sound);
+    }
+    let loud = each
+        .iter()
+        .filter_map(|(of, each)| Some((of, each.lufs()?)));
+    let loud: Vec<_> = loud.collect();
+    let most = loud.iter().map(|(_, lufs)| *lufs).fold(f64::MIN, f64::max);
+    let gain = |lufs: f64| 10f64.powf((most - lufs).min(MOST_GAIN) / 20.0) as f32;
+    Ok(loud
+        .into_iter()
+        .map(|(of, lufs)| (of.clone(), gain(lufs)))
+        .collect())
+}
+
+/// The milliseconds of `part` that are kept.
+fn voice_kept(folder: &Path, Part { file, from, to, .. }: &Part) -> Result<Vec<f32>, String> {
     let frames = |ms: &u64| *ms as usize * FRAMES as usize;
+    let samples = file_beside(&folder.join(LESSON), file)
+        .and_then(|path| samples_of(&path).map_err(|e| format!("{file}: {e}")))
+        .map_err(|e| format!("문장의 음성을 읽지 못했습니다: {e}"))?;
+    let kept = samples.get(frames(from)..frames(to));
+    Ok(kept
+        .ok_or_else(|| format!("문장의 음성이 짧아졌습니다: {file}"))?
+        .to_vec())
+}
+
+/// The voice of `scene` of the lecture in `folder`, `between` milliseconds between its sentences, each as much louder as `gains` says of its source.
+fn sound_of(
+    folder: &Path,
+    scene: &Scene,
+    between: u64,
+    gains: &HashMap<String, f32>,
+) -> Result<Vec<f32>, String> {
     let mut sound = Vec::new();
-    for (i, Part { file, from, to, .. }) in scene.parts.iter().enumerate() {
-        let samples = file_beside(&folder.join(LESSON), file)
-            .and_then(|path| samples_of(&path).map_err(|e| format!("{file}: {e}")))
-            .map_err(|e| format!("문장의 음성을 읽지 못했습니다: {e}"))?;
-        let mut voice = samples
-            .get(frames(from)..frames(to))
-            .ok_or_else(|| format!("문장의 음성이 짧아졌습니다: {file}"))?
-            .to_vec();
+    for (i, part) in scene.parts.iter().enumerate() {
+        let mut voice = voice_kept(folder, part)?;
+        let gain = gains.get(source_of(&part.file)).copied().unwrap_or(1.0);
+        voice.iter_mut().for_each(|sample| *sample *= gain);
         let last = voice.len().saturating_sub(1);
         for at in 0..FADE.min(voice.len() / 2) {
             let part = at as f32 / FADE as f32;
@@ -456,7 +578,7 @@ fn sound_of(folder: &Path, scene: &Scene, between: u64) -> Result<Vec<f32>, Stri
             voice[last - at] *= part;
         }
         if i > 0 {
-            sound.resize(sound.len() + frames(&between), 0.0);
+            sound.resize(sound.len() + between as usize * FRAMES as usize, 0.0);
         }
         sound.append(&mut voice);
     }
@@ -474,17 +596,18 @@ pub fn write_wav(path: &Path, samples: &[f32]) -> io::Result<()> {
     })
 }
 
-/// Makes the voices of `scenes` in `making`, all louder by as much as the
-/// lecture needs to be of `LOUD`; whether it could not be.
+/// Makes the voices of `scenes` in `making`: those of each source as loud as
+/// the others, and then all louder by as much as the lecture needs to be of `LOUD`; whether it could not be.
 fn make_voices(
     folder: &Path,
     scenes: &[Scene],
     between: u64,
     making: &Path,
 ) -> Result<bool, String> {
+    let gains = evened(folder, scenes)?;
     let mut before = Loudness::new();
     for scene in scenes {
-        before.hear(&sound_of(folder, scene, between)?);
+        before.hear(&sound_of(folder, scene, between, &gains)?);
     }
     let Some(loud) = before.lufs() else {
         return Err("음성에 소리가 없습니다".into());
@@ -493,7 +616,7 @@ fn make_voices(
     for _ in 0..TRIES {
         let mut after = Loudness::new();
         for (i, scene) in scenes.iter().enumerate() {
-            let mut sound = sound_of(folder, scene, between)?;
+            let mut sound = sound_of(folder, scene, between, &gains)?;
             press(&mut sound, 10f32.powf(gain as f32 / 20.0), CEILING);
             after.hear(&sound);
             write_wav(&making.join(format!("{i}.wav")), &sound)
@@ -702,11 +825,83 @@ mod tests {
                 say: say.into(),
                 nth,
             };
-            sentence.file()
+            sentence.name(MIC)
         };
         assert_eq!(of("좋습니다.", 0), of("좋습니다.", 0));
         assert_ne!(of("좋습니다.", 0), of("좋습니다.", 1));
         assert_ne!(of("좋습니다.", 0), of("좋습니다", 0));
+    }
+
+    #[test]
+    fn the_voice_of_a_sentence_is_the_users_before_the_one_picked() {
+        let folder = empty("voice-kinds");
+        let sentence = Sentence {
+            say: "안녕하세요.".into(),
+            nth: 0,
+        };
+        let put = |kind: &str| {
+            write_wav(&folder.join(sentence.name(kind)), &tone(0.01, 1000)).unwrap();
+            // files made one right after another may be of one time
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let has = |picked: Option<&str>| {
+            let part = voice_of(&folder, &names(&folder), &sentence, picked)?;
+            Some((part.file.rsplit_once('/').unwrap().1.to_owned(), part))
+        };
+        assert!(has(None).is_none());
+        put("preset");
+        put("own-0a1b2c3d");
+        // the last made where none is picked, and none where the one picked is not there
+        assert_eq!(has(None).unwrap().0, sentence.name("own-0a1b2c3d"));
+        assert_eq!(has(Some("preset")).unwrap().0, sentence.name("preset"));
+        assert!(has(Some("own-11111111")).is_none());
+
+        let (name, part) = has(Some("preset")).unwrap();
+        // however quiet, as no microphone is to be come nearer to
+        assert!(!part.mic && part.wrong.is_none() && part.heard.is_none());
+        std::fs::write(doubt_of(&folder, &name), "\"안녕히\"").unwrap();
+        let (_, part) = has(Some("preset")).unwrap();
+        assert_eq!(part.wrong, Some(Wrong::Differs));
+        assert_eq!(part.heard.as_deref(), Some("안녕히"));
+
+        put(MIC);
+        let (name, part) = has(Some("preset")).unwrap();
+        assert_eq!(name, sentence.name(MIC));
+        assert!(part.mic && part.wrong == Some(Wrong::Quiet));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn voices_of_two_sources_are_as_loud_as_each_other() {
+        let folder = empty("voice-sources");
+        let parts = made(parts(&folder.join("draft.json")).unwrap()).unwrap();
+        // within one the second is quieter, and stays so
+        for (name, level) in [
+            ("a.mic.wav", 0.02),
+            ("b.preset.wav", 0.2),
+            ("c.preset.wav", 0.1),
+        ] {
+            write_wav(&parts.join(name), &tone(level, 1000)).unwrap();
+        }
+        let scene = |names: &[&str]| Scene {
+            file: String::new(),
+            parts: names
+                .iter()
+                .map(|name| Part {
+                    file: format!("audio/.parts/{name}"),
+                    from: 0,
+                    to: 1000,
+                    wrong: None,
+                    heard: None,
+                    mic: false,
+                })
+                .collect(),
+        };
+        let gains = evened(&folder, &[scene(&["a.mic.wav", "b.preset.wav"])]).unwrap();
+        assert!((gains["mic"] - 10.0).abs() < 0.1 && gains["preset"] == 1.0);
+        let gains = evened(&folder, &[scene(&["b.preset.wav", "c.preset.wav"])]).unwrap();
+        assert_eq!(gains["preset"], 1.0);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
@@ -723,6 +918,8 @@ mod tests {
             from: 100,
             to: 900,
             wrong: None,
+            heard: None,
+            mic: false,
         };
         let scene = |file: &str, names: &[&str]| Scene {
             file: file.into(),

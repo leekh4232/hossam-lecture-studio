@@ -48,7 +48,7 @@ function pagesOf(text: string | null | undefined): [number, number] | [] {
 }
 
 async function answerTo(ask: Ask | LessonAsk | DraftAsk, tabs: McpTab[], shown: McpTab | null, open: (path: string) => Promise<McpTab>): Promise<unknown> {
-  if (ask.ask === 'draft') return answerDraft(ask, async (path) => (await open(path)).frame.contentWindow!.hvDraft!);
+  if (ask.ask === 'draft') return answerDraft(ask, async (path) => (await open(path)).frame.contentWindow!, (path) => tabs.find((tab) => tab.path === path)?.frame.contentWindow ?? undefined);
   if (ask.ask === 'lesson') {
     const lessonOf = (tab: McpTab) => (tab.frame.contentWindow as Window | null)?.hvLesson;
     return answerLesson(ask, async (path) => lessonOf(await open(path))!, () => tabs.flatMap((tab) => lessonOf(tab) ?? []));

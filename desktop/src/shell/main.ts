@@ -520,6 +520,7 @@ const shell: Shell = {
   makeLesson: (path) => void makeLesson(path),
   askMicrophone,
   closeMicrophone: (path) => void invoke('voice_close', { path }),
+  stopSpeaking: () => void invoke('voice_say_stop'),
   openFile: openPicked,
   reopen: (path) => tabs.filter((tab) => tab.path === path).forEach((tab) => load(tab, { path })),
   talkToAi: () => void talkToAi(shown?.path ?? null, () => shell.openSettings()),

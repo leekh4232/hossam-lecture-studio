@@ -163,6 +163,14 @@ macro_rules! commands {
             lesson::voice::voice_level,
             lesson::voice::voice_close,
             lesson::voice::voice_make,
+            lesson::speak::voice_say,
+            lesson::speak::voice_say_stop,
+            lesson::speak::voice_accept,
+            speech::own::voice_own,
+            speech::own::voice_own_open,
+            speech::own::voice_own_keep,
+            speech::own::voice_own_sound,
+            speech::own::voice_own_delete,
             speech::models::voice_models,
             speech::models::voice_models_get,
             speech::models::voice_models_stop,
@@ -240,6 +248,7 @@ pub fn run() {
         .manage(class::Classes::default())
         .manage(lesson::voice::Readings::default())
         .manage(speech::models::Models::default())
+        .manage(speech::tool::Tool::default())
         .manage(broadcast::Broadcaster::default())
         .register_uri_scheme_protocol(html::SCHEME, html::serve)
         .setup(|app| {
@@ -324,6 +333,7 @@ pub fn run() {
                 lesson::cancel_on_exit(app);
                 class::end_on_exit(app);
                 slidev::stop_all(app);
+                app.state::<speech::tool::Tool>().stop();
                 update::put_in(app);
             }
             // a document opened from Finder or with 「다음으로 열기」, as the app starts or while it runs
