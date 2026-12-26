@@ -21,9 +21,9 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Wry};
 use crate::broadcast::{self, Stage};
 use crate::class;
 use crate::docs::{self, Tabs, APP, MAIN};
-use crate::feedback;
 use crate::record::{self, Phase};
 use crate::store::Store;
+use crate::{feedback, youtube};
 
 const SITE: &str = "https://hossam.kr/apps/hossam-lecture-studio/";
 const MANUAL: &str = "https://hossam.kr/apps/hossam-lecture-studio/manual.html";
@@ -485,9 +485,28 @@ pub fn menu_keys(app: AppHandle, keys: HashMap<String, String>) {
     }
 }
 
+/// The items of macOS's one menu bar that belong to a window of its own in
+/// front, of 「불편한 점 보내기」 or 「유튜브에 올리기」: there ⌘Z is of the
+/// text written and ⌘W of that window, not of the document behind it. False
+/// for the other items, and when neither is in front.
+fn took(app: &AppHandle, id: &str) -> bool {
+    let in_front = |window: &WebviewWindow| window.is_focused().unwrap_or(false);
+    let own = [feedback::LABEL, youtube::LABEL];
+    let mut windows = own.iter().filter_map(|label| app.get_webview_window(label));
+    let Some(window) = windows.find(in_front) else {
+        return false;
+    };
+    let _ = match id {
+        "undo" | "redo" => window.eval(format!("document.execCommand('{id}')")),
+        "close" | "close-window" => window.close(),
+        _ => return false,
+    };
+    true
+}
+
 pub fn clicked(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref();
-    if feedback::took(app, id) {
+    if took(app, id) {
         return;
     }
     match app.get_webview_window(MAIN) {
@@ -614,7 +633,10 @@ pub fn browse(url: &str) {
     let done = unsafe { ShellExecuteW(None, w!("open"), &url, None, None, SW_SHOWNORMAL) };
     // more than 32 once it is opened
     if done.0 as usize <= 32 {
-        eprintln!("cannot open {url}: {}", done.0 as usize);
+        // without what is asked there, which a sign-in is told of by
+        let page = url.to_string();
+        let page = page.split('?').next().unwrap_or_default();
+        eprintln!("cannot open {page}: {}", done.0 as usize);
     }
 }
 

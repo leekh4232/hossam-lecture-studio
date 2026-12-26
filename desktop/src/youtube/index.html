@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>유튜브에 올리기</title>
+<link rel="stylesheet" href="app.css">
+<style>
+/* the window 「유튜브에 올리기」 (main.ts), in the colors and parts of the app's dialogs */
+:root{color-scheme:light dark}
+body{display:flex;flex-direction:column;gap:12px;padding:16px 18px;overflow:auto}
+h2,h3,p,ol,ul{margin:0}
+h2{font-size:15px}
+h3{font-size:13px}
+ol{display:flex;flex-direction:column;gap:12px;padding-left:22px}
+li{line-height:1.55}
+ul{padding-left:18px}
+.box{padding:10px 12px;border:1px solid var(--sep);border-radius:8px;background:var(--bg2)}
+.muted{color:var(--label2)}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}
+.row .btn{flex:none}
+.end{margin-left:auto}
+.link{padding:0;border:0;background:none;color:var(--accent-text);text-decoration:underline}
+#note{line-height:1.55;user-select:text}
+#note:empty{display:none}
+section{display:flex;flex-direction:column;gap:12px}
+[hidden]{display:none!important}
+</style>
+<script type="module" src="youtube.js"></script>
+</head>
+<body class="hpv">
+<p id="note" class="box" role="status"></p>
+
+<section id="setup" hidden>
+  <h2>처음 한 번, 내 구글 프로젝트 만들기</h2>
+  <p>이 앱은 함께 쓰는 구글 프로젝트가 없습니다. 내 구글 계정에 나만 쓰는 프로젝트를 만들어 연결하면, 내 채널에 올릴 수 있습니다.</p>
+  <ol>
+    <li><b>개인용 설정 페이지 열기</b><br>유튜브 채널을 만든 구글 계정으로 로그인하세요. 이 계정으로만 올릴 수 있습니다.
+      <div class="row"><button type="button" class="btn" data-link="project">설정 페이지 열기</button><button type="button" class="link" data-link="guide">구글의 안내 보기</button></div></li>
+    <li><b>데스크톱 앱으로 만들기</b><br>프로젝트는 「새 프로젝트 만들기」(Create a new project)로 두고, 애플리케이션 유형(Application type)에서 「데스크톱 앱」(Desktop app)을 고르세요. 약관에 동의하고 「계속」(Continue)을 누르세요.</li>
+    <li><b>JSON 파일 받기</b><br>「OAuth 클라이언트가 생성됨」(OAuth client created) 창에서 「JSON 다운로드」(Download JSON)를 누르세요. 이 창을 닫으면 다시 받을 수 없습니다.</li>
+    <li><b>YouTube Data API v3 켜기</b><br>페이지 위쪽에서 방금 만든 프로젝트가 골라져 있는지 보고 「사용」(Enable)을 누르세요.
+      <div class="row"><button type="button" class="btn" data-link="api">API 페이지 열기</button></div></li>
+    <li><b>받은 파일 고르기</b><br>보통 다운로드 폴더에 있고 이름이 <code>client_secret_</code>으로 시작합니다.
+      <div class="row"><button type="button" class="btn main" id="pick">JSON 파일 고르기…</button></div></li>
+  </ol>
+  <p class="muted">구글이 페이지의 모양이나 단추 이름을 바꾸었을 수 있습니다. 그때는 구글의 안내를 따르세요.</p>
+</section>
+
+<section id="login" hidden>
+  <h2>구글에 연결</h2>
+  <p id="login-how">브라우저에서 구글 페이지가 열립니다. 프로젝트를 만든 계정을 고르고 유튜브를 관리하는 권한을 허락하세요. 비밀번호는 구글 페이지에만 입력하고, 앱은 받지 않습니다.</p>
+  <div class="box">
+    <h3>연결하기 전에 알아 둘 것</h3>
+    <ul>
+      <li>이 앱은 YouTube API 서비스를 씁니다. 하는 일은 이 창에서 고른 영상과 표지, 자막을 올리고, 채널 이름과 올린 영상의 상태를 읽는 것뿐입니다.</li>
+      <li>허락하는 권한에는 영상을 고치고 지우는 것도 들어 있습니다. 자막을 올리려면 이 권한이 필요하고, 앱은 영상을 지우지 않습니다.</li>
+      <li>연결 정보는 이 컴퓨터의 자격 증명 저장소(macOS 키체인, Windows 자격 증명 관리자)에만 둡니다. 구글 말고는 어디에도 보내지 않습니다.</li>
+      <li>언제든 이 창에서 연결을 끊고 정보를 지울 수 있습니다. <button type="button" class="link" data-link="permissions">구글 계정의 연결 페이지</button>에서도 끊을 수 있습니다.</li>
+    </ul>
+    <p class="muted" style="margin-top:8px">「구글에 연결」을 누르면 위 내용과 <button type="button" class="link" data-link="terms">유튜브 약관</button>, <button type="button" class="link" data-link="privacy">구글 개인정보처리방침</button>에 동의하는 것입니다.</p>
+  </div>
+  <div class="row"><button type="button" class="btn" id="pick-again">다른 JSON 파일 고르기…</button><button type="button" class="btn main end" id="connect">구글에 연결</button></div>
+</section>
+
+<section id="connected" hidden>
+  <h2>연결된 채널</h2>
+  <div class="box"><b id="channel"></b></div>
+  <div class="row"><button type="button" class="btn" id="check">다시 확인</button></div>
+</section>
+
+<div class="row" style="margin-top:auto">
+  <button type="button" class="btn" id="disconnect" hidden>연결 끊기…</button>
+  <button type="button" class="btn end" id="close">닫기</button>
+</div>
+
+<dialog class="sheet center" id="leave">
+  <h3>구글 연결을 끊을까요?</h3>
+  <p>구글에 허락을 취소하고, 이 컴퓨터에 둔 연결 정보를 모두 지웁니다. 다시 쓰려면 JSON 파일을 고르는 것부터 해야 합니다. 구글 프로젝트와 올린 영상은 그대로 있습니다.</p>
+  <form method="dialog" class="acts"><button class="btn main" value="disconnect">연결 끊기</button><button class="btn" value="">취소</button></form>
+</dialog>
+</body>
+</html>

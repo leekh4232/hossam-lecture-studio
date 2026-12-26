@@ -72,6 +72,8 @@ type Step =
   | { do: 'drag'; from: [number, number]; to: number }
   | { do: 'size'; width: number; height: number }
   | { do: 'snap'; path: string }
+  | { do: 'window'; label: string; script?: string; after?: number; path: string }
+  | { do: 'refused'; command: string }
   | { do: 'on-air'; on: boolean }
   | { do: 'mcp-bar' }
   | { do: 'mcp-settings' }
@@ -807,6 +809,13 @@ async function run(step: Step): Promise<Entry> {
       await sleep(300);
       await invoke('test_snap', { path: step.path, size: [innerWidth, innerHeight] });
       return {};
+    case 'window':
+      // another window of the app: a script run there, and its picture a while after
+      await invoke('test_window', { label: step.label, script: step.script ?? '', after: step.after ?? 800, path: step.path });
+      return {};
+    case 'refused':
+      // a command that this window, which shows documents, may not call
+      return { said: await invoke(step.command).then(() => 'done', String) };
     case 'on-air': {
       // the toolbar as while it records and broadcasts, told so by their channels; nothing is recorded or sent
       const post = (channel: string, state: object) => new BroadcastChannel(channel).postMessage(state);
