@@ -43,6 +43,16 @@ export class Review extends Edits<ReviewHost> {
     return this.panel.contains(held) && held!.dataset.was !== undefined && held!.value !== held!.dataset.was;
   }
 
+  /** The draft as it is changed here. */
+  get value(): unknown {
+    return this.past.value;
+  }
+
+  /** Whether anything was changed or typed since it was `was`. */
+  changedSince(was: unknown): boolean {
+    return this.typing || this.value !== was;
+  }
+
   /** Takes the file as it was read anew, at the scene it stood at. */
   reread(was: string | undefined): void {
     this.past = new Past(this.host.opened.value);

@@ -132,8 +132,7 @@ export abstract class Edits<Host extends EditsHost> {
   }
 
   private async write(): Promise<boolean> {
-    this.flush();
-    await this.checking;
+    await this.settle();
     if (!this.dirty) return true;
     const why = this.refuses();
     if (why) return this.tell(why);
@@ -168,6 +167,12 @@ export abstract class Edits<Host extends EditsHost> {
     } catch (error) {
       return this.tell(String(error));
     }
+  }
+
+  /** Takes in what is typed, and waits until the screen has it as the file would. */
+  async settle(): Promise<void> {
+    this.flush();
+    await this.checking;
   }
 
   /** Lets go of what is not saved once the user says so, `asking` before they are asked; false when they stay. */

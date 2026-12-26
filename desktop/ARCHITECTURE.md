@@ -602,7 +602,7 @@ object-src 'none';
 - 확인(코드): 창 하나로 바꾸기 전 새 창을 만드는 자리는 `docs::new_window`이고, 부르는 곳은 셋임
   - 메뉴 「최근 문서」 항목: `menu::clicked`(메뉴 이벤트 처리기) → `menu::act` → `docs::open` → `new_window`
   - 앱의 「파일 열기」 단추·메뉴 「열기」·첫 화면의 최근 문서: 페이지 → `open_document`(동기 명령, `async` 아님) → `docs::open` → `new_window`
-  - 실행 중에 다시 실행: 한 번만 실행 플러그인 콜백 → `open_all` → `new_window`. Windows는 이 콜백을 숨은 창의 `WM_COPYDATA` 처리 안에서 부름(확인, `tauri-plugin-single-instance-2.5.5/src/platform_impl/windows.rs` 197~224줄)
+  - 실행 중에 다시 실행: 한 번만 실행 플러그인 콜백 → `open_all` → `new_window`. Windows는 이 콜백을 숨은 창의 `WM_COPYDATA` 처리 안에서 부름(확인, `tauri-plugin-single-instance-2.5.5/src/platform_impl/windows.rs` 197~224줄). macOS는 다른 스레드에서, 앱이 준비를 마치기 전에도 부르므로 문서를 여는 일은 주 스레드에 맡김(`run_on_main_thread`)
   - macOS 끌어 놓기: 창 이벤트 처리기(`on_window_event`) → `open_all` → `new_window`. Windows는 Tauri 끌어 놓기를 꺼서 이 길이 없음(뷰어가 그 창에서 엶)
 - 확인(문서): Tauri 소스의 `WebviewWindowBuilder::new` 「Known issues」에 「On Windows, this function deadlocks when used in a synchronous command and event handlers」, 「You should use `async` commands and separate threads when creating windows」가 있음(`tauri-2.13.1/src/webview/webview_window.rs` 56~59줄, wry 이슈 583). 공식 문서에 「Commands without the async keyword are executed on the main thread unless defined with #[tauri::command(async)]」가 있음(https://v2.tauri.app/develop/calling-rust/ 「Async Commands」)
 - 확인(Windows 재현): 메뉴 명령(`WM_COMMAND`)으로 「최근 문서」의 둘째 문서를 열면 자식 창이 없는 새 창이 생기고 앱의 모든 창이 응답 없음이 됨. 2분 넘게 풀리지 않았고 CPU 시간이 늘지 않음. 최근 문서 기록에는 남음. 위 「메뉴 이벤트 처리기 안에서 창 만들기」와 맞음
@@ -970,7 +970,7 @@ object-src 'none';
   - `src/draft/load.ts`의 `OpenedDraft`는 `load.ts`의 `Opened`를 이어받아 읽는 파일과 읽는 방법만 바꿈
   - 대본 확인 화면은 `draft.html`과 `src/draft/entry.ts`, 문장 판은 `src/draft/review.ts`. 되돌리기·저장·입력 칸은 `src/lesson/edits.ts`(`Edits`), 펜·확대·툴바는 `src/lesson/board.ts`(`Board`), 모양은 `lesson.css`로 강의 재생 탭과 함께 씀
   - 편집 판을 다시 그릴 때 입력 중인 칸은 페이지에서 떼지 않고 둘레만 바꿈(`edits.ts`의 `putAround`). 잠깐이라도 떼면 조합 중인 한글과 커서 자리를 잃음
-  - 화면은 2초마다 `draft.json`의 내용과 문서 파일의 크기·고친 때(`draft_glance`)를 보고, 두 번 이어 같은 상태일 때만 다시 읽음. 쓰는 중인 파일을 읽지 않기 위함
+  - 화면은 2초마다 `draft.json`의 내용과 문서 파일의 크기·고친 때(`draft_glance`)를 보고, 두 번 이어 같은 상태일 때만 다시 읽음. 쓰는 중인 파일을 읽지 않기 위함. 다 읽은 뒤 바꾸기 직전에도 그동안 고친 것이나 연 음성 화면이 있는지 보고, 있으면 읽은 것을 버림(`entry.ts` `readFiles`). Slidev 문서는 읽는 데 몇 초가 걸림
   - 승인은 `src-tauri/src/lesson/approve.rs`가 앱 자료 폴더의 `approvals/<초안 경로의 SHA-256>.json`에 적음. 승인한 `draft.json`의 글, 문서 파일들의 SHA-256, 승인한 때가 듦. `draft_approve`는 화면이 보인 내용과 디스크의 내용이 다르면 적지 않음
   - 무엇이 바뀌었는지는 `src/draft/approval.ts`의 `changesSince`가 아는 필드만 견주어 계산함. 필드의 차례, 부탁, 모르는 필드로는 승인이 풀리지 않음. 오류가 있는 초안은 견준 결과와 관계없이 승인된 것으로 보지 않음(`OpenedDraft.approved`). 음성 만들기를 시작할 때 화면이 이것을 다시 봄
   - 초안의 글은 `textContent`와 입력 칸의 값으로만 넣고 html로 해석하지 않음

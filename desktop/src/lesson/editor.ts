@@ -56,7 +56,7 @@ export class Editor extends Edits<Host> {
 
   show(on: boolean): void {
     this.flush();
-    Object.assign(this, { open: on, tool: null, picked: null, notice: '' });
+    Object.assign(this, { open: on, tool: null, picked: null, drag: null, notice: '' });
     this.panel.hidden = this.layer.hidden = !on;
     if (on) this.host.pause();
     this.render();
@@ -67,7 +67,8 @@ export class Editor extends Edits<Host> {
     if (this.checking) return;
     if (at !== this.scene) {
       this.flush();
-      Object.assign(this, { scene: at, picked: null, notice: '' });
+      // what is dragged is of the scene before
+      Object.assign(this, { scene: at, picked: null, drag: null, notice: '' });
       this.render();
     } else this.outline();
   }
