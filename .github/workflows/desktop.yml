@@ -1,244 +1,29 @@
-# Builds the desktop edition (desktop/) on macOS (Apple silicon, .dmg) and
-# Windows (x64, NSIS setup.exe and a portable .zip).
-# On a pull request that changes it, or run by hand (workflow_dispatch), it only
-# uploads the installers as workflow artifacts. On a desktop-v* tag it also
-# attaches the three installers to the release of that tag, and the update files
-# to the pre-release `desktop-updater`. The Android edition shares the
-# repository's releases, so every tag here starts with `desktop-`.
-#
-# Updater (desktop/DESIGN.md 「배포」): the build signs the update files with the
-# repository secrets TAURI_SIGNING_PRIVATE_KEY and
-# TAURI_SIGNING_PRIVATE_KEY_PASSWORD (the public key is in tauri.conf.json):
-# the macOS .app.tar.gz, the Windows setup.exe and the portable program, each
-# with a .sig. latest.json holds the signatures and goes to the pre-release
-# `desktop-updater` (「PC판 자동 업데이트용」), where the apps read it. Only a
-# tag's build gets the secrets: the others make the installers with no update
-# files, and a tag without the secrets stops.
+# Not for merge: looks at the built app on a Windows x64 computer.
 name: desktop
-
 on:
-  push:
-    tags: ["desktop-v*"]
-  pull_request:
-    paths:
-      - "desktop/**"
-      - "docs/math/**"
-      - ".github/workflows/desktop.yml"
   workflow_dispatch:
-
-# a new push to a pull request ends the build of the one before; a tag's never
-concurrency:
-  group: desktop-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-permissions:
-  contents: read
-
+    inputs:
+      run: { required: true }
+      what: { required: true, default: '["html deck:leave,turn","md","mcp:http,mdread,draw,deck","mcp:lesson,draft","export","ai","fb","fixed","klass:class","node"]' }
+permissions: { contents: read, actions: read }
 jobs:
-  build:
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            bundle: app,dmg
-            artifact: hossam-lecture-studio-macos-aarch64
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            bundle: nsis
-            artifact: hossam-lecture-studio-windows-x64
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
-        working-directory: desktop
-    env:
-      # whether the update files are made: only for a tag, with the key that
-      # signs them. A pull request's build runs its own code and its files are
-      # public, so it gets neither the key nor a signature the apps would take
-      SIGNED: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+      matrix: { what: "${{ fromJSON(inputs.what) }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # the voice engine, desktop/upstream/qwentts.cpp
-          submodules: recursive
-
-      - name: A release needs the signing key
-        if: github.ref_type == 'tag' && env.SIGNED != 'true'
+      - shell: bash
+        env: { GH_TOKEN: "${{ github.token }}", PYTHONUTF8: "1" }
         run: |
-          echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set: the app could not update itself to this release"
-          exit 1
-
-      - name: Versions match
-        run: |
-          node -e '
-            const fs = require("node:fs");
-            const versions = {
-              "package.json": JSON.parse(fs.readFileSync("package.json", "utf8")).version,
-              "src-tauri/tauri.conf.json": JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8")).version,
-              "src-tauri/Cargo.toml": fs.readFileSync("src-tauri/Cargo.toml", "utf8").match(/^version = "(.+)"$/m)[1],
-            };
-            if (process.env.GITHUB_REF_TYPE === "tag") versions.tag = process.env.GITHUB_REF_NAME.replace(/^desktop-v/, "");
-            console.log(versions);
-            if (new Set(Object.values(versions)).size !== 1) throw new Error("versions differ");
-          '
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26.15.1
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
-
-      - name: Rust
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt --target ${{ matrix.target }}
-          rustup default 1.100.1
-
-      - run: npm ci
-
-      - name: Type check
-        run: npm run typecheck
-
-      # clippy compiles the app, which embeds dist/, so the web build comes first
-      - run: npm run build:web
-
-      - name: Rust format and lint
-        working-directory: desktop/src-tauri
-        run: |
-          cargo fmt --check
-          cargo clippy --locked --target ${{ matrix.target }} -- -D warnings
-
-      - name: Build
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-        run: npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} --config "{\"bundle\":{\"createUpdaterArtifacts\":$SIGNED}}"
-
-      # the voice engine answers in the program itself, which asks for no
-      # runtime of Visual C++ that a computer may not have
-      - name: Voice engine
-        run: |
-          program=src-tauri/target/${{ matrix.target }}/release/hossam-lecture-studio
-          answer=$(echo '{"talker":"none","codec":"none","hear":"none","temperature":0.6,"voice":{"named":"none"}}' | "$program" --voice)
-          echo "$answer"
-          # said out: the bash of macOS (3.2) does not stop at a [[ ]] that fails
-          [[ $answer == '{"error":'*none* ]] || exit 1
-          if [[ -f $program.exe ]] && grep -aiqE 'msvcp140|vcruntime140' "$program.exe"; then
-            echo "::error::the program needs Visual C++'s runtime"
-            exit 1
-          fi
-
-      # Windows also as a portable zip: the program, the data folder that makes
-      # it keep its data beside itself (store.rs `portable`), and the licences;
-      # and, with the key, the program alone, signed, which the portable app
-      # updates itself with
-      - name: Portable zip
-        if: matrix.bundle == 'nsis'
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-        run: |
-          version=$(node -p 'require("./package.json").version')
-          release=src-tauri/target/${{ matrix.target }}/release
-          staging=$release/portable-files
-          mkdir -p "$staging" "$release/bundle/portable"
-          cp "$release/hossam-lecture-studio.exe" "$staging/"
-          cp -r src-tauri/windows/portable/data "$staging/"
-          cp LICENSE "$staging/LICENSE.txt"
-          cp node_modules/mupdf/LICENSE "$staging/mupdf-LICENSE.txt"
-          cp dist/VOICE-LICENSE.txt "$staging/voice-LICENSE.txt"
-          (cd "$staging" && 7z a -tzip "../bundle/portable/Hossam Lecture Studio_${version}_x64-portable.zip" .)
-          if [[ $SIGNED == true ]]; then
-            program="$release/bundle/portable/Hossam Lecture Studio_${version}_x64-portable.exe"
-            cp "$release/hossam-lecture-studio.exe" "$program"
-            npx tauri signer sign "$program"
-          fi
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ matrix.artifact }}
-          path: |
-            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
-            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz*
-            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe*
-            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/portable/*-portable.*
-          if-no-files-found: error
-
-  release:
-    if: github.ref_type == 'tag'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: artifacts
-          merge-multiple: true
-
-      # each artifact keeps its bundle folder (dmg/, macos/, nsis/, portable/):
-      # the files side by side, named as GitHub names release files (a space
-      # becomes a dot), so latest.json can point at them
-      - name: Files
-        working-directory: artifacts
-        run: |
-          find . -mindepth 2 -type f -exec mv {} . \;
-          find . -mindepth 1 -type d -empty -delete
-          for file in *\ *; do mv "$file" "${file// /.}"; done
-          # the macOS update comes without its version: with it, the new one never
-          # takes the place of the one an app is downloading
-          for file in *.app.tar.gz *.app.tar.gz.sig; do mv "$file" "${file/.app.tar.gz/_${GITHUB_REF_NAME#desktop-v}.app.tar.gz}"; done
-
-      # the app's updater reads latest.json of the 「PC판 자동 업데이트용」 pre-release
-      # (tag `desktop-updater`, DESIGN 「배포」): the macOS and portable updates are there,
-      # the Windows setup.exe is the version release's own installer
-      - name: Update manifest
-        working-directory: artifacts
-        run: |
-          node -e '
-            const fs = require("node:fs");
-            const tag = process.env.GITHUB_REF_NAME;
-            const download = (release) => `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/${release}/`;
-            const entry = (end, release) => {
-              const file = fs.readdirSync(".").find((name) => name.endsWith(end));
-              if (!file) throw new Error(`no file ending ${end}`);
-              return { url: download(release) + file, signature: fs.readFileSync(`${file}.sig`, "utf8") };
-            };
-            const platforms = {
-              "darwin-aarch64": entry(".app.tar.gz", "desktop-updater"),
-              "windows-x86_64": entry("-setup.exe", tag),
-              "windows-x86_64-portable": entry("-portable.exe", "desktop-updater"),
-            };
-            fs.writeFileSync("latest.json", JSON.stringify({ version: tag.replace(/^desktop-v/, ""), pub_date: new Date().toISOString(), platforms }, null, 2));
-          '
-
-      # the version release has the three installers only (macOS .dmg, Windows
-      # setup.exe and portable .zip); the pre-release `desktop-updater` has latest.json
-      # and the two update files. latest.json goes up after the files it points
-      # at, so an app that looks meanwhile finds whole files. Those of the version
-      # before stay until the next one, for an app that read latest.json before. No .sig (the signatures are in latest.json) and no .sha256.
-      - name: Attach to the releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-        working-directory: artifacts
-        run: |
-          repo="$GITHUB_REPOSITORY"
-          # the notes start at the desktop edition's last release, not the Android edition's
-          before=$(gh release list --repo "$repo" --exclude-pre-releases --exclude-drafts --limit 100 --json tagName \
-            --jq "[.[].tagName | select(startswith(\"desktop-v\") and . != \"$GITHUB_REF_NAME\")][0] // \"\"")
-          gh release view "$GITHUB_REF_NAME" --repo "$repo" > /dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --repo "$repo" --title "Hossam Lecture Studio PC판 ${GITHUB_REF_NAME#desktop-v}" --generate-notes ${before:+--notes-start-tag "$before"}
-          gh release upload "$GITHUB_REF_NAME" *_aarch64.dmg *-setup.exe *-portable.zip --repo "$repo" --clobber
-          updates=(*.app.tar.gz *-portable.exe)
-          gh release view desktop-updater --repo "$repo" > /dev/null 2>&1 \
-            || gh release create desktop-updater --repo "$repo" --prerelease --target "$GITHUB_SHA" \
-                 --title "PC판 자동 업데이트용 (받지 않아도 됨)" \
-                 --notes "받지 않아도 되는 PC판 자동 업데이트용 파일입니다. 앱 안 자동 업데이트가 이 파일들을 씁니다. 설치 파일은 버전 릴리스에서 받으세요."
-          last=$(gh release download desktop-updater --repo "$repo" --pattern latest.json --output - \
-            | jq -r '.platforms[].url | split("/")[-1]' | tr '\n' ' ') || true
-          gh release upload desktop-updater "${updates[@]}" --repo "$repo" --clobber
-          gh release upload desktop-updater latest.json --repo "$repo" --clobber
-          for old in $(gh release view desktop-updater --repo "$repo" --json assets --jq '.assets[].name'); do
-            [[ " latest.json ${updates[*]} $last " == *" $old "* ]] || gh release delete-asset desktop-updater "$old" --repo "$repo" -y
-          done
+          gh run download ${{ inputs.run }} -n hossam-lecture-studio-windows-x64 -D got
+          mkdir app && cd app && 7z x -y "$(find ../got -name '*portable.zip')" > /dev/null && cd ..
+          powershell -c "New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' | New-ItemProperty -Name 'hossam-lecture-studio.exe' -Value '--remote-debugging-port=9333 --mute-audio'" > /dev/null
+          pip install -q pymupdf
+          powershell -c "Set-WinUserLanguageList ko-KR,en-US -Force" || true
+          python desktop/measure/p2/run.py "$(find app -name 'hossam-lecture-studio.exe' | head -1)" ${{ matrix.what }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "shots-${{ strategy.job-index }}", path: "desktop/measure/p2/shot-*.png", retention-days: 1, if-no-files-found: ignore }
