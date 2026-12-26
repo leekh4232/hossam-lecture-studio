@@ -735,13 +735,14 @@ export function select(index: number, from: Point, to: Point, mode: SelectMode):
 type Row = { middle: number; half: number; left: number; right: number };
 /** The box around a line that is not level, and the size of its largest letter. */
 type Turned = { box: mupdf.Rect; size: number };
+type Rows = { level: Row[]; turned: Turned[] };
 /** The lines of each page's text, read when text is first selected there. */
-const rows = new WeakMap<mupdf.StructuredText, { level: Row[]; turned: Turned[] }>();
+const rows = new WeakMap<mupdf.StructuredText, Rows>();
 
-function rowsOf(page: mupdf.StructuredText): { level: Row[]; turned: Turned[] } {
-  let found = rows.get(page);
-  if (found) return found;
-  found = { level: [], turned: [] };
+function rowsOf(page: mupdf.StructuredText): Rows {
+  const known = rows.get(page);
+  if (known) return known;
+  const found: Rows = { level: [], turned: [] };
   rows.set(page, found);
   let level = true;
   let quads: mupdf.Quad[] = [];
@@ -1223,7 +1224,7 @@ function sweep(pdf: mupdf.PDFDocument): void {
  * trailer leads to. Gives whether there was any.
  */
 function dropGone(pdf: mupdf.PDFDocument): boolean {
-  const kept = [...leavesOf(pdf), ...templatesOf(pdf)];
+  const kept = pagesIn(pdf);
   const pages = new Set(kept.map((page) => page.asIndirect()));
   const listed = new Set<number>();
   for (const page of kept) page.get('Annots').forEach((annot) => annot.isIndirect() && listed.add(annot.asIndirect()));
@@ -1277,6 +1278,9 @@ function walkTree(root: mupdf.PDFObject, valuesOf: (node: mupdf.PDFObject) => mu
   }
   return found;
 }
+
+/** Every page `pdf` has, those kept out of sight last. */
+const pagesIn = (pdf: mupdf.PDFDocument) => [...leavesOf(pdf), ...templatesOf(pdf)];
 
 /** The pages the page tree of `pdf` leads to, in order: also those past the number of them it tells (Count), which mupdf does not see, and those written straight into it. */
 function leavesOf(pdf: mupdf.PDFDocument): mupdf.PDFObject[] {
@@ -1405,7 +1409,7 @@ function transplant(root: mupdf.PDFObject, from: mupdf.PDFDocument, to: mupdf.PD
  */
 function holdings(pdf: mupdf.PDFDocument, numbered: boolean): string[] {
   const id = (obj: mupdf.PDFObject) => (numbered ? obj.asIndirect() : 0);
-  const lines = [...leavesOf(pdf), ...templatesOf(pdf)].map((page) => {
+  const told = pagesIn(pdf).map((page) => {
     const line: (string | number)[] = [id(page), page.getInheritable('Rotate').asNumber()];
     page.get('Annots').forEach((annot) => {
       if (!annot.isDictionary()) return; // one that leads nowhere, which a save may leave out
@@ -1415,7 +1419,7 @@ function holdings(pdf: mupdf.PDFDocument, numbered: boolean): string[] {
     page.destroy();
     return JSON.stringify(line);
   });
-  return [String(pdf.countPages()), ...lines];
+  return [String(pdf.countPages()), ...told];
 }
 
 /** Throws unless `bytes`, saved with `security` done to the passwords, open again and hold what `held` tells. */
@@ -1448,7 +1452,7 @@ function saveAs(security: Security, flatten: boolean): Uint8Array<ArrayBuffer> {
  * 「목차와 지운 쪽」).
  */
 function dropDeadDests(copy: mupdf.PDFDocument): void {
-  const pages = new Set([...leavesOf(copy), ...templatesOf(copy)].map((page) => page.asIndirect()));
+  const pages = new Set(pagesIn(copy).map((page) => page.asIndirect()));
   const dead = (dest: mupdf.PDFObject): boolean => {
     const place = dest.isDictionary() ? dest.get('D') : dest;
     if (!place.isArray()) return false;
