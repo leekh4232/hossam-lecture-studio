@@ -2,7 +2,7 @@
 // press starts, cancels, pauses or ends it, and what one that ends by itself
 // (src-tauri/src/record/mod.rs `rec-ending`, `rec-ended`) does to each. What
 // it does to the app is given to it, so that test/record.test.ts can run it.
-import type { RecState } from '../platform/record-state.ts';
+import type { RecInfo, RecState } from '../platform/record-state.ts';
 
 /** What a recording ended as (src-tauri/src/record/mod.rs Ended). */
 export type Ended = { path: string | null; error: string | null };
@@ -22,6 +22,8 @@ export type Doing = {
   pause(paused: boolean): Promise<void>;
   /** Null when it is ending by itself already. */
   stop(): Promise<Ended | null>;
+  /** What the one being ended became, once its file is closed; null when it ends by itself. */
+  closed(): Promise<Ended | null>;
   tellEnded(ended: Ended): Promise<void>;
 };
 
@@ -83,6 +85,18 @@ export function recordFlow(doing: Doing) {
       if (phase() !== at) return;
       if (at === 'recording') doing.set({ phase: 'paused', pausedAt: now });
       else doing.set({ phase: 'recording', paused: doing.state().paused + now - doing.state().pausedAt, pausedAt: 0 });
+    },
+    /** Takes over the one the page before this drove, which the app says is at `phase` and was `kept` last; its process died. */
+    async takeOver(phase: RecInfo['phase'], kept: RecState | null): Promise<void> {
+      if (doing.state().phase !== 'idle' || phase === 'idle') return;
+      if (phase === 'ending') {
+        doing.set({ phase });
+        const ended = await doing.closed();
+        if (ended) await this.ended(ended);
+      } else if (!kept) return;
+      // the count went with the page
+      else if (phase === 'ready') await doing.stop();
+      else doing.set({ phase, since: kept.since, paused: kept.paused, pausedAt: phase === 'paused' ? kept.pausedAt || Date.now() : 0 });
     },
     /** It began to end by itself. */
     ending(): void {

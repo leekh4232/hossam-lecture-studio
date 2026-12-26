@@ -26,56 +26,46 @@ type Written = { id: string; size: number };
 type PathHandle = { kind: 'file'; name: string; path: string };
 
 /**
- * A file handle for `path`, a file the user picked. It knows how big the file
- * was when last read or written, which a write after the file checks the file
- * still is; and the fingerprint of what it last wrote after the file, which it
- * then need not read the file again for.
+ * A file handle for `path`, a file the user picked.
  */
 export function handleOf(path: string): FileSystemFileHandle {
   const name = baseName(path);
-  let size = -1;
-  let written: Written | null = null;
   const handle = {
     kind: 'file',
     name,
     path,
     getFile: async () => {
       const data = await readPath(path);
-      size = data.byteLength;
       // the bytes as they came, not a second copy out of the File: a document may be hundreds of MB
       return Object.assign(new File([data], name), { arrayBuffer: async () => data });
     },
-    fingerprint: async () => written?.id ?? invoke<string>('hash_file', { path }),
     queryPermission: async () => 'granted',
     requestPermission: async () => 'granted',
     isSameEntry: async (other: Partial<PathHandle>) => other.path === path,
     /**
      * The whole file anew, or, with `keepExistingData`, the bytes written
      * after a `seek` in place of the rest of the file, the one way the viewer
-     * writes into a file it keeps (save.ts writeAfter).
+     * writes into a file it keeps (save.ts `write`). `was` is the fingerprint
+     * the file must still have: closing throws 'changed' when it has another.
+     * Once closed, `written` tells what the file is.
      */
-    createWritable: async ({ keepExistingData = false } = {}) => {
+    createWritable: async ({ keepExistingData = false, was = '' } = {}) => {
       const parts: (Uint8Array | string)[] = [];
       let keep = -1;
-      return {
+      const out = {
+        written: undefined as Written | undefined,
         seek: async (position: number) => void (keep = position),
         write: async (data: Uint8Array | string) => void parts.push(data),
-        truncate: async () => {},
         close: async () => {
-          written = null;
           const [first] = parts;
           // the md viewer writes text; the bytes of a document are not copied
           const bytes = parts.length === 1 && typeof first !== 'string' ? first : new Uint8Array(await new Blob(parts as BlobPart[]).arrayBuffer());
-          if (!keepExistingData) {
-            await invoke<void>('write_file', bytes, headers({ path }));
-            size = bytes.byteLength;
-            return;
-          }
-          if (keep < 0 || size < 0) throw new DOMException('Where to write in the file is not known.', 'InvalidStateError');
-          written = await invoke<Written>('write_after', bytes, headers({ path, keep, size }));
-          size = written.size;
+          if (!keepExistingData) out.written = await invoke<Written>('write_file', bytes, headers({ path, was }));
+          else if (keep < 0) throw new DOMException('Where to write in the file is not known.', 'InvalidStateError');
+          else out.written = await invoke<Written>('write_after', bytes, headers({ path, keep, was }));
         },
       };
+      return out;
     },
   };
   return handle as unknown as FileSystemFileHandle;

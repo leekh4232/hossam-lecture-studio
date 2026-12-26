@@ -197,8 +197,9 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 
 - 파일(`files.rs`): `read_file(path)`, `write_file`(본문=바이트, `path` 헤더), `write_after`(헤더 `path`·`keep`·`size`. 앞 `keep` 바이트를 두고 본문을 붙임. 파일 크기가 `size`와 다르면 쓰지 않음), `hash_file(path)`, `pick_open(filters)`, `pick_save(name, folder, filters)`, `save_download`(내려받기 폴더에 겹치지 않는 이름)
 - 허락: 고른 파일 목록(`Picked`)에 있거나 최근 문서에 있는 경로만 읽고 씀. 경로는 링크를 따라간 실제 경로로 맞춤
-- 쓰기: 같은 폴더 임시 파일 `.<이름>.hv-<pid>`에 쓰고 `sync_all`, 권한 복사, 이름 바꾸기
-- 저장소(`store.rs`): `store_all`, `store_get`, `store_put`, `store_delete`(recent·signatures·bookmarks·settings, 앱 데이터 폴더 `store/<이름>.json`), `kept_put`, `kept_info`, `kept_get`, `kept_list`, `kept_delete`(`store/kept/<지문>.pdf`와 `.json`). 최근 문서는 20개
+- 쓰기: 같은 폴더 임시 파일 `.<이름>.hv-<pid>-<번호>`에 쓰고 `sync_all`, 권한 복사, 이름 바꾸기. 번호는 쓰기마다 달라, 같은 파일을 두 곳에서 함께 써도 서로의 임시 파일을 건드리지 않음
+- 밖에서 바뀐 파일: `write_file`의 `was` 헤더는 뷰어가 알고 있는 파일의 SHA-256. 지금 파일과 다르면 쓰지 않고 `changed`를 돌려줌(비어 있으면 견주지 않음). 뷰어가 덮어쓸지 묻고, 덮어쓰기로 하면 `was` 없이 다시 부름
+- 저장소(`store.rs`): `store_all`, `store_get`, `store_put`, `store_delete`(recent·signatures·bookmarks·settings, 앱 데이터 폴더 `store/<이름>.json`), `kept_put`, `kept_record`, `kept_info`, `kept_get`, `kept_list`, `kept_delete`(`store/kept/<지문> <자리>.pdf`와 `.json`). 최근 문서는 20개. 읽지 못한 목록은 비었다고 보지 않고 오류로 돌려주며, 깨진 파일은 `<이름>.broken-<때>.json`으로 옮겨 남김
 - 글꼴(`fonts.rs`): `list_fonts`, `read_font(name)`(fontdb)
 - 창과 탭(`docs.rs`, 탭 단계): `open_document(path)`(고른 파일을 열 문서 줄에 넣음), `take_openings`(창 화면이 줄을 비움), `tabs_changed(tabs, shown)`(창 화면이 알리는 탭 목록. 제목과 「열린 문서」를 고침). 인쇄 `print_window`. 창 제목은 보이는 탭의 파일 이름(Windows `파일 이름 - Hossam Lecture Studio`, macOS 파일 이름만).
 - 메뉴(`menu.rs`, 메뉴바 단계): 새 명령은 없음. 문서 항목은 창에 `menu` 이벤트(본문 = 항목 id)로 보내고 창 화면이 보이는 탭에 넘김(탭 단계), 최근 문서·열린 문서·끝내기·윈도우 닫기·도움말 주소는 Rust가 처리함. 최근 문서 목록이 바뀌는 `store_put`·`store_delete`(recent)와 창·문서가 바뀔 때 두 목록을 모든 메뉴(macOS 한 벌, Windows 창마다)에서 고침. 보이는 것이 같으면 다시 만들지 않음(읽던 자리 저장마다 recent가 쓰이기 때문)
@@ -218,6 +219,7 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 | `list_fonts()` / `read_font(name)` | 운영체제 글꼴 목록과 글꼴 한 벌의 바이트 |
 | `store_get(key)` / `store_set(key, value)` | 설정·최근 문서·서명. 앱 데이터 폴더의 JSON |
 | `kept_put` / `kept_get` / `kept_delete` | 저장 전 변경 임시 보관 |
+| `file_gone` | 보관본의 원래 파일이 지금 없는지. 화면은 2초까지만 기다림 |
 | `open_document(path)` | 형식을 판별하고 새 문서 창을 엶. 한 번만 실행 플러그인이 넘긴 경로도 이 명령으로 엶 |
 | `print_window()` | 지금 창 인쇄 |
 | `slidev_detect()` | 「Slidev 실행 환경」 찾기 규칙대로 Node·Slidev를 찾아 경로와 판을 돌려줌 |
@@ -495,7 +497,18 @@ object-src 'none';
 - 「옮기지 못함」(번역)은 단추를 숨김.
 - 저장한 뒤에는 실행 취소 기록이 저장 때부터 다시 시작함. 바뀐 부분만 덧붙인 뒤 문서를 다시 열기 때문임. 원본과 다른 동작임
 - 다른 이름으로 저장하거나 파일 전체로 저장한 뒤에는 다음 제자리 저장도 파일 전체로 씀(큰 파일에서는 실패할 수 있음)
-- 임시 보관(변경 10초 뒤)은 원본처럼 문서 전체를 복사함. 400MB대에서 메모리를 얼마나 쓰는지는 재지 않음
+- 임시 보관(변경 10초 뒤, 계속 쓰면 60초마다)은 원본처럼 문서 전체를 복사함. 파일이 360MB(`COPIED`)보다 크면 복사하지 않고 보관하지 못했다고 알림. 엔진의 메모리가 모자라 실패하면 그 뒤의 제자리 저장까지 실패하기 때문임(500MB에서 재현, 2026-12-26)
+
+### 저장이 판서를 잃지 않게
+
+- 까닭: mupdf는 자리가 틀린 객체를 처음 읽을 때 문서를 수리하고, 그때까지 한 변경을 말없이 버림. 저장하려고 만든 사본에서도 같음
+- 열 때 모든 객체를 읽어 수리를 먼저 끝냄(`repairNow`). 사본, 끼워 넣는 PDF, 강의의 원본도 같음
+- 저장한 바이트를 다시 열어 쪽과 주석의 수를 견줌(`mustHold`). 다르면 저장하지 않은 것으로 봄. 덧붙임 저장이 이 견주기에서 떨어지면 파일 전체 저장으로 넘어감
+- 360MB(`COPIED`)보다 큰 파일은 전체를 새로 쓰지 못함. 다른 이름으로 저장할 때와 밖에서 바뀐 파일을 덮어쓸 때는 연 바이트 뒤에 바뀐 것을 붙인 전체를 씀(`grown`, 380MB로 확인). 구조가 손상돼 이것도 안 되는 파일은 열 때 알림(`savable`)
+- 닫기는 쓰던 것을 기다림: 저장소 쓰기는 읽고 답을 받아 쓰므로, 답을 받기 전에 프레임을 떼면 쓰기가 나가지 않음. `leave`가 `Keeper.idle`, `Bookmarks.idle`, 최근 문서 쓰기(`listed`)를 기다림
+- 보관본 명령(`kept_*`)과 `file_gone`은 메인 스레드 밖에서 돎(`command(async)`). 큰 PDF의 `fsync`와 끊긴 네트워크 드라이브가 화면을 멈추지 않게 함
+- 여는 시간(이 Mac, node, 고치기 전과 뒤): 5MB 1,500쪽 41ms와 67ms, 301MB 300쪽 81ms와 94ms, 501MB 118ms와 158ms, 14MB에 객체 10만 개 42ms와 215ms
+- 임시 보관 사본을 만드는 시간(같은 조건): 5MB 1,500쪽 105ms와 261ms, 301MB 310ms와 385ms, 객체 10만 개 741ms와 1,171ms
 
 ### 큰 파일
 
@@ -611,6 +624,18 @@ object-src 'none';
 - 잰 것: 전체 화면에 들어간 뒤 WebContent가 799MB가 되었고, 탭을 하나로 줄인 뒤에도 806MB로 남음. 닫은 탭의 메모리를 웹뷰가 언제 돌려주는지(쓰레기 수거, 할당기)는 확인하지 못함
 - 추정: 문서마다 창이었다면 둘째 문서부터 WebContent 프로세스가 하나씩 더 생김. 이번 판에서는 생기지 않음. 문서마다 창 판의 같은 값은 이번에 재지 않아 몇 MB 줄었는지는 확인하지 못함
 
+## 끊겨도 잃지 않게
+
+- 화면이 다시 읽히거나 화면 프로세스가 죽으면 창 화면이 열려 있던 탭을 다시 엶. 경로와 보이는 탭을 `sessionStorage`에 둠(`src/shell/main.ts` `keepTabs`·`openAgain`). 저장하지 않은 변경은 임시 보관에서 되살릴지 물음
+- 다시 연 뒤 60초 안에 또 죽으면 열지 않고 알림. 문서 때문에 되풀이해 죽는 것을 막기 위함
+- 녹화 중이었으면 툴바가 녹화 상태를 이어받고(파일을 닫는 중이었으면 `rec_closed`로 끝을 기다려 알림), 수업 중이었으면 앱이 그때까지를 저장하는 길로 넘김(`class_left`)
+- Windows `guard_win.rs`: 새로고침·찾기 같은 브라우저 단축키를 끔, 화면 프로세스가 죽으면 다시 읽음, 60초 안에 네 번 죽거나 브라우저 프로세스가 죽으면 알리고 끝냄, 로그아웃과 종료 때 물을 것이 있으면 멈추고 물음(`WM_QUERYENDSESSION`). 물을 것의 목록은 macOS와 함께 쓰는 `ending.rs`의 `asks`
+- 오류 기록 `died.rs`: 패닉과 Windows의 화면 프로세스 죽음을 앱 자료 폴더의 `errors.log`에 남김. 256KB를 넘으면 앞의 것은 `errors.before.log`로 옮김. 밖으로 보내지 않음
+- 메모, 글 상자, 양식에 쓰는 중이면 아직 변경이 아니어도 저장할 것이 있는 문서로 알림(`platform/window.ts` `typed`). 로그아웃과 맥의 종료에서도 물음
+- 설정 파일을 읽지 못하면 알리고 기본값으로 문서를 엶. 읽지 못한 동안 기본값을 파일에 쓰지 않음
+- 최근 문서 목록을 읽지 못하면 연 문서를 따로 기억해 그대로 엶(`store.rs`의 `unread`). 읽게 되면 있던 목록에 합치고, 그 전에는 파일에 쓰지 않음
+- 포터블판 새 판 바꾸기의 이름 바꾸기 두 번 사이에 끊기면 exe가 없는 틈은 남음. Windows에 한 번에 바꾸는 방법이 없음(`ReplaceFileW`도 두 단계). 이때 `.old`와 `.new`가 온전히 옆에 있어 이름만 되돌리면 됨
+
 ## 설정
 
 ### 상태
@@ -630,6 +655,8 @@ object-src 'none';
 - 창 닫기: `onCloseRequested`가 탭 차례대로 뷰어의 `viewerLeave(asking)`를 부름(원본 `Saver.leave` 물음 창). 문서를 남기면 null이라 창 닫기를 막음. 아니면 임시 보관을 버리는 함수를 주고, 창 화면은 모든 문서가 답을 마친 뒤에만 부름. 물음 중에 다시 닫으면 떠 있는 물음을 보여 줌
   - 하고 있는 일의 물음도 같은 순서에 이어 붙임(`src/shell/closing.ts`의 `closes`). 끝내는 함수는 모든 물음에 답한 뒤에만 부름. 올리기와 내보내기는 화면이 모르므로 `closing_work`(lib.rs)로 물음
 - 마지막 창이 닫힘(`ExitRequested`, 코드 없음): 끝내기를 막고 정리(`end_work`)를 따로 만든 스레드에서 함. 주 스레드가 살아 있어 그동안 두 번째 실행이나 Finder가 넘긴 문서가 새 창을 만들 수 있음. 정리를 마쳤을 때 창이 없으면 `exit(0)`, 있으면 그대로 이어 감. Dock 종료처럼 바로 끝나는 길은 `RunEvent::Exit`에서 같은 정리를 함
+  - 창이 없으면 그때부터 여는 문서는 창을 만들지 않고 모아 두었다가(`docs::hold`) 앱 자료 폴더의 `open-next.json`에 남기고, 다시 시작한 앱이 읽어 엶(`docs::leave`, `docs::left`). 업데이트를 넣는 몇 초 사이에 연 문서를 잃지 않게 함
+  - 확인(macOS, 2026-12-26): 넣기를 5초로 늘린 빌드에서 그 사이 두 번째 실행이 넘긴 md가 다시 시작한 앱에 열림
   - 확인(macOS, 2026-12-26): 정리를 5초로 늘린 빌드에서 그 사이 두 번째 실행이 넘긴 md가 새 창에 열리고, 다시 끝내면 앱이 끝남. Finder로 여는 길과 Windows는 확인하지 않음
 - 사본의 내려받기 저장: `window.saveDownload`가 끝날 때까지 기다려, 쓰지 못하면 닫지 않음
 - 뷰어가 창 화면에 알리는 것(`report`): 문서 이름, 「열 수 없음」 여부, 저장하지 않은 변경 여부. 마지막 값은 Rust로 가서 Dock 종료 때 쓰임
@@ -637,7 +664,9 @@ object-src 'none';
 ### Dock 종료와 로그아웃(macOS)
 
 - 확인(코드): tao 0.38의 앱 대리자(`TaoAppDelegateParent`)에는 `applicationShouldTerminate:`가 없음. 그래서 Dock 「종료」와 로그아웃은 `applicationWillTerminate`로 바로 가고 Tauri의 `ExitRequested`가 오지 않음
-- `src-tauri/src/quit.rs`: objc 런타임으로 그 클래스에 `applicationShouldTerminate:`를 더함(`class_addMethod`). 저장하지 않은 변경, 방송, 수업 저장, 강의 영상 만들기, 유튜브 올리기, PDF 내보내기가 모두 없으면 창 자리를 남기고 바로 끝냄(`NSTerminateNow`). 하나라도 있으면 끝내기를 미루고(`NSTerminateCancel`) 창을 닫아 창 닫기와 같은 물음을 거침
+- `src-tauri/src/quit.rs`: objc 런타임으로 그 클래스에 `applicationShouldTerminate:`를 더함(`class_addMethod`). 저장하지 않은 변경, 방송, 수업 저장, 강의 영상 만들기, 유튜브 올리기, PDF 내보내기(`ending.rs`의 `asks`)가 모두 없으면 창 자리를 남기고 바로 끝냄(`NSTerminateNow`). 하나라도 있으면 끝내기를 미루고(`NSTerminateCancel`) 창을 닫아 창 닫기와 같은 물음을 거침
+- Dock 「종료」는 녹화 중이거나 넣을 새 판이 있을 때도 창을 닫는 길로 감. 바로 끝내면 주 스레드가 마무리에 묶여 그동안 Finder에서 연 문서를 받지 못하기 때문임
+- 로그아웃·재시동·시스템 종료는 종료 Apple event의 까닭(`kAEQuitReason`)으로 가려냄. 까닭이 없거나 `kAEQuitAll`이면 앱만 끝내는 것으로 봄
 - 더한 의존성: `objc2` 0.6.5(macOS만). tao가 이미 쓰는 판이라 새 크레이트가 늘지 않음
 - 확인하지 못한 것: 로그아웃 때 운영체제가 「취소」를 앱이 끝내기를 막은 것으로 보는지, 물음에 답하는 동안 로그아웃이 기다리는지
 
@@ -655,7 +684,7 @@ object-src 'none';
 - 2번(읽는 중·암호·열 수 없음 탭의 ✕): `viewerClose()`가 돌려준 값으로 지움. 뷰어가 아직 안 떴으면 바로 지움
 - 3번(열지 못한 탭이 경로를 붙듦): 「열 수 없음」 탭은 같은 문서를 다시 열 때 다시 읽음. 시작한 뒤 빈 화면으로 끝난 탭은 경로를 비움
 - 4번(macOS 인쇄 포커스): 창 화면과 뷰어 양쪽의 blur·focus를 들음. 모든 쪽을 미리 푸는 `decode()`를 빼고 아직 안 불러온 그림만 기다림
-- 5번(Windows 끌어 놓기 중복·다른 이름으로 저장 겹침): 주인 결정대로 이름·크기·지문이 같으면 그 탭을 보임. 다른 탭의 파일로 다른 이름 저장은 막고 알림. `write_file`(전체 저장)은 디스크의 파일이 바뀐 것을 알아채지 않음(`files.rs` 126~135줄). `write_after`(덧붙임 저장)만 파일 크기가 다르면 쓰지 않음(212~214줄)
+- 5번(Windows 끌어 놓기 중복·다른 이름으로 저장 겹침): 주인 결정대로 이름·크기·지문이 같으면 그 탭을 보임. 다른 탭의 파일로 다른 이름 저장은 막고 알림. 밖에서 바뀐 파일은 저장할 때 알아채 물음(「있는 명령」의 `was`)
 - 6번(탭 줄에 떨어뜨린 파일): 창 화면이 `dragover`·`drop`을 막고, Windows는 그 파일을 탭 차례로 엶. 미확인, Windows에서 주인이 볼 것
 - 7번(창 만들기 스레드 여럿): `open_all`이 줄에 다 넣은 뒤 `show`를 한 번 부르고, `show`는 만드는 중이면 더 만들지 않음
 - 8번(마지막 탭 지우기): 탭이 목록에 없으면 그냥 돌아오고, 하나뿐이면 지우지 않고 첫 화면 상태로 둠
@@ -695,7 +724,11 @@ object-src 'none';
 - 시작할 때(개발 빌드·시험 드라이버 빌드 제외)와 메뉴 「도움말 > 업데이트 확인…」에서 `check`. 새 판이면 물음 창, 「받기」면 받아서 서명을 확인한 뒤(`Update::download`) 메모리에 두고 앱이 끝나기를 기다림
 - 단계(`Stage`): idle, looking, offering, getting, ready. 바뀔 때마다 `update-state` 이벤트로 창 화면에 알리고, 판(`src/shell/update.ts`)은 getting과 ready만 보임. 확인은 idle에서만 시작하고, 사용자가 고른 확인이 getting·ready에 오면 판을 다시 보임
 - 설치 실패: 까닭을 앱 자료 폴더의 `update-failed.json`에 남기고 전에 쓰던 판을 다시 켬. 다음 시작이 읽고 지우며, 그 시작에서는 새 판을 확인하지 않음(같은 실패가 되풀이되지 않게 함)
-- 넣기는 `RunEvent::Exit`의 `put_in`: 설치판은 `Update::install`(Windows는 NSIS 설치 파일이 앱을 끝내고 다시 띄움, macOS는 번들을 바꾼 뒤 `process::restart`). 포터블판은 대상 `windows-x86_64-portable`의 exe를 받아, 실행 중인 exe를 `.old`로 비키고 새 exe를 쓴 뒤 다시 띄움. AI에 연결된 다리(`--mcp-stdio`)는 앱이 꺼져도 같은 exe로 돌아 그 `.old`를 지울 수 없으므로, 그때는 `.old1`부터 빈 이름으로 비킴(`aside`). 비켜 둔 것은 모두 다음 시작에서 지움(`tidy`)
+  - Windows 설치판: 설치 파일이 뜨면 앱이 끝나야 exe를 바꿀 수 있어, 그 뒤의 실패는 앱이 알 수 없고 다시 켜지도 못함. 그래서 띄우기 전에 까닭을 남기고, 다음 시작의 판이 새 판이면 버림
+- 넣는 때: 마지막 창이 닫히고 정리를 마친 뒤 따로 만든 스레드에서 `put_in`. 다시 시작은 `RunEvent::Exit`의 `start_again`이 하며, 넣는 중이면 끝날 때까지 기다림. macOS는 넣는 동안의 Dock 종료와 로그아웃을 미룸(관리자 권한을 묻는 설치가 주 스레드를 쓰므로 서로 기다리지 않게 함)
+- 로그아웃·시스템 종료 중에는 넣지도 다시 시작하지도 않음(`ending::session`). 도중에 잘릴 수 있기 때문임. 받아 둔 판은 버리고 다음 시작에서 다시 물음
+- 넣기(`put_in`): 설치판은 `Update::install`(Windows는 NSIS 설치 파일이 앱을 끝내고 다시 띄움, macOS는 번들을 바꾼 뒤 `process::restart`). 포터블판은 대상 `windows-x86_64-portable`의 exe를 받아, 실행 중인 exe를 `.old`로 비키고 새 exe를 쓴 뒤 다시 띄움. AI에 연결된 다리(`--mcp-stdio`)는 앱이 꺼져도 같은 exe로 돌아 그 `.old`를 지울 수 없으므로, 그때는 `.old1`부터 빈 이름으로 비킴(`aside`). 비켜 둔 것은 모두 다음 시작에서 지움(`tidy`)
+- 사전 릴리스의 업데이트 파일은 바로 앞 판의 것까지 남김. 옛 `latest.json`을 읽은 앱이 릴리스 직후에도 받을 수 있게 함(`desktop.yml` 「Attach to the releases」)
 - 서명: 비밀값이 있으면 작업 흐름이 `--config '{"bundle":{"createUpdaterArtifacts":true}}'`로 업데이트 파일과 `.sig`를 만들고, 포터블 exe는 `tauri signer sign`으로 서명함. 비밀 키는 저장소 비밀값으로만 넘김. 로컬 빌드는 업데이트 파일을 만들지 않으므로 키가 필요 없음
 - 비밀값이 없는 곳(갈래 저장소의 Actions 등)에서는 업데이트 파일 없이 빌드함(「워크플로」)
 - 릴리스 작업이 `latest.json`을 씀: `darwin-aarch64`(`.app.tar.gz`), `windows-x86_64`(`-setup.exe`), `windows-x86_64-portable`(`-portable.exe`), 각 `.sig` 본문. 파일 이름의 빈칸은 GitHub처럼 점으로 바꿔 올림
@@ -712,7 +745,7 @@ object-src 'none';
 
 ### 새로 드러난 위험
 
-- 400MB대 저장 실패: 기술 검증에서 410MB 450쪽 PDF는 저장이 2회 모두 실패함. 저장 대책 뒤 이 Mac에서 저장·다시 열기가 됨(「PDF 저장과 큰 파일」). 다른 이름으로 저장 뒤의 전체 저장과 임시 보관은 여전히 파일 전체를 다룸
+- 400MB대 저장 실패: 기술 검증에서 410MB 450쪽 PDF는 저장이 2회 모두 실패함. 저장 대책 뒤 이 Mac에서 저장·다시 열기가 됨(「PDF 저장과 큰 파일」). 다른 이름으로 저장 뒤의 전체 저장은 여전히 파일 전체를 다루고, 임시 보관은 360MB까지만 함
 - 메모리가 줄지 않음: 기술 검증에서 문서를 닫아도 그대로였음. 대책 뒤 126MB는 닫으면 줄었고, 410MB는 일부만 줄었음(「PDF 저장과 큰 파일」)
 - 저장하면 메모리가 두 배쯤 됨: 126MB 문서가 689MB에서 저장 뒤 1,297MB, 410MB 문서는 1,623MB에서 저장 시도 뒤 3.3GB
 

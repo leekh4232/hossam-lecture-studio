@@ -54,11 +54,25 @@ const dirty = document.getElementById('doc-dirty')!;
 // once a document closes the viewer says its own name, the extension's; here it is the app's
 const APP = 'Hossam Lecture Studio';
 let reported = '';
+// What is being typed in a note, a text box or a field is no change yet, but is to be asked about too as the app ends.
+let typed: Element | null = null;
+document.addEventListener('input', ({ target }) => {
+  if (typed || !(target as Element).matches('.tbox, .note-pop textarea, .field')) return;
+  typed = target as Element;
+  const wait = setInterval(() => {
+    // a note and a text box go once they are kept; a field stays
+    if (typed!.isConnected && (!typed!.matches('.field') || typed === document.activeElement)) return;
+    clearInterval(wait);
+    typed = null;
+    watch();
+  }, 500);
+  watch();
+});
 const watch = () => {
   const none = !emptyScreen.hidden && sub.textContent === '열린 문서 없음';
   if (none && nameEl.textContent !== APP) nameEl.textContent = document.title = APP;
   const name = none ? null : nameEl.textContent;
-  const state = { name, failed: !emptyScreen.hidden && sub.textContent === '열 수 없음', dirty: !dirty.hidden };
+  const state = { name, failed: !emptyScreen.hidden && sub.textContent === '열 수 없음', dirty: !dirty.hidden || typed !== null };
   const key = JSON.stringify(state);
   if (key === reported) return;
   reported = key;
@@ -76,6 +90,9 @@ for (const text of [sub, nameEl]) new MutationObserver(watch).observe(text, { ch
 (window as unknown as { chrome: unknown }).chrome = { runtime: { openOptionsPage: async () => shell.openSettings() } };
 document.head.append(Object.assign(document.createElement('style'), { textContent: '#tr-btn{display:none!important}' }));
 
+
+// Whether no file is at a place, as a drive taken out; one that does not answer soon counts as gone too.
+window.fileGone = (path) => Promise.race([invoke<boolean>('file_gone', { path }), new Promise<true>((resolve) => setTimeout(resolve, 2000, true))]);
 
 // A file the viewer hands the browser as a download goes to the downloads folder.
 window.saveDownload = (bytes, name) => invoke('save_download', bytes, headers({ name }));

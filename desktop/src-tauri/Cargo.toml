@@ -61,7 +61,7 @@ objc2 = "0.6.5"
 libc = "0.2.191"
 # the picture of the web view for the MCP (src/snapshot.rs); the versions wry already uses
 block2 = "0.6.2"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSProcessInfo", "NSValue"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSData", "NSDictionary", "NSError", "NSProcessInfo", "NSValue"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSImage", "NSImageRep", "NSBitmapImageRep"] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKSnapshotConfiguration", "WKPDFConfiguration"] }
@@ -105,6 +105,8 @@ windows = { version = "0.62.2", features = [
     "Win32_System_Performance",
     # the screen kept on while it is recorded or broadcast (src/awake.rs)
     "Win32_System_Power",
+    # the answer before a log off (src/guard_win.rs)
+    "Win32_System_Shutdown",
     "Win32_System_Variant",
     "Win32_System_WinRT",
     "Win32_System_WinRT_Direct3D11",

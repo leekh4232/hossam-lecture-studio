@@ -4,16 +4,22 @@
 //! that 끝내기 asks. The app answers it: with nothing to lose it keeps the
 //! window's place and quits at once, so a log out goes on; else it stays and
 //! closes its window as 끝내기 does, which asks about each thing first and
-//! quits once the window is gone (DESIGN 「창과 탭」).
+//! quits once the window is gone. So does the Dock's quit with a recording to
+//! close or an update to put in, as a document opened meanwhile is only heard
+//! while the app runs (DESIGN 「창과 탭」).
 
 use std::ffi::c_char;
 use std::sync::OnceLock;
 
+use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
-use objc2::{ffi, sel};
+use objc2::{ffi, msg_send, sel};
+use objc2_foundation::{NSAppleEventDescriptor, NSAppleEventManager};
 use tauri::{AppHandle, Manager};
 
-use crate::docs::{Tabs, MAIN};
+use crate::docs::MAIN;
+use crate::ending;
+use crate::record::Phase;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -25,29 +31,41 @@ extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: *mut AnyObject) 
     let Some(app) = APP.get() else {
         return TERMINATE_NOW;
     };
-    // the answer of an issue being registered is waited for (feedback/mod.rs)
-    if crate::feedback::holds(app) {
+    ending::set_session(false);
+    // the answer of an issue being registered is waited for (feedback/mod.rs),
+    // and an update going in, after which the app ends by itself: asking for
+    // an administrator, that waits for this thread, as the exit would for it
+    if crate::feedback::holds(app) || crate::update::goes_in(app) {
         return TERMINATE_CANCEL;
     }
-    let Some(window) = app.get_webview_window(MAIN) else {
-        return TERMINATE_NOW;
-    };
-    if !asks(app) {
+    let session = logs_out();
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let ends_slowly = crate::record::phase(app) != Phase::Idle || crate::update::waits(app);
+        if ending::asks(app) || (!session && ends_slowly) {
+            let _ = window.close();
+            return TERMINATE_CANCEL;
+        }
         crate::docs::keep_place(&window.as_ref().window());
-        return TERMINATE_NOW;
     }
-    let _ = window.close();
-    TERMINATE_CANCEL
+    ending::set_session(session);
+    TERMINATE_NOW
 }
 
-/// Whether the closing window has something to ask about (src/shell/main.ts).
-fn asks(app: &AppHandle) -> bool {
-    app.state::<Tabs>().unsaved()
-        || crate::broadcast::going(app)
-        || crate::class::on(app)
-        || crate::lesson::making(app)
-        || crate::youtube::uploading(app)
-        || crate::export::busy()
+/// Whether the quit the system asks about is of a log out, restart or shut
+/// down, which its Apple event says; the Dock's says nothing.
+fn logs_out() -> bool {
+    // kAEQuitReason, and kAEQuitAll, which ends every app and not the session
+    const REASON: u32 = u32::from_be_bytes(*b"why?");
+    const QUIT_ALL: u32 = u32::from_be_bytes(*b"quia");
+    NSAppleEventManager::sharedAppleEventManager()
+        .currentAppleEvent()
+        .is_some_and(|event| {
+            // SAFETY: the types are those of the method, which the crate has
+            // only with all of CoreServices
+            let reason: Option<Retained<NSAppleEventDescriptor>> =
+                unsafe { msg_send![&event, attributeDescriptorForKeyword: REASON] };
+            reason.is_some_and(|reason| reason.enumCodeValue() != QUIT_ALL)
+        })
 }
 
 /// Answers the system's question before it quits the app, on tao's delegate.
