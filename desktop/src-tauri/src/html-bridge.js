@@ -295,7 +295,12 @@
         up({ kind: 'went', how: 'error', href: `${error?.name}: ${error?.message}` });
       }
     }
-    else if (e.data?.hv === 'read') up({ kind: 'read', id: e.data.id, ...read() });
+    else if (e.data?.hv === 'read') {
+      const answer = () => up({ kind: 'read', id: e.data.id, ...read() });
+      // asked as the page still comes in: once all of it is there
+      if (document.readyState === 'loading') addEventListener('DOMContentLoaded', answer, { once: true });
+      else answer();
+    }
     else if (e.data?.hv === 'seek') up({ kind: 'sought', id: e.data.id, places: places.list(drawnOn(), e.data.sought, scale(), [0, 0, innerWidth, innerHeight]) });
     else if (e.data?.hv === 'watch') watch(e.data.on);
     else if (e.data?.hv === 'hold') hold(e.data);
