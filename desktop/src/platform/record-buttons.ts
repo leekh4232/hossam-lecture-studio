@@ -2,7 +2,7 @@
 // the same on every toolbar: 녹화 시작·끝, which shows a red dot and the time
 // recorded while it records, and 일시 정지·다시 시작. They follow the window's
 // page (src/shell/record.ts) by a channel; a recording of 앱 화면 has them in it.
-import { elapsed, pausable, pauseName, RECORD_CHANNEL, recordName, type RecState } from './record-state.ts';
+import { elapsed, pausable, pauseName, RECORD_CHANNEL, recordable, recordName, type RecState } from './record-state.ts';
 import { shell } from './shell.ts';
 
 const DOT = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/></svg>';
@@ -37,7 +37,7 @@ export function recordButtons(header: Element): void {
     const on = state.phase !== 'idle';
     rec.classList.toggle('on', on);
     rec.setAttribute('aria-pressed', String(on));
-    rec.disabled = !state.supported;
+    rec.disabled = !recordable(state);
     rec.title = state.supported ? recordName(state) : `녹화할 수 없음: ${state.reason}`;
     rec.setAttribute('aria-label', rec.title);
     pause.disabled = !pausable(state);
@@ -45,7 +45,7 @@ export function recordButtons(header: Element): void {
     pause.title = pauseName(state);
     pause.setAttribute('aria-label', pause.title);
     pause.setAttribute('aria-pressed', String(state.phase === 'paused'));
-    time.textContent = elapsed(state);
+    time.textContent = state.phase === 'ending' ? '저장 중' : elapsed(state);
     clearInterval(ticking);
     if (state.phase === 'recording') ticking = window.setInterval(() => (time.textContent = elapsed(now)), 500);
   };

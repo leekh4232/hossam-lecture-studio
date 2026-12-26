@@ -96,8 +96,35 @@ pub fn answer(
     let answer = rtc
         .sdp_api()
         .accept_offer(offer)
-        .map_err(|e| e.to_string())?;
-    Ok((rtc, answer.to_sdp_string()))
+        .map_err(|e| e.to_string())?
+        .to_sdp_string();
+    if !takes_picture(&answer) {
+        return Err("the browser takes no H.264 of the broadcast's kind".into());
+    }
+    Ok((rtc, answer))
+}
+
+/// Whether `answer` (SDP) has a video format the picture is sent in; without
+/// one the browser would connect and show black.
+fn takes_picture(answer: &str) -> bool {
+    let video = answer
+        .split("\nm=")
+        .find(|part| part.starts_with("video "))
+        .unwrap_or("");
+    let formats = |start: &'static str| {
+        let lines = video
+            .lines()
+            .filter_map(move |line| line.strip_prefix(start));
+        lines.filter_map(|line| line.split_once(' '))
+    };
+    formats("a=rtpmap:").any(|(pt, codec)| {
+        codec.starts_with("H264/")
+            && formats("a=fmtp:").any(|(of, how)| {
+                of == pt
+                    && how.contains("packetization-mode=1")
+                    && how.contains("profile-level-id=42e0")
+            })
+    })
 }
 
 struct Client {
@@ -444,5 +471,35 @@ pub fn run(socket: UdpSocket, subnet: Subnet, inbox: Receiver<ToRtc>, tell: impl
                     .clamp(SEND_EVERY, WAIT_AT_MOST)
             })
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use str0m::media::Direction;
+
+    /// The offer of a browser that takes what `codecs` turns on.
+    fn offer(codecs: impl Fn(str0m::RtcConfig) -> str0m::RtcConfig) -> String {
+        let provider = Arc::new(str0m::crypto::from_feature_flags());
+        let builder = Rtc::builder().set_crypto_provider(provider).clear_codecs();
+        let mut rtc = codecs(builder).build(Instant::now());
+        let mut change = rtc.sdp_api();
+        for kind in [MediaKind::Video, MediaKind::Audio] {
+            change.add_media(kind, Direction::RecvOnly, None, None, None);
+        }
+        change.apply().unwrap().0.to_sdp_string()
+    }
+
+    #[test]
+    fn a_browser_without_h264_is_refused() {
+        let provider = Arc::new(str0m::crypto::from_feature_flags());
+        let udp = "192.168.0.2:47800".parse().unwrap();
+        let answered = |offer: String| answer(&offer, udp, &provider).map(|_| ());
+        assert_eq!(
+            answered(offer(|c| c.enable_h264(true).enable_opus(true, false))),
+            Ok(())
+        );
+        assert!(answered(offer(|c| c.enable_vp8(true).enable_opus(true, false))).is_err());
     }
 }

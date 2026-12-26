@@ -149,6 +149,7 @@ macro_rules! commands {
             record::rec_go,
             record::rec_pause,
             record::rec_stop,
+            record::rec_closed,
             record::rec_reveal,
             record::rec_pick_folder,
             record::rec_meter,

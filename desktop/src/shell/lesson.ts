@@ -208,8 +208,7 @@ async function askHow(): Promise<boolean | null> {
 // ---------- how far it is ----------
 
 const panel = Object.assign(document.createElement('div'), { className: 'hv-making', hidden: true });
-panel.setAttribute('role', 'status');
-panel.innerHTML = '<b></b><span></span><progress max="1"></progress><div class="acts"><button type="button" class="btn main" value="finish">완성본 확인</button><button type="button" class="btn" value="show">폴더에서 보기</button><button type="button" class="btn" value="end"></button></div>';
+panel.innerHTML = '<b role="status"></b><span></span><progress max="1"></progress><div class="acts"><button type="button" class="btn main" value="finish">완성본 확인</button><button type="button" class="btn" value="show">폴더에서 보기</button><button type="button" class="btn" value="end"></button></div>';
 document.body.append(panel);
 const [head, text, bar, look, reveal, end] = ['b', 'span', 'progress', '[value=finish]', '[value=show]', '[value=end]'].map((each) => panel.querySelector(each)!) as [HTMLElement, HTMLElement, HTMLProgressElement, HTMLButtonElement, HTMLButtonElement, HTMLButtonElement];
 look.addEventListener('click', () => {
@@ -227,7 +226,9 @@ function tell(more: Partial<Status>): void {
   const { state, title, progress = 0, scenes_left, video, error } = status;
   const making = state === 'making';
   panel.hidden = false;
-  head.textContent = HEADS[state];
+  if (head.textContent !== HEADS[state]) head.textContent = HEADS[state];
+  // how far it is changes all along, which is not read out
+  text.setAttribute('aria-live', making ? 'off' : 'polite');
   text.textContent = making ? `${title} · ${Math.floor(progress * 100)}% · 남은 장면 ${scenes_left}개` : (video ?? error ?? title ?? '');
   bar.hidden = !making;
   bar.value = progress;

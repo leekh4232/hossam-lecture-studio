@@ -777,6 +777,10 @@ object-src 'none';
 ### 흐름
 
 - 창 화면(`src/shell/record.ts`)이 범위를 묻고(그동안 `rec_meter`로 소리 크기를 듣고 `rec_meter_stop`으로 놓음), 권한을 묻고(`rec_permit`), 캡처를 시작한 뒤(`rec_start`, 아직 쓰지 않음) 3·2·1을 세고 `rec_go`로 쓰기 시작함. 일시 정지는 `rec_pause`, 끝은 `rec_stop`
+- 누름의 차례는 `src/shell/record-flow.ts`에 모음(시험 `test/record.test.ts`). 파일을 닫는 동안(`ending`)과 범위를 묻는 동안의 누름은 무시함
+- 스스로 끝나는 녹화는 Rust가 `rec-ending`(닫기 시작)과 `rec-ended`(결과)로 알림. 그동안의 `rec_stop`은 null을 돌려줌. 마이크가 끊기고 돌아온 것은 `rec-mic`
+- 한 번에 녹화 하나(`one.rs`): 앞 녹화의 파일을 닫는 동안 새 녹화를 시작하지 않고, 앱을 끝낼 때는 닫기가 끝나기를 기다림
+- 녹화와 방송 동안 화면 끄기와 잠자기를 막음(`awake.rs`의 `Lit`)
 - 탭의 화면들은 `BroadcastChannel('hv-rec')`로 상태를 받아 툴바 단추(`src/platform/record-buttons.ts`)와 우클릭 판을 그림
 - Rust(`src-tauri/src/record/`): `mod.rs` 명령과 디스크 감시, `quality.rs` 품질·권장값, `mixer.rs` 섞기와 RNNoise, `convert.rs` 채널·48kHz 변환, `mp4.rs` moov 앞으로 옮기기, `mac.rs`·`win.rs` 운영체제별 캡처
 
@@ -784,11 +788,14 @@ object-src 'none';
 
 - `src-tauri/swift/Recorder.swift`: ScreenCaptureKit으로 화면·운영체제 소리, AVCaptureSession으로 마이크, AVAssetWriter(VideoToolbox)로 H.264·AAC. `build.rs`가 시스템 `swiftc`로 정적 라이브러리를 만들어 묶음. 새 꾸러미는 받지 않음
 - Swift는 10.15 이상으로 컴파일함(Tauri가 넘기는 기본 10.13에는 마이크 목록·화면 권한 API가 없음). 녹화 자체는 macOS 13 이상에서만 켬. 앱의 `minimumSystemVersion`은 바꾸지 않음
+- 화면에 담지 않을 앱의 창(녹화 정보 창, 방송 제어 창, 방송 표시 창)은 `HiddenWindows` 한 목록에 두고 녹화와 방송이 함께 씀. 지금 화면에 없는 창도 찾아 넣음
 - Swift가 타이머로 최신 화면을 프레임 번호에 맞춰 쓰고, 소리는 Rust로 넘겨 섞은 뒤 다시 받아 씀
 
 ### Windows
 
 - `win.rs`: Windows.Graphics.Capture로 화면, WASAPI로 마이크와 loopback, Media Foundation Sink Writer(하드웨어 MFT 우선)로 H.264 High·AAC, `MF_MPEG4SINK_MOOV_BEFORE_MDAT`
+- `clock.rs`: 프레임을 매기는 시계. 5초 넘게 묻지 않았으면 컴퓨터가 잔 것으로 보고 그 시간을 뺌. 늦어도 한 번에 1초까지만 채움
+- 압축기에 밀린 자료가 256MB를 넘으면 그림을 건너뜀(`Writer::is_behind`)
 
 ### 시험 전용 기능
 
@@ -969,7 +976,7 @@ object-src 'none';
   - 창 화면 `src/shell/class.ts`가 시작·멈춤·끝을 맡고, 보이는 뷰어의 `window.hvClass`(`src/pdf/class.ts`, `src/html/class.ts`)가 쪽과 획을 알림. 획의 시각은 뷰어의 시계로 오므로 창의 시계로 옮김
   - 바뀐 뒤의 획 목록을 앞의 것과 견주어(`src/class/lines.ts`) 새 획과 사라진 획을 찾음. 지우개, 되돌리기, 옮기기를 따로 다루지 않음
   - Rust `src-tauri/src/class.rs`가 강의 폴더의 `recording/`에 소리(`sound.pcm`)와 알림(`notes.jsonl`)을 오는 대로 씀. 끝낼 때와 꺼진 뒤 다시 켤 때 같은 계산(`src/class/score.ts`의 `lessonOf`)으로 장면과 자를 자리를 정함. `lesson.json`은 음성을 다 자른 뒤에 쓰고 `recording/`은 그 뒤에 지움
-  - 끝내지 못한 수업의 폴더는 모두 앱 자료 폴더의 `class.json`에 적어 두고, 켤 때 하나씩 마무리함. 하나가 실패해도 나머지는 마무리하고, 실패한 것은 다음에 켤 때 다시 함
+  - 끝내지 못한 수업의 폴더는 문서를 복사하기 전에 앱 자료 폴더의 `class.json`에 적어 두고(「강의 만들기」의 폴더도 다 만들 때까지 같음), 켤 때 소리와 기록(`notes.jsonl`)이 모두 없는 폴더만 지우고 나머지는 켤 때 하나씩 마무리함. 파일을 확인하지 못하면(없다는 답이 아닌 오류) 지우지 않음. 소리가 없는데 판서가 있으면 강의로 만들지 않고 폴더를 남긴 뒤 알림. 하나가 실패해도 나머지는 마무리하고, 실패한 것은 다음에 켤 때 다시 함
   - 소리는 벽시계에 맞춤(`record/tape.rs`의 `Tape`). 10초를 보아 40ms 넘게 밀리거나 앞서면 빈 소리를 넣거나 덜어 냄. 섞기와 소음 억제는 녹화의 `mixer.rs`를 씀
   - PDF의 바이트는 워커 요청 `lecture`가 줌. 저장하지 않은 획은 번호가 아니라 내용으로 가림. 저장하면 번호가 바뀔 수 있음
   - 덱의 쪽과 클릭은 `html-bridge.js`가 50ms마다, 그리고 Slidev가 주소를 바꾼 바로 뒤에 알림. 가려진 창에서는 타이머가 느려 앞의 것만으로는 스친 쪽이 장면이 됨

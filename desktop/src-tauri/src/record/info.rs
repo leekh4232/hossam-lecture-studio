@@ -13,7 +13,7 @@ use tauri::{
 use super::Recorder;
 use crate::store::Store;
 
-pub const LABEL: &str = "rec-info";
+const LABEL: &str = "rec-info";
 /// Its size, and its distance from the right and the top of the screen, in points.
 const SIZE: (f64, f64) = (264.0, 132.0);
 const RIGHT: f64 = 16.0;
@@ -143,9 +143,18 @@ pub fn close(app: &AppHandle) {
 /// Leaves `window` out of what the screen's capture sees: on Windows
 /// SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE), Windows 10 2004 and
 /// later; on macOS the window's sharingType none, which ScreenCaptureKit
-/// heeds up to macOS 14, so the recording also leaves the window out by its
-/// number (Recorder.swift `exclude`).
+/// heeds up to macOS 14, so the recording and the broadcast also leave the
+/// window out by its number (Recorder.swift `HiddenWindows`).
 pub fn exclude_from_capture(window: &WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    if let Ok(number) = crate::capture::mac::window_number(window) {
+        super::mac::hide(number, true);
+        window.on_window_event(move |event| {
+            if matches!(event, WindowEvent::Destroyed) {
+                super::mac::hide(number, false);
+            }
+        });
+    }
     if let Err(e) = window.set_content_protected(true) {
         eprintln!("cannot leave {} out of the capture: {e}", window.label());
     }

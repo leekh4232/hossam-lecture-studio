@@ -2,9 +2,8 @@
 // 「부호화」): the app's window or a display by ScreenCaptureKit as NV12 of
 // the broadcast's size, encoded by VideoToolbox in real time as H.264
 // Constrained Baseline and handed to the app as Annex B; the microphone by
-// the recording's Meter (Recorder.swift, the same module). The broadcast's
-// own windows are left out of a display's capture by their window numbers,
-// as macOS 15 does not honour a window's sharingType.
+// the recording's Meter (Recorder.swift, the same module), as are the
+// windows of the app left out of a display's capture (`HiddenWindows`).
 //
 // A picture is encoded when it changed, when a viewer needs a key frame, and
 // at least once a second, with a key frame every `keyEvery`. Everything of a
@@ -123,10 +122,7 @@ struct CastConfig: Decodable {
     let settle: Double
 }
 
-/// The window numbers of the broadcast's own windows, left out of a display's capture.
-var castHidden: [UInt32] = []
-
-/// What `config` captures: its display without the broadcast's own windows
+/// What `config` captures: its display without the app's hidden windows
 /// (and that display), or the app's window alone.
 @available(macOS 13.0, *)
 func castFilter(_ config: CastConfig) throws -> (SCContentFilter, SCDisplay?) {
@@ -136,8 +132,7 @@ func castFilter(_ config: CastConfig) throws -> (SCContentFilter, SCDisplay?) {
         guard let display = content.displays.first(where: { $0.displayID == id }) else {
             throw castError("고른 모니터를 찾지 못했습니다. 모니터 연결을 확인하세요")
         }
-        let hidden = content.windows.filter { castHidden.contains($0.windowID) }
-        return (SCContentFilter(display: display, excludingWindows: hidden), display)
+        return (SCContentFilter(display: display, excludingWindows: hiddenWindows.windows()), display)
     }
     guard let window = content.windows.first(where: { $0.windowID == config.window }) else {
         throw castError("앱 창을 찾지 못했습니다. 창이 최소화되어 있으면 띄운 뒤 다시 하세요")
@@ -163,6 +158,8 @@ final class Cast: NSObject, SCStreamOutput, SCStreamDelegate {
     var latest: CVPixelBuffer?
     var black: CVPixelBuffer?
     var dark = false
+    /// Stopped: no `retarget` captures again.
+    var over = false
     var changed = true
     var lastSent: CFAbsoluteTime?
     var lastKey: CFAbsoluteTime?
@@ -227,10 +224,12 @@ final class Cast: NSObject, SCStreamOutput, SCStreamDelegate {
         stopCapture(stream, within: 2)
     }
 
-    /// The broadcast's windows left out anew, after one of them opened.
-    func hideAgain() {
-        guard let stream, shownDisplay != nil, let filter = try? filter() else { return }
-        stream.updateContentFilter(filter) { _ in }
+    /// Leaves `windows` out of a display's broadcast from now on.
+    func hide(_ windows: [SCWindow]) {
+        queue.async { [self] in
+            guard let stream, let shownDisplay else { return }
+            HvRecord.hide(windows, stream, shownDisplay)
+        }
     }
 
     func makeEncoder() throws {
@@ -261,8 +260,10 @@ final class Cast: NSObject, SCStreamOutput, SCStreamDelegate {
         VTCompressionSessionInvalidate(session)
     }
 
-    /// The encoder failed: made anew once, then the broadcast fails.
-    func encoderFailed(_ status: OSStatus) {
+    /// Encoder `failed` did: made anew once, then the broadcast fails. Each
+    /// picture still in it tells of it, all but the first after it was let go of.
+    func encoderFailed(_ failed: VTCompressionSession, _ status: OSStatus) {
+        guard failed === session else { return }
         dropEncoder()
         if !remade {
             remade = true
@@ -297,12 +298,12 @@ final class Cast: NSObject, SCStreamOutput, SCStreamDelegate {
         ) { [weak self] status, _, sample in
             guard let self else { return }
             guard status == noErr, let sample else {
-                self.queue.async { self.encoderFailed(status) }
+                self.queue.async { self.encoderFailed(session, status) }
                 return
             }
             self.send(sample)
         }
-        if status != noErr { encoderFailed(status) }
+        if status != noErr { encoderFailed(session, status) }
     }
 
     /// An encoded picture to the app as Annex B, SPS and PPS before a key frame.
@@ -345,6 +346,7 @@ final class Cast: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func retarget(_ target: CastConfig) -> String? {
         queue.sync {
+            if over { return "방송이 끝났습니다" }
             stopStream()
             config.scope = target.scope
             config.window = target.window
@@ -360,11 +362,15 @@ final class Cast: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
+    /// Waits for a `retarget` going on, whose capture would else go on without the broadcast.
     func stop() {
-        timer?.cancel()
-        timer = nil
-        stopStream()
-        queue.sync { dropEncoder() }
+        queue.sync {
+            over = true
+            timer?.cancel()
+            timer = nil
+            stopStream()
+            dropEncoder()
+        }
     }
 
     // SCStreamOutput
@@ -436,20 +442,6 @@ public func hvCastRetarget(_ config: UnsafePointer<CChar>) -> UnsafeMutablePoint
         return cast.retarget(parsed).map(cString)
     } catch {
         return cString(error.localizedDescription)
-    }
-}
-
-/// Leaves window `number` out of a display's capture, now and from now on.
-@_cdecl("hv_cast_exclude")
-public func hvCastExclude(_ number: UInt32) {
-    guard #available(macOS 13.0, *) else { return }
-    if let cast = castNow as? Cast {
-        cast.queue.async {
-            castHidden.append(number)
-            cast.hideAgain()
-        }
-    } else {
-        castHidden.append(number)
     }
 }
 

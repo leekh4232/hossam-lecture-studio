@@ -15,11 +15,10 @@ import { loadSettings } from '../../upstream/pdf-viewer/src/shared/settings.ts';
 import { REC_INFO, RECORD_CHANNEL, type Levels, type RecControl, type RecInfo, type RecState, type Unheard } from '../platform/record-state.ts';
 import { fitting } from '../platform/fitting.ts';
 import { drawLevels, METERS, MIC_METER, OFF, type Off } from './meters.ts';
+import { recordFlow, type Ended, type Source } from './record-flow.ts';
 import type { RecKey } from './api.ts';
 
 const APP = 'Hossam Lecture Studio';
-
-type Ended = { path: string | null; error: string | null };
 
 const channel = new BroadcastChannel(RECORD_CHANNEL);
 /** Where the recording is, for this page read anew while it goes on in the app (main.ts OPEN_KEY). */
@@ -28,8 +27,6 @@ let state: RecState = { phase: 'idle', since: 0, paused: 0, pausedAt: 0, support
 let info: RecInfo | null = null;
 /** The name of the document in the tab shown, without its extension; none without one (main.ts). */
 let shownName: () => string | null = () => null;
-/** Ends the count down early, as Esc does. */
-let cancelCount: (() => void) | null = null;
 
 function set(next: Partial<RecState>): void {
   state = { ...state, ...next };
@@ -58,23 +55,27 @@ function qualityOf(settings: RecordSettings, recommended: RecInfo['recommended']
   return settings.height ? { height: settings.height, fps: settings.fps } : recommended;
 }
 
-/** Starts a recording, or ends the one going on. */
-export async function toggleRecording(): Promise<void> {
-  if (state.phase === 'counting') return cancelCount?.();
-  if (state.phase !== 'idle') return void stop();
+/** Asks what to record and in what, and starts capturing it; null when it did not start. */
+async function open(): Promise<Source[] | null> {
   const system = info ?? (await readInfo());
-  if (!system.supported) return void message(system.reason, { title: APP, kind: 'info' });
+  if (!system.supported) {
+    await message(system.reason, { title: APP, kind: 'info' });
+    return null;
+  }
   const settings = (await readApp()).record;
   const scope = await pickScope(settings);
-  if (!scope) return;
+  if (!scope) return null;
   const name = fileName(settings.folder || system.defaultFolder);
   await keepApp('record', { ...settings, scope });
 
   const missing = await invoke<'screen' | 'mic' | null>('rec_permit', { mic: settings.micOn, synthetic: settings.synthetic === true });
-  if (missing) return void tellPermission(missing);
+  if (missing) {
+    await tellPermission(missing);
+    return null;
+  }
 
   try {
-    await invoke<string>('rec_start', {
+    return await invoke<Source[]>('rec_start', {
       options: {
         folder: settings.folder || null,
         scope,
@@ -90,19 +91,28 @@ export async function toggleRecording(): Promise<void> {
       },
     });
   } catch (error) {
-    return void message(`녹화를 시작하지 못했습니다.\n\n${error}`, { title: APP, kind: 'error' });
+    await message(`녹화를 시작하지 못했습니다.\n\n${error}`, { title: APP, kind: 'error' });
+    return null;
   }
-  set({ phase: 'counting' });
-  if (!(await countDown())) {
-    set({ phase: 'idle' });
-    await invoke<Ended>('rec_stop');
-    return;
-  }
-  // the file's time starts as rec_go is called, not as it returns
-  const since = Date.now();
-  await invoke('rec_go');
-  set({ phase: 'recording', since, paused: 0, pausedAt: 0 });
 }
+
+/** The recording, as the buttons, the menu and the keys drive it. */
+const flow = recordFlow({
+  state: recState,
+  set,
+  open,
+  tellMissing,
+  count: countDown,
+  go: () => invoke('rec_go'),
+  pause: (paused) => invoke('rec_pause', { paused }),
+  stop: () => invoke<Ended | null>('rec_stop'),
+  closed: () => invoke<Ended | null>('rec_closed'),
+  tellEnded,
+});
+/** Starts a recording, cancels its count, or ends the one going on. */
+export const toggleRecording = flow.toggle;
+/** Pauses the recording, or goes on with it, without a count. */
+export const togglePause = flow.pause;
 
 /**
  * The name of a file recorded from now in `folder`, without its .mp4: the
@@ -116,26 +126,19 @@ function fileName(folder: string): string {
   return start + (fitting(start, shownName() ?? '', folder) || fitting(start, APP, folder));
 }
 
-/** Pauses the recording, or goes on with it, without a count. */
-export async function togglePause(): Promise<void> {
-  if (state.phase === 'recording') {
-    await invoke('rec_pause', { paused: true });
-    set({ phase: 'paused', pausedAt: Date.now() });
-  } else if (state.phase === 'paused') {
-    await invoke('rec_pause', { paused: false });
-    set({ phase: 'recording', paused: state.paused + Date.now() - state.pausedAt, pausedAt: 0 });
-  }
+/** Tells that the recording goes without a source this computer has no device for. */
+async function tellMissing(missing: Source[]): Promise<void> {
+  const [names, off] = missing.length === 2 ? ['마이크와 소리 출력 장치', '두 소리'] : missing[0] === 'mic' ? ['마이크', '마이크'] : ['소리 출력 장치', '운영체제 소리'];
+  await message(`${names}를 찾지 못해 ${off} 없이 녹화합니다. 녹화하는 동안 장치를 꽂으면 그때부터 소리가 들어갑니다.\n\n설정 「녹화」에서 ${off}를 끄면 이 알림이 나오지 않습니다.`, { title: APP, kind: 'warning' });
 }
 
-async function stop(): Promise<void> {
-  // the buttons leave the recording at once, while the file is closed
-  set({ phase: 'idle' });
-  await tellEnded(await invoke<Ended>('rec_stop'));
+/** Tells that the microphone went silent for good, or is heard again (src-tauri/src/record/mod.rs `rec-mic`). */
+async function tellMic(gone: boolean): Promise<void> {
+  if (gone) await message('마이크 소리가 끊겼습니다. 녹화는 계속하지만 지금부터 말소리가 들어가지 않습니다.\n\n마이크를 다시 연결하면 소리가 돌아옵니다.', { title: APP, kind: 'warning' });
 }
 
 /** Says where the file is, and shows it in its folder when asked. */
 async function tellEnded({ path, error }: Ended): Promise<void> {
-  set({ phase: 'idle' });
   if (!path) {
     await message(`녹화 파일을 만들지 못했습니다.${error ? `\n\n${error}` : ''}`, { title: APP, kind: 'error' });
     return;
@@ -300,17 +303,17 @@ function moveByTitle(dialog: HTMLDialogElement): void {
 // ---------- 3·2·1 ----------
 
 /** Counts 3, 2, 1 in the middle of the window, a second each; false when Esc ended it. */
-function countDown(): Promise<boolean> {
+function countDown(): { done: Promise<boolean>; cancel(): void } {
   const count = Object.assign(document.createElement('div'), { className: 'hv-count' });
   count.setAttribute('aria-live', 'assertive');
   document.body.append(count);
-  return new Promise((resolve) => {
+  let cancel = () => {};
+  const done = new Promise<boolean>((resolve) => {
     let n = 3;
     let timer = 0;
     const end = (went: boolean) => {
       clearTimeout(timer);
       removeEventListener('keydown', onKey, true);
-      cancelCount = null;
       count.remove();
       // two frames for the window to be drawn without it: the recording leaves out what the
       // screen shows until just after (rec_go). At most 500 ms, as a window out of sight
@@ -333,10 +336,11 @@ function countDown(): Promise<boolean> {
       count.classList.add('tick');
       timer = window.setTimeout(show, 1000);
     };
-    cancelCount = () => end(false);
+    cancel = () => end(false);
     addEventListener('keydown', onKey, true);
     show();
   });
+  return { done, cancel };
 }
 
 // ---------- 단축키 ----------
@@ -353,7 +357,7 @@ export async function readRecordKeys(): Promise<void> {
 /** Does what a key of 「단축키」 for the recording stands for, and Esc in the count; true when it was one. */
 export function recordKey(event: RecKey): boolean {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return false;
-  if (state.phase === 'counting' && event.key === 'Escape') cancelCount?.();
+  if (state.phase === 'counting' && event.key === 'Escape') void toggleRecording();
   else if (keys.record.includes(event.code)) void toggleRecording();
   else if (keys.pause.includes(event.code)) void togglePause();
   else return false;
@@ -370,7 +374,9 @@ export async function followRecording(shown: () => string | null): Promise<void>
     if (data === 'ask') channel.postMessage(state);
   });
   const win = getCurrentWebviewWindow();
-  await win.listen<Ended>('rec-ended', ({ payload }) => void tellEnded(payload));
+  await win.listen('rec-ending', flow.ending);
+  await win.listen<Ended>('rec-ended', ({ payload }) => void flow.ended(payload));
+  await win.listen<boolean>('rec-mic', ({ payload }) => void tellMic(payload));
   // the small window's buttons do what the toolbar's do
   await win.listen<RecControl>('rec-control', ({ payload }) => {
     if (payload === 'ask') tellInfo();
@@ -378,9 +384,6 @@ export async function followRecording(shown: () => string | null): Promise<void>
     else if (state.phase !== 'idle') void toggleRecording();
   });
   const kept: RecState | null = JSON.parse(sessionStorage.getItem(STATE_KEY) ?? 'null');
-  const { phase } = await readInfo();
-  if (state.phase !== 'idle' || phase === 'idle' || !kept) return;
-  // the count down went with the page
-  if (phase === 'ready') await invoke('rec_stop');
-  else set({ phase, since: kept.since, paused: kept.paused, pausedAt: phase === 'paused' ? kept.pausedAt || Date.now() : 0 });
+  // not waited for, as a file being closed may take long
+  void flow.takeOver((await readInfo()).phase, kept);
 }

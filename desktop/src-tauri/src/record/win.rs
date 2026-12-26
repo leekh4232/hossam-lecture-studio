@@ -5,8 +5,8 @@
 //!
 //! Everything COM of a recording is made and used on its own thread (the
 //! interfaces are not Send): one for the frames, one for the file, one for
-//! each sound. The time line is that of mod.rs: from `go`, less the paused
-//! time. The frames' thread reads the newest frame at the frame rate; the
+//! each sound, which opens its device anew when it is gone or, for the
+//! system's, another is the default. The time line is clock.rs's. The frames' thread reads the newest frame at the frame rate; the
 //! file's thread writes the newest it has at the frame rate, so the file has
 //! every frame while the screen does not change, and writes the mix. The
 //! first picture is one without the count down (`clean`), put at the start.
@@ -23,16 +23,23 @@ use windows::Graphics::Capture::GraphicsCaptureSession;
 use windows::Win32::Media::MediaFoundation::*;
 
 use crate::capture::win::{
-    self as capture, com, each_packet, hwnd, item, media_type, microphones, number, open_sound,
-    sample_of, wide, Picture, ACCESS_DENIED, NOT_FOUND,
+    self as capture, com, hwnd, item, media_type, microphones, number, sample_of, wide, Opened,
+    Picture, ACCESS_DENIED, NOT_FOUND,
 };
 
-use super::{convert, Capture, Config, Heard, Probe, Shared, Source, Unheard, ARRIVE, SETTLE};
+use super::clock::{frames, Clock};
+use super::{
+    convert, Capture, Config, Heard, Probe, Shared, Source, Unheard, AGAIN, ARRIVE, LOST, SETTLE,
+};
 
 /// Windows' AAC encoder takes 96, 128, 160 or 192 kbps; the highest, as YouTube's 384 is not one.
 const AAC_BYTES_PER_SECOND: u32 = 24_000;
 /// 100 ns units, Media Foundation's time.
 const SECOND: i64 = 10_000_000;
+/// The bytes of pictures that may wait for the encoder, about 80 frames of
+/// 1080p. The sink never waits (`live`), so one slower than the screen would
+/// have them pile up until the memory is full; past it frames are left out.
+const MOST_WAITING: u32 = 256 << 20;
 
 // ---------- what the system has ----------
 
@@ -89,7 +96,7 @@ pub fn source_size(window: &WebviewWindow, scope: &str) -> Result<(u32, u32), St
     std::thread::spawn(move || {
         com();
         let size = item(hwnd, &scope)
-            .and_then(|item| item.Size())
+            .and_then(|it| it.item.Size())
             .map_err(|e| e.message())?;
         Ok((size.Width.max(2) as u32, size.Height.max(2) as u32))
     })
@@ -97,25 +104,7 @@ pub fn source_size(window: &WebviewWindow, scope: &str) -> Result<(u32, u32), St
     .unwrap_or_else(|_| Err("녹화할 크기를 알 수 없습니다".into()))
 }
 
-// ---------- the time line ----------
-
-#[derive(Default)]
-struct Clock {
-    go: Option<Instant>,
-    paused_at: Option<Instant>,
-    paused: Duration,
-}
-
-impl Clock {
-    /// Where `at` is on the time line in seconds; none before go and while paused.
-    fn line(&self, at: Instant) -> Option<f64> {
-        let go = self.go?;
-        if self.paused_at.is_some() || at < go {
-            return None;
-        }
-        Some((at - go).saturating_sub(self.paused).as_secs_f64())
-    }
-}
+// ---------- the first picture ----------
 
 /// Whether the newest picture, taken `at`, is without the count down that
 /// ended at `go`: taken once the screen had settled, or, on a screen that
@@ -145,7 +134,9 @@ fn unheard(source: Source, e: &windows::core::Error) -> Unheard {
     }
 }
 
-/// Captures the default output (loopback) or microphone `id` into `shared` until `stop`.
+/// Captures the default output (loopback) or microphone `id` into `shared`
+/// until `stop`. One this computer has no device for is told to `shared`, and
+/// opened once there is one, as one gone is opened anew.
 fn sound(
     source: Source,
     id: String,
@@ -155,30 +146,55 @@ fn sound(
     ready: mpsc::Sender<Result<(), String>>,
 ) {
     com();
-    let opened = unsafe { open_sound(source, &id) };
-    let (client, capture, channels, rate, float) = match opened {
-        Ok(open) => {
-            let _ = ready.send(Ok(()));
-            open
+    let mut open = match unsafe { Opened::new(source, &id) } {
+        Ok(open) => Some(open),
+        Err(e) if e.code().0 == NOT_FOUND => {
+            shared.is_missing(source);
+            None
         }
         Err(e) => {
             let _ = ready.send(Err(unheard(source, &e).why));
             return;
         }
     };
+    let _ = ready.send(Ok(()));
+    let (mut looked, mut heard) = (Instant::now(), Instant::now());
     while !stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(10));
-        unsafe {
-            each_packet(&capture, channels, float, |samples, frames| {
-                if let Some(t) = clock.lock().unwrap().line(Instant::now()) {
+        let read = open.as_ref().map(|open| unsafe {
+            open.each_packet(|samples, frames| {
+                heard = Instant::now();
+                if matches!(source, Source::Mic) {
+                    shared.mic_alive();
+                }
+                if let Some(t) = clock.lock().unwrap().line(heard) {
                     // the packet ended about now
-                    let pos = (t * 48_000.0) as i64 - (frames as i64 * 48_000 / rate as i64);
-                    shared.hear(source, samples, channels, rate, pos.max(0));
+                    let pos = (t * 48_000.0) as i64 - (frames as i64 * 48_000 / open.rate as i64);
+                    shared.hear(source, samples, open.channels, open.rate, pos.max(0));
                 }
             })
+        });
+        if matches!(read, Some(Err(_))) {
+            open = None;
+        }
+        if looked.elapsed() < AGAIN {
+            continue;
+        }
+        looked = Instant::now();
+        let gone = match source {
+            Source::Mic => heard.elapsed() > LOST,
+            // nothing is heard of it while nothing plays
+            Source::System => open
+                .as_ref()
+                .is_some_and(|open| !unsafe { open.is_default() }),
         };
+        if open.is_none() || gone {
+            // closed before it is opened anew
+            drop(open.take());
+            open = unsafe { Opened::new(source, &id) }.ok();
+            heard = Instant::now();
+        }
     }
-    let _ = unsafe { client.Stop() };
 }
 
 // ---------- the picture and the file ----------
@@ -257,6 +273,16 @@ impl Writer {
             sink.BeginWriting()?;
             Ok(Self { sink, video, audio })
         }
+    }
+
+    /// Whether the encoder is so far behind that no more pictures are to wait for it.
+    unsafe fn is_behind(&self) -> bool {
+        let mut now = MF_SINK_WRITER_STATISTICS {
+            cb: std::mem::size_of::<MF_SINK_WRITER_STATISTICS>() as u32,
+            ..Default::default()
+        };
+        unsafe { self.sink.GetStatistics(self.video, &mut now) }.is_ok()
+            && now.dwByteCountQueued > MOST_WAITING
     }
 
     pub unsafe fn write(
@@ -351,17 +377,13 @@ struct Win {
 
 impl Capture for Win {
     fn go(&mut self) {
-        self.clock.lock().unwrap().go = Some(Instant::now());
+        self.clock.lock().unwrap().go(Instant::now());
     }
     fn pause(&mut self) {
-        let mut clock = self.clock.lock().unwrap();
-        clock.paused_at.get_or_insert_with(Instant::now);
+        self.clock.lock().unwrap().pause(Instant::now());
     }
     fn resume(&mut self) {
-        let mut clock = self.clock.lock().unwrap();
-        if let Some(at) = clock.paused_at.take() {
-            clock.paused += at.elapsed();
-        }
+        self.clock.lock().unwrap().resume(Instant::now());
     }
     fn stop(mut self: Box<Self>) -> Result<(), String> {
         self.stop.store(true, Ordering::Relaxed);
@@ -446,22 +468,26 @@ fn grab(
 ) -> Result<(), String> {
     com();
     // Windows 11 can leave out the yellow border; older ones keep it
-    let mut picture =
-        match unsafe { item(hwnd, &scope).and_then(|item| Picture::new(&item, false)) } {
-            Ok(picture) => picture,
-            Err(e) => {
-                let why = format!("녹화를 시작하지 못했습니다: {}", e.message());
-                let _ = ready.send(Err(why.clone()));
-                return Err(why);
-            }
-        };
+    let mut picture = match unsafe { item(hwnd, &scope).and_then(|item| Picture::new(item, false)) }
+    {
+        Ok(picture) => picture,
+        Err(e) => {
+            let why = format!("녹화를 시작하지 못했습니다: {}", e.message());
+            let _ = ready.send(Err(why.clone()));
+            return Err(why);
+        }
+    };
     let _ = ready.send(Ok(()));
     let mut ticks = Ticks::new(every);
     while !stop.load(Ordering::Relaxed) {
         ticks.wait();
+        if picture.is_closed() {
+            return Err("녹화하던 화면이 사라졌습니다. 모니터가 빠졌거나 창이 닫혔습니다".into());
+        }
         let frame = unsafe {
             picture.newest(|bgra, w, h, pitch| {
-                convert::bgra_to_nv12(bgra, w, h, pitch, width as usize, height as usize)
+                // the window may take another shape
+                convert::bgra_to_nv12_boxed(bgra, w, h, pitch, width as usize, height as usize)
             })
         };
         match frame {
@@ -546,6 +572,8 @@ fn record(
     let mut latest: Option<Frame> = None;
     let mut last_frame = -1i64;
     let mut started = false;
+    // whether the encoder was behind at the turn before
+    let mut behind = false;
     let mut now_pos = 0i64;
     let mut failed = None;
     let mut ticks = Ticks::new(every);
@@ -560,7 +588,7 @@ fn record(
         }
         let now = Instant::now();
         let (line, go) = {
-            let clock = clock.lock().unwrap();
+            let mut clock = clock.lock().unwrap();
             (clock.line(now), clock.go)
         };
         let (Some(t), Some(go), Some((frame, at))) = (line, go, &latest) else {
@@ -570,25 +598,19 @@ fn record(
             continue;
         }
         now_pos = (t * 48_000.0) as i64;
-        // the frame after the last while the time line's is within one of it,
-        // as the ticks' jitter around half a frame would skip one and repeat
-        // one; the time line's when turns were missed
-        let due = (t * config.fps as f64).round() as i64;
-        let n = if (due - last_frame - 1).abs() < 2 {
-            last_frame + 1
-        } else {
-            due
-        };
-        // the first picture stands from the start of the file on
-        let from = if started { n.max(last_frame + 1) } else { 0 };
+        let skipped = std::mem::replace(&mut behind, unsafe { writer.is_behind() });
+        let due = Some(frames(t, config.fps, last_frame, skipped))
+            .filter(|due| !behind && !due.is_empty());
         started = true;
         let written = unsafe {
-            (from..=n)
+            due.iter()
+                .cloned()
+                .flatten()
                 .try_for_each(|n| writer.write(writer.video, frame, n * frame_time, frame_time))
                 .and_then(|()| writer.sound(shared.mixed(now_pos)))
         };
         match written {
-            Ok(()) => last_frame = last_frame.max(n),
+            Ok(()) => last_frame = due.map_or(last_frame, |due| *due.end()),
             Err(e) => failed = Some(format!("녹화 파일을 쓰지 못했습니다: {}", e.message())),
         }
     }
@@ -620,11 +642,10 @@ fn record(
         let _ = std::fs::remove_file(&config.path);
     }
     if let Some(why) = failed {
-        shared.fail(why.clone());
+        shared.fail(why);
         if by_itself {
             super::failed_by_itself(&app);
         }
-        return Err(why);
     }
     ended
 }
@@ -656,8 +677,7 @@ pub fn meter(source: Source, id: &str, heard: Heard) -> Result<Meter, Unheard> {
         let stop = stop.clone();
         std::thread::spawn(move || {
             com();
-            let (client, capture, channels, rate, float) = match unsafe { open_sound(source, &id) }
-            {
+            let open = match unsafe { Opened::new(source, &id) } {
                 Ok(open) => {
                     let _ = told.send(Ok(()));
                     open
@@ -667,15 +687,16 @@ pub fn meter(source: Source, id: &str, heard: Heard) -> Result<Meter, Unheard> {
                     return;
                 }
             };
+            // a device gone gives nothing more: whoever needs to know sees that (tape.rs)
             while !stop.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(20));
-                unsafe {
-                    each_packet(&capture, channels, float, |samples, _| {
-                        heard(samples, channels, rate)
-                    })
+                let read = unsafe {
+                    open.each_packet(|samples, _| heard(samples, open.channels, open.rate))
                 };
+                if read.is_err() {
+                    return;
+                }
             }
-            let _ = unsafe { client.Stop() };
         })
     };
     let meter = Meter {

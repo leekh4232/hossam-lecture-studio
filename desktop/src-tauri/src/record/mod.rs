@@ -5,11 +5,14 @@
 //! this side starts the system's capture (mac.rs, win.rs), mixes the sound
 //! (mixer.rs), keeps an eye on the disk and ends the file (mp4.rs).
 
+#[cfg(any(windows, test))]
+mod clock;
 pub mod convert;
 pub mod info;
 pub mod loudness;
 pub mod mixer;
 pub mod mp4;
+mod one;
 pub mod quality;
 pub mod tape;
 
@@ -25,19 +28,26 @@ use win as engine;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
+use crate::awake::Lit;
 use crate::docs::MAIN;
 use mixer::{Mixer, Sound};
+use one::One;
 use quality::{Computer, Quality, Recommended};
 
 /// Space a recording leaves on its disk: below it the recording ends, kept.
 pub const DISK_LEFT: u64 = 500 * 1024 * 1024;
-/// How often the disk is looked at.
-const DISK_EVERY: Duration = Duration::from_secs(2);
+/// How often the disk and the microphone are looked at.
+const WATCH_EVERY: Duration = Duration::from_millis(500);
+/// How long a microphone may give nothing, silence being something, before
+/// it is taken for gone and opened anew (tape.rs, the engines and the broadcast too).
+pub const LOST: Duration = Duration::from_secs(3);
+/// How long it is waited before one that could not be opened is tried again.
+pub const AGAIN: Duration = Duration::from_secs(2);
 /// How long after `go` a picture may still show the count down, which the page
 /// has taken away but the system not yet from the screen.
 const SETTLE: Duration = Duration::from_millis(100);
@@ -67,6 +77,8 @@ pub enum Phase {
     Ready,
     Recording,
     Paused,
+    /// Its file is being closed.
+    Ending,
 }
 
 /// What the system has for recording, as 설정 and the start show it.
@@ -145,10 +157,15 @@ pub struct Shared {
     sound: Sound,
     /// Ended by itself (the capture failed): why.
     pub failed: Mutex<Option<String>>,
+    /// When the microphone last gave something, also before `go` and while
+    /// paused; none while there has been none.
+    mic_at: Mutex<Option<Instant>>,
+    /// The sources on that this computer had no device for as the recording began.
+    missing: Mutex<Vec<Source>>,
 }
 
 /// Which source a capture hears.
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     Mic,
@@ -163,7 +180,23 @@ impl Shared {
             system_peak: AtomicU32::new(0),
             sound,
             failed: Mutex::new(None),
+            mic_at: Mutex::new(Some(Instant::now())),
+            missing: Mutex::new(Vec::new()),
         }
+    }
+
+    /// The microphone gave something, whether it is written or not.
+    pub fn mic_alive(&self) {
+        *self.mic_at.lock().unwrap() = Some(Instant::now());
+    }
+
+    /// `source` has no device now; the recording goes on without it, and
+    /// hears it should one come.
+    pub fn is_missing(&self, source: Source) {
+        if source == Source::Mic {
+            *self.mic_at.lock().unwrap() = None;
+        }
+        self.missing.lock().unwrap().push(source);
     }
 
     /// Samples of `source` (`channels` to a frame, at `rate`) from frame `pos` of the time line.
@@ -213,7 +246,8 @@ pub trait Capture: Send {
     fn go(&mut self);
     fn pause(&mut self);
     fn resume(&mut self);
-    /// Ends the capture and the file; why it failed, if it did.
+    /// Ends the capture and the file; why the file is not whole, if it is not
+    /// (why the capture ended by itself is in `Shared::failed`).
     fn stop(self: Box<Self>) -> Result<(), String>;
 }
 
@@ -221,8 +255,9 @@ struct Session {
     capture: Box<dyn Capture>,
     shared: Arc<Shared>,
     path: PathBuf,
-    /// Set as the session ends, so its disk watch ends too.
+    /// Set as the session ends, so its watch ends too.
     over: Arc<AtomicBool>,
+    _lit: Lit,
 }
 
 /// A source open for a meter, and its loudest sample since last read (f32 bits).
@@ -242,8 +277,10 @@ struct Meters {
 /// The recording now, if any, and where it is.
 #[derive(Default)]
 pub struct Recorder {
-    session: Mutex<Option<Session>>,
+    session: One<Session>,
     phase: Mutex<Phase>,
+    /// What the last one the user ended became, for a page that did not see it end (`rec_closed`).
+    last: Mutex<Option<Ended>>,
     meters: Mutex<Meters>,
     /// Where the window of the recording was moved to, until it closes (info.rs).
     info_at: Mutex<Option<(f64, f64)>>,
@@ -329,24 +366,51 @@ pub fn rec_open_settings(what: String) {
 }
 
 /// Starts capturing for a recording of `options`, writing nothing before
-/// `rec_go`; the file it will be.
+/// `rec_go`; the sources it goes on without, as this computer has no device for them.
 #[tauri::command]
 pub async fn rec_start(
     app: AppHandle,
     window: WebviewWindow,
     options: Options,
-) -> Result<String, String> {
+) -> Result<Vec<Source>, String> {
     let recorder = app.state::<Recorder>();
-    if recorder.session.lock().unwrap().is_some() {
-        return Err("이미 녹화하고 있습니다".into());
+    recorder.session.begin()?;
+    recorder.last.lock().unwrap().take();
+    let opened = open_session(&app, &window, options);
+    let (session, answer) = match opened {
+        Ok(session) => {
+            let missing = session.shared.missing.lock().unwrap().clone();
+            (Some(session), Ok(missing))
+        }
+        Err(why) => (None, Err(why)),
+    };
+    let failed = session
+        .as_ref()
+        .map(|session| (session.shared.clone(), session.over.clone()));
+    recorder.session.opened(session);
+    if let Some((shared, over)) = failed {
+        set_phase(&app, Phase::Ready);
+        // one that failed while it was still being opened had nothing to end then
+        if shared.failed.lock().unwrap().is_some() {
+            failed_by_itself(&app);
+        }
+        watch(app.clone(), shared, over);
     }
-    stop_meters(&app);
+    answer
+}
+
+fn open_session(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    options: Options,
+) -> Result<Session, String> {
+    stop_meters(app);
     let folder = options
         .folder
         .clone()
         .filter(|f| !f.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| default_folder(&app));
+        .unwrap_or_else(|| default_folder(app));
     std::fs::create_dir_all(&folder).map_err(|e| format!("저장 폴더를 만들 수 없습니다: {e}"))?;
     if free_space(&folder).is_some_and(|free| free < DISK_LEFT * 2) {
         return Err("저장 폴더의 디스크 공간이 1GB보다 적어 녹화할 수 없습니다".into());
@@ -358,7 +422,7 @@ pub async fn rec_start(
         let size = window.inner_size().map_err(|e| e.to_string())?;
         (size.width, size.height)
     } else {
-        engine::source_size(&window, &options.scope)?
+        engine::source_size(window, &options.scope)?
     };
     let (width, height) = quality::fit(source_w, source_h, options.quality);
     let config = Config {
@@ -376,77 +440,82 @@ pub async fn rec_start(
     };
     let shared = Arc::new(Shared::new(options.sound));
     // the window of the recording opens first, so that macOS's capture finds it to leave out
-    info::open(&app, &window);
+    info::open(app, window);
     let capture =
-        engine::start(&window, config, shared.clone()).inspect_err(|_| info::close(&app))?;
-    let over = Arc::new(AtomicBool::new(false));
-    watch_disk(app.clone(), folder, over.clone());
-    *recorder.session.lock().unwrap() = Some(Session {
+        engine::start(window, config, shared.clone()).inspect_err(|_| info::close(app))?;
+    Ok(Session {
         capture,
         shared,
-        path: path.clone(),
-        over,
-    });
-    set_phase(&app, Phase::Ready);
-    Ok(path.display().to_string())
+        path,
+        over: Arc::new(AtomicBool::new(false)),
+        _lit: Lit::keep(),
+    })
 }
 
 /// The count down ended, and the page is drawn without it: the file starts
 /// now, its first picture the first without the count (win.rs, Recorder.swift `clean`).
 #[tauri::command]
-pub fn rec_go(app: AppHandle) {
-    if let Some(session) = app.state::<Recorder>().session.lock().unwrap().as_mut() {
-        session.capture.go();
-        set_phase(&app, Phase::Recording);
-    }
+pub fn rec_go(app: AppHandle) -> Result<(), String> {
+    let went = app.state::<Recorder>().session.with(|s| s.capture.go());
+    // it ended by itself during the count, which `rec-ended` tells
+    went.ok_or("녹화가 시작되기 전에 끝났습니다")?;
+    set_phase(&app, Phase::Recording);
+    Ok(())
 }
 
 #[tauri::command]
 pub fn rec_pause(app: AppHandle, paused: bool) {
-    if let Some(session) = app.state::<Recorder>().session.lock().unwrap().as_mut() {
+    let turned = app.state::<Recorder>().session.with(|session| {
         if paused {
             session.capture.pause();
+            Phase::Paused
         } else {
             session.capture.resume();
+            Phase::Recording
         }
-        set_phase(
-            &app,
-            if paused {
-                Phase::Paused
-            } else {
-                Phase::Recording
-            },
-        );
+    });
+    if let Some(phase) = turned {
+        set_phase(&app, phase);
     }
 }
 
-/// What a recording ended as: the file, kept unless it had nothing, and why it ended early.
+/// What a recording ended as: the file, kept unless it had nothing, and what the user is to know of it.
 #[derive(Clone, Serialize)]
 pub struct Ended {
     path: Option<String>,
     error: Option<String>,
 }
 
-/// Ends the recording and its file.
+/// Ends the recording and its file; none when it is ending by itself, which `rec-ended` tells.
 #[tauri::command]
-pub async fn rec_stop(app: AppHandle) -> Ended {
-    end(&app, None)
+pub async fn rec_stop(app: AppHandle) -> Option<Ended> {
+    end(&app, None, false)
 }
 
-/// Ends the recording, `why` when it ends by itself; tells the window when it does.
-fn end(app: &AppHandle, why: Option<String>) -> Ended {
-    let Some(session) = app.state::<Recorder>().session.lock().unwrap().take() else {
-        return Ended {
-            path: None,
-            error: why,
-        };
-    };
+/// What the recording being ended became, once its file is closed, for a page
+/// read anew meanwhile, which `rec_stop` no longer answers; none when it ended
+/// by itself, which `rec-ended` tells.
+#[tauri::command(async)]
+pub fn rec_closed(app: AppHandle) -> Option<Ended> {
+    let recorder = app.state::<Recorder>();
+    recorder.session.wait_closed();
+    let last = recorder.last.lock().unwrap().take();
+    last
+}
+
+/// Ends the recording, `why` when the app does; the window is told as one
+/// ending `by_itself` begins to (`rec-ending`).
+fn end(app: &AppHandle, why: Option<&str>, by_itself: bool) -> Option<Ended> {
+    let recorder = app.state::<Recorder>();
+    let session = recorder.session.close()?;
+    *recorder.phase.lock().unwrap() = Phase::Ending;
+    if by_itself {
+        let _ = app.emit_to(MAIN, "rec-ending", ());
+    }
     session.over.store(true, Ordering::Relaxed);
-    let stopped = session.capture.stop();
+    let closed = session.capture.stop();
     info::close(app);
-    set_phase(app, Phase::Idle);
     let failed = session.shared.failed.lock().unwrap().take();
-    let error = why.or(failed).or(stopped.err());
     // a file with nothing in it is not kept
     let kept = std::fs::metadata(&session.path).is_ok_and(|m| m.len() > 0);
     if !kept {
@@ -454,27 +523,51 @@ fn end(app: &AppHandle, why: Option<String>) -> Ended {
     } else if let Err(e) = mp4::fast_start(&session.path) {
         eprintln!("cannot move the index of {}: {e}", session.path.display());
     }
-    Ended {
+    let ended = Ended {
         path: kept.then(|| session.path.display().to_string()),
-        error,
+        error: told(why.map(str::to_string).or(failed), closed.err(), kept),
+    };
+    if !by_itself {
+        *recorder.last.lock().unwrap() = Some(ended.clone());
+    }
+    *recorder.phase.lock().unwrap() = Phase::Idle;
+    recorder.session.closed();
+    // only now: it waits for the main thread, which waits for the file as the app quits
+    crate::menu::refresh(app);
+    Some(ended)
+}
+
+/// What the user is told of a recording that ended for `why` by itself, and
+/// whose file is not whole for `broken`: saved is said only of a whole one.
+fn told(why: Option<String>, broken: Option<String>, kept: bool) -> Option<String> {
+    match (why, broken) {
+        (Some(why), Some(broken)) if !why.contains(&broken) => Some(format!("{why}. {broken}")),
+        (Some(why), None) if kept => Some(format!("{why}. 그때까지 녹화한 파일은 저장했습니다")),
+        (why, broken) => why.or(broken),
     }
 }
 
-/// Ends the recording as the app quits, so that its file is whole.
+/// Ends the recording as the app quits, so that its file is whole, also one
+/// whose file is being closed already.
 pub fn end_on_exit(app: &AppHandle) {
-    if app.try_state::<Recorder>().is_some() {
+    if let Some(recorder) = app.try_state::<Recorder>() {
         stop_meters(app);
-        end(app, None);
+        end(app, None, false);
+        recorder.session.wait_closed();
     }
 }
 
-/// A capture that failed on its own ends the recording; the window is told (`rec-ended`).
+/// Ends the recording by itself, for `why` or what the capture failed for, and tells the window once it has (`rec-ended`).
+fn end_by_itself(app: &AppHandle, why: Option<&str>) {
+    if let Some(ended) = end(app, why, true) {
+        let _ = app.emit_to(MAIN, "rec-ended", ended);
+    }
+}
+
+/// A capture that failed on its own ends the recording.
 pub fn failed_by_itself(app: &AppHandle) {
     let app = app.clone();
-    std::thread::spawn(move || {
-        let ended = end(&app, None);
-        let _ = app.emit_to(MAIN, "rec-ended", ended);
-    });
+    std::thread::spawn(move || end_by_itself(&app, None));
 }
 
 /// Shows the file `path` in Finder or Explorer.
@@ -585,22 +678,22 @@ pub struct Levels {
 #[tauri::command]
 pub fn rec_levels(app: AppHandle) -> Levels {
     let recorder = app.state::<Recorder>();
-    let session = recorder.session.lock().unwrap();
     let take = |peak: &AtomicU32| f32::from_bits(peak.swap(0, Ordering::Relaxed));
-    match session.as_ref().map(|s| &s.shared) {
-        Some(shared) => Levels {
+    let recorded = recorder.session.with(|session| {
+        let shared = &session.shared;
+        Levels {
             mic: shared.sound.mic_on.then(|| take(&shared.peak)),
             system: shared.sound.system_on.then(|| take(&shared.system_peak)),
-        },
-        None => {
-            let meters = recorder.meters.lock().unwrap();
-            let of = |source: Source| meters.open[source as usize].as_ref().map(|m| take(&m.peak));
-            Levels {
-                mic: of(Source::Mic),
-                system: of(Source::System),
-            }
         }
-    }
+    });
+    recorded.unwrap_or_else(|| {
+        let meters = recorder.meters.lock().unwrap();
+        let of = |source: Source| meters.open[source as usize].as_ref().map(|m| take(&m.peak));
+        Levels {
+            mic: of(Source::Mic),
+            system: of(Source::System),
+        }
+    })
 }
 
 /// `name`.mp4 in `folder`, with (2), (3) … when it is taken, or the same name
@@ -615,17 +708,50 @@ pub fn unused(folder: &Path, name: &str, beside: &[&str]) -> PathBuf {
     path
 }
 
-/// Ends the recording, keeping what it has, when its disk runs short.
-fn watch_disk(app: AppHandle, folder: PathBuf, over: Arc<AtomicBool>) {
+/// Whether the microphone is gone, told once each time that changes. Gone is
+/// seen at two looks in a row, as after a sleep it was not heard for long either.
+struct MicWatch {
+    gone: bool,
+    looks: u32,
+}
+
+impl MicWatch {
+    fn look(&mut self, silent: Duration) -> Option<bool> {
+        self.looks = if silent > LOST { self.looks + 1 } else { 0 };
+        let gone = self.looks >= 2 || (self.gone && self.looks > 0);
+        (gone != std::mem::replace(&mut self.gone, gone)).then_some(gone)
+    }
+}
+
+/// Looks after a recording: tells the window when its microphone is gone and
+/// back (`rec-mic`), which the engines open anew, and ends it, keeping what
+/// it has, when its disk runs short.
+fn watch(app: AppHandle, shared: Arc<Shared>, over: Arc<AtomicBool>) {
+    let folder = app
+        .state::<Recorder>()
+        .session
+        .with(|s| s.path.parent().map_or_else(PathBuf::new, Path::to_path_buf));
+    let Some(folder) = folder else { return };
     std::thread::spawn(move || {
-        while !over.load(Ordering::Relaxed) {
-            std::thread::sleep(DISK_EVERY);
-            if !over.load(Ordering::Relaxed)
-                && free_space(&folder).is_some_and(|free| free < DISK_LEFT)
-            {
-                let ended = end(&app, Some("디스크 공간이 500MB보다 적어 녹화를 끝냈습니다. 그때까지 녹화한 파일은 저장했습니다".into()));
-                let _ = app.emit_to(MAIN, "rec-ended", ended);
+        let mut mic = MicWatch {
+            // told as the recording began
+            gone: shared.missing.lock().unwrap().contains(&Source::Mic),
+            looks: 0,
+        };
+        loop {
+            std::thread::sleep(WATCH_EVERY);
+            if over.load(Ordering::Relaxed) {
                 return;
+            }
+            if shared.sound.mic_on {
+                let at = *shared.mic_at.lock().unwrap();
+                let silent = at.map_or(Duration::MAX, |at| at.elapsed());
+                if let Some(gone) = mic.look(silent) {
+                    let _ = app.emit_to(MAIN, "rec-mic", gone);
+                }
+            }
+            if free_space(&folder).is_some_and(|free| free < DISK_LEFT) {
+                return end_by_itself(&app, Some("디스크 공간이 500MB보다 적어 녹화를 끝냈습니다"));
             }
         }
     });
@@ -650,4 +776,49 @@ pub fn free_space(folder: &Path) -> Option<u64> {
     let mut free = 0u64;
     unsafe { GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut free), None, None) }.ok()?;
     Some(free)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_saved_only_of_a_whole_file() {
+        let full = || Some("디스크 공간이 모자랍니다".to_string());
+        let broken = || Some("재생되지 않을 수 있습니다".to_string());
+        assert_eq!(told(None, None, true), None);
+        let said = told(full(), None, true).unwrap();
+        assert!(said.contains("모자랍니다. ") && said.contains("저장했습니다"));
+        let said = told(full(), broken(), true).unwrap();
+        assert!(said.contains("모자랍니다") && said.contains("재생되지"));
+        assert!(!said.contains("저장했습니다"));
+        assert_eq!(told(full(), None, false), full());
+        assert_eq!(told(None, broken(), true), broken());
+        // the writer that failed says the same twice
+        assert_eq!(told(broken(), broken(), true), broken());
+    }
+
+    #[test]
+    fn tells_of_a_microphone_gone_and_back() {
+        let mut mic = MicWatch {
+            gone: false,
+            looks: 0,
+        };
+        let second = Duration::from_secs(1);
+        assert_eq!(mic.look(second), None);
+        // once is a computer just woken
+        assert_eq!(mic.look(second * 600), None);
+        assert_eq!(mic.look(Duration::ZERO), None);
+        assert_eq!(mic.look(second * 4), None);
+        assert_eq!(mic.look(second * 5), Some(true));
+        assert_eq!(mic.look(second * 6), None);
+        assert_eq!(mic.look(Duration::ZERO), Some(false));
+        // missing from the start, and told then
+        let mut mic = MicWatch {
+            gone: true,
+            looks: 0,
+        };
+        assert_eq!(mic.look(second * 9), None);
+        assert_eq!(mic.look(Duration::ZERO), Some(false));
+    }
 }
