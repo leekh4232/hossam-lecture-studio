@@ -23,6 +23,9 @@ interface EditableDocument : OpenDocument {
     /** [pages]만 추출하면 양식 칸이나 다른 쪽으로 가는 링크가 빠지는지 */
     suspend fun extractLeavesOut(pages: List<Int>): Boolean
 
+    /** 쪽에 붙은 메모, 판서, 양식 칸의 수. 저장한 파일에 다 들어갔는지 견줄 때 씀. 읽지 못하면 null */
+    suspend fun countMarks(): Int?
+
     /** 원래 파일 끝에 덧붙일 바이트만 [tail]에 씀 */
     suspend fun writeTail(tail: File): AppError?
 

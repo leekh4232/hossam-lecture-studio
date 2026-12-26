@@ -141,6 +141,13 @@ class OpenTabs(
         onClosed(old)
     }
 
+    /** [tab]을 바로 닫아도 되는지. 저장하지 않은 것이 있으면 문서가 묻게 하고 거짓. 답하면 문서가 스스로 떠남 */
+    fun mayClose(tab: DocumentTab): Boolean {
+        val document = tab.document?.takeIf { it.asksOnLeave } ?: return true
+        document.leave(null)
+        return false
+    }
+
     /** 보이던 탭을 닫으면 그 자리에 온 탭을 보임 */
     fun close(tab: DocumentTab) {
         val at = tabs.indexOf(tab)

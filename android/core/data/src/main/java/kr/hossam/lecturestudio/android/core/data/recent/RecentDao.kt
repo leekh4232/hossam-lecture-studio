@@ -16,8 +16,12 @@ abstract class RecentDao {
     @Query("SELECT * FROM recent WHERE uri = :uri")
     abstract suspend fun find(uri: String): RecentDocument?
 
-    @Query("SELECT * FROM recent WHERE fingerprint = :fingerprint ORDER BY openedAt DESC LIMIT 1")
-    abstract suspend fun findByFingerprint(fingerprint: String): RecentDocument?
+    /** 지문이 같은 다른 자리의 줄. 새것부터 */
+    @Query("SELECT * FROM recent WHERE fingerprint = :fingerprint AND uri != :uri ORDER BY openedAt DESC")
+    abstract suspend fun findOthers(
+        fingerprint: String,
+        uri: String,
+    ): List<RecentDocument>
 
     @Upsert
     abstract suspend fun upsert(document: RecentDocument)
@@ -67,27 +71,34 @@ abstract class RecentDao {
         keepBookmarked: Int,
     ): List<String>
 
-    @Query("UPDATE OR REPLACE bookmarks SET fingerprint = :to WHERE fingerprint = :from")
-    abstract suspend fun moveBookmarks(
+    @Query("INSERT OR REPLACE INTO bookmarks SELECT :to, page, name, createdAt FROM bookmarks WHERE fingerprint = :from")
+    abstract suspend fun copyBookmarks(
         from: String,
         to: String,
     )
 
+    @Query("DELETE FROM bookmarks WHERE fingerprint = :fingerprint")
+    abstract suspend fun deleteBookmarks(fingerprint: String)
+
     /**
      * 연 문서를 넣고 목록에서 빠진 URI를 돌려줌(영구 권한을 돌려주도록).
-     * 같은 URI가 없고 지문이 같은 줄이 있으면 옮긴 파일로 보고 그 줄의 URI를 바꿈.
-     * 읽던 자리는 이어받고, 저장해서 지문이 바뀐 문서의 북마크는 새 지문으로 옮김.
+     * [movedFrom]은 이 파일이 옮겨 오기 전의 URI로, 그 줄의 URI를 바꿈. 읽던 자리는 이어받고, 저장해서 지문이 바뀐 문서의
+     * 북마크는 새 지문으로 옮김. 옛 지문의 파일이 다른 자리에 또 있으면(내용이 같은 사본) 그 북마크도 남김
      */
     @Transaction
     open suspend fun recordOpened(
         opened: RecentDocument,
+        movedFrom: String?,
         keep: Int,
         keepBookmarked: Int,
     ): List<String> {
         val sameUri = find(opened.uri)
-        val moved = if (sameUri == null) findByFingerprint(opened.fingerprint) else null
+        val moved = if (sameUri == null) movedFrom?.let { find(it) } else null
         val previous = sameUri ?: moved
-        if (sameUri != null && sameUri.fingerprint != opened.fingerprint) moveBookmarks(sameUri.fingerprint, opened.fingerprint)
+        if (sameUri != null && sameUri.fingerprint != opened.fingerprint) {
+            copyBookmarks(sameUri.fingerprint, opened.fingerprint)
+            if (findOthers(sameUri.fingerprint, opened.uri).isEmpty()) deleteBookmarks(sameUri.fingerprint)
+        }
         val dropped = listOfNotNull(moved?.uri)
         if (dropped.isNotEmpty()) delete(dropped)
         upsert(

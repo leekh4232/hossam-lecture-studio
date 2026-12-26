@@ -191,7 +191,7 @@ class WebDocumentViewModel(
     override val names: Flow<String> = snapshotFlow { name }
     override val failed get() = error != null
     override val asksOnLeave get() = exporting
-    override val losesMarks get() = page.canUndo
+    override val losesMarks get() = page.canUndo || page.marksElsewhere
 
     /** 웹뷰를 떼면 PDF를 만들 수 없음 */
     override suspend fun awaitIdle() {

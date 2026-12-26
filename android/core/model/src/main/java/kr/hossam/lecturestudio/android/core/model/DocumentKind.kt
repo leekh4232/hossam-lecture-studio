@@ -26,10 +26,13 @@ enum class DocumentKind(
         fun of(
             name: String,
             mime: String? = null,
-        ): DocumentKind =
-            byExtension(name)
-                ?: entries.firstOrNull { mime in it.mimes }
-                ?: PDF
+        ): DocumentKind = known(name, mime) ?: PDF
+
+        /** [of]와 같되 이름으로도 형식으로도 모르면 null */
+        fun known(
+            name: String,
+            mime: String?,
+        ): DocumentKind? = byExtension(name) ?: entries.firstOrNull { mime in it.mimes }
 
         /** 이름만 보고 앱이 여는 파일인지. 폴더 트리에서 보일 파일을 가림 */
         fun opens(name: String): Boolean = byExtension(name) != null
