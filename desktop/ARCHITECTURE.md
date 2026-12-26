@@ -290,12 +290,12 @@ object-src 'none';
 ### Slidev HTML 격리
 
 - 실제 방식(주인 지시 2026-12-20). 아래 초안(`hvslide://` 스킴, `initialization_script`)은 쓰지 않음
-- 빌드한 HTML: 덱마다 자기 출처 `hvdoc://<id>/`(Windows `http://hvdoc.<id>.localhost/`)의 맨 위에서 엶(「html 격리」). Slidev의 라우터가 주소의 경로를 쪽 번호로 읽어, 일반 html처럼 `/<id>/<파일>`로 열면 해시 라우트가 아닌 덱이 404를 보임. `html.rs`가 응답 앞에 넣는 다리 스크립트(`html-bridge.js`)가 `meta[property="slidev:version"]`을 보고 덱이면 쪽 번호를 알림
+- 빌드한 HTML: 덱마다 자기 출처 `hvdoc://<id>/`(Windows `http://hvdoc.<id>.localhost/`)의 맨 위에서 엶(「html 격리」). Slidev의 라우터가 주소의 경로를 쪽 번호로 읽어, 일반 html처럼 `/<파일>`로 열면 해시 라우트가 아닌 덱이 404를 보임. `html.rs`가 응답 앞에 넣는 다리 스크립트(`html-bridge.js`)가 `meta[property="slidev:version"]`을 보고 덱이면 쪽 번호를 알림
 - 덱의 코드 실행 허락: `slidev_start`가 덱의 실제 폴더를 앱 설정 `slidevFolders`와 견주어, 없으면 Node를 켜지 않고 `asks:run`을 돌려줌. 허락은 탭의 「허락하고 보기」만 `allowed`로 넘김. 폴더 문자열이 똑같을 때만 맞으므로 하위 폴더와 옮긴 폴더는 다시 물음
 - md 원본: Slidev 개발 서버 주소 `http://localhost:<포트>`를 탭 화면(`html.html?slidev=<경로>`)의 틀에 엶. 출처가 달라 앱 IPC에 닿지 않음. 앱 CSP `frame-src`에 `http://localhost:*`를 더함
 - 다리 스크립트 넣기: Slidev를 `node --require <앱 자료>/slidev-hook.cjs`로 띄움. 훅이 Node `http.ServerResponse.prototype.end`를 감싸 `text/html` 응답의 `<head>` 뒤에 `window.__hvSlides=true`와 다리 스크립트를 넣고 `content-length`·`etag`를 뺌. Slidev 소스는 고치지 않음
 - 훅은 Open with Slidev(MIT)의 두 고침도 함께 함: 대괄호 든 경로를 피하는 `unplugin-vue-components` 정규식 고침, 포트마다 다른 Vite 캐시 폴더(`HV_SLIDEV_PORT`)
-- 훅은 덱이 Slidev와 다른 드라이브에 있을 때(Windows)도 고침: Slidev 53은 그 경로가 `..`로 시작하지 않아 자기가 덱 폴더에 설치된 줄 알고, Vite가 Slidev의 꾸러미를 묶지 않아 슬라이드가 비어 보임. `v-click` 같은 Slidev의 부품도 덱의 드라이브에서만 찾아 나오지 않으므로 부품이 있는 드라이브에서 찾게 함
+- 훅은 덱이 Slidev와 다른 드라이브에 있을 때(Windows)도 고침: Slidev 53은 그 경로가 `..`로 시작하지 않아 자기가 덱 폴더에 설치된 줄 알고, Vite가 Slidev의 꾸러미를 묶지 않아 슬라이드가 비어 보임. `v-click` 같은 Slidev의 부품도 덱의 드라이브에서만 찾아 나오지 않으므로 부품이 있는 드라이브에서 찾게 함. 같은 이름은 먼저 찾은 것이 보이므로 덱의 드라이브를 먼저, 한 드라이브의 것은 Slidev처럼 한 번에 찾음
 - 다리 스크립트는 postMessage로만 말함: 스크롤, 쪽 번호(`{kind:'slide', n}`), 글쇠, 우클릭 자리, 파일 끌기. 탭 화면은 휠과 쪽 넘김(`{hv:'go', next}`)만 보냄
 
 - 한 파일 HTML은 인라인 스크립트가 가득해 앱 CSP 안에서 돌릴 수 없음(추정, 앞선 분석)
@@ -878,17 +878,17 @@ object-src 'none';
 
 ### html 격리
 
-- 출처: Rust가 스킴 `hvdoc`을 등록함(`register_asynchronous_uri_scheme_protocol`, 답은 메인 스레드 밖에서 만듦). macOS `hvdoc://localhost/<id>/<파일>`, Windows `http://hvdoc.localhost/<id>/<파일>`. 앱 화면(`tauri://localhost`)과 다른 출처임
-- `html_open(path)`: 고른 파일인지 확인한 뒤 문서 폴더에 맞을 수 없는 id(SHA-256 앞 12바이트)를 주고 URL을 돌려줌
-- 처리기: `/<id>/` 아래 경로를 문서 폴더에 붙여 실제 경로로 바꾸고, 폴더 밖이거나 없는 파일은 404. HTML 응답에는 `<head>` 첫머리에 `html-bridge.js`를 넣음
+- 출처: Rust가 스킴 `hvdoc`을 등록함(`register_asynchronous_uri_scheme_protocol`, 답은 메인 스레드 밖에서 만듦). macOS `hvdoc://<id>/<파일>`, Windows `http://hvdoc.<id>.localhost/<파일>`. 문서마다 호스트가 달라 앱 화면(`tauri://localhost`)과도, 다른 문서와도 다른 출처임
+- `html_open(path)`: 고른 파일인지 확인한 뒤 문서에 id를 주고 URL을 돌려줌. id는 이 컴퓨터에만 둔 난수(앱 설정 `htmlSecret`)와 경로로 만든 SHA-256의 앞 12바이트라 다른 문서가 맞힐 수 없고, 다시 열어도 같아 문서가 자기 출처에 남긴 값이 이어짐(macOS는 앱을 끝낼 때까지)
+- 처리기: 호스트로 문서를 찾고 경로를 문서 폴더에 붙여 실제 경로로 바꾸고, 폴더 밖이거나 없는 파일은 404. HTML 응답에는 `<head>` 첫머리에 `html-bridge.js`를 넣음
 - 파일의 일부를 달라는 요청(`Range`)에는 206으로 한 번에 1,000KB까지 줌. WebView2는 이것이 있어야 동영상의 자리를 옮김
 - UTF-16 html은 첫 두 바이트로 알아보고 UTF-8로 바꿔 줌(다리 스크립트를 넣기 위함)
 - 이름의 한글이 모아쓴 것과 자모로 나뉜 것(NFD) 가운데 어느 쪽으로 적혀도 찾음(`files::spelled`, md의 그림과 링크도 같음)
 - 응답 CSP: `default-src 'self'`, 스크립트 `'self' 'unsafe-inline' 'unsafe-eval' blob: https:`, 스타일·글꼴·그림·영상 `'self'`와 `https:`(data·blob 포함), `connect-src 'self'`, `frame-src 'self'`, `form-action 'self'`, `base-uri 'self'`. `nosniff`, `no-store`
 - 틀: `sandbox="allow-scripts allow-same-origin allow-forms allow-modals"`. 팝업, top 이동, 내려받기는 막음. `allow-same-origin`은 페이지가 자기 출처(hvdoc)의 자원과 저장소를 쓰게 할 뿐 앱 출처에는 닿지 않음
-- 빌드한 Slidev 덱(`slidev:version` meta 태그)은 출처를 따로 줌. id는 경로로만 만들어, 덱이 자기 출처에 남긴 값이 다시 열어도 남음. 맨 위의 경로는 덱의 파일, 그다음 앞쪽 폴더 이름을 하나씩 뗀 파일(`--base /repo/`로 빌드한 덱), 확장자 없는 경로는 덱 자신으로 답함(`html.rs`의 `asked`. 강의 파일의 일회용 서버도 같이 씀)
+- 빌드한 Slidev 덱(`slidev:version` meta 태그)은 출처의 맨 위(`/`)에서 엶. 경로는 덱의 파일, 그다음 앞쪽 폴더 이름을 하나씩 뗀 파일(`--base /repo/`로 빌드한 덱), 확장자 없는 경로는 덱 자신으로 답함(`html.rs`의 `asked`. 강의 파일의 일회용 서버도 같이 씀)
 - 앱 CSP에 `frame-src 'self' hvdoc: http://*.localhost`를 더함
-- 한계: 덱이 아닌 html 문서끼리는 같은 출처 `hvdoc://localhost`를 씀. 다른 html 탭의 폴더를 읽으려면 그 id를 알아야 하므로 맞힐 수 없는 id로 막음
+- 한계: 한 폴더의 html은 문서가 달라도 그 폴더의 파일을 읽음(「읽는 범위」)
 - 다리(`html-bridge.js`): 페이지 스크롤과 크기를 탭 화면에 `postMessage`로 알리고, Alt+1~9·⌘/Ctrl + = - 0·Windows Ctrl+O/W/,를 먼저 받아 넘기고, 페이지가 쓰지 않은 글쇠를 판서 글쇠로 넘김. 펜이 켜진 동안 탭 화면이 보낸 휠만 받아 스크롤함
 - AI가 그릴 자리를 처음 물을 때는 화면 프레임을 기다리지 않고 바로 답함. 다른 창에 가려진 창에는 프레임이 오지 않아, 기다리면 두 번째 판서부터 「문서 페이지가 답하지 않았습니다」가 됨
 - 문서 전체가 멈춰 있고 안쪽 상자가 스크롤되는 페이지는 화면 가운데의, 화면을 절반 넘게 채우는 상자를 따라감. 팝업이 뒤의 긴 문서를 멈춰 둔 동안은 뒤 문서의 자리를 그대로 둠(Android판 `html-bridge.js`와 같은 규칙)
