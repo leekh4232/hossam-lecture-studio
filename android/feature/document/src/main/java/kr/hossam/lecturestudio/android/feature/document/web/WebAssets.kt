@@ -18,12 +18,12 @@ import java.io.IOException
 /** 앱 자산을 보여 주는 주소. 구글이 이 쓰임으로 비워 둔 이름이라 실제 사이트와 겹치지 않음 */
 internal const val ORIGIN = "https://appassets.androidplatform.net"
 
-/** 스크립트와 스타일은 앱 자산만, 그림은 문서에 든 것만 받음. 스타일 속성은 md의 형광펜 색에 씀 */
+/** 스크립트와 스타일, 글꼴은 앱 자산만, 그림은 문서에 든 것만 받음. 스타일 속성은 md의 형광펜 색에 씀 */
 internal const val POLICY =
-    "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src data:; " +
+    "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src data:; font-src 'self'; " +
         "base-uri 'none'; form-action 'none'"
 
-private val TYPES = mapOf("html" to "text/html", "js" to "text/javascript", "css" to "text/css")
+private val TYPES = mapOf("html" to "text/html", "js" to "text/javascript", "css" to "text/css", "woff2" to "font/woff2")
 
 /** `assets/web`의 화면 파일로 답함. 그 밖에는 없다고 답함 */
 internal fun AssetManager.answer(
@@ -62,6 +62,12 @@ internal fun WebView.fenceIn() {
     }
     // 기기의 자동 완성 서비스에 문서의 입력 칸을 넘기지 않음. 구글에 묻는 것은 fenceBrowser가 막음
     importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+}
+
+/** 웹뷰는 처음에 8px보다 작은 글자를 키워 그림. 폭에 맞춰 줄인 수식이 다시 넘치지 않게 md와 ipynb에서 품 */
+internal fun WebView.allowSmallText() {
+    settings.minimumFontSize = 1
+    settings.minimumLogicalFontSize = 1
 }
 
 /** 열려 있는 html 문서 */

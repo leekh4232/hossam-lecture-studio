@@ -7,7 +7,7 @@ import { fragment } from './fragment.js';
 const ANSI = /<span style="(font-weight: bold)?(?:; )?(?:color: (#[\da-f]{6}))?">/gi;
 
 // 열 수 없으면 까닭(앱의 AppError 이름)을 돌려줌
-export function notebookOf(text) {
+export function notebookOf(text, math) {
   let notebook;
   try {
     notebook = JSON.parse(text);
@@ -18,13 +18,15 @@ export function notebookOf(text) {
   if (!Array.isArray(notebook?.cells)) return 'NotNotebook';
   const sheet = document.createElement('div');
   sheet.className = 'jp-Notebook';
-  notebook.cells.forEach((cell) => sheet.append(cellOf(cell, notebook.metadata)));
+  notebook.cells.forEach((cell) => sheet.append(cellOf(cell, notebook.metadata, math)));
   return sheet;
 }
 
 // 셀마다 따로 그려, 짝이 맞지 않는 태그가 든 셀이 다음 셀까지 흩뜨리지 않게 함
-function cellOf(cell, metadata) {
-  const ready = { ...cell, source: cell.source ?? '', outputs: (cell.outputs ?? []).map(readyOutput) };
+function cellOf(cell, metadata, math) {
+  const ready = { ...cell, outputs: (cell.outputs ?? []).map(readyOutput) };
+  ready.source = [cell.source ?? ''].flat().join('');
+  if (cell.cell_type === 'markdown') ready.source = math.hide(ready.source);
   const html = renderNotebook({ metadata, cells: [ready] });
   const content = fragment(
     html.replace(ANSI, (_, bold, color = '') => `<span data-ansi="${color}"${bold ? ' class="v-bold"' : ''}>`),

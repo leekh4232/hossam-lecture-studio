@@ -54,7 +54,8 @@
   - 남이 만든 html 강의: 인터넷, 기기의 다른 파일, 앱의 기능에 닿으려는 시험 문서가 모두 막힘
   - 정식 서명한 릴리스 빌드(R8): PDF, Slidev, html, md, ipynb 강의의 검사와 영상 만들기, Slidev 강의의 재생, PDF 판서의 저장과 다시 열기, 앱이 꺼진 뒤 판서 되살리기, PDF·md·html 녹화. 강의를 검사하는 동안에도 녹화가 이어짐
   - 읽지 못한 그림의 오류와 인터넷 주소의 경고: 같은 강의로 PC판과 견주어 종류와 문구가 같음. 다른 점과 까닭은 [`docs/LESSON.md`](../docs/LESSON.md) 「알려진 한계」
-- 확인하지 못한 것: 실제 태블릿과 S펜, 녹화와 강의와 수업 녹음의 실제 소리(에뮬레이터는 소리를 끄고 봄), 수업 중에 온 전화, 유선·USB 마이크, 안드로이드 10의 수업 저장과 대본 확인, 기기의 자동 백업에서 빠지는 것, 태블릿의 압축기로 만든 강의 영상, 새 판 받기와 설치
+  - 수식(2026-12-26, 웹뷰 162): 공용 시험 문서 `docs/math/sample.md`와 `sample.ipynb`의 보기, 긴 수식 넘기기, 글 고르기와 복사, 판서 포함 PDF, 화면 낭독에 넘기는 글, 두 문서로 만든 강의의 영상에서 판서가 수식 위에 놓이는 것
+- 확인하지 못한 것: 실제 태블릿과 S펜, TalkBack이 수식을 읽는 소리, 녹화와 강의와 수업 녹음의 실제 소리(에뮬레이터는 소리를 끄고 봄), 수업 중에 온 전화, 유선·USB 마이크, 안드로이드 10의 수업 저장과 대본 확인, 기기의 자동 백업에서 빠지는 것, 태블릿의 압축기로 만든 강의 영상, 새 판 받기와 설치
 - 태블릿에서 볼 목록: [`docs/TABLET-CHECK.md`](docs/TABLET-CHECK.md)
 
 ## 문서
@@ -68,7 +69,7 @@
 - Kotlin, Jetpack Compose와 Material 3
 - PDF 엔진: MuPDF 안드로이드 라이브러리(`com.artifex.mupdf:fitz`)
 - 펜 입력: Jetpack Ink API
-- md와 ipynb 화면: 안드로이드 웹뷰와 [Hossam MD Viewer](https://github.com/leekh4232/hossam-md-viewer) 0.1.9(478f9b2, MIT)의 화면. 그 안에 marked, highlight.js, DOMPurify가 들어 있음
+- md와 ipynb 화면: 안드로이드 웹뷰와 [Hossam MD Viewer](https://github.com/leekh4232/hossam-md-viewer) 0.1.9(478f9b2, MIT)의 화면. 그 안에 marked, highlight.js, DOMPurify가 들어 있음. 수식은 앱에 담은 [KaTeX](https://katex.org) 0.19.2(MIT)로 그리고, 쓰는 법은 [`docs/MATH.md`](../docs/MATH.md)에 있음
 - html 화면: 안드로이드 웹뷰. 문서와 주고받는 스크립트(`html-bridge.js`)의 쪽 넘김 부분은 이 저장소의 PC판(`desktop/`)에서 옮김
 - 최소 안드로이드 버전: Android 10(API 29)
 - 영상 녹화: 안드로이드의 `MediaProjection`, `MediaCodec`, `MediaMuxer`만 씀. 마이크와 알림 권한은 녹화를 처음 누를 때만 묻고, 거절해도 소리와 알림 없이 녹화함. 수업 저장은 마이크 권한이 있어야 시작함

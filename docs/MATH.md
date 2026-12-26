@@ -75,7 +75,7 @@ PC판의 `sourceMap`은 글마다 그 앞에 `<!--t:자리-->`를 넣고, `viewe
 
 - 감싼 요소: `<span class="hv-math" role="math" aria-label="TeX" data-written="적은 글">`. 따로 선 것은 `hv-display`를 더 붙임
 - KaTeX의 `output`은 `html`. MathML까지 넣으면 같은 글이 두 번 잡힘
-- `aria-label`: 여닫는 표시를 뺀 TeX. 화면 낭독이 읽는 글
+- `aria-label`: 여닫는 표시를 뺀 TeX. 화면 낭독이 읽는 글. 안드로이드 웹뷰는 `role="math"`의 이름을 넘기지 않으므로(웹뷰 162에서 확인) Android판만 `role="img"`와 `aria-roledescription="수식"`으로 바꿈
 - `data-written`: 표시까지 적은 그대로. 인용의 `>`와 앞의 들여쓰기는 뺌
 
 ### 글로 쓰는 곳
@@ -94,6 +94,8 @@ PC판의 `sourceMap`은 글마다 그 앞에 `<!--t:자리-->`를 넣고, `viewe
 - 표: 수식 때문에 본문보다 넓어진 표는 그 표의 수식을 반까지 줄임
 - 인쇄와 PDF 내보내기: 반보다 더 줄여서라도 모두 보임(`fitMath`의 `whole`)
 - 강의의 재생과 MP4: 화면과 같아서 `hv-wide`인 수식은 오른쪽이 잘림. 여러 줄로 나누어 적음
+
+웹뷰가 작은 글자를 키우는 설정(최소 글자 크기)이 있으면 줄인 수식이 다시 넘친다. 안드로이드 웹뷰의 처음 값은 8px이라 Android판은 md와 ipynb에서 푼다.
 
 `fitMath`는 글꼴을 다 읽은 뒤, 본문의 폭과 글자 크기가 바뀐 뒤, 접힌 글을 편 뒤에 부른다.
 

@@ -46,6 +46,7 @@ import kr.hossam.lecturestudio.android.engine.lesson.StageScreen
 import kr.hossam.lecturestudio.android.feature.document.web.HtmlSite
 import kr.hossam.lecturestudio.android.feature.document.web.ORIGIN
 import kr.hossam.lecturestudio.android.feature.document.web.POLICY
+import kr.hossam.lecturestudio.android.feature.document.web.allowSmallText
 import kr.hossam.lecturestudio.android.feature.document.web.answer
 import kr.hossam.lecturestudio.android.feature.document.web.canFence
 import kr.hossam.lecturestudio.android.feature.document.web.fence
@@ -271,6 +272,8 @@ private class WebStageScreen(
             // html은 막대의 폭을 스스로 정할 수 있음. 모든 틀에서 문서보다 먼저 돎
             val bare = app.assets.open("web/bare.js").use { it.readBytes().decodeToString() }
             WebViewCompat.addDocumentStartJavaScript(view, bare, setOf("*"))
+        } else {
+            view.allowSmallText()
         }
         view.isVerticalScrollBarEnabled = false
         view.isHorizontalScrollBarEnabled = false
