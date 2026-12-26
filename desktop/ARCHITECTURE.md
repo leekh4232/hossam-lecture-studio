@@ -957,7 +957,7 @@ object-src 'none';
 
 ### 강의 파일
 
-- 파일 찾기와 읽기(`src-tauri/src/lesson/mod.rs`): 적힌 이름의 파일이 없으면 한글을 합친 꼴(NFC)과 푼 꼴(NFD)로 다시 찾음(`file_beside`). macOS에서 온 폴더의 이름이 Windows에서는 다른 이름이기 때문임. json은 맨 앞의 BOM을 빼고 읽음(`json_of`)
+- 파일 찾기와 읽기(`src-tauri/src/lesson/mod.rs`): 적힌 이름의 한글이 어느 꼴이든 찾고(`file_beside`, `files::spelled`), 찾은 뒤에 강의 폴더 밖을 가리키는 링크를 막음. json은 맨 앞의 BOM을 빼고 읽음(`json_of`)
 - 시각 계산은 `src/lesson/lesson.ts` 한 곳. 재생(`player.ts`)과 영상(`src/shell/lesson.ts`)이 같은 `Picture.draw(t)`로 그림
 - 그리는 방법: PDF 쪽(mupdf 작업자의 `ImageBitmap`)과 판서를 캔버스에 바로 그리고 RGBA로 Rust에 넘김. 창 없는 WKWebView에서 잰 값은 그리기와 꺼내기 3.6ms, 넘기기 2.3ms, 웹뷰 스냅샷은 12ms 이상(1920×1080 한 장)
 - 초안(`draft.json`)

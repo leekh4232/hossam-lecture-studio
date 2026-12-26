@@ -23,8 +23,6 @@ percent-encoding = "2"
 tauri-plugin-single-instance = "2.5.5"
 sha2 = "0.11.3"
 fontdb = { version = "0.24.0", default-features = false, features = ["std", "fs"] }
-# the two ways Hangul is kept in a file's name; tauri has it already
-icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 serde = { version = "1.0.230", features = ["derive"] }
 # preserve_order: the AI settings files 「AI와 대화」 writes keep the order of their keys (src/ai.rs)
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
