@@ -216,8 +216,8 @@ jobs:
       # the version release has the three installers only (macOS .dmg, Windows
       # setup.exe and portable .zip); the pre-release `desktop-updater` has latest.json
       # and the two update files. latest.json goes up after the files it points
-      # at, and the last version's are taken away after it, so an app that looks
-      # meanwhile finds whole files. No .sig (the signatures are in latest.json) and no .sha256.
+      # at, so an app that looks meanwhile finds whole files. Those of the version
+      # before stay until the next one, for an app that read latest.json before. No .sig (the signatures are in latest.json) and no .sha256.
       - name: Attach to the releases
         env:
           GH_TOKEN: ${{ github.token }}
@@ -235,8 +235,10 @@ jobs:
             || gh release create desktop-updater --repo "$repo" --prerelease --target "$GITHUB_SHA" \
                  --title "PC판 자동 업데이트용 (받지 않아도 됨)" \
                  --notes "받지 않아도 되는 PC판 자동 업데이트용 파일입니다. 앱 안 자동 업데이트가 이 파일들을 씁니다. 설치 파일은 버전 릴리스에서 받으세요."
+          last=$(gh release download desktop-updater --repo "$repo" --pattern latest.json --output - \
+            | jq -r '.platforms[].url | split("/")[-1]' | tr '\n' ' ') || true
           gh release upload desktop-updater "${updates[@]}" --repo "$repo" --clobber
           gh release upload desktop-updater latest.json --repo "$repo" --clobber
           for old in $(gh release view desktop-updater --repo "$repo" --json assets --jq '.assets[].name'); do
-            [[ " latest.json ${updates[*]} " == *" $old "* ]] || gh release delete-asset desktop-updater "$old" --repo "$repo" -y
+            [[ " latest.json ${updates[*]} $last " == *" $old "* ]] || gh release delete-asset desktop-updater "$old" --repo "$repo" -y
           done

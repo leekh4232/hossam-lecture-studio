@@ -8,6 +8,7 @@
 //! updater's own install; the Windows portable program writes the new program
 //! over itself. No copy of the version before is kept.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -87,6 +88,10 @@ struct Inner {
 pub struct Updates {
     inner: Mutex<Inner>,
     cancel: Arc<Notify>,
+    /// Held while the version goes in, which the app's exit waits for.
+    putting: Mutex<()>,
+    /// The program to start as the app exits, once a version went in or failed to.
+    again: Mutex<Option<PathBuf>>,
 }
 
 /// Moves to `stage` and has the panel show it.
@@ -149,7 +154,15 @@ pub fn check(app: &AppHandle, asked: bool) {
 }
 
 async fn find(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
-    let mut builder = app.updater_builder().timeout(LOOK);
+    let ends = app.clone();
+    let mut builder = app
+        .updater_builder()
+        .timeout(LOOK)
+        // on Windows, where the installer ends the app and starts it again
+        .on_before_exit(move || {
+            crate::docs::leave(&ends);
+            ends.cleanup_before_exit();
+        });
     if crate::store::portable().is_some() {
         builder = builder.target(PORTABLE);
     }
@@ -166,23 +179,28 @@ fn offer(app: AppHandle, update: Update) {
         "새 판 {}이 나왔습니다. 지금 판은 {}입니다.\n\n{notes}받는 동안 앱을 그대로 쓸 수 있습니다. 새 판은 앱을 끝낼 때 설치하고 다시 시작합니다.",
         update.version, update.current_version
     );
-    app.dialog()
-        .message(text)
-        .title(APP)
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            "받기".into(),
-            "나중에".into(),
-        ))
-        .show(move |yes| {
-            if !yes {
-                return go(&app, Stage::Idle);
-            }
-            if let Some(why) = refused() {
-                go(&app, Stage::Idle);
-                return tell(&app, why, MessageDialogKind::Warning);
-            }
-            tauri::async_runtime::spawn(download(app, update));
-        });
+    let mut question =
+        app.dialog()
+            .message(text)
+            .title(APP)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "받기".into(),
+                "나중에".into(),
+            ));
+    // over the window: behind it, 업데이트 확인… would seem to do nothing
+    if let Some(window) = app.get_webview_window(MAIN) {
+        question = question.parent(&window);
+    }
+    question.show(move |yes| {
+        if !yes {
+            return go(&app, Stage::Idle);
+        }
+        if let Some(why) = refused() {
+            go(&app, Stage::Idle);
+            return tell(&app, why, MessageDialogKind::Warning);
+        }
+        tauri::async_runtime::spawn(download(app, update));
+    });
 }
 
 /// Why a new version could not go in where the app is now, known before it is downloaded.
@@ -309,24 +327,28 @@ impl Failed {
         std::fs::write(root.join(FAILED), serde_json::to_vec(self)?)
     }
 
-    /// The one kept in `root`, which is told once.
-    fn take(root: &Path) -> Option<Self> {
+    /// The one kept in `root`, which is told once; none when the version is
+    /// `now` the app's, as it was kept before the installer did its work.
+    fn take(root: &Path, now: &str) -> Option<Self> {
         let file = root.join(FAILED);
         let kept = std::fs::read(&file).ok()?;
         let _ = std::fs::remove_file(file);
-        serde_json::from_slice(&kept).ok()
+        serde_json::from_slice(&kept)
+            .ok()
+            .filter(|failed: &Self| failed.version != now)
     }
 }
 
 /// As the app starts: looks for a new version, or tells why the last one did
 /// not go in, which looking again would only offer once more.
 pub fn start(app: &AppHandle) {
-    let Some(Failed { version, error }) = Failed::take(app.state::<Store>().root()) else {
+    let now = app.package_info().version.to_string();
+    let Some(Failed { version, error }) = Failed::take(app.state::<Store>().root(), &now) else {
         return check(app, false);
     };
     app.dialog()
         .message(format!(
-            "새 판 {version}을 설치하지 못해 전에 쓰던 판으로 다시 켰습니다. 홈페이지에서 새 판을 받아 설치할 수 있습니다.\n\n{error}"
+            "새 판 {version}을 설치하지 못해 전에 쓰던 판을 그대로 씁니다. 홈페이지에서 새 판을 받아 설치할 수 있습니다.\n\n{error}"
         ))
         .title(APP)
         .kind(MessageDialogKind::Warning)
@@ -341,48 +363,110 @@ pub fn start(app: &AppHandle) {
         });
 }
 
-/// Puts in the version downloaded, if any, as the app quits, and starts the
-/// app again, the version before when it did not go in. A user who kept a
-/// document open when asked to quit (취소) gets it at the next quit.
+/// Whether a version downloaded waits for the app to quit (quit.rs).
+#[cfg(target_os = "macos")]
+pub fn waits(app: &AppHandle) -> bool {
+    app.state::<Updates>().inner.lock().unwrap().got.is_some()
+}
+
+/// Whether one is going in now (quit.rs).
+#[cfg(target_os = "macos")]
+pub fn goes_in(app: &AppHandle) -> bool {
+    app.state::<Updates>().putting.try_lock().is_err()
+}
+
+/// Puts in the version downloaded, if any, once the app's windows are gone,
+/// unless the session ends, which would cut it off: the app then offers it
+/// anew. The app is to exit next (`start_again`). A user who kept a document
+/// open when asked to quit (취소) gets it at the next quit.
 pub fn put_in(app: &AppHandle) {
-    let Some((update, bytes)) = app.state::<Updates>().inner.lock().unwrap().got.take() else {
+    let updates = app.state::<Updates>();
+    let _putting = updates.putting.lock().unwrap();
+    if crate::ending::session() {
+        return;
+    }
+    let Some((update, bytes)) = updates.inner.lock().unwrap().got.take() else {
         return;
     };
-    let portable = crate::store::portable().is_some();
-    let program = std::env::current_exe();
-    let put = if portable {
-        overwrite(&bytes).map(drop).map_err(|e| e.to_string())
-    } else {
-        // on Windows the installer ends the app in here, and starts it again itself
-        update.install(&bytes).map_err(|e| e.to_string())
-    };
-    if let Err(error) = put {
+    let keep = |error: String| {
         let version = update.version.clone();
         if let Err(error) = (Failed { version, error }).keep(app.state::<Store>().root()) {
             eprintln!("cannot keep why the update failed: {error}");
         }
+    };
+    // before the portable program goes aside under another name
+    match std::env::current_exe() {
+        Ok(program) => *updates.again.lock().unwrap() = Some(program),
+        Err(error) => eprintln!("cannot start the app again: {error}"),
+    }
+    let put = if crate::store::portable().is_some() {
+        overwrite(&bytes).map_err(|e| e.to_string())
+    } else {
+        // on Windows the app ends in here, and nobody is left to hear of an
+        // installer that fails: told at the next start unless the version is there
+        if cfg!(windows) {
+            keep("설치 프로그램이 설치를 마치지 못했습니다.".into());
+        }
+        update.install(&bytes).map_err(|e| e.to_string())
+    };
+    if let Err(error) = put {
+        keep(error);
+    }
+}
+
+/// As the app exits: starts it again after an update, the version before when
+/// it did not go in, or for documents opened too late for this run.
+pub fn start_again(app: &AppHandle) {
+    let updates = app.state::<Updates>();
+    // on Windows a log off may come in the middle of it
+    let _put = updates.putting.lock().unwrap();
+    if crate::ending::session() {
+        return;
+    }
+    let left = crate::docs::leave(app);
+    let again = updates.again.lock().unwrap().take();
+    if again.is_none() && !left {
+        return;
     }
     app.cleanup_before_exit();
-    if !portable {
+    let Some(program) = again.filter(|_| crate::store::portable().is_some()) else {
         tauri::process::restart(&app.env());
-    }
-    if let Err(error) = program.and_then(|program| std::process::Command::new(program).spawn()) {
+    };
+    if let Err(error) = std::process::Command::new(program).spawn() {
         eprintln!("cannot start the app again: {error}");
     }
 }
 
-/// Writes the program downloaded over the portable one. A running program
-/// can be renamed but not written over, so it goes aside as `.old`, which the
-/// next start removes.
-fn overwrite(bytes: &[u8]) -> std::io::Result<PathBuf> {
-    let program = std::env::current_exe()?;
-    let old = aside(&program);
-    std::fs::rename(&program, &old)?;
-    if let Err(error) = std::fs::write(&program, bytes) {
-        let _ = std::fs::rename(&old, &program);
-        return Err(error);
+/// Puts the program downloaded in the place of the portable one.
+fn overwrite(bytes: &[u8]) -> std::io::Result<()> {
+    swap(&std::env::current_exe()?, bytes)
+}
+
+/// Puts `bytes` in the place of `program`: first written whole under another
+/// name, so that one cut short, as when the USB drive is taken out, leaves the
+/// program as it was. A running program can be renamed but not written over,
+/// so it goes `aside`, which the next start removes. Between the two
+/// renames no program is in its place: Windows has no one step for it, as
+/// ReplaceFileW too renames twice and documents ending between the two. Both
+/// files are whole and beside it then, and only their names differ.
+fn swap(program: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let new = program.with_extension("new");
+    let written = std::fs::File::create(&new).and_then(|mut file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
+    let old = aside(program);
+    let put = written
+        .and_then(|()| crate::files::rename(program, &old))
+        .and_then(|()| {
+            crate::files::rename(&new, program).inspect_err(|_| {
+                let _ = crate::files::rename(&old, program);
+            })
+        });
+    if put.is_err() {
+        let _ = std::fs::remove_file(&new);
     }
-    Ok(program)
+    put
 }
 
 /// Where the portable program may be put aside.
@@ -485,8 +569,12 @@ mod tests {
             error: "잠긴 파일".into(),
         };
         failed().keep(&root).unwrap();
-        assert_eq!(Failed::take(&root), Some(failed()));
-        assert_eq!(Failed::take(&root), None);
+        assert_eq!(Failed::take(&root, "1.0.0"), Some(failed()));
+        assert_eq!(Failed::take(&root, "1.0.0"), None);
+        // the installer did its work after all
+        failed().keep(&root).unwrap();
+        assert_eq!(Failed::take(&root, "2.0.0"), None);
+        assert_eq!(Failed::take(&root, "1.0.0"), None);
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -508,6 +596,35 @@ mod tests {
         assert_eq!(aside(&program), folder.join("app.old1"));
         assert!(!folder.join("app.old1").exists());
         assert_eq!(asides(&program).filter(|old| old.exists()).count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_program_that_cannot_be_put_in_leaves_the_one_there() {
+        let folder = std::env::temp_dir().join(format!("hv-update-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let program = folder.join("app.exe");
+        std::fs::write(&program, "one").unwrap();
+        swap(&program, b"two").unwrap();
+        let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
+        assert_eq!(
+            (read("app.exe"), read("app.old")),
+            ("two".into(), "one".into())
+        );
+        assert!(!folder.join("app.new").exists());
+
+        // nowhere to write the new one, or to put the one there aside
+        std::fs::create_dir(folder.join("app.new")).unwrap();
+        assert!(swap(&program, b"three").is_err());
+        assert_eq!(read("app.exe"), "two");
+        std::fs::remove_dir(folder.join("app.new")).unwrap();
+        for old in asides(&program) {
+            std::fs::create_dir_all(old.join("in")).unwrap();
+        }
+        assert!(swap(&program, b"three").is_err());
+        assert_eq!(read("app.exe"), "two");
+        assert!(!folder.join("app.new").exists());
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

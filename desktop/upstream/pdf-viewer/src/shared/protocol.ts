@@ -22,8 +22,8 @@ export function allows(denied: readonly Permission[], feature: Permission): bool
 /** PC판: one place of a text on a page: its boxes, one a line, and the text with a little of what is around it. */
 export type TextPlace = { rects: Rect[]; around: string };
 
-/** An open document: its pages and what its permissions allow. */
-export type Opened = { ok: true; pages: PageSize[]; access: Access };
+/** An open document: its pages, what its permissions allow, and whether changes of it can be saved at all, unlike those of a damaged file too large to be written anew (PC판). */
+export type Opened = { ok: true; pages: PageSize[]; access: Access; savable: boolean };
 /**
  * A locked document answers 'password' and stays open for it, and answers
  * 'password' again to a password that does not fit.

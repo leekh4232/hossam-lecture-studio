@@ -400,6 +400,8 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(windows)]
     let builder = crate::docs::windows_webview(builder);
     let window = builder.build()?;
+    #[cfg(windows)]
+    crate::guard_win::no_browser_keys(&window);
     let app = app.clone();
     window.on_window_event(move |event| {
         let WindowEvent::CloseRequested { api, .. } = event else {
@@ -484,9 +486,6 @@ fn watch(app: AppHandle, page: Channel<Now>) -> Start {
     })
 }
 
-/// Takes the text at each letter, in their order as the commands of the main
-/// thread are, and so before the key that closes the window. The file, written
-/// whole, follows no more often than this.
 /// Keeps the text written last as the app ends with the window open.
 pub fn settle_on_exit(app: &AppHandle) {
     if let Some(feedback) = app.try_state::<Feedback>() {
@@ -494,6 +493,9 @@ pub fn settle_on_exit(app: &AppHandle) {
     }
 }
 
+/// Takes the text at each letter, in their order as the commands of the main
+/// thread are, and so before the key that closes the window. The file, written
+/// whole, follows no more often than this.
 #[tauri::command]
 fn save(app: AppHandle, title: String, body: String) {
     const APART: Duration = Duration::from_millis(300);

@@ -73,6 +73,8 @@ export abstract class Edits<Host extends EditsHost> {
   /** What the user calls the file. */
   protected readonly called: string = '강의 파일';
   private showing = false;
+  /** Settles when the save going on, and those waiting for it, are done. */
+  private saving: Promise<unknown> = Promise.resolve();
 
   constructor(host: Host, panel: HTMLElement) {
     this.host = host;
@@ -93,8 +95,14 @@ export abstract class Edits<Host extends EditsHost> {
     return this.past.dirty;
   }
 
-  /** Saves what was changed; false when the file is not what the editor has. */
-  async save(): Promise<boolean> {
+  /** Saves what was changed, once the saves before it are done; false when the file is not what the editor has. */
+  save(): Promise<boolean> {
+    const done = this.saving.then(() => this.write());
+    this.saving = done.catch(() => {});
+    return done;
+  }
+
+  private async write(): Promise<boolean> {
     this.flush();
     await this.checking;
     if (!this.dirty) return true;
@@ -118,15 +126,16 @@ export abstract class Edits<Host extends EditsHost> {
         if (!to) return false;
         ({ state } = await write(false, to));
         if (state !== 'saved') return this.tell('그 자리에도 저장할 수 없습니다. 다른 폴더를 고르세요');
-        this.kept();
+        if (this.past.value !== value) return this.tell('저장하는 동안 고친 것은 새 파일에 없습니다. 한 번 더 저장하세요');
+        this.kept(value);
         this.host.goTo(to);
         return true;
       }
       opened.stamp = stamp;
-      this.kept();
-      this.notice = '저장했습니다';
+      this.kept(value);
+      this.notice = this.dirty ? '저장했습니다. 저장하는 동안 고친 것은 한 번 더 저장하세요' : '저장했습니다';
       this.render();
-      return true;
+      return !this.dirty;
     } catch (error) {
       return this.tell(String(error));
     }
@@ -141,9 +150,9 @@ export abstract class Edits<Host extends EditsHost> {
     return answer === 0 ? this.save() : answer === 1;
   }
 
-  protected kept(): void {
-    this.past.keep();
-    this.host.changed(false);
+  private kept(value: unknown): void {
+    this.past.keep(value);
+    this.host.changed(this.dirty);
   }
 
   protected tell(notice: string): false {

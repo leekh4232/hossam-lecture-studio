@@ -571,7 +571,6 @@ fn cancel(maker: &Maker) {
 }
 
 /// Whether a video is being made, as quitting asks.
-#[cfg(target_os = "macos")]
 pub fn making(app: &AppHandle) -> bool {
     app.try_state::<Maker>()
         .is_some_and(|maker| maker.0.lock().unwrap().is_some())

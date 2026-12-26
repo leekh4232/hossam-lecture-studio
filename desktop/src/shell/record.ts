@@ -22,6 +22,8 @@ import type { RecKey } from './api.ts';
 const APP = 'Hossam Lecture Studio';
 
 const channel = new BroadcastChannel(RECORD_CHANNEL);
+/** Where the recording is, for this page read anew while it goes on in the app (main.ts OPEN_KEY). */
+const STATE_KEY = 'hv-rec-state';
 let state: RecState = { phase: 'idle', since: 0, paused: 0, pausedAt: 0, supported: true, reason: '' };
 let info: RecInfo | null = null;
 /** The name of the document in the tab shown, without its extension; none without one (main.ts). */
@@ -30,6 +32,7 @@ let shownName: () => string | null = () => null;
 function set(next: Partial<RecState>): void {
   state = { ...state, ...next };
   channel.postMessage(state);
+  sessionStorage.setItem(STATE_KEY, JSON.stringify(state));
   tellInfo();
 }
 
@@ -104,6 +107,7 @@ const flow = recordFlow({
   go: () => invoke('rec_go'),
   pause: (paused) => invoke('rec_pause', { paused }),
   stop: () => invoke<Ended | null>('rec_stop'),
+  closed: () => invoke<Ended | null>('rec_closed'),
   tellEnded,
 });
 /** Starts a recording, cancels its count, or ends the one going on. */
@@ -380,5 +384,7 @@ export async function followRecording(shown: () => string | null): Promise<void>
     else if (payload === 'pause') void togglePause();
     else if (state.phase !== 'idle') void toggleRecording();
   });
-  void readInfo();
+  const kept: RecState | null = JSON.parse(sessionStorage.getItem(STATE_KEY) ?? 'null');
+  // not waited for, as a file being closed may take long
+  void flow.takeOver((await readInfo()).phase, kept);
 }

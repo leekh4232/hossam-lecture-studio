@@ -65,10 +65,10 @@ let savedAt = 0;
 let pending: Exclude<Security, 'keep'> | null = null;
 /**
  * The last save that was not flattened, until commit(): the journal position
- * it saved, the passwords it put on, and whether it was only what changed,
- * written after the file (PC판).
+ * it saved, the passwords it put on, those that waited for it, and whether it
+ * was only what changed, written after the file (PC판).
  */
-let saving: { position: number; security: Security; incremental: boolean } | null = null;
+let saving: { position: number; security: Security; waited: Exclude<Security, 'keep'> | null; incremental: boolean } | null = null;
 /**
  * How many bytes at the start of the bytes the document was opened from are
  * its file on disk, which a save of only what changed is written after (PC판,
@@ -239,16 +239,32 @@ function unlocked(password: string, level: number): OpenResult {
   opening = password;
   owner = (level & 4) !== 0;
   try {
+    repairNow(opened());
     // every change from now on is a step of the undo history; a change made
     // outside an operation then throws, so each one runs in change()
     opened().enableJournal();
     boxes = readBoxes();
     lock = readLock();
-    if (boxes.length) return { ok: true, pages: sizes(), access: access() };
+    if (boxes.length) return { ok: true, pages: sizes(), access: access(), savable: original!.byteLength <= COPIED || opened().canBeSavedIncrementally() };
   } catch {
     // a page tree that mupdf cannot read counts as broken
   }
   return broken();
+}
+
+/**
+ * Has mupdf repair a damaged `pdf` now, before anything changes. It reads an
+ * object only when something needs it, and at the first one that is not where
+ * the file says, it builds the document anew from the file, dropping every
+ * change made until then. It does so once at most.
+ */
+function repairNow(pdf: mupdf.PDFDocument): void {
+  const count = pdf.countObjects();
+  for (let n = 1; n < count && !pdf.wasRepaired(); n++) {
+    const obj = pdf.newIndirect(n);
+    obj.isDictionary(); // reads the object
+    obj.destroy();
+  }
 }
 
 function broken(): OpenResult {
@@ -299,44 +315,61 @@ export function close(): void {
  * stays within the 2GB of mupdf's memory for a large file (PC판, DESIGN 「큰
  * 파일」). Null when the document cannot be saved so: its bytes are not its
  * file on disk, mupdf repaired it, or new passwords wait for the save.
+ */
+function appended(): Appended | null {
+  if (onDisk < 0) return null;
+  const keep = onDisk;
+  const bytes = grown();
+  if (!bytes) onDisk = -1;
+  return bytes && { keep, tail: bytes.slice(keep) };
+}
+
+/**
+ * The bytes the document was opened from with what changed after them, null
+ * when it cannot be saved so.
  *
  * mupdf's incremental save changes the document it saves from (its trailer
  * and where its last cross-reference table starts), which a second one would
  * trip over, so the document opens again from the bytes saved and each
- * document makes one only. Its history starts again from the save.
+ * document makes one only. Its history starts again from the save. When they
+ * do not open or lack changes, the document stays, to be saved whole.
  */
-function appended(): Appended | null {
+function grown(): Uint8Array<ArrayBuffer> | null {
   const pdf = opened();
-  if (onDisk < 0 || pending || !pdf.canBeSavedIncrementally()) return null;
-  const buffer = pdf.saveToBuffer('incremental');
-  let bytes: Uint8Array<ArrayBuffer>;
+  if (pending || !pdf.canBeSavedIncrementally()) return null;
   try {
-    bytes = buffer.asUint8Array().slice();
-  } finally {
-    buffer.destroy();
+    const held = holdings(pdf, true);
+    const bytes = written(pdf, 'incremental');
+    reopen(bytes, held);
+    return bytes;
+  } catch {
+    return null;
   }
-  const keep = onDisk;
-  reopen(bytes);
-  return { keep, tail: bytes.slice(keep) };
 }
 
 /**
  * Opens `bytes`, the document with what changed saved after it, in its place,
- * with its password and owner as they were. Until the save is written its
- * file is still the bytes before, so it differs from its file.
+ * with its password and owner as they were; throws, and leaves the document,
+ * unless they hold what `held` tells. Until the save is written its file is
+ * still the bytes before, so it differs from its file.
  */
-function reopen(bytes: Uint8Array<ArrayBuffer>): void {
+function reopen(bytes: Uint8Array<ArrayBuffer>, held: string[]): void {
+  const before = doc;
+  const pdf = reopened(bytes, opening);
+  try {
+    mustHold(pdf, held, true);
+    pdf.enableJournal();
+    doc = pdf;
+    boxes = readBoxes();
+  } catch (error) {
+    doc = before;
+    pdf.destroy();
+    throw error;
+  }
+  before?.destroy();
   for (const text of texts.values()) text.destroy();
   texts.clear();
   plain = [];
-  doc?.destroy();
-  doc = null;
-  const pdf = mupdf.Document.openDocument(bytes, 'application/pdf').asPDF();
-  if (!pdf) throw new Error('the saved document does not open');
-  doc = pdf;
-  if (pdf.needsPassword() && !pdf.authenticatePassword(opening)) throw new Error('the saved document does not take its password');
-  pdf.enableJournal();
-  boxes = readBoxes();
   original = bytes;
   savedAt = -1;
 }
@@ -821,6 +854,7 @@ export function insert(at: number, data: ArrayBuffer | Uint8Array, password: str
     if (!level && !from.needsPassword()) level = from.authenticatePassword('');
     if (!level) return { ok: false, reason: 'password' };
     if (!(level & 4) && !from.hasPermission('copy')) return { ok: false, reason: 'denied' };
+    repairNow(from);
     let count = 0;
     try {
       count = from.countPages();
@@ -939,31 +973,149 @@ function mayLock(security: Security): void {
 }
 
 /**
- * Saves the document as it is now into a copy of the file it came from, the
- * whole file anew with `security` done to its passwords and the save options
- * `write`, once `ready` readied the copy. Saving the open document itself
- * would change it in place and leave its undo unable to take back the steps
- * before the save (DESIGN 「저장」); the open document and its history stay
- * as they are.
+ * The largest file saved whole, in bytes (PC판). mupdf's memory of 2GB does
+ * not hold a copy of a larger one and what is written of it, whose buffer
+ * grows from 368MB to 552MB at once; trying leaves too little room for a save
+ * of only what changed too.
  */
-function saveCopy(security: Security, ready: (copy: mupdf.PDFDocument) => void, write = 'garbage'): Uint8Array<ArrayBuffer> {
-  const options = `${write},${encryption(security)}`;
-  const copy = mupdf.Document.openDocument(original!, 'application/pdf').asPDF()!;
+const COPIED = 360_000_000;
+
+/**
+ * Saves the document as it is now into a copy of the file it came from, the
+ * whole file anew with `security` done to its passwords, once `ready` readied
+ * the copy. Saving the open document itself would change it in place and leave
+ * its undo unable to take back the steps before the save (DESIGN 「저장」); the
+ * open document and its history stay as they are. Throws when the bytes do not
+ * hold what the copy did.
+ */
+function saveCopy(security: Security, ready: (copy: mupdf.PDFDocument) => void): Uint8Array<ArrayBuffer> {
+  if (original!.byteLength > COPIED) throw new Error('the file is too large to be saved whole');
+  const options = encryption(security);
+  const copy = reopened(original!, opening);
+  let bytes: Uint8Array<ArrayBuffer>;
+  let held: string[];
   try {
-    copy.authenticatePassword(opening);
-    const root = copy.graftObject(opened().getTrailer().get('Root'));
-    // the trailer is asked for after the graft: the copy's first change gives it a new one
+    repairNow(copy);
+    const root = transplant(opened().getTrailer().get('Root'), opened(), copy);
+    // the trailer is asked for after the root is there: the copy's first change gives it a new one
     copy.getTrailer().put('Root', root);
     ready(copy);
-    const buffer = copy.saveToBuffer(options);
-    try {
-      return buffer.asUint8Array().slice();
-    } finally {
-      buffer.destroy();
-    }
+    sweep(copy);
+    held = holdings(copy, true);
+    bytes = written(copy, options);
   } finally {
     copy.destroy();
   }
+  // read only now, as a large file and its copy take much memory together
+  verify(bytes, security, held, true);
+  return bytes;
+}
+
+/** A document of its own of `bytes`, which `password` opens. */
+function reopened(bytes: ArrayBuffer | Uint8Array, password: string): mupdf.PDFDocument {
+  const pdf = mupdf.Document.openDocument(bytes, 'application/pdf').asPDF()!;
+  if (pdf.authenticatePassword(password)) return pdf;
+  pdf.destroy();
+  throw new Error('the password does not open the file');
+}
+
+/** The bytes mupdf writes for `pdf` with save options `options`. */
+function written(pdf: mupdf.PDFDocument, options: string): Uint8Array<ArrayBuffer> {
+  const buffer = pdf.saveToBuffer(options);
+  try {
+    return buffer.asUint8Array().slice();
+  } finally {
+    buffer.destroy();
+  }
+}
+
+/** Takes out of `pdf` every object its trailer does not lead to. mupdf's own garbage collection follows each object into the next, and has no room for a chain of thousands. */
+function sweep(pdf: mupdf.PDFDocument): void {
+  const count = pdf.countObjects();
+  const used = new Set<number>();
+  const look = (obj: mupdf.PDFObject) => {
+    for (const [, n] of obj.toString().matchAll(/(\d+) \d+ R\b/g)) used.add(Number(n));
+  };
+  look(pdf.getTrailer());
+  // the set grows as the objects lead to others, which the loop reaches too
+  for (const n of used) if (n < count) look(pdf.newIndirect(n).resolve());
+  for (let n = 1; n < count; n++) if (!used.has(n)) pdf.deleteObject(n);
+}
+
+/**
+ * Puts a copy of `root`, an object of `from`, and of all it leads to in `to`.
+ * mupdf's graftObject follows each object into the next, and gives up some
+ * 250 deep, as in a long outline or pages that link each to the next: it then
+ * throws, or leaves objects out without a word. It also throws at a reference
+ * past the last object, which is null in PDF.
+ */
+function transplant(root: mupdf.PDFObject, from: mupdf.PDFDocument, to: mupdf.PDFDocument): mupdf.PDFObject {
+  const count = from.countObjects();
+  const copies = new Map<number, mupdf.PDFObject>();
+  const copyOf = (obj: mupdf.PDFObject): mupdf.PDFObject => {
+    if (obj.isIndirect()) {
+      const n = obj.asIndirect();
+      if (n >= count) return to.newNull();
+      if (!copies.has(n)) copies.set(n, to.createObject());
+      return copies.get(n)!;
+    }
+    // a value that leads nowhere is copied whole; one that only looks so, as a text of 「1 0 R」, piece by piece
+    if (!/\d R\b/.test(obj.toString(true))) return to.graftObject(obj);
+    const copy = obj.isArray() ? to.newArray() : to.newDictionary();
+    if (obj.isArray()) obj.forEach((value) => copy.push(copyOf(value)));
+    else if (obj.isDictionary()) obj.forEach((value, key) => copy.put(key, copyOf(value)));
+    else return to.graftObject(obj);
+    return copy;
+  };
+  const moved = copyOf(root);
+  // the map grows as the objects copied lead to others, which the loop reaches too
+  for (const [n, copy] of copies) {
+    const obj = from.newIndirect(n);
+    copy.writeObject(copyOf(obj.resolve()));
+    if (obj.isStream()) {
+      const data = obj.readRawStream();
+      copy.writeRawStream(data);
+      data.destroy();
+    }
+    obj.destroy();
+  }
+  return moved;
+}
+
+/**
+ * What a save must hold, a line for each page: its turn and its annotations
+ * and form fields with their texts and values. `numbered` tells pages and
+ * annotations by their object numbers too, which sets apart pages that look alike.
+ */
+function holdings(pdf: mupdf.PDFDocument, numbered: boolean): string[] {
+  const id = (obj: mupdf.PDFObject) => (numbered ? obj.asIndirect() : 0);
+  return Array.from({ length: pdf.countPages() }, (_, index) => {
+    const page = pdf.findPage(index);
+    const line: (string | number)[] = [id(page), page.getInheritable('Rotate').asNumber()];
+    page.get('Annots').forEach((annot) => {
+      if (!annot.isDictionary()) return; // one that leads nowhere, which a save may leave out
+      const value = annot.getInheritable('V');
+      line.push(id(annot), annot.get('Subtype').asName(), annot.get('Contents').asString(), value.asString(), value.asName(), annot.get('AS').asName());
+    });
+    page.destroy();
+    return JSON.stringify(line);
+  });
+}
+
+/** Throws unless `bytes`, saved with `security` done to the passwords, open again and hold what `held` tells. */
+function verify(bytes: Uint8Array, security: Security, held: string[], numbered: boolean): void {
+  const file = reopened(bytes, security === 'keep' ? opening : security === 'none' ? '' : security.user);
+  try {
+    mustHold(file, held, numbered);
+  } finally {
+    file.destroy();
+  }
+}
+
+/** Throws unless `pdf` holds what `held` tells. */
+function mustHold(pdf: mupdf.PDFDocument, held: string[], numbered: boolean): void {
+  const found = holdings(pdf, numbered);
+  if (found.length !== held.length || found.some((line, index) => line !== held[index])) throw new Error('the saved file lacks changes');
 }
 
 /** Saves the document with `security` done to its passwords; `flatten` draws the annotations into the pages. */
@@ -1015,9 +1167,14 @@ export function save(security: Security | null, flatten: boolean, inPlace = fals
   mayLock(chosen);
   if (flatten && !allows(access().denied, 'annotate')) throw new Error('flattening is not allowed');
   // over the document's own file, only what changed is written after it (PC판)
-  const incremental = inPlace && !flatten && chosen === 'keep' ? appended() : null;
+  let incremental: Uint8Array<ArrayBuffer> | Appended | null = null;
+  if (!flatten && chosen === 'keep') {
+    if (inPlace) incremental = appended();
+    // one too large to be written anew goes whole with what changed after it, as to another file; a copy, as the document stays open from it
+    if (!incremental && original!.byteLength > COPIED) incremental = grown()?.slice() ?? null;
+  }
   const bytes = incremental ?? saveAs(chosen, flatten);
-  saving = flatten ? null : { position: opened().getJournal().position, security: chosen, incremental: incremental !== null };
+  saving = flatten ? null : { position: opened().getJournal().position, security: chosen, waited: pending, incremental: incremental !== null };
   return bytes;
 }
 
@@ -1036,7 +1193,19 @@ const SMALLER = 'garbage=4,compress,compression-effort=100,objstms';
  * the file: later saves start from the file, as the document goes by it.
  */
 export function compress(): Uint8Array<ArrayBuffer> {
-  return saveCopy(pending ?? 'keep', dropDeadDests, SMALLER);
+  const security = pending ?? 'keep';
+  // packed from a file saved whole: mupdf loses streams when it packs a document changed since it was read
+  const whole = reopened(snapshot(), opening);
+  let bytes: Uint8Array<ArrayBuffer>;
+  let held: string[];
+  try {
+    held = holdings(whole, false);
+    bytes = written(whole, `${SMALLER},${encryption(security)}`);
+  } finally {
+    whole.destroy();
+  }
+  verify(bytes, security, held, false);
+  return bytes;
 }
 
 /**
@@ -1046,7 +1215,7 @@ export function compress(): Uint8Array<ArrayBuffer> {
  */
 export function commit(data: ArrayBuffer | Uint8Array): Committed {
   if (!saving) throw new Error('nothing was saved');
-  const { position, security, incremental } = saving;
+  const { position, security, waited, incremental } = saving;
   saving = null;
   // after only what changed was written, the file is the bytes the document
   // opened again from (appended()); after a whole file, the document's own
@@ -1058,7 +1227,7 @@ export function commit(data: ArrayBuffer | Uint8Array): Committed {
     onDisk = -1;
   }
   savedAt = position;
-  pending = null;
+  if (pending === waited) pending = null; // others set while the save was written wait for the next
   lock = lockAfter(security);
   if (security === 'none') opening = '';
   if (typeof security === 'object') {
@@ -1108,9 +1277,9 @@ export function lecture(): Lecture {
   const now = boxes.map((_, index) => withPage(index, writtenOn));
   if (history().dirty) {
     const looks = new Map<string, number>();
-    const file = mupdf.Document.openDocument(original!, 'application/pdf').asPDF()!;
+    const file = reopened(original!, opening);
     try {
-      file.authenticatePassword(opening);
+      repairNow(file);
       for (let i = 0; i < file.countPages(); i++) {
         const page = file.loadPage(i) as mupdf.PDFPage;
         for (const { look } of writtenOn(page)) looks.set(look, (looks.get(look) ?? 0) + 1);
