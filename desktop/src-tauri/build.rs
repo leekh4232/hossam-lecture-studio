@@ -37,7 +37,16 @@ fn voice() {
     );
     println!("cargo:rerun-if-changed=../upstream/qwentts.cpp/src");
     println!("cargo:rerun-if-changed=../upstream/qwentts.cpp/ggml/src");
+    // beside debug/ and release/, which share it: under OUT_DIR the paths of
+    // Visual Studio's own files are longer than Windows allows
+    let out = std::env::var("OUT_DIR").unwrap();
+    let profile = Path::new(&out)
+        .ancestors()
+        .find(|folder| folder.ends_with("build"))
+        .and_then(Path::parent)
+        .expect("OUT_DIR is in the profile's build folder");
     let mut config = cmake::Config::new(source);
+    config.out_dir(profile.with_file_name("voice"));
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         // Visual C++'s runtime inside the program, as Tauri links it: not every
         // Windows has the one of C++. And the flags of CMake's own that the
