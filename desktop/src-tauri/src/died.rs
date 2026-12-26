@@ -1,6 +1,7 @@
 //! Why the app died, kept in a file of its data folder (`errors.log`): the
-//! panics of its threads and, on Windows, the pages whose process ended. It stays on this
-//! computer; the system's own reports have the crashes that are no panics.
+//! panics of its threads and, on Windows, the pages whose process ended. It
+//! stays on this computer; the system's own reports have the crashes that are
+//! no panics.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

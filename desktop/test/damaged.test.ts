@@ -239,11 +239,11 @@ test('bytes without the changes are never handed over, and the changes stay unsa
 test('passwords set while a save is being written wait for the next save', () => {
   engine.open(bookletPdf(1));
   engine.change(NOTE);
-  const bytes = engine.save(null, false);
+  const bytes = engine.save(null, false) as Uint8Array;
   engine.secure(LOCK);
   assert.equal(engine.commit(bytes).history.dirty, true);
   assert.deepEqual(engine.unsaved(), { steps: [], passwords: true });
-  const locked = new mupdf.PDFDocument(engine.save(null, false));
+  const locked = new mupdf.PDFDocument(engine.save(null, false) as Uint8Array);
   assert.ok(locked.authenticatePassword('new'));
   locked.destroy();
 });
