@@ -26,6 +26,7 @@ use crate::record::{self, Phase};
 use crate::store::Store;
 
 const SITE: &str = "https://lecture-studio.hossam.kr";
+const MANUAL: &str = "https://lecture-studio.hossam.kr/manual.html";
 pub const GITHUB: &str = "https://github.com/leekh4232/hossam-lecture-studio";
 /// What the window of 정보 says of the app as a whole (DESIGN 「메뉴」).
 const HOMAGE: &str = "Hossam Lecture Studio는 iCanNote를 오마주했습니다.";
@@ -313,6 +314,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, Lists)> {
         Some("Cmd+Shift+W"),
     )?);
     let help = SubmenuBuilder::new(app, title("도움말", 'H'))
+        .item(&item(app, "manual", "사용법", None)?)
         .item(&item(app, "site", "소개 페이지", None)?)
         .item(&item(app, "github", "GitHub", None)?)
         .item(&item(app, FEEDBACK, "불편한 점 보내기", None)?)
@@ -531,9 +533,10 @@ fn act_alone(app: &AppHandle, id: &str) -> bool {
     true
 }
 
-/// The address of the app's page `id` (site, github).
+/// The address of the app's page `id` (manual, site, github).
 fn page_url(id: &str) -> Option<&'static str> {
     match id {
+        "manual" => Some(MANUAL),
         "site" => Some(SITE),
         "github" => Some(GITHUB),
         _ => None,
