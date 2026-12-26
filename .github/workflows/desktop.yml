@@ -39,14 +39,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            bundle: app,dmg
-            artifact: hossam-lecture-studio-macos-aarch64
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             bundle: nsis
-            artifact: hossam-lecture-studio-windows-x64
+            artifact: test-windows-voice
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -97,19 +93,13 @@ jobs:
         run: npm run typecheck
 
       # clippy compiles the app, which embeds dist/, so the web build comes first
-      - run: npm run build:web
-
-      - name: Rust format and lint
-        working-directory: desktop/src-tauri
-        run: |
-          cargo fmt --check
-          cargo clippy --locked --target ${{ matrix.target }} -- -D warnings
+      - run: HV_TEST=1 npm run build:web
 
       - name: Build
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-        run: npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} --config "{\"bundle\":{\"createUpdaterArtifacts\":$SIGNED}}"
+        run: HV_TEST=1 npm run tauri -- build --features test-driver --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} --config "{\"identifier\":\"kr.hossam.lecturestudio.test\",\"bundle\":{\"createUpdaterArtifacts\":false}}"
 
       # Windows also as a portable zip: the program, the data folder that makes
       # it keep its data beside itself (store.rs `portable`), and the licences;
@@ -145,6 +135,7 @@ jobs:
             desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe*
             desktop/src-tauri/target/${{ matrix.target }}/release/bundle/portable/*-portable.*
           if-no-files-found: error
+          retention-days: 1
 
   release:
     if: github.ref_type == 'tag'

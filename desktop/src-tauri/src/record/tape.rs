@@ -244,7 +244,8 @@ pub fn listen(microphone: &Microphone, tape: &Arc<Mutex<Tape>>) -> Result<Ear, S
         let mono = convert::to_48k(&convert::channels(samples, channels, 1), 1, rate);
         tape.lock().unwrap().hear(&mono, Instant::now());
     };
-    super::open(Source::Mic, &microphone.id, Box::new(heard))
+    let source = if std::env::var_os("HV_TEST_LOOPBACK").is_some() { Source::System } else { Source::Mic };
+    super::open(source, &microphone.id, Box::new(heard))
         .map(|meter| Ear::Open { _meter: meter })
         .map_err(|unheard| unheard.why)
 }
