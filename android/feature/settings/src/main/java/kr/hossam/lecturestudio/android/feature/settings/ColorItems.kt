@@ -74,7 +74,7 @@ private fun ColorList(
                         .semantics { contentDescription = name }
                         .padding(8.dp)
                         .background(opaque(color), CircleShape)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
                 )
             }
             if (colors.size < ToolPresets.MAX_COLORS) {

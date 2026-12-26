@@ -14,6 +14,10 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        // 시험에서 Intent를 만들 수 있게 함
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {

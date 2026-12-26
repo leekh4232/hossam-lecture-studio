@@ -3,6 +3,7 @@ package kr.hossam.lecturestudio.android.feature.document.lesson
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -29,14 +30,16 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kr.hossam.lecturestudio.android.core.ui.ActionButton
 import kr.hossam.lecturestudio.android.core.ui.KeyButton
 import kr.hossam.lecturestudio.android.core.ui.Pill
 import kr.hossam.lecturestudio.android.core.ui.R
+import kr.hossam.lecturestudio.android.core.ui.SplitRow
 
-/** 문서 아래의 재생 막대. 글자가 좁은 폭에서 잘리지 않게 위치 막대는 따로 한 줄로 둠 */
+/** 문서 아래의 재생 막대. 글자가 좁은 폭에서 잘리지 않게 위치 막대는 따로 한 줄로 두고, 단추도 다음 줄로 내림 */
 @Composable
 internal fun PlayBar(
     viewModel: LessonViewModel,
@@ -57,24 +60,35 @@ internal fun PlayBar(
             // 테마의 처음 색은 지난 곳과 남은 곳이 같아 보임
             colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant),
         )
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-            ActionButton(R.drawable.ic_back, R.string.lesson_previous) { viewModel.step(next = false) }
-            ActionButton(if (playing) R.drawable.ic_pause else R.drawable.ic_play, playKey(playing), onClick = viewModel::toggle)
-            ActionButton(R.drawable.ic_back, R.string.lesson_next, modifier = Modifier.rotate(180f)) { viewModel.step(next = true) }
-            Scenes(viewModel, ready)
-            Text(
-                "${clock(viewModel.now)} / ${clock(total)}",
-                Modifier.weight(1f).padding(horizontal = 8.dp),
-                fontSize = 13.sp,
-                maxLines = 1,
-            )
-            if (warnings.isNotEmpty()) {
-                TextButton({ warned = true }) { Text(stringResource(R.string.lesson_warnings, warnings.size), maxLines = 1) }
-            }
-            Pill(R.string.lesson_captions, viewModel.captions, viewModel::toggleCaptions)
-            if (viewModel.editor == null) TextButton(viewModel::edit) { Text(stringResource(R.string.edit_start_editing), maxLines = 1) }
-            TextButton(onMake) { Text(stringResource(R.string.lesson_make), maxLines = 1) }
-        }
+        SplitRow(
+            start = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ActionButton(R.drawable.ic_back, R.string.lesson_previous) { viewModel.step(next = false) }
+                    ActionButton(if (playing) R.drawable.ic_pause else R.drawable.ic_play, playKey(playing), onClick = viewModel::toggle)
+                    ActionButton(R.drawable.ic_back, R.string.lesson_next, modifier = Modifier.rotate(180f)) { viewModel.step(next = true) }
+                    // 장면 이름이 길어도 시각이 보이게 함
+                    Scenes(viewModel, ready, Modifier.weight(1f, fill = false))
+                    Text(
+                        "${clock(viewModel.now)} / ${clock(total)}",
+                        Modifier.padding(horizontal = 8.dp),
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                    )
+                }
+            },
+            end = {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    if (warnings.isNotEmpty()) {
+                        TextButton({ warned = true }) { Text(stringResource(R.string.lesson_warnings, warnings.size), maxLines = 1) }
+                    }
+                    Pill(R.string.lesson_captions, viewModel.captions, viewModel::toggleCaptions)
+                    if (viewModel.editor == null) {
+                        TextButton(viewModel::edit) { Text(stringResource(R.string.edit_start_editing), maxLines = 1) }
+                    }
+                    TextButton(onMake) { Text(stringResource(R.string.lesson_make), maxLines = 1) }
+                }
+            },
+        )
     }
     if (!warned) return@Surface
     AlertDialog(
@@ -94,12 +108,13 @@ private fun playKey(playing: Boolean) = if (playing) R.string.lesson_pause else 
 private fun Scenes(
     viewModel: LessonViewModel,
     ready: LessonLoad.Ready,
-) = Box {
+    modifier: Modifier,
+) = Box(modifier) {
     val scenes = ready.opened.times.scenes
     var open by remember { mutableStateOf(false) }
     val name = { index: Int -> scenes[index].scene.run { "${index + 1}. $id" + chapter?.let { " · $it" }.orEmpty() } }
     KeyButton(stringResource(R.string.lesson_scenes), onClick = { open = true }) {
-        Text(name(viewModel.scene), Modifier.padding(horizontal = 8.dp), maxLines = 1)
+        Text(name(viewModel.scene), Modifier.padding(horizontal = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     DropdownMenu(open, onDismissRequest = { open = false }) {
         for (index in scenes.indices) {

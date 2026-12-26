@@ -54,7 +54,16 @@ fun UpdateDialogs(updater: Updater) {
                 Note("${sizeText(now.bytes)} / ${sizeText(now.size)}")
             }
         is UpdateState.Installing ->
-            UpdateDialog(R.string.update_installing, updater::dismiss, R.string.action_cancel) {
+            UpdateDialog(
+                R.string.update_installing,
+                updater::dismiss,
+                R.string.action_cancel,
+                confirm = {
+                    if (now.confirmation != null) {
+                        TextButton(updater::openInstaller) { Text(stringResource(R.string.update_installing_open)) }
+                    }
+                },
+            ) {
                 Text(stringResource(R.string.update_installing_body))
             }
         is UpdateState.Failed ->

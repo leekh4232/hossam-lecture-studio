@@ -595,6 +595,10 @@ internal fun Swatches(
     }
 }
 
+/** 검정이나 흰 색 칸이 바탕에 묻히지 않게 하는 테두리. 바탕 위의 글자 색을 옅게 씀 */
+@Composable
+internal fun swatchEdge() = LocalContentColor.current.copy(alpha = 0.55f)
+
 /** 네모난 색 칸 */
 @Composable
 private fun Chip(
@@ -608,7 +612,7 @@ private fun Chip(
             .then(outline)
             .padding(4.dp)
             .background(color)
-            .border(1.dp, SWATCH_EDGE),
+            .border(1.dp, swatchEdge()),
     )
 }
 
@@ -686,7 +690,6 @@ private fun Choice(
 
 // 굵기 프리셋 네 개의 선 높이
 private val BARS = listOf(2.dp, 4.dp, 7.dp, 11.dp)
-private val SWATCH_EDGE = Color(0x8C808080)
 
 // 아래가 조금 더 둥근 물방울
 private val DROP = RoundedCornerShape(topStartPercent = 50, topEndPercent = 50, bottomStartPercent = 42, bottomEndPercent = 42)

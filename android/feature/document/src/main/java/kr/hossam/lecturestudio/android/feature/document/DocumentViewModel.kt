@@ -1355,8 +1355,9 @@ class DocumentViewModel(
         writePosition(document.placeInFile(position))
     }
 
-    /** 첫 쪽을 그려 최근 카드 위 작은 그림으로 둠 */
+    /** 첫 쪽을 그려 최근 카드 위 작은 그림으로 둠. 암호로 연 문서의 내용은 암호 없이 보이지 않게, 전에 둔 그림도 지움 */
     private suspend fun writeThumbnail(document: OpenDocument) {
+        if (password != null) return withContext(Dispatchers.IO) { thumbnails.delete(uri.toString()) }
         val bitmap = drawPage(document, 0, THUMBNAIL_WIDTH) ?: return
         try {
             withContext(Dispatchers.IO) { thumbnails.write(uri.toString(), bitmap) }

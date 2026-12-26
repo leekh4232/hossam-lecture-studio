@@ -269,7 +269,7 @@
 - 확인: PC판과 저장소를 함께 쓰므로 `releases/latest`를 쓰지 않음. 릴리스 목록(최근 100개)에서 태그가 `android-v0.2.0` 꼴인 정식 릴리스만 골라 가장 높은 판이 `versionName`보다 높으면 알림. PC판의 태그와 미리 보기 판은 건너뜀. 앱을 켤 때는 하루 한 번까지(실패한 것도 한 번으로 셈), 새 판이 있을 때만 알림. 「새 판 확인」을 누르면 결과나 까닭을 늘 알림. 실패 창의 제목은 확인, 받기, 설치 가운데 멈춘 단계를 따름. Android판 릴리스가 없으면 새 판이 없는 것으로 봄. 한계: Android판을 낸 뒤 다른 릴리스가 100개 넘게 나오면 찾지 못함
 - 받기: 릴리스에 `.apk`가 하나이고 `size`와 `digest`(sha256)가 있어야 함. 앱 캐시의 `update` 폴더에 받고, 끝나거나 취소하면 지움. 앱이 꺼져 남은 파일은 다음에 켤 때 지움
 - 검사(하나라도 다르면 지우고 알림): 크기, sha256, 앱 ID, 지금보다 높은 versionCode, 같은 서명
-- 설치: `PackageInstaller` 세션에 담아 넘기고 시스템 설치 창을 띄움. 「알 수 없는 앱 설치」 허락이 없으면 그 설정 화면으로 보내고, 돌아오면 이어서 함
+- 설치: `PackageInstaller` 세션에 담아 넘기고 시스템 설치 창을 띄움. 「알 수 없는 앱 설치」 허락이 없으면 그 설정 화면으로 보내고, 돌아오면 이어서 함. 앱이 뒤에 있는 동안에는 시스템이 설치 창을 막으므로, 앱의 창에 「설치 창 열기」를 두어 돌아와서 엶
 - 막는 때: 저장하지 않은 변경이나 되살릴 수 없는 판서가 있는 문서, 녹화 중. 받기 전과 설치 창을 띄우기 직전에 봄. md, ipynb, html의 판서는 저장할 수 없으므로 내보내고 문서를 닫아야 함
 - 연결: `HttpURLConnection`. 넘겨진 주소를 스스로 따라가지 않게 하고 하나씩 허락한 호스트인지 봄(`isAllowed`). `User-Agent`를 적지 않으면 안드로이드가 기기 이름을 실으므로 앱 이름과 판만 적음
 
@@ -380,7 +380,7 @@
 ### 매니페스트
 
 - 권한: 영상 녹화와 수업 저장에 쓰는 다섯(`:feature:record`), 강의 영상에 쓰는 것(`:engine:lesson`의 앞쪽 서비스와 깨우기 잠금), 자동 업데이트에 쓰는 둘(`:feature:update`. `INTERNET`은 `:feature:feedback`도 씀), 폴더 트리와 바로 저장에 쓰는 `MANAGE_EXTERNAL_STORAGE`(`:core:data`)뿐임(DESIGN 「보안」). 평문 통신은 `usesCleartextTraffic="false"`로 막음. 라이브러리가 끌고 오는 권한이 있으면 `tools:node="remove"`로 뺌
-- 자동 백업: `fullBackupContent`(안드로이드 11까지)와 `dataExtractionRules`(12부터. 클라우드 백업과 기기 옮기기)에서 앱의 바깥 저장 자리(`external`)를 뺌. 안드로이드 10에서는 강의를 이 자리에 만들기 때문임. 그 밖의 버전에서 강의가 놓이는 `Documents`는 앱 백업의 대상이 아님. 나머지 앱 자료는 전과 같이 백업함
+- 자동 백업: `fullBackupContent`(안드로이드 11까지)와 `dataExtractionRules`(12부터. 클라우드 백업과 기기 옮기기)에서 앱의 바깥 저장 자리(`external`)를 뺌. 안드로이드 10에서는 강의를 이 자리에 만들기 때문임. 그 밖의 버전에서 강의가 놓이는 `Documents`는 앱 백업의 대상이 아님. 서명은 백업에서 늘 빠지는 `noBackupFilesDir`의 `signatures.db`에 따로 둠. 나머지 앱 자료는 전과 같이 백업함
 - `MainActivity`: `launchMode="singleTask"`, `android:resizeableActivity="true"`, `windowSoftInputMode="adjustResize"`
 - 인텐트 필터
   - `ACTION_VIEW`, `CATEGORY_DEFAULT`·`BROWSABLE`, `mimeType="application/pdf"`, 스킴 `content`
@@ -887,7 +887,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 - 강조·밑줄·취소선: 글 고르기 메뉴에서 만듦. 처음 색은 강조가 형광펜 노랑, 줄이 펜 빨강이고 만든 뒤 고른 것 막대에서 바꿈
 - 도형: 사각·원·화살표. 끄는 동안 화면 층에 미리 그리고, 손을 떼면 `Square`·`Circle`·`Line`(끝 모양 `OpenArrow`), 굵기 2pt. 3pt보다 작게 끌면 버림
 - 그림: `PickVisualMedia`(사진 고르기, 권한 필요 없음)로 받은 그림을 `Stamp` 주석에 넣음. 원본 `/HPVImage` 키와 `paint()` 방식 그대로라 PC판과 서로 고침. PNG와 똑바로 선 JPEG는 그대로, 나머지는 다시 만들어 넣음. 큰 사진은 긴 변 2048px로 줄여 넣음(확정. 원본은 줄이지 않음)
-- 서명(S17): 창 안 칸에 쓴 점 배열을 Room `signatures`에 저장. 고르면 지금 쪽의 보이는 곳 가운데에 검정 `Ink` 주석으로 넣음(150×50pt 안으로 줄임)
+- 서명(S17): 창 안 칸에 쓴 점 배열을 Room `signatures`(백업하지 않는 `signatures.db`)에 저장. 앱 DB에 함께 두던 판의 서명은 DB를 여는 때 옮김. 고르면 지금 쪽의 보이는 곳 가운데에 검정 `Ink` 주석으로 넣음(150×50pt 안으로 줄임)
 - 양식 채우기: 모드와 도구에 관계없이 양식 칸을 누르면 채움. 글 칸은 칸 위에 편집 칸을, 고르기 칸은 목록을 띄우고 `AnnotCommand.Fill`, 체크·라디오는 `AnnotCommand.Toggle`. 권한은 주석 달기나 양식 채우기 중 하나면 됨
 - 다른 프로그램이 만든 주석: 원본 `EDITABLE` 종류만 고침. 잠긴 것(`IS_READ_ONLY`·`IS_LOCKED`·`IS_LOCKED_CONTENTS`)은 고르지 않고, 잠긴 메모는 읽기만 함
 
@@ -927,7 +927,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 - 다른 앱의 `file://`은 받지 않음(안드로이드 7부터 보내지 않음). 앱 안에서 만든 `file://`은 권한이 있고 `SharedStorage.resolve`를 지난 자리만 엶
 - 영구 권한 수 한도: 앱 하나에 512개(Android 11부터, Android 10은 128개, 확인함: AOSP `MAX_PERSISTED_URI_GRANTS`). 최근 20개만 두고 목록에서 빠지면 돌려주므로 한도에 닿지 않음. 북마크만 있는 문서도 권한을 들고 있어야 하므로 「최근 + 북마크 문서」 합이 100을 넘으면 가장 오래된 것부터 돌려줌(Android 10의 한도 128보다 작게 둠)
 - 새 인텐트가 왔을 때(`onNewIntent`): 탭을 쓰면 새 탭에 엶. 쓰지 않으면 지금 문서가 `dirty`일 때 S18을 먼저 띄우고, 고른 뒤에 새 문서로 감
-- 열기 중복: 같은 URI가 이미 열려 있으면 다시 열지 않고 그 화면으로 감. 탭을 쓰면 주소가 달라도 파일 지문이 같으면 같은 문서로 봄
+- 열기 중복: 같은 URI가 이미 열려 있으면 다시 열지 않고 그 화면으로 감. 탭을 쓰면 주소가 달라도 파일 지문이 같으면 같은 문서로 봄. 크기를 알 수 없는 파일(파이프)은 지문이 없어 견주지 않음
 - 최대 탭 수에 닿으면 열지 않고 알림 창을 띄움. 최근 문서 여러 개를 함께 열 때는 「Home(S1~S3)」의 체크 모드를 따름
 - 최근 목록 갱신: 열 때 `recent`에 넣고(최근 20개), 닫을 때 읽던 자리와 작은 그림을 씀
 
@@ -1154,6 +1154,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 ### 저장 방식
 
 - Jetpack DataStore Preferences 파일 하나(`settings.preferences_pb`). 서명·북마크처럼 목록인 것은 Room
+- 파일이 깨졌으면 새 파일로 바꿔 처음 값으로 시작하고, 바꾼 설정을 적지 못하면 화면 아래에 알림(`AppSettings.trouble`)
 - `AppSettings.all: Flow<Settings>`를 설정 화면과 문서 화면이 함께 읽음. 고칠 때는 `update`로 달라진 값만 적어, 바꾸지 않은 값은 앱의 처음 값을 계속 따름
 - 키 이름은 저장된 값과 이어지므로 릴리스를 낸 뒤에는 바꾸지 않음
 - 도구 값 기억하기가 켜져 있으면 도구 색·굵기·투명도를 바꿀 때마다 저장함. 꺼져 있으면 앱을 켤 때 처음 값으로 돌림
@@ -1183,7 +1184,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 | 정보와 라이선스 | 앱을 켤 때 새 판 확인 | `update.check` | 켬 |
 | 정보와 라이선스 | 앱 버전과 라이선스(AGPL-3.0), 「새 판 확인」, 「불편한 점 보내기」, MuPDF(AGPL-3.0), 나눔고딕(OFL 1.1), AndroidX(Apache 2.0) 고지 | - | - |
 
-- 화면에 나오지 않고 저장만 하는 값: 도구별 색 번호·굵기·투명도(`tools.<도구>`), 형광펜·지우개 방식, 글 상자 글자 크기(DESIGN 「앱 안에 두는 것」 설정 줄), 녹화 권한을 물은 적이 있는지(`record.asked`), 켤 때 마지막으로 새 판을 확인한 때(`update.checkedAt`), 「모든 파일에 대한 접근」을 물은 적이 있는지(`storage.asked`), 폴더 트리에서 마지막으로 본 폴더와 차례(`files.folder`, `files.byDate`), 마지막에 고른 노트의 종류·크기·방향·주 시작(`note.kind`, `note.size`, `note.wide`, `note.mondayFirst`)
+- 화면에 나오지 않고 저장만 하는 값: 도구별 색 번호·굵기·투명도(`tools.<도구>`), 형광펜·지우개 방식, 글 상자 글자 크기(DESIGN 「앱 안에 두는 것」 설정 줄), 녹화 권한을 물은 설치(`record.askedIn`), 켤 때 마지막으로 새 판을 확인한 때(`update.checkedAt`), 「모든 파일에 대한 접근」을 물은 설치(`storage.askedIn`. 둘 다 처음 설치한 때를 적어, 백업에서 되살린 새 설치에서는 다시 물음), 폴더 트리에서 마지막으로 본 폴더와 차례(`files.folder`, `files.byDate`), 마지막에 고른 노트의 종류·크기·방향·주 시작(`note.kind`, `note.size`, `note.wide`, `note.mondayFirst`)
 - 도구별 색·굵기·투명도는 열린 모든 문서가 `AppSettings.tools` 하나를 함께 봄. 문서마다 따로 읽어 두면 먼저 연 문서의 옛 값이 새 값을 덮어씀
 - 항목은 DESIGN 설정 줄과 시안 S31~S32에 있는 것만 둠. 탭과 녹화, 새 판 확인, 불편한 점 보내기만 시안 뒤에 더함
 - 「S펜으로만 그리기」와 「손가락으로도 그리기」는 하나를 켜면 다른 하나가 꺼지는 짝임(시안 S31 두 줄을 그대로 둠)
@@ -1233,7 +1234,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 
 - 기본 `res/values/strings.xml`이 한국어. 다른 언어 자원은 두지 않음
 - 화면 문구는 시안 문구를 그대로 씀. 문구 키 이름은 화면 번호를 앞에 둠: `s18_unsaved_title`, `s23_readonly_banner`. 여러 화면이 함께 쓰는 문구(아이콘 단추 이름 등)는 `action_search`, `home_tab_recent`처럼 화면 번호 없이 둠
-- 아이콘은 시안의 SVG 경로를 벡터 그림(`core/ui/src/main/res/drawable/ic_*.xml`)으로 옮겨 씀. Material 아이콘 라이브러리는 넣지 않음
+- 아이콘은 시안의 SVG 경로를 벡터 그림(`core/ui/src/main/res/drawable/ic_*.xml`)으로 옮겨 씀. `z` 뒤의 하위 경로는 절대 좌표(`M`)로 시작함(안드로이드 10이 상대 이동을 잘못 셈함. `IconsTest`가 지킴). Material 아이콘 라이브러리는 넣지 않음
 - 수를 넣는 문구는 `getString(R.string.x, n)`. 한국어는 단수·복수 구분이 없어 `plurals`를 쓰지 않음
 - 코드 안에 한국어 문자열을 두지 않음(로그 제외)
 
@@ -1244,6 +1245,8 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 - 쪽이 많은 시험 PDF는 `python3 tools/make_test_pdf.py <쪽 수> <출력 파일>`로 만듦(파이썬 표준 라이브러리만 씀). 쪽마다 글자만 든 합성 파일이라 개인 정보와 저작권 문제가 없음(주인 결정 2026-12-19). 1000쪽이 약 2.9MB. 만든 파일은 저장소에 올리지 않음
 
 ### 단위 시험(JVM, `:core:model`·`:core:data`)
+
+- 좁은 창과 큰 글자의 화면 배치는 `:core:ui`, `:feature:home`, `:feature:explorer`에서 Robolectric과 Compose 시험으로 봄(`SplitRowTest`, `HomeFrameTest`, `EntriesTest`)
 
 | 대상 | 확인할 것 |
 | --- | --- |
@@ -1511,7 +1514,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
   - md와 ipynb는 그만큼 글의 위아래를 비우고(`makeRoom`), html은 웹뷰를 줄임
   - 그리는 동안의 무대 도구는 흐려지고 누르는 자리를 화면 밖으로 옮겨 아래 문서가 받게 함(`Modifier.yields`)
 - 첫 화면: 메뉴 자리는 `HomeFrame`, 최근 문서는 `RecentList`가 모양을 나눔. 누르기, 체크, ⋮ 메뉴는 `RecentTarget` 하나를 함께 씀
-- 작은 그림: 문서를 닫을 때만이 아니라 화면이 뒤로 갈 때도 씀. 탭이 켜져 있으면 첫 화면으로 가도 문서가 닫히지 않기 때문임. 폭은 640px
+- 작은 그림: 문서를 닫을 때만이 아니라 화면이 뒤로 갈 때도 씀. 탭이 켜져 있으면 첫 화면으로 가도 문서가 닫히지 않기 때문임. 폭은 640px. 암호로 연 문서는 그림을 두지 않고 있던 것도 지움
 - 형광펜 지우기
   - `AnnotCommand.Erase.marks`가 참이면 고칠 수 있고 보이는 `Highlight`도 지움
   - 「지나간 부분」은 쪽의 글자마다의 모서리로 닿은 글자를 가려 줄을 나눔(`MarkMath`). 글자를 모르는 줄은 통째로 지움

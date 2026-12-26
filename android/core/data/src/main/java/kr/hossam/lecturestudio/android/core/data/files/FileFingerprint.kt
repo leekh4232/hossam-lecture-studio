@@ -1,5 +1,6 @@
 package kr.hossam.lecturestudio.android.core.data.files
 
+import android.os.ParcelFileDescriptor
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -12,6 +13,10 @@ import java.security.MessageDigest
  */
 object FileFingerprint {
     internal const val CHUNK = 1L shl 20
+
+    /** [descriptor]를 읽고 닫음. 크기를 알 수 없으면 null. 파이프의 채널은 크기가 늘 0이라 모든 파일의 지문이 같아짐 */
+    fun of(descriptor: ParcelFileDescriptor): String? =
+        ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { if (descriptor.statSize < 0) null else of(it.channel) }
 
     /** 채널의 위치를 움직이지 않고 읽음. 결과는 `<크기>-<SHA-256 16진수>` */
     fun of(channel: FileChannel): String {

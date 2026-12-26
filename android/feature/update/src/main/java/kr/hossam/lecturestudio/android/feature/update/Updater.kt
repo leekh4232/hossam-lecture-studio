@@ -48,9 +48,10 @@ sealed interface UpdateState {
         val size: Long,
     ) : UpdateState
 
-    /** 시스템 설치 창에 넘김 */
+    /** 시스템 설치에 넘김. [confirmation]은 사용자에게 물을 시스템 창이고, 시스템이 물어 오기 전이면 null */
     data class Installing(
         val session: Int,
+        val confirmation: Intent? = null,
     ) : UpdateState
 
     data class Failed(
@@ -209,15 +210,25 @@ class Updater(
         status: Int,
         confirmation: Intent?,
     ) {
-        if (state.value != UpdateState.Installing(id)) return
-        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION && confirmation != null) {
-            context.startActivity(confirmation.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            return
-        }
-        mutableState.value =
-            when (status) {
-                PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> UpdateState.Idle
-                else -> UpdateState.Failed(UpdateStep.INSTALL, UpdateProblem.INSTALL)
-            }
+        val now = (state.value as? UpdateState.Installing)?.takeIf { it.session == id } ?: return
+        mutableState.value = now.after(status, confirmation)
+        openInstaller()
+    }
+
+    /** 시스템 설치 창을 엶. 앱이 뒤에 있으면 시스템이 말없이 막으므로, 창의 단추로 다시 부를 수 있게 둠 */
+    fun openInstaller() {
+        val confirmation = (state.value as? UpdateState.Installing)?.confirmation ?: return
+        context.startActivity(confirmation.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
+
+/** 시스템 설치의 결과 [status]를 받은 뒤 */
+internal fun UpdateState.Installing.after(
+    status: Int,
+    confirmation: Intent?,
+): UpdateState =
+    when {
+        status == PackageInstaller.STATUS_PENDING_USER_ACTION && confirmation != null -> copy(confirmation = confirmation)
+        status == PackageInstaller.STATUS_SUCCESS || status == PackageInstaller.STATUS_FAILURE_ABORTED -> UpdateState.Idle
+        else -> UpdateState.Failed(UpdateStep.INSTALL, UpdateProblem.INSTALL)
+    }
