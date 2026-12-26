@@ -64,6 +64,23 @@ test('the components of a drive are looked for at once from it', () => {
   assert.deepEqual(looked('/deck', ['/data/builtin', '/deck/components']).calls, [[['/data/builtin/*.vue', '/deck/components/*.vue'], '/deck', true]]);
 });
 
+test('the signs of a glob in the names of folders are taken as they are written', () => {
+  // the escaping of unplugin-vue-components 32.1.0 the hook finds, on the glob of the files Slidev looks for
+  const escaped = (folder: string) => said('unplugin-vue-components/dist/utils.mjs', `
+const ESCAPE_PARENTHESES_REGEX = /[()]/g;
+function escapeSpecialChars(str) {
+	return str.replace(ESCAPE_PARENTHESES_REGEX, "\\\\$&");
+}
+console.log(JSON.stringify(escapeSpecialChars(${JSON.stringify(`${folder}/*.{vue,ts}`)})))`);
+  for (const top of ['/강의', 'E:/강의']) {
+    assert.equal(escaped(`${top}/[01] 덱 (봄)`), String.raw`${top}/\[01\] 덱 \(봄\)/*.{vue,ts}`);
+    assert.equal(escaped(`${top}/{가,나}/a}b{`), String.raw`${top}/\{가,나\}/a\}b\{/*.{vue,ts}`);
+    assert.equal(escaped(`${top}/!(가)`), String.raw`${top}/\!\(가\)/*.{vue,ts}`);
+    // one with no parenthesis after it is no sign, and escaped it is not found
+    assert.equal(escaped(`${top}/중요!`), `${top}/중요!/*.{vue,ts}`);
+  }
+});
+
 test('the deck\'s own components come first wherever it is, and the others stay as they were', () => {
   const slidev = ['/Library/Application Support/client/builtin', '/Library/Application Support/theme/components'];
   for (const root of ['/Documents/[01] 강의', '/Library/CloudStorage/deck', 'E:/deck', 'E:/']) {
