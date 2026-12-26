@@ -482,7 +482,8 @@ class DraftViewModel(
                     outside = false
                     editor.saved(draft)
                     say(R.string.save_done)
-                    then()
+                    // 저장하는 동안 고친 것이 있으면 다시 물음
+                    unlessDirty(then)
                 }
                 LessonSaved.Changed -> asking = DraftAsk.Changed(then)
                 LessonSaved.NoPlace -> say(R.string.draft_no_write)

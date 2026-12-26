@@ -15,6 +15,7 @@ import kr.hossam.lecturestudio.android.core.model.lesson.parseLesson
 import kr.hossam.lecturestudio.android.core.model.lesson.timesOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** PC판 desktop/test/class.test.ts의 장면과 시계 시험을 옮김 */
@@ -48,7 +49,8 @@ class ClassScoreTest {
         kind: LessonKind = LessonKind.PAGES,
     ): Pair<List<JsonObject>, List<Pair<Long, Long>>> {
         val made = classLessonOf(head, notes.toList(), total)!!
-        val read = parseLesson(made.text) { kind }
+        val text = buildString { made.writeTo(this) }
+        val read = parseLesson(text) { kind }
         assertEquals(emptyList<Fault>(), read.errors + read.warnings)
         val times = timesOf(read.lesson!!.scenes, made.cuts.map { (it.to - it.from).toDouble() })
         assertEquals(emptyList<Fault>(), times.warnings)
@@ -58,7 +60,7 @@ class ClassScoreTest {
         made.cuts.zipWithNext { a, b -> assertEquals(a.to, b.from) }
         val scenes =
             Json
-                .parseToJsonElement(made.text)
+                .parseToJsonElement(text)
                 .jsonObject
                 .getValue("scenes")
                 .jsonArray
@@ -174,6 +176,36 @@ class ClassScoreTest {
                 listOf(it.number("start_ms"), it.number("end_ms"), it.number("width"))
             },
         )
+    }
+
+    /** 획 3,000개를 쓰고 여러 쪽을 60번 오간 두 시간. 쓴 글을 통째로 들고 있지 않는지 봄 */
+    @Test
+    fun `a long class is written a stroke at a time`() {
+        val total = 7_200_000L
+        val points = List(40) { InkPoint(it / 40.0, 0.5, it * 12.0) }
+        val strokes = List(3000) { line(it, it * 2390, it % 5 + 1, points = points) }
+        val made = classLessonOf(head, List(60) { place(it * 120_000, it % 5 + 1) } + strokes, total)!!
+        var length = 0L
+        var longest = 0
+        made.writeTo(
+            object : Appendable {
+                override fun append(text: CharSequence): Appendable {
+                    length += text.length
+                    longest = maxOf(longest, text.length)
+                    return this
+                }
+
+                override fun append(
+                    text: CharSequence,
+                    from: Int,
+                    to: Int,
+                ) = append(text.subSequence(from, to))
+
+                override fun append(letter: Char) = append(letter.toString())
+            },
+        )
+        assertTrue("$length", length > 10_000_000)
+        assertTrue("$longest", longest < 2000)
     }
 
     @Test

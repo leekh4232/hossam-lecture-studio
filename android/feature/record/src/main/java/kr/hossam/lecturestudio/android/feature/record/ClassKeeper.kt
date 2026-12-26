@@ -2,19 +2,21 @@ package kr.hossam.lecturestudio.android.feature.record
 
 import android.content.Context
 import android.media.AudioDeviceInfo
-import android.media.AudioManager
 import android.media.AudioRecord
-import android.media.AudioRecordingConfiguration
 import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.hossam.lecturestudio.android.core.data.files.ClassFolders
@@ -32,7 +34,6 @@ import kr.hossam.lecturestudio.android.core.ui.ClassView
 import kr.hossam.lecturestudio.android.core.ui.R
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.Executor
 
 sealed interface ClassState {
     /** 준비하거나 강의로 만드는 동안에도 참 */
@@ -58,6 +59,8 @@ sealed interface ClassState {
         val title: Int,
         val detail: Int? = null,
         val lesson: File? = null,
+        /** 마무리하지 못한 수업이 있어 「다시 마무리」를 보임 */
+        val again: Boolean = false,
     ) : ClassState
 }
 
@@ -101,42 +104,68 @@ class ClassKeeper(
     internal var mic: AudioDeviceInfo? = null
     private var going: Going? = null
 
-    // 시작하는 동안 문서를 닫음
-    private var closed = false
+    private var starting: Job? = null
+
+    /** 시작하는 동안 그만둔 까닭. 사용자가 끝냈으면 null */
+    private var stopped: Int? = null
 
     internal val isPrivate get() = folders.isPrivate
 
     internal suspend fun space() = withContext(Dispatchers.IO) { folders.space() }
 
-    /** 앱이 꺼졌거나 막혀서 끝내지 못한 수업이 있으면 강의로 마무리하고 마지막 것의 결과를 알림. 앱을 켤 때 부름 */
+    /**
+     * 앱이 꺼져서 끝내지 못한 수업이 있으면 강의로 마무리하고 마지막 것의 결과를 알림. 앱을 켤 때 부름.
+     * 이미 해 보다 막힌 것은 앱을 켤 때마다 다시 꺼지지 않게 남아 있다고만 알림
+     */
     fun finishLeft() {
         val left = folders.left
-        if (left.isEmpty() || state.value !is ClassState.Idle) return
+        if (left.isEmpty()) return
+        val (stuck, fresh) = left.partition(folders::hasTried)
+        finishAll(fresh) { if (stuck.isEmpty()) it else leftFailed }
+    }
+
+    /** 사용자가 「다시 마무리」를 누름 */
+    internal fun finishAgain() {
+        dismiss()
+        finishAll(folders.left) { it }
+    }
+
+    private fun finishAll(
+        left: List<File>,
+        told: (ClassState) -> ClassState,
+    ) {
+        if (state.value !is ClassState.Idle) return
         mutableState.value = ClassState.Finishing
         scope.launch {
-            mutableState.value = left.map { finish(it, R.string.class_left_made, R.string.class_left_failed) }.last()
+            val made = left.map { finish(it, R.string.class_left_made, leftFailed) }
+            mutableState.value = told(made.lastOrNull() ?: ClassState.Idle)
         }
     }
+
+    private val leftFailed = ClassState.Told(R.string.class_left_failed, R.string.class_parts_left, again = true)
 
     // ---------- 시작 ----------
 
     internal fun begin(view: ClassView) {
         if (state.value !is ClassState.Idle) return
         mutableState.value = ClassState.Starting
-        closed = false
-        scope.launch {
-            try {
-                context.startForegroundService(ClassService.start(context))
-                start(view)
-            } catch (e: ClassRefused) {
-                refuse(e.reason)
-            } catch (_: IOException) {
-                refuse(R.string.class_failed_detail)
-            } catch (_: IllegalStateException) {
-                // 시작하는 사이에 앱이 뒤로 감
-                refuse(R.string.class_failed_detail)
+        stopped = null
+        starting =
+            scope.launch {
+                try {
+                    context.startForegroundService(ClassService.start(context))
+                    start(view)
+                } catch (_: CancellationException) {
+                    stopped?.let(::refuse) ?: run { mutableState.value = ClassState.Idle }
+                } catch (e: ClassRefused) {
+                    refuse(e.reason)
+                } catch (_: IOException) {
+                    refuse(R.string.class_failed_detail)
+                } catch (_: IllegalStateException) {
+                    // 시작하는 사이에 앱이 뒤로 감
+                    refuse(R.string.class_failed_detail)
+                }
             }
-        }
     }
 
     private fun refuse(reason: Int) {
@@ -149,18 +178,19 @@ class ClassKeeper(
         val notes = Channel<ClassNote>(Channel.UNLIMITED)
         val title = view.name.substringBeforeLast('.')
         val plain = safeName(title).trim().trimStart('.').ifEmpty { context.getString(R.string.app_name) }
-        val folder = withContext(Dispatchers.IO) { folders.create(plain) }
+        val folder = withContext(NonCancellable + Dispatchers.IO) { folders.create(plain) }
         var parts: ClassParts? = null
         try {
-            val document = view.begin(folder, plain, ClassScribe(clock, ::onClosed) { notes.trySend(it) })
+            val document = view.begin(folder, plain, ClassScribe(clock, { end(R.string.class_end_closed) }) { notes.trySend(it) })
             val copied = withContext(Dispatchers.IO) { folders.sizeOf(folder) }
             if (copied + SPARE > LARGEST) throw ClassRefused(R.string.class_document_big)
-            val opened = withContext(Dispatchers.IO) { folders.open(folder, ClassHead(title, document)) }
+            val opened = withContext(NonCancellable + Dispatchers.IO) { folders.open(folder, ClassHead(title, document)) }
             parts = opened
             val record = openMicrophone() ?: throw ClassRefused(R.string.record_mic_busy)
-            if (closed) {
+            // 여는 사이에 그만두었으면 녹음하지 않음
+            if (!currentCoroutineContext().isActive) {
                 record.release()
-                throw ClassRefused(R.string.class_end_closed)
+                throw CancellationException()
             }
             val writing =
                 scope.launch(Dispatchers.IO) {
@@ -176,10 +206,12 @@ class ClassKeeper(
             show(going)
             scope.launch { watch(going) }
         } catch (e: Exception) {
-            view.end()
-            withContext(Dispatchers.IO) {
-                parts?.close()
-                folders.drop(folder)
+            withContext(NonCancellable) {
+                view.end()
+                withContext(Dispatchers.IO) {
+                    parts?.close()
+                    folders.drop(folder)
+                }
             }
             throw e
         }
@@ -187,7 +219,8 @@ class ClassKeeper(
 
     // ---------- 녹음 ----------
 
-    private suspend fun openMicrophone(): AudioRecord? = withContext(Dispatchers.IO) { openMic(mic) }
+    /** 연 마이크를 놓치지 않게 도중에 그만두지 않음 */
+    private suspend fun openMicrophone(): AudioRecord? = withContext(NonCancellable + Dispatchers.IO) { openMic(mic) }
 
     private fun listen(
         going: Going,
@@ -240,7 +273,15 @@ class ClassKeeper(
         val now = SystemClock.uptimeMillis()
         listening.stop()
         going.listening = null
-        going.clock.pause(now.toDouble(), going.tape.pause(now).toDouble())
+        val ms =
+            try {
+                going.tape.pause(now)
+            } catch (_: IOException) {
+                // 남은 침묵을 쓰지 못함. 그 앞까지로 끝냄
+                end(R.string.class_end_error)
+                going.tape.ms
+            }
+        going.clock.pause(now.toDouble(), ms.toDouble())
     }
 
     internal fun dismissNotice() {
@@ -274,13 +315,13 @@ class ClassKeeper(
 
     // ---------- 끝 ----------
 
-    private fun onClosed() {
-        closed = true
-        end(R.string.class_end_closed)
-    }
-
-    /** 끝내고 강의로 만듦. 저절로 끝나면 [why]에 까닭 */
+    /** 끝내고 강의로 만듦. 아직 시작하는 중이면 그만둠. 저절로 끝나면 [why]에 까닭 */
     internal fun end(why: Int? = null) {
+        if (state.value is ClassState.Starting) {
+            stopped = why
+            starting?.cancel()
+            return
+        }
         val going = going ?: return
         if (state.value !is ClassState.Keeping) return
         mutableState.value = ClassState.Finishing
@@ -297,20 +338,28 @@ class ClassKeeper(
             } catch (_: IOException) {
                 // 마지막 조각을 쓰지 못함. 그 앞까지로 만듦
             }
-            mutableState.value = finish(going.folder, why ?: R.string.class_saved, R.string.class_finish_failed)
+            mutableState.value =
+                finish(
+                    going.folder,
+                    why ?: R.string.class_saved,
+                    ClassState.Told(R.string.class_finish_failed, R.string.class_parts_left, again = true),
+                )
         }
     }
 
     private suspend fun finish(
         folder: File,
         made: Int,
-        failed: Int,
+        failed: ClassState,
     ): ClassState =
         try {
             val lesson = withContext(Dispatchers.IO) { folders.finish(folder) }
             if (lesson != null) ClassState.Told(made, lesson = lesson) else ClassState.Told(R.string.class_nothing)
         } catch (_: IOException) {
-            ClassState.Told(failed, R.string.class_parts_left)
+            failed
+        } catch (_: OutOfMemoryError) {
+            // 판서가 아주 많은 수업. 녹음과 판서는 폴더에 남아 있음
+            failed
         }
 
     /** 결과 창을 닫음 */
@@ -342,20 +391,13 @@ private class Listening(
     @Volatile
     private var stopping = false
     private val buffer = ShortArray(SAMPLE_RATE / 10)
-
-    // 전화 같은 다른 앱이 마이크를 가져가면 이 앱에는 소리 없는 것만 옴
-    private val silenced =
-        object : AudioManager.AudioRecordingCallback() {
-            override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
-                if (configs.any { it.clientAudioSessionId == record.audioSessionId && it.isClientSilenced }) scope.launch { onLost() }
-            }
-        }
+    private var pulls = 0
 
     private val job =
         scope.launch(Dispatchers.IO) {
             try {
                 while (!stopping) {
-                    if (!pull() || tape.isLost(SystemClock.uptimeMillis())) {
+                    if (!pull() || tape.isLost(SystemClock.uptimeMillis()) || pulls++ % PULLS_TO_LOOK == 0 && record.isSilenced) {
                         scope.launch { onLost() }
                         return@launch
                     }
@@ -366,10 +408,6 @@ private class Listening(
                 scope.launch { onFailed() }
             }
         }
-
-    init {
-        record.registerAudioRecordingCallback(Executor(Runnable::run), silenced)
-    }
 
     /** 그동안 온 소리를 적음. 마이크가 빠졌으면 거짓 */
     private fun pull(): Boolean {
@@ -384,11 +422,13 @@ private class Listening(
     suspend fun stop() {
         stopping = true
         job.join()
-        record.unregisterAudioRecordingCallback(silenced)
         withContext(Dispatchers.IO) { record.release() }
     }
 
     private companion object {
         const val PULL_MS = 50L
+
+        /** 0.5초 */
+        const val PULLS_TO_LOOK = 10
     }
 }

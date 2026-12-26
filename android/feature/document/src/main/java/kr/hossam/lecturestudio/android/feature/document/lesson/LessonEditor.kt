@@ -27,6 +27,7 @@ import kr.hossam.lecturestudio.android.core.model.lesson.with
 import kr.hossam.lecturestudio.android.core.ui.R
 import kr.hossam.lecturestudio.android.engine.lesson.Held
 import kr.hossam.lecturestudio.android.engine.lesson.Spread
+import java.util.UUID
 
 /** 고르거나 끄는 판서의 어디를 쥐었는지. [right], [bottom]은 모서리가 어느 쪽인지 */
 internal enum class Grab(
@@ -65,6 +66,9 @@ internal interface EditedScreen {
         scene: Int,
     )
 
+    /** 재생하고 있었으면 멈춤 */
+    fun pause()
+
     fun say(
         @StringRes text: Int,
     )
@@ -78,6 +82,12 @@ internal class LessonEditor(
     scope: CoroutineScope,
 ) : SceneEdits(text, scope) {
     override val scene get() = screen.scene
+
+    /** 이 편집에서 연 창을 가리는 이름. 앱이 꺼졌다 켜진 뒤의 편집은 다른 이름임 */
+    val session = UUID.randomUUID().toString()
+
+    /** 값을 적는 창을 엶. 적는 동안 장면이 넘어가지 않게 재생을 멈춤 */
+    fun startTyping() = screen.pause()
 
     /** 고른 판서의 장면과 동작 차례 */
     private var picked by mutableStateOf<Pair<Int, Int>?>(null)
@@ -141,11 +151,22 @@ internal class LessonEditor(
         picked = null
     }
 
-    private fun change(
-        scene: Int = screen.scene,
-        pick: Int? = step,
-        next: (LessonDraft) -> LessonDraft,
-    ) = work { apply(next(draft), scene, pick) }
+    /** 지금 보는 장면에 할 [block]을 앞의 고침 뒤에 줄 세움. 그 사이 그 장면이 없어졌으면 하지 않음 */
+    private fun inScene(block: suspend (scene: Int) -> Unit) {
+        val seen = screen.scene
+        val id = draft.idOf(seen)
+        work {
+            val now = if (seen < draft.size && draft.idOf(seen) == id) seen else (0 until draft.size).find { draft.idOf(it) == id }
+            if (now == null) failed() else block(now)
+        }
+    }
+
+    /** 고른 판서에 할 [inScene]. 그 사이 판서를 더하거나 지워 차례가 바뀌었으면 하지 않음 */
+    private fun inStep(block: suspend (scene: Int, step: Int) -> Unit) {
+        val step = step ?: return
+        val count = draft.stepCount(screen.scene)
+        inScene { scene -> if (draft.stepCount(scene) == count) block(scene, step) else failed() }
+    }
 
     private suspend fun apply(
         next: LessonDraft,
@@ -158,9 +179,7 @@ internal class LessonEditor(
     // ---------- 판서 ----------
 
     private fun setStep(change: (JsonObject) -> JsonObject) {
-        val step = step ?: return
-        val scene = screen.scene
-        change { it.setStep(scene, step, change(it.step(scene, step))) }
+        inStep { scene, step -> apply(draft.setStep(scene, step, change(draft.step(scene, step))), scene, step) }
     }
 
     fun setShape(shape: Shape) =
@@ -185,21 +204,16 @@ internal class LessonEditor(
 
     fun setInkWidth(width: Double) = setStep { it.with("width", decimalOf(width)) }
 
-    fun removeStep() {
-        val step = step ?: return
-        val scene = screen.scene
-        change(pick = null) { it.removeStep(scene, step) }
-    }
+    fun removeStep() = inStep { scene, step -> apply(draft.removeStep(scene, step), scene, pick = null) }
 
     private suspend fun <T> look(work: suspend (PlaceFinder) -> T): T = screen.ready!!.opened.look(timed!!.scene.view, work)
 
     /** 문서 위에 끈 네모 [box]에 고른 종류의 판서를 더함 */
     fun add(box: Box) {
         val shape = adding ?: return
-        val scene = screen.scene
         val start = sinceVoice()
-        work {
-            val target = look { it.targetAt(listOf(box)) } ?: return@work screen.say(R.string.edit_no_place)
+        inScene { scene ->
+            val target = look { it.targetAt(listOf(box)) } ?: return@inScene screen.say(R.string.edit_no_place)
             val fields = JsonObject(mapOf("do" to JsonPrimitive(shape.said), "target" to target, "start_ms" to msOf(start)))
             adding = null
             apply(draft.addStep(scene, fields), scene, timed!!.scene.steps.size)
@@ -284,37 +298,35 @@ internal class LessonEditor(
         @StringRes none: Int = R.string.edit_no_place,
         find: suspend PlaceFinder.(JsonObject?) -> JsonObject?,
     ) {
-        val step = step ?: return
-        val scene = screen.scene
-        work {
+        inStep { scene, step ->
             val fields = draft.step(scene, step)
-            val target = look { it.find(fields[field] as? JsonObject) } ?: return@work screen.say(none)
+            val target = look { it.find(fields[field] as? JsonObject) } ?: return@inStep screen.say(none)
             apply(draft.setStep(scene, step, fields.with(field, target)), scene, step)
         }
     }
 
     // ---------- 장면 ----------
 
-    fun setText(text: String) = change { it.setText(screen.scene, text) }
+    fun setText(text: String) = inScene { apply(draft.setText(it, text), it, step) }
 
     /** [value]가 null이면 필드를 지움 */
     fun setField(
         name: String,
         value: JsonElement?,
-    ) = change { it.setField(screen.scene, name, value) }
+    ) = inScene { apply(draft.setField(it, name, value), it, step) }
 
-    fun moveScene(by: Int) {
-        val ready = screen.ready ?: return
-        val from = screen.scene
-        change(scene = from + by, pick = null) { it.moveScene(from, from + by, ready.opened.flows) }
-    }
+    fun moveScene(by: Int) =
+        inScene { from ->
+            val flows = (screen.ready ?: return@inScene).opened.flows
+            if (from + by in 0 until draft.size) apply(draft.moveScene(from, from + by, flows), from + by, pick = null)
+        }
 
-    fun removeScene() {
-        val ready = screen.ready ?: return
-        val at = screen.scene
-        // 마지막 장면을 지우면 그 앞의 장면을 보임
-        change(scene = at.coerceAtMost(ready.opened.times.scenes.size - 2), pick = null) { it.removeScene(at, ready.opened.flows) }
-    }
+    fun removeScene() =
+        inScene { at ->
+            val flows = (screen.ready ?: return@inScene).opened.flows
+            // 마지막 장면을 지우면 그 앞의 장면을 보임
+            apply(draft.removeScene(at, flows), at.coerceAtMost(draft.size - 2), pick = null)
+        }
 
     private companion object {
         /** 줄일 수 있는 가장 작은 폭과 높이(문서의 단위) */

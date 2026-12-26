@@ -68,7 +68,7 @@ class WebDocumentViewModel(
     internal val ink = WebInk(page, settings, context.resources.displayMetrics.density, viewModelScope)
 
     /** 수업을 강의로 저장하는 동안 이 덱에서 있던 일을 말함. html이 아니면 null */
-    internal val classroom = html?.let { DeckClass(page, it) }
+    internal val classroom = html?.let { DeckClass(page::watchDeck, it) }
 
     internal var name by mutableStateOf("")
         private set

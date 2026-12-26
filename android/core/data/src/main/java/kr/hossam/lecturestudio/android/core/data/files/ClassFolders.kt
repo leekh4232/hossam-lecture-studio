@@ -26,6 +26,9 @@ private const val PARTS = "recording"
 private const val SOUND = "sound.pcm"
 private const val NOTES = "notes.jsonl"
 
+/** 마무리를 시작했다는 표시. 마무리하면 [PARTS]와 함께 사라짐 */
+private const val TRIED = "tried"
+
 /** 수업하는 동안 적는 녹음과 들은 것 */
 class ClassParts internal constructor(
     folder: File,
@@ -98,7 +101,7 @@ class ClassFolders(
 
     /**
      * 끝났거나 앱이 꺼져 멈춘 수업의 [folder]를 강의로 만들고 그 lesson.json을 돌려줌. 담긴 것이 없으면 null.
-     * lesson.json은 음성을 다 만든 뒤에 쓰고, 녹음은 그 뒤에만 지움. 도중에 막히면 던지고 다음에 다시 할 수 있음
+     * lesson.json은 음성을 다 만든 뒤에 쓰고, 녹음은 그 뒤에만 지움. 도중에 막히면 던지고 다시 할 수 있음([hasTried])
      */
     fun finish(folder: File): File? {
         val parts = File(folder, PARTS)
@@ -107,6 +110,7 @@ class ClassFolders(
             forget(folder)
             return null
         }
+        File(parts, TRIED).createNewFile()
         val sound = File(parts, SOUND)
         val total = sound.length() / CLASS_BYTES / CLASS_FRAMES
         if (total == 0L) {
@@ -118,12 +122,15 @@ class ClassFolders(
                 ?: throw IOException("nothing was told of the class")
         for (cut in made.cuts) cutOut(sound, cut, File(folder, cut.file))
         val lesson = File(folder, LessonFiles.LESSON)
-        write(lesson) { it.write(made.text.toByteArray()) }
+        write(lesson) { out -> out.bufferedWriter().also(made::writeTo).flush() }
         forget(folder)
         parts.deleteRecursively()
         storage.scan(lesson)
         return lesson
     }
+
+    /** 이미 마무리해 보다가 막혔거나 앱이 꺼졌는지. 앱을 켤 때마다 같은 자리에서 다시 꺼지지 않게 봄 */
+    fun hasTried(folder: File) = File(folder, "$PARTS/$TRIED").exists()
 
     /** 시작하지 못했거나 소리가 하나도 없는 수업의 폴더를 지움. 녹음이 있으면 두고, 다음에 마무리함 */
     fun drop(folder: File) {

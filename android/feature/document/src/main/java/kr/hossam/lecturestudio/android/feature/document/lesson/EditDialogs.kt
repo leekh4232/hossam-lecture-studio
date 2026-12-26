@@ -20,7 +20,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -92,7 +94,7 @@ internal fun SecondsDialog(
     onDone: (Double) -> Unit,
 ) {
     val before = secondsOf(ms)
-    var text by remember { mutableStateOf(before) }
+    var text by rememberSaveable { mutableStateOf(before) }
     val typed = if (text == before) ms else msIn(text)?.takeIf { it >= least }
     InputDialog(title, onCancel, confirm = { OkButton(typed != null) { onDone(typed!!) } }) {
         SecondsField(text, R.string.edit_seconds_label, Modifier.fillMaxWidth(), typed == null) { text = it }
@@ -105,7 +107,7 @@ internal fun ScriptDialog(
     onClose: () -> Unit,
     onDone: (String) -> Unit,
 ) {
-    var text by remember { mutableStateOf(scene.text) }
+    var text by rememberSaveable { mutableStateOf(scene.text) }
     InputDialog(
         stringResource(R.string.edit_script),
         onClose,
@@ -129,7 +131,7 @@ internal fun ChapterDialog(
     onClose: () -> Unit,
     onDone: (JsonElement?) -> Unit,
 ) {
-    var text by remember { mutableStateOf(title) }
+    var text by rememberSaveable { mutableStateOf(title) }
     InputDialog(
         stringResource(R.string.edit_chapter),
         onClose,
@@ -181,6 +183,17 @@ private data class CaptionRow(
     }
 }
 
+// 목록을 그대로 두는 저장 방식은 빈 목록을 저장하지 않아, 다 지운 자막이 되살아남
+private val CAPTION_ROWS =
+    Saver<List<CaptionRow>, String>(
+        save = { rows -> Json.encodeToString(rows.map { listOf(it.fields.toString(), it.start, it.end, it.text) }) },
+        restore = { saved ->
+            Json.decodeFromString<List<List<String>>>(saved).map { (fields, start, end, text) ->
+                CaptionRow(Json.parseToJsonElement(fields) as JsonObject, start, end, text)
+            }
+        },
+    )
+
 private fun JsonObject.number(name: String) = (get(name) as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
 
 /** 장면 [scene]의 자막. 따로 적지 않으면 대본이 자막임. [voiceMs]는 음성의 길이 */
@@ -192,15 +205,16 @@ internal fun CaptionsDialog(
     onDone: (JsonElement?) -> Unit,
 ) {
     val before = scene["captions"] as? JsonArray
-    var own by remember { mutableStateOf(before != null) }
-    var rows by remember { mutableStateOf(before.orEmpty().map { CaptionRow.of(it as JsonObject) }) }
+    var own by rememberSaveable { mutableStateOf(before != null) }
+    var rows by rememberSaveable(stateSaver = CAPTION_ROWS) { mutableStateOf(before.orEmpty().map { CaptionRow.of(it as JsonObject) }) }
     InputDialog(
         stringResource(R.string.lesson_captions),
         onClose,
         confirm = {
             OkButton(!own || rows.all { it.isRight }) {
                 onClose()
-                val next = if (own) JsonArray(rows.map { it.toJson() }) else null
+                // 빈 목록을 적으면 대본으로 보이던 자막까지 없어짐
+                val next = if (own && rows.isNotEmpty()) JsonArray(rows.map { it.toJson() }) else null
                 if (next != before) onDone(next)
             }
         },
@@ -237,14 +251,15 @@ internal fun QuizDialog(
     onClose: () -> Unit,
     onDone: (JsonElement?) -> Unit,
 ) {
-    var question by remember { mutableStateOf(quiz?.question.orEmpty()) }
-    var choices by remember { mutableStateOf(quiz?.choices ?: listOf("", "")) }
-    var answer by remember { mutableIntStateOf(quiz?.answer ?: 1) }
-    var explain by remember { mutableStateOf(quiz?.explain.orEmpty()) }
-    var think by remember { mutableStateOf(secondsOf(quiz?.thinkMs ?: THINK)) }
-    var shown by remember { mutableStateOf(secondsOf(quiz?.answerMs ?: ANSWER)) }
+    var question by rememberSaveable { mutableStateOf(quiz?.question.orEmpty()) }
+    var choices by rememberSaveable { mutableStateOf(quiz?.choices ?: listOf("", "")) }
+    var answer by rememberSaveable { mutableIntStateOf(quiz?.answer ?: if (before == null) 1 else NO_ANSWER) }
+    var explain by rememberSaveable { mutableStateOf(quiz?.explain.orEmpty()) }
+    var think by rememberSaveable { mutableStateOf(secondsOf(quiz?.thinkMs ?: THINK)) }
+    var shown by rememberSaveable { mutableStateOf(secondsOf(quiz?.answerMs ?: ANSWER)) }
     val waits = { text: String -> msIn(text)?.takeIf { it in 1000.0..120_000.0 } }
-    val right = question.isNotBlank() && choices.none { it.isBlank() } && waits(think) != null && waits(shown) != null
+    val right =
+        question.isNotBlank() && choices.none { it.isBlank() } && answer != NO_ANSWER && waits(think) != null && waits(shown) != null
     val made = {
         var next = before ?: JsonObject(emptyMap())
         // 바꾼 것만 적음
@@ -303,15 +318,18 @@ internal fun QuizDialog(
                 if (choices.size > LEAST_CHOICES) {
                     ActionButton(R.drawable.ic_delete, R.string.edit_choice_remove) {
                         choices = choices.filterIndexed { i, _ -> i != at }
-                        // 정답이던 보기를 지우면 첫 보기로 둠
+                        // 다른 보기를 정답으로 정하지 않고 다시 고르게 함
                         if (answer == at + 1) {
-                            answer = 1
+                            answer = NO_ANSWER
                         } else if (answer > at + 1) {
                             answer--
                         }
                     }
                 }
             }
+        }
+        if (answer == NO_ANSWER) {
+            Text(stringResource(R.string.edit_answer_needed), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
         }
         if (choices.size < MOST_CHOICES) TextButton({ choices += "" }) { Text(stringResource(R.string.edit_choice_add)) }
         OutlinedTextField(explain, { explain = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.edit_explain)) })
@@ -328,6 +346,7 @@ private val NEEDED = setOf("question", "choices", "answer")
 private const val THINK = 10_000.0
 private const val ANSWER = 5000.0
 private const val LEAST_CHOICES = 2
+private const val NO_ANSWER = 0
 private const val MOST_CHOICES = 5
 
 @Composable

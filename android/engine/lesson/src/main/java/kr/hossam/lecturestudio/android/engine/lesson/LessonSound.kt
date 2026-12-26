@@ -1,6 +1,6 @@
 package kr.hossam.lecturestudio.android.engine.lesson
 
-import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlin.math.floor
 
 /** 강의 전체의 소리. 재생과 영상이 함께 씀 */
@@ -30,13 +30,22 @@ internal class LessonSound(
         if (next < opened.times.scenes.size) {
             try {
                 opened.voice(next)
-            } catch (_: IOException) {
-                // 그 장면이 되면 다시 읽어 보고 알림
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 해독기마다 던지는 예외가 다름. 그 장면이 되면 다시 읽어 봄
             }
         }
     }
 
     companion object {
         fun sampleAt(ms: Double): Long = floor(ms * RATE / 1000 + 0.5).toLong()
+
+        /** [from]ms부터 샘플 [heard]개를 냈을 때(ms). 샘플에 맞추느라 [from]보다 앞이 되지 않게 함 */
+        fun msAfter(
+            from: Double,
+            heard: Long,
+            end: Double,
+        ): Double = ((sampleAt(from) + heard) * 1000.0 / RATE).coerceIn(from, end)
     }
 }

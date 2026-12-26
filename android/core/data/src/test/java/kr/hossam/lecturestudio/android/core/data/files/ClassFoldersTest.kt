@@ -103,7 +103,10 @@ class ClassFoldersTest {
         val told = notes.readText()
         notes.writeText("깨짐")
         assertTrue(runCatching { folders.finish(stuck) }.isFailure)
+        // 앱을 켤 때마다 되풀이하지 않게 표시가 남음
+        assertTrue(again().hasTried(stuck))
         val next = folders.create("다음 수업")
+        assertFalse(folders.hasTried(next))
         record(next, ms = 1000)
         assertEquals(File(next, "lesson.json"), folders.finish(next))
         assertEquals(listOf(stuck), again().left)

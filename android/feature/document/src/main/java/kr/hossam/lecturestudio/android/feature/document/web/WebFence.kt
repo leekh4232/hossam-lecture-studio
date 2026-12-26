@@ -6,6 +6,7 @@ import android.webkit.ServiceWorkerController
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
+import androidx.annotation.MainThread
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
@@ -35,6 +36,8 @@ internal fun canFence(webView: String?): Boolean = (webView?.substringBefore('.'
 internal fun canDraw(userAgent: String): Boolean =
     (CHROME.find(userAgent)?.run { groupValues[1].toIntOrNull() } ?: DRAWN_SINCE) >= DRAWN_SINCE
 
+/** 웹뷰를 깨우므로 메인 스레드에서만 부름. 다른 스레드에서 부르면 그때 만드는 웹뷰와 부딪혀 앱이 꺼짐 */
+@MainThread
 internal fun canDraw(context: Context): Boolean = canDraw(WebSettings.getDefaultUserAgent(context))
 
 internal fun webViewVersion(): String? = WebView.getCurrentWebViewPackage()?.versionName

@@ -55,7 +55,9 @@ class AppContainer(
     val workFiles = WorkFiles(File(context.cacheDir, "work"))
     val recorder = ScreenRecorder(context)
     val classKeeper = ClassKeeper(context, ClassFolders(storage, File(context.noBackupFilesDir, "class")))
-    val lessons = LessonOpener(files, engine, WebStage(context, settings), File(context.cacheDir, "lesson"))
+
+    /** 연 강의가 쓰는 그림과 음성은 시스템이 비울 수 있는 캐시에 두지 않음 */
+    val lessons = LessonOpener(files, engine, WebStage(context, settings), File(context.noBackupFilesDir, "lesson"))
     val lessonSaving = LessonSaving(files, storage)
 
     /** 다른 기기로 옮겨지지 않게 백업에서 빠지는 자리에 둠 */

@@ -65,6 +65,27 @@ class DraftChangesTest {
         assertEquals(0 to all, since(draft(sources = sources.replace("\"자료", "\"바뀐 자료"))))
     }
 
+    /** docs/DRAFT.md 「승인」: 승인할 때 없던 장면, id가 없는 장면, 이미 있는 id의 사본 */
+    @Test
+    fun `a scene without a name or a copy of another takes the approval back`() {
+        val four = listOf("s1", "s2", "s3", "s4").map { scene(it) }
+        val nameless = scene("s5").replace(""""id":"s5",""", "")
+        for (at in listOf(0, 4)) {
+            val with = { more: String -> since(draft(four.toMutableList().apply { add(at, more) })) }
+            assertEquals(1 to "", with(nameless))
+            assertEquals(1 to "", with(scene("")))
+            assertEquals(1 to "", with("3"))
+            assertEquals(1 to "s2", with(scene("s2")))
+            assertEquals(1 to "s2", with(scene("s2", say = """["다른 말"]""")))
+        }
+    }
+
+    @Test
+    fun `a draft approved while the rules were looser is still compared`() {
+        val loose = draft(title = "두 줄\n제목")
+        assertEquals(1, changesSince(loose, draft(), sameFiles = true).whole.size)
+    }
+
     @Test
     fun `scenes that came, went and moved`() {
         val order = { ids: List<String> -> since(draft(ids.map { scene(it) })) }

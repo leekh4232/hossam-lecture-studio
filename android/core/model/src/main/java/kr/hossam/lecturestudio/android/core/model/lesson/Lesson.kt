@@ -115,12 +115,32 @@ internal fun jsonOf(
     file: String,
 ): JsonElement =
     try {
-        Json.parseToJsonElement(text.removePrefix("\uFEFF")).also(::requireStrict)
+        Json.parseToJsonElement(text.removePrefix("\uFEFF")).also {
+            requireStrict(it)
+            requireEscaped(text)
+        }
     } catch (e: SerializationException) {
         throw LessonException("${file}을 읽지 못했습니다: ${e.message?.lineSequence()?.first()}")
     }
 
+private val FLAGS = setOf("true", "false")
 private val NUMBER = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
+
+/** kotlinx는 글 안에 그대로 든 줄바꿈과 탭도 받으므로 가려냄. [text]는 그것을 빼면 올바른 JSON임 */
+private fun requireEscaped(text: String) {
+    var isInside = false
+    var at = 0
+    while (at < text.length) {
+        val letter = text[at]
+        when {
+            letter == '"' -> isInside = !isInside
+            // 뒤의 글자가 따옴표여도 글이 끝나지 않음
+            letter == '\\' -> at++
+            isInside && letter < ' ' -> throw SerializationException("글 안의 줄바꿈과 탭은 \\n과 \\t로 적어야 합니다")
+        }
+        at++
+    }
+}
 
 /** kotlinx는 따옴표 없는 글자도 값으로 받으므로 JSON에 없는 것을 가려냄 */
 private fun requireStrict(value: JsonElement) {
@@ -128,7 +148,7 @@ private fun requireStrict(value: JsonElement) {
         is JsonObject -> value.values.forEach(::requireStrict)
         is JsonArray -> value.forEach(::requireStrict)
         is JsonPrimitive -> {
-            val right = value.isString || value == JsonNull || value.booleanOrNull != null || value.content.matches(NUMBER)
+            val right = value.isString || value == JsonNull || value.content in FLAGS || value.content.matches(NUMBER)
             if (!right) throw SerializationException("JSON에 없는 값 ${value.content}")
         }
     }

@@ -466,8 +466,8 @@
     <string name="tabs_skipped_title">열지 못한 문서가 있습니다</string>
     <string name="tabs_skipped_full">탭은 %1$d개까지라 %2$d개를 열지 못했습니다. 열린 탭을 닫거나 설정에서 최대 탭 수를 늘린 뒤 다시 여세요. 최대 탭 수는 %3$d개까지 늘릴 수 있습니다.</string>
     <string name="tabs_skipped_missing">찾을 수 없는 파일 %1$d개는 열지 않았습니다.</string>
-    <string name="tabs_lost_title">판서가 사라졌습니다</string>
-    <string name="tabs_lost">앱이 꺼졌다가 다시 열리면서 이 문서의 저장하지 않은 판서를 되살리지 못했습니다.</string>
+    <string name="tabs_lost_title">저장하지 않은 변경이 사라졌습니다</string>
+    <string name="tabs_lost">앱이 꺼졌다가 다시 열리면서 이 문서에서 저장하지 않은 변경을 되살리지 못했습니다.</string>
     <string name="tabs_open_elsewhere">다른 탭에 열려 있는 파일에는 덮어쓰지 않습니다. 다른 이름을 고르세요.</string>
     <string name="home_opened">열린 문서</string>
 
@@ -510,7 +510,8 @@
     <string name="class_finish_failed">수업을 강의로 마무리하지 못했습니다.</string>
     <string name="class_left_made">지난번에 끝내지 못한 수업을 강의로 마무리했습니다.</string>
     <string name="class_left_failed">지난번에 끝내지 못한 수업을 강의로 마무리하지 못했습니다.</string>
-    <string name="class_parts_left">녹음과 판서는 남아 있습니다. 앱을 다시 켜면 강의로 다시 마무리합니다.</string>
+    <string name="class_parts_left">녹음과 판서는 남아 있습니다. 저장 공간을 확인하고 다른 문서를 닫은 뒤 「다시 마무리」를 누르세요.</string>
+    <string name="class_again">다시 마무리</string>
     <string name="class_failed">수업 저장을 시작하지 못했습니다.</string>
     <string name="class_failed_detail">저장 공간과 문서 파일을 확인한 뒤 다시 하세요.</string>
     <string name="class_document_big">문서가 커서 강의 파일의 상한인 2GB를 넘습니다.</string>
@@ -550,6 +551,7 @@
     <string name="record_end_limit">영상 파일 하나의 크기 한도에 닿아 그때까지 저장했습니다. 이어서 하려면 다시 녹화하세요.</string>
     <string name="record_end_error">녹화하다가 문제가 생겨 그때까지 저장했습니다.</string>
     <string name="record_sound_missing">열지 못한 소리 장치가 있어 고른 소리 가운데 일부가 빠졌습니다.</string>
+    <string name="record_muted">마이크 소리가 끊겨 녹화를 멈췄습니다. 마이크를 확인한 뒤 「이어서 녹화」를 누르세요. 그대로 이어 가면 말소리 없이 녹화합니다.</string>
     <string name="record_failed">녹화하지 못했습니다</string>
     <string name="record_failed_crop">문서만 잘라 담는 그림 장치(OpenGL)를 열지 못해 녹화하지 않았습니다. 앱을 껐다 켠 뒤 다시 하세요.</string>
     <string name="record_failed_body">저장한 영상이 없습니다. 저장 공간을 확인하고 다시 녹화하세요.</string>
@@ -761,6 +763,7 @@
     <string name="edit_choice_right">보기 %1$d을(를) 정답으로</string>
     <string name="edit_choices_note">정답인 보기의 앞을 누르세요</string>
     <string name="edit_choice_add">보기 더하기</string>
+    <string name="edit_answer_needed">정답인 보기를 다시 고르세요</string>
     <string name="edit_choice_remove">보기 지우기</string>
     <string name="edit_explain">설명</string>
     <string name="edit_think">생각할 시간</string>
