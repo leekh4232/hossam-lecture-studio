@@ -1463,6 +1463,15 @@ async function sourceHandle() {
   return handle;
 }
 
+function isUtf8(bytes) {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Writes the file's new text. False when it was not written.
 async function writeSource(text) {
   try {
@@ -1476,6 +1485,11 @@ async function writeSource(text) {
     if ((await file.text()) !== source.text) {
       toast('파일이 그사이 바뀌었습니다. 다시 그린 뒤에 강조해 주세요', true);
       void checkOnce();
+      return false;
+    }
+    // PC판: read as UTF-8, the letters of another encoding are lost, and would be written so.
+    if (!isUtf8(await file.arrayBuffer())) {
+      toast('글자가 UTF-8로 저장된 파일이 아니라서 강조를 원본에 저장하지 않았습니다. 편집기에서 UTF-8로 다시 저장해 주세요', true);
       return false;
     }
     // file.text() drops a byte order mark; it is put back.

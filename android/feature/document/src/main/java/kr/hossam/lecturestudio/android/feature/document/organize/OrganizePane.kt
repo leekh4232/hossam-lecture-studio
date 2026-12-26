@@ -1,8 +1,6 @@
 package kr.hossam.lecturestudio.android.feature.document.organize
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -54,24 +52,24 @@ import kr.hossam.lecturestudio.android.feature.document.DocumentViewModel
 import kr.hossam.lecturestudio.android.feature.document.ink.InkSession
 import kr.hossam.lecturestudio.android.feature.document.ink.actionOf
 import kr.hossam.lecturestudio.android.feature.document.reader.PageThumbs
-import kr.hossam.lecturestudio.android.feature.document.save.extractName
 import kr.hossam.lecturestudio.android.feature.document.save.onSaveKey
 
 /**
  * S28~S29 쪽 정리 화면. 문서 자리를 덮음. 누르면 그 쪽을 「보기」로 열고, 길게 누르면 고름.
  * 고른 쪽이 있는 동안은 누르기가 고르기와 빼기임.
- * [locked]는 문서가 쪽 바꾸기를 막아 두었는지, [onInsert]는 그 자리에 넣을 PDF를 고르게 함
+ * [locked]는 문서가 쪽 바꾸기를 막아 두었는지, [onInsert]는 그 자리에 넣을 PDF를, [onExtract]는 고른 쪽을 저장할
+ * 자리를 고르게 함
  */
 @Composable
 internal fun OrganizePane(
     ready: DocumentLoad.Ready,
-    name: String,
     locked: Boolean,
     thumbs: PageThumbs,
     viewModel: DocumentViewModel,
     theme: ReadTheme,
     focus: FocusRequester,
     onInsert: (Int) -> Unit,
+    onExtract: () -> Unit,
 ) {
     val organizer = viewModel.organizer
     BackHandler { if (organizer.hasPicked) organizer.unpick() else viewModel.organize(false) }
@@ -85,7 +83,7 @@ internal fun OrganizePane(
         color = MaterialTheme.colorScheme.surfaceDim,
     ) {
         Column {
-            PickedStrip(viewModel, name, locked)
+            PickedStrip(viewModel, locked, onExtract)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 PageGrid(thumbs, ready.document, ready.ink, viewModel, theme, grid, PANE_GRID, picks = true, onInsert) { page, id, thumb ->
                     val picked = organizer.isPicked(id)
@@ -109,15 +107,11 @@ internal fun OrganizePane(
 @Composable
 private fun PickedStrip(
     viewModel: DocumentViewModel,
-    name: String,
     locked: Boolean,
+    onExtract: () -> Unit,
 ) {
     val organizer = viewModel.organizer
     val picked = organizer.picked
-    val extract =
-        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-            if (uri != null) viewModel.extractPages(uri)
-        }
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.tertiaryContainer) {
         Row(Modifier.heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -133,7 +127,7 @@ private fun PickedStrip(
             ActionButton(R.drawable.ic_rotate, R.string.pages_rotate) { viewModel.rotatePages(picked) }
             ActionButton(R.drawable.ic_cut, R.string.pages_cut) { organizer.cut(picked) }
             ActionButton(R.drawable.ic_delete, R.string.pages_delete) { viewModel.deletePages(picked) }
-            ActionButton(R.drawable.ic_save_as, R.string.pages_extract) { extract.launch(extractName(name)) }
+            ActionButton(R.drawable.ic_save_as, R.string.pages_extract, onClick = onExtract)
             ActionButton(R.drawable.ic_close, R.string.pages_unpick, onClick = organizer::unpick)
         }
     }

@@ -555,9 +555,16 @@ class InkSession internal constructor(
 
     // ---------- 문서 바꾸기 ----------
 
-    internal fun undo() = submit { AnnotCommand.Undo }
+    // 쓰던 글을 먼저 넣음. 쪽 바꾸기를 되돌리면 이 화면의 상태가 새로 만들어져 쓰던 글이 사라짐
+    internal fun undo() {
+        finishEditing()
+        submit { AnnotCommand.Undo }
+    }
 
-    internal fun redo() = submit { AnnotCommand.Redo }
+    internal fun redo() {
+        finishEditing()
+        submit { AnnotCommand.Redo }
+    }
 
     /** 지금 쪽의 펜 선과 자유 형광펜을 모두 지움 */
     internal fun clearPage() {

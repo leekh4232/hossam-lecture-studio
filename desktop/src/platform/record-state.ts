@@ -33,6 +33,8 @@ export type RecInfo = {
   /** Every quality 설정 offers, with YouTube's bitrate (src-tauri/src/record/quality.rs). */
   qualities: { height: number; fps: number; mbps: number }[];
   defaultFolder: string;
+  /** ready: capturing, before the count down ends; ending: its file is being closed. */
+  phase: 'idle' | 'ready' | 'recording' | 'paused' | 'ending';
 };
 
 /** The time recorded, 04:07 or 1:02:03; none before it starts. */

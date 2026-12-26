@@ -89,7 +89,7 @@ class SharedStorageTest {
             assertEquals(10L, it.size)
         }
         assertTrue(files.reachable(uri))
-        assertTrue(files.write(uri, keep = 4, folder.newFile("tail").apply { writeText("abc") }))
+        assertEquals(Written.Done, files.write(uri, keep = 4, folder.newFile("tail").apply { writeText("abc") }))
         assertEquals("0123abc", pdf.readText())
         files.delete(uri)
         assertFalse(files.reachable(uri))
@@ -174,5 +174,11 @@ class SharedStorageTest {
         assertEquals("_._evil.pdf", fileName("../evil.pdf"))
         assertEquals("a_b_.pdf", fileName("a/b?.pdf"))
         assertEquals("_", fileName(""))
+        // 번호를 붙여도 저장소의 한도 255바이트를 넘지 않음
+        for (stem in listOf("가".repeat(120), "a".repeat(250), "😀".repeat(80))) {
+            val short = fileName("$stem.pdf")
+            assertTrue(short.endsWith(".pdf") && stem.startsWith(short.removeSuffix(".pdf")))
+            assertTrue(numbered(short, 9999).encodeToByteArray().size in 245..255)
+        }
     }
 }

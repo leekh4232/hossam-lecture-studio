@@ -6,7 +6,7 @@
 // the document goes by that file (DESIGN 「저장 흐름」). File pickers and
 // permission requests open before the slow save, while the press that asked
 // for them still lets them.
-import { fileFingerprint, fingerprint } from '../shared/kept.ts';
+import { fingerprint } from '../shared/kept.ts';
 import { andMark, objectMark } from '../shared/korean.ts';
 import type { Appended, FileLock, Grant, Lock, Locks, Security, Unsaved } from '../shared/protocol.ts';
 import type { Settings } from '../shared/settings.ts';
@@ -25,13 +25,25 @@ export type Target = {
   url: string | null;
   /** The size of its file in bytes. */
   size: number;
+  /** The fingerprint of its file, as it was opened or last saved. */
+  id: string;
 };
 
-/** What a save the document now goes by did. `id` is the fingerprint of what it wrote; `inPlace`, that it wrote over the document's own file. */
-export type Saved = Target & { lock: FileLock; id: string; inPlace: boolean };
+/** What a save the document now goes by did. `inPlace`: it wrote over the document's own file; `refs`: the object numbers of the pages it wrote. */
+export type Saved = Target & { lock: FileLock; inPlace: boolean; refs: number[] };
+
+/** What a save made, to be written, and the object numbers of its pages. */
+type Made<T = Uint8Array<ArrayBuffer>> = { bytes: T; refs: number[] };
 
 /** PC판: a write that failed leaves the file and the changes as they were, and says where a copy can go. */
 const cannotWrite = (name: string) => `「${name}」에 쓰지 못했습니다. 변경은 그대로 있습니다. 읽기 전용이거나 쓸 권한이 없으면 「다른 이름으로 저장」으로 사본을 저장하세요`;
+
+/** What a write in the app fails with when the file is not what it was (PC판, files.rs). */
+const CHANGED = 'changed';
+/** What a file is after a write in the app: its fingerprint and size. */
+type Written = { id: string; size: number };
+/** The writer of the app's handles, which tells it once closed (PC판, src/platform/files.ts). */
+type AppWritable = FileSystemWritableFileStream & { written?: Written };
 
 /** What 다른 이름으로 저장 was filled with, kept while 암호와 권한 opens from it. */
 type AsForm = { name: string; place: Settings['saveTo']; flatten: boolean };
@@ -71,6 +83,8 @@ export class Saver {
   private readonly target: () => Target | null;
   private readonly onSaved: (saved: Saved) => void;
   private readonly settings: () => Settings;
+  /** Settles when the save being written, and those waiting for it, are done. */
+  private saves: Promise<unknown> = Promise.resolve();
   /** The worker's number for the document, 0 for none. */
   private doc = 0;
 
@@ -105,18 +119,50 @@ export class Saver {
     return this.saveAs();
   }
 
-  /** Writes the document over `handle`, asking first to write it when the browser has not let it yet. */
-  private async overwrite(handle: FileSystemFileHandle, url: string | null): Promise<boolean> {
+  /** Runs `save` once the saves before it are done: the worker takes the bytes written as those of the last save it made. */
+  private alone<T>(save: () => Promise<T>): Promise<T> {
+    const done = this.saves.then(save);
+    this.saves = done.catch(() => {});
+    return done;
+  }
+
+  /**
+   * Writes the document over `handle`, asking first to write it when the
+   * browser has not let it yet, and what to do when the file is not what the
+   * document was opened from, unless `anyway`.
+   */
+  private async overwrite(handle: FileSystemFileHandle, url: string | null, anyway = false): Promise<boolean> {
+    const { doc } = this;
     if ((await handle.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') {
       showToast(`「${handle.name}」에 쓸 수 없어 저장하지 못했습니다`);
       return false;
     }
-    const bytes = await this.bytes(null, false, true);
-    const where = { name: handle.name, handle, url, inPlace: true };
-    if (!bytes) return false;
-    if (bytes instanceof Uint8Array) return (await this.write(handle, bytes)) && this.commit(bytes, where);
-    const written = await this.writeAfter(handle, bytes);
-    return !!written && this.commit(bytes.tail, where, written);
+    const saved = await this.alone(async () => {
+      const target = this.target();
+      if (!target || doc !== this.doc) return false;
+      // only what changed cannot go after a file another program changed
+      const made = await this.make(doc, null, false, !anyway);
+      if (!made) return false;
+      const written = await this.write(handle, made.bytes, anyway ? undefined : target.id);
+      if (!written || written === CHANGED) return written ?? false;
+      return this.commit(doc, made, { name: handle.name, handle, url, inPlace: true }, written);
+    });
+    return saved === CHANGED ? this.askChanged(handle, url) : saved;
+  }
+
+  /** The file to write over is not what the document was opened from, or last saved to: another program changed it. */
+  private askChanged(handle: FileSystemFileHandle, url: string | null): Promise<boolean> {
+    return new Promise((resolve) =>
+      showSheet({
+        title: `「${handle.name}」의 내용이 문서를 열 때와 다릅니다`,
+        text: '문서를 연 뒤에 다른 프로그램에서 이 파일을 바꿨습니다. 덮어쓰면 그 내용은 없어집니다.',
+        actions: [
+          { label: '덮어쓰기', look: 'danger', apart: true, run: async () => resolve(await this.overwrite(handle, url, true)) },
+          { label: '취소', run: () => resolve(false) },
+          { label: '다른 이름으로 저장', main: true, run: () => void this.saveAs().then(resolve) },
+        ],
+      }),
+    );
   }
 
   /** A file opened by its address, which the viewer may write only once the user picks it (S19). */
@@ -156,6 +202,7 @@ export class Saver {
   async saveAs(form?: AsForm, smaller?: Smaller): Promise<boolean> {
     const target = this.target();
     const doc = this.doc;
+    await this.edits.settled();
     const locks = await this.worker.request('locks', doc, {}).catch(() => null);
     if (!target || !locks || doc !== this.doc) return false;
     // 「-메모」 or 「-압축」 once: a copy saved as one before keeps its name
@@ -212,17 +259,17 @@ export class Saver {
                 if (!handle) return false;
                 file = handle.name;
               }
-              const bytes = smaller?.bytes ?? (await this.bytes(security.value === 'next' ? null : (security.value as Security), flatten));
-              if (!bytes || !(handle ? await this.write(handle, bytes) : await this.download(bytes, file))) return resolve(false);
-              if (smaller) {
-                showToast(`크기를 줄여 「${file}」에 저장했습니다`);
-                return resolve(true);
-              }
-              if (flatten) {
-                showToast(`메모·판서를 쪽에 굳혀 「${file}」에 저장했습니다`);
-                return resolve(true);
-              }
-              resolve(await this.commit(bytes, { name: file, handle, url: null, inPlace: false }));
+              const wanted = security.value === 'next' ? null : (security.value as Security);
+              const saved = this.alone(async () => {
+                const made = smaller ? { bytes: smaller.bytes, refs: [] } : await this.make(doc, wanted, flatten);
+                if (!made) return false;
+                const written = handle ? await this.write(handle, made.bytes) : await this.download(made.bytes, file);
+                if (!written) return false;
+                if (!smaller && !flatten) return this.commit(doc, made, { name: file, handle, url: null, inPlace: false });
+                showToast(smaller ? `크기를 줄여 「${file}」에 저장했습니다` : `메모·판서를 쪽에 굳혀 「${file}」에 저장했습니다`);
+                return true;
+              });
+              resolve(await saved);
             },
           },
         ],
@@ -310,6 +357,7 @@ export class Saver {
   async leave(kept: number, drop: () => void, then: '닫기' | '열기' = '닫기', asking?: () => void): Promise<boolean> {
     const target = this.target();
     if (!target) return true;
+    await this.saves;
     const unsaved = await this.unsaved();
     if (unsaved && !hasChanges(unsaved)) return true;
     const what = unsaved ? changesOf(unsaved.steps, unsaved.passwords) : '';
@@ -338,52 +386,49 @@ export class Saver {
   }
 
   /**
-   * What differs from the file, null when the worker cannot tell. The worker
-   * answers after the changes asked for before, as the text of a note that
-   * closes as the 저장 button takes the focus.
+   * What differs from the file, with what was being typed and the changes
+   * still being made; null when the worker cannot tell.
    */
-  private unsaved(): Promise<Unsaved | null> {
-    return this.worker.request('unsaved', this.doc, {}).catch(() => null);
+  private async unsaved(): Promise<Unsaved | null> {
+    let unsaved: Unsaved | null;
+    do {
+      await this.edits.settled();
+      unsaved = await this.worker.request('unsaved', this.doc, {}).catch(() => null);
+    } while (this.edits.busy);
+    return unsaved;
   }
 
-  /** The document saved by the worker; null, said, when it could not be. */
-  private bytes(security: Security | null, flatten: boolean): Promise<Uint8Array<ArrayBuffer> | null>;
+  /** Document `doc` saved by the worker; null, said, when it could not be. */
+  private make(doc: number, security: Security | null, flatten: boolean): Promise<Made | null>;
   /** `inPlace`, for a save over the document's own file: only what changed, when it can be (PC판). */
-  private bytes(security: null, flatten: false, inPlace: true): Promise<Uint8Array<ArrayBuffer> | Appended | null>;
-  private async bytes(security: Security | null, flatten: boolean, inPlace = false): Promise<Uint8Array<ArrayBuffer> | Appended | null> {
-    const bytes = await this.worker.request('save', this.doc, { security, flatten, inPlace }).catch(() => null);
-    if (!bytes) showToast('저장하지 못했습니다');
-    return bytes;
+  private make(doc: number, security: null, flatten: false, inPlace: boolean): Promise<Made<Uint8Array<ArrayBuffer> | Appended> | null>;
+  private async make(doc: number, security: Security | null, flatten: boolean, inPlace = false): Promise<Made<Uint8Array<ArrayBuffer> | Appended> | null> {
+    // asked for together, so that no change comes between them
+    const [bytes, refs] = await Promise.all([this.worker.request('save', doc, { security, flatten, inPlace }), this.worker.request('pageRefs', doc, {})]).catch(() => []);
+    if (bytes && refs) return { bytes, refs };
+    showToast('저장하지 못했습니다');
+    return null;
   }
 
   /**
-   * Writes only what changed after the first bytes of the file (PC판, DESIGN
-   * 「큰 파일」), which stays as it was until the writing is done; the
-   * fingerprint and size of the file it then is, or null when it could not be written.
+   * Writes `bytes` to `handle`, or only what changed after the first bytes of
+   * its file (PC판, DESIGN 「큰 파일」), which stays as it was until the
+   * writing is done. Gives the fingerprint and size of the file it then is,
+   * CHANGED when `was` is given and is not the fingerprint of what the file
+   * held, or null, said, when it could not be written.
    */
-  private async writeAfter(handle: FileSystemFileHandle, { keep, tail }: Appended): Promise<{ id: string; size: number } | null> {
+  private async write(handle: FileSystemFileHandle, bytes: Uint8Array<ArrayBuffer> | Appended, was?: string): Promise<Written | typeof CHANGED | null> {
+    const whole = bytes instanceof Uint8Array;
     try {
-      const file = await handle.createWritable({ keepExistingData: true });
-      await file.seek(keep);
-      await file.write(tail);
-      await file.truncate(keep + tail.byteLength);
+      const file: AppWritable = await handle.createWritable({ keepExistingData: !whole, was } as FileSystemCreateWritableOptions);
+      if (!whole) await file.seek(bytes.keep);
+      await file.write(whole ? bytes : bytes.tail);
       await file.close();
-      return { id: await fileFingerprint(handle), size: keep + tail.byteLength };
-    } catch {
+      return file.written!;
+    } catch (why) {
+      if (why === CHANGED) return CHANGED;
       showToast(cannotWrite(handle.name));
       return null;
-    }
-  }
-
-  private async write(handle: FileSystemFileHandle, bytes: Uint8Array<ArrayBuffer>): Promise<boolean> {
-    try {
-      const file = await handle.createWritable();
-      await file.write(bytes);
-      await file.close();
-      return true;
-    } catch {
-      showToast(cannotWrite(handle.name));
-      return false;
     }
   }
 
@@ -396,18 +441,21 @@ export class Saver {
   }
 
   /**
-   * Has the worker take the bytes just written as the document's file; they
-   * are handed over, so nothing uses them after. `written` is what the file
-   * is after only what changed was written after it.
+   * Has the worker take the bytes just written as the file of document `doc`;
+   * they are handed over, so nothing uses them after. `written` is what the
+   * file is, when the app tells (PC판).
    */
-  private async commit(bytes: Uint8Array<ArrayBuffer>, where: Omit<Saved, 'lock' | 'id' | 'size'>, written?: { id: string; size: number }): Promise<boolean> {
-    const doc = this.doc;
-    const id = written?.id ?? (await fingerprint(bytes));
-    const size = written?.size ?? bytes.byteLength; // before they are handed over
-    const committed = await this.worker.request('commit', doc, { data: bytes.buffer }, [bytes.buffer]).catch(() => null);
-    if (!committed || doc !== this.doc) return false;
+  private async commit(doc: number, { bytes, refs }: Made<Uint8Array<ArrayBuffer> | Appended>, where: Omit<Saved, 'lock' | 'id' | 'size' | 'refs'>, written?: Written): Promise<boolean> {
+    const data = bytes instanceof Uint8Array ? bytes : bytes.tail;
+    const { id, size } = written ?? { id: await fingerprint(data), size: data.byteLength }; // before they are handed over
+    const committed = await this.worker.request('commit', doc, { data: data.buffer }, [data.buffer]).catch(() => null);
+    if (doc !== this.doc) return false;
+    if (!committed) {
+      showToast(`「${where.name}」에 저장했지만 이 문서에 이어서 저장할 수 없습니다. 파일을 다시 열어 주세요`);
+      return false;
+    }
     this.edits.set(committed.history);
-    this.onSaved({ ...where, size, lock: committed.lock, id });
+    this.onSaved({ ...where, size, lock: committed.lock, id, refs });
     showToast(`「${where.name}」에 저장했습니다`);
     return true;
   }

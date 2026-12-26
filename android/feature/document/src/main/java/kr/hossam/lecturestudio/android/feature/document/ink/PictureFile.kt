@@ -31,7 +31,8 @@ internal suspend fun readPicture(
             resolver.openInputStream(uri)?.use { it.readBytes() }?.let(::pictureOf)
         } catch (_: IOException) {
             null
-        } catch (_: SecurityException) {
+        } catch (_: RuntimeException) {
+            // 제공자마다 던지는 예외가 다름
             null
         }
     }

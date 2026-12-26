@@ -110,6 +110,10 @@ internal class WebPage(
     var canRedo by mutableStateOf(false)
         private set
 
+    /** 보고 있지 않은 슬라이드나 옆 문서에 판서가 남아 있음 */
+    var marksElsewhere = false
+        private set
+
     /** Slidev 덱이 아니면 null */
     var slide by mutableStateOf<WebSlide?>(null)
         private set
@@ -355,6 +359,7 @@ internal class WebPage(
                 canUndo = args.getBoolean(0)
                 canRedo = args.getBoolean(1)
             }
+            "elsewhere" -> marksElsewhere = args.getBoolean(0)
             "link" -> listener.onLink(args.getString(0))
             "blocked" -> blocked = true
             "typing" -> typing = args.getBoolean(0)

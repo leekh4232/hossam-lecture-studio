@@ -97,6 +97,7 @@ function show(name) {
   const left = ink.swap(others.get(name));
   others.delete(name);
   if (before !== null && (left.done.length || left.undone.length)) others.set(before, left);
+  native('elsewhere', [...others.values()].some(({ done }) => done.length > 0));
 }
 
 // 수업을 강의로 저장하는 동안 쪽에 있는 선을 알림. 점과 굵기는 폭이 SLIDE_WIDTH인 슬라이드의 것
