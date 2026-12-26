@@ -18,6 +18,13 @@
   const isWritten = location.protocol === 'about:';
   /** A link, also a part of a picture (area) and one in a drawing (svg), whose `href` property is no text. */
   const LINK = 'a[*|href], area[href]';
+  /** What an event is of, also in a shadow tree. */
+  const targetOf = (e) => e.composedPath()[0];
+  /** Whether `el` is of a field or an editor, also of a page that is one (designMode). */
+  const isWriting = (el) => el.isContentEditable || !!el.closest?.('input, textarea, select, [contenteditable]');
+  /** The body of `doc`, which `document.body` is not in a page with a frame named body. */
+  const { get } = Object.getOwnPropertyDescriptor(Document.prototype, 'body');
+  const bodyOf = (doc) => get.call(doc);
   /** A Slidev deck: a page its server sends (slidev-hook.cjs), or one Slidev built (its meta tag). */
   const slides = () => !isWritten && (window.__hvSlides === true || !!document.querySelector('meta[property="slidev:version"]'));
   // What scrolls the page's text: the page itself, or where it stands still,
@@ -25,11 +32,11 @@
   // own). As the Android app has it (feature/document html-bridge.js).
   const whole = () => document.scrollingElement || document.documentElement;
   const isLong = () => whole().scrollHeight > innerHeight * 1.1;
-  const isHeld = () => [document.documentElement, document.body].some((el) => el && /hidden|clip/.test(getComputedStyle(el).overflowY));
+  const isHeld = () => [document.documentElement, bodyOf(document)].some((el) => el && /hidden|clip/.test(getComputedStyle(el).overflowY));
   // the overflow of the body is the window's, unless the html has its own
   const fills = (el) =>
     el !== document.documentElement &&
-    (el !== document.body || getComputedStyle(document.documentElement).overflowY !== 'visible') &&
+    (el !== bodyOf(document) || getComputedStyle(document.documentElement).overflowY !== 'visible') &&
     el.scrollHeight > el.clientHeight &&
     el.clientHeight > innerHeight / 2 &&
     el.clientWidth > innerWidth / 2 &&
@@ -134,7 +141,7 @@
       button.click();
     } else {
       const key = next ? 'ArrowRight' : 'ArrowLeft';
-      const target = document.activeElement || document.body;
+      const target = document.activeElement || bodyOf(document);
       for (const type of ['keydown', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { key, code: key, bubbles: true, cancelable: true }));
     }
     // the route as it is once the deck went, whichever way it changed it
@@ -183,7 +190,7 @@
   // a key the page left alone: the pen's keys of 「단축키」
   addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    if (isWriting(targetOf(e))) return;
     up({ kind: 'key', ...keyOf(e) });
   });
 
@@ -191,7 +198,8 @@
   // link, a field or text picked, which keep the web view's menu. A deck's
   // own menu gives way to it; another page's own (one that took the event) stays.
   const menu = (e) => {
-    if (e.target.closest?.(`${LINK}, input, textarea, select, [contenteditable]`) || String(getSelection()).trim()) return;
+    const el = targetOf(e);
+    if (el.closest?.(LINK) || isWriting(el) || String(getSelection()).trim()) return;
     if (!slides() && e.defaultPrevented) return;
     e.preventDefault();
     if (slides()) e.stopImmediatePropagation();
@@ -203,7 +211,11 @@
   // A link to the web goes to the browser, by the tab's page: the frame may
   // open no window, and has the document's page to keep. One to a page beside
   // it opens in the frame of the document it names (a table of contents with
-  // an iframe, a frameset), and one that asks for a window opens in place.
+  // an iframe, a frameset), and one that asks for a window opens in place. One
+  // to a file the web view shows as bytes, or that the app opens itself (PDF,
+  // md, notebook), goes to the app, which opens it or tells why not.
+  /** The files that show in place of the page, of those html.rs `kind_of` knows. */
+  const SHOWN = /\.(html|htm|css|js|mjs|json|map|svg|png|jpg|jpeg|gif|webp|avif|ico|mp4|webm|mp3|wav|ogg|txt)$/i;
   /** Whether a page is one of the document's own: the tab's, over it, and a frame of another site are of another origin. */
   const isOurs = (page) => {
     try {
@@ -215,6 +227,10 @@
   /** Where the page is of: one written in its frame (srcdoc) is of the page that has it. */
   const home = isWritten ? new URL(document.baseURI) : location;
   const isOwn = (url) => url?.protocol === home.protocol && url.host === home.host;
+  /** Whether the app serves the page from the document's folder (html.rs), not a Slidev server. */
+  const isServed = home.protocol === 'hvdoc:' || home.host.startsWith('hvdoc.');
+  /** Whether `url` is of a file, by its name, that does not show in place of the page. */
+  const isForApp = ({ pathname }) => isServed && /\.[^./]+$/.test(pathname) && !SHOWN.test(pathname);
   const outermost = () => {
     let page = window;
     while (page.parent !== page && isOurs(page.parent)) page = page.parent;
@@ -239,13 +255,17 @@
   };
   addEventListener('click', (e) => {
     const a = e.target.closest?.(LINK);
-    if (!a || e.defaultPrevented) return;
+    if (!a || e.defaultPrevented || a.isContentEditable || a.hasAttribute('download')) return;
     const url = urlOf(a.getAttribute('href') ?? a.getAttribute('xlink:href'));
     if (!url) return;
     const { href } = url;
     const named = a.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target') ?? '';
     const name = named.startsWith('_') ? named.toLowerCase() : named;
     const own = isOwn(url);
+    if (own && isForApp(url)) {
+      e.preventDefault();
+      return up({ kind: 'file', href });
+    }
     if (own ? !name || name === '_self' || frameIn(window, name) : !/^(https?|mailto):$/.test(url.protocol)) return;
     e.preventDefault();
     if (!own) return up({ kind: 'link', href });
@@ -306,14 +326,21 @@
   const cut = ([x0, y0, x1, y1], [left, top, right, bottom]) => [Math.max(x0, left), Math.max(y0, top), Math.min(x1, right), Math.min(y1, bottom)];
   /** Whether a page is still coming in, or its frame has yet to get it: an empty one is there before it. One put off until it is scrolled to is not waited for. */
   const isComing = (page) => {
-    if (page.document.readyState === 'loading') return true;
-    const el = page !== window && page.frameElement;
-    return el && page.location.href === 'about:blank' && el.loading !== 'lazy' && !!(el.srcdoc || (el.src && el.src !== 'about:blank'));
+    const { readyState } = page.document;
+    if (page === window) return readyState === 'loading';
+    const el = page.frameElement;
+    // one with no page to get (src="", "#", a file) stays empty: not waited for once the page that has it is there
+    if (page.location.protocol === 'about:' && el.ownerDocument.readyState === 'complete') return false;
+    if (readyState === 'loading') return true;
+    return page.location.href === 'about:blank' && el.loading !== 'lazy' && !!(el.srcdoc || (el.src && el.src !== 'about:blank'));
   };
   const isLoading = () => {
     for (const { page } of pagesOf()) if (isComing(page)) return true;
     return false;
   };
+
+  /** The kinds of a file, not of a text, whose bytes the web view may show as one (a PDF in a frame). */
+  const BYTES = /^application\/(?!.*(xml|json|javascript))/;
 
   // What the app's MCP reads (src/shell/mcp.ts): the text on screen, line by
   // line as the page lays it out, the text selected, all of it, and where the
@@ -327,8 +354,10 @@
     let selected = '';
     for (const { page, at, box } of pagesOf()) {
       const doc = page.document;
+      if (BYTES.test(doc.contentType)) continue;
       const placed = (r) => [at.x + r.left * at.size, at.y + r.top * at.size, at.x + r.right * at.size, at.y + r.bottom * at.size];
-      const root = doc.body || doc.documentElement;
+      const body = bodyOf(doc);
+      const root = body || doc.documentElement;
       const walker = root && doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       let last = null;
       for (let node = walker?.nextNode(); node; node = walker.nextNode()) {
@@ -346,7 +375,7 @@
         if (x1 > x0 && y1 > y0) pictures.push([x0, y0, x1 - x0, y1 - y0]);
       }
       selected ||= String(page.getSelection() ?? '');
-      all.push(doc.body?.innerText ?? '');
+      all.push(body?.innerText ?? '');
     }
     return { shown: lines.join('\n'), selected, all: all.filter((text) => text.trim()).join('\n\n'), title: document.title, box: slideBox(), pictures };
   };
@@ -373,7 +402,7 @@
   // What the AI draws on (src/ink/drawing.ts): the places of a text or the
   // pictures, in a deck those of its slide; and those it drew on, by the ids
   // the tab's page gave them, told again whenever one moved.
-  const drawnOn = () => slideEl() || document.body;
+  const drawnOn = () => slideEl() || bodyOf(document);
   /** How much larger than its own size a deck shows its slide. */
   const scale = () => {
     const at = slideBox();
@@ -411,13 +440,15 @@
   };
 
   addEventListener('message', (e) => {
+    // what is said for the app is not for the page's own scripts
+    if (e.data?.hv) e.stopImmediatePropagation();
     // a turn asked by another page than the tab's is not taken; the check reads that it came
     if (e.source !== parent && e.data?.hv === 'go') up({ kind: 'went', how: 'refused', href: e.source === top ? 'from the window' : 'from another page' });
     if (e.source !== parent) {
       if (!isOurs(e.source)) return;
       // what a frame in this page asks of the page, or of the tab's page, which hears this one only
       if (e.data?.hv === 'open' && isOwn(urlOf(e.data.href))) (frameIn(window, e.data.name) ?? window).location.assign(e.data.href);
-      else if (e.data?.hv === true && ['link', 'key', 'drag'].includes(e.data.kind)) up(e.data);
+      else if (e.data?.hv === true && ['link', 'file', 'key', 'drag'].includes(e.data.kind)) up(e.data);
       else if (e.data?.hv === true && e.data.kind === 'menu') {
         const { x, y, size } = insideOf(e.source.frameElement);
         up({ ...e.data, x: x + e.data.x * size, y: y + e.data.y * size });
