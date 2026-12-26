@@ -24,8 +24,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,10 +96,13 @@ internal fun EditPane(
             errors.forEach { Text("· $it", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             HorizontalDivider()
         }
-        Title(R.string.edit_marks)
-        if (timed.scene.quiz == null) Marks(editor, viewModel.scene, timed) else Note(stringResource(R.string.edit_quiz_no_marks))
-        HorizontalDivider()
-        SceneKeys(viewModel, editor, ready, timed)
+        // 열어 둔 창은 화면을 돌려도 남고, 장면이 바뀌거나 앱이 꺼져 편집이 끝났으면 남지 않음
+        key(editor.session, viewModel.scene) {
+            Title(R.string.edit_marks)
+            if (timed.scene.quiz == null) Marks(editor, viewModel.scene, timed) else Note(stringResource(R.string.edit_quiz_no_marks))
+            HorizontalDivider()
+            SceneKeys(viewModel, editor, ready, timed)
+        }
     }
 }
 
@@ -126,7 +131,7 @@ private fun Marks(
     timed.scene.steps.forEachIndexed { at, step ->
         val picked = editor.step == at
         StepRow(at, step, aimOf(editor.draft.step(scene, at)), begins[at], picked) { editor.pick(at.takeUnless { picked }) }
-        if (picked) PickedStep(editor, step, begins[at])
+        if (picked) key(at) { PickedStep(editor, step, begins[at]) }
     }
 }
 
@@ -180,11 +185,11 @@ private fun PickedStep(
         }
         DangerButton(R.string.edit_remove_mark, editor::removeStep)
     }
-    TimeStepper(R.string.edit_start, begin) { editor.setTimes(startMs = it) }
+    TimeStepper(editor, R.string.edit_start, begin) { editor.setTimes(startMs = it) }
     TextButton(editor::startNow) { Text(stringResource(R.string.edit_start_now)) }
     // 이미 그려져 있는 획은 길이를 바꾸면 점의 시각을 정할 수 없음
     if (shape != null && !(ink != null && step.duration == 0.0)) {
-        TimeStepper(R.string.edit_duration, step.duration, least = STEP_MS) { editor.setTimes(durationMs = it) }
+        TimeStepper(editor, R.string.edit_duration, step.duration, least = STEP_MS) { editor.setTimes(durationMs = it) }
     }
     if (ink != null) {
         Stepper(R.string.ink_widths, plain(ink.width), { editor.setInkWidth((ink.width + it).coerceIn(1.0, WIDEST)) }, onEnter = null)
@@ -202,17 +207,21 @@ private fun Modifier.shownWhenPicked(): Modifier {
 /** 시각이나 길이 [ms]를 0.1초씩 바꾸거나, 값을 눌러 직접 적음 */
 @Composable
 private fun TimeStepper(
+    editor: LessonEditor,
     @StringRes label: Int,
     ms: Double,
     least: Double = 0.0,
     onChange: (Double) -> Unit,
 ) {
-    var typing by remember { mutableStateOf(false) }
+    var typing by rememberSaveable { mutableStateOf(false) }
     Stepper(
         label,
         stringResource(R.string.edit_seconds, secondsOf(ms)),
         { onChange((ms + it * STEP_MS).coerceAtLeast(least)) },
-        onEnter = { typing = true },
+        onEnter = {
+            editor.startTyping()
+            typing = true
+        },
     )
     if (!typing) return
     SecondsDialog(stringResource(label), ms, least, onCancel = { typing = false }) {
@@ -249,12 +258,16 @@ private fun ColumnScope.SceneKeys(
     val scene = timed.scene
     val at = viewModel.scene
     val count = ready.opened.times.scenes.size
-    var open by remember(at) { mutableStateOf<SceneDialog?>(null) }
-    val close = { open = null }
+    var opened by rememberSaveable { mutableStateOf<SceneDialog?>(null) }
+    val open = { dialog: SceneDialog ->
+        editor.startTyping()
+        opened = dialog
+    }
+    val close = { opened = null }
     Text(stringResource(R.string.edit_scene, at + 1, scene.id), fontWeight = FontWeight.SemiBold)
     if (scene.needsVoice) Text(stringResource(R.string.edit_needs_voice), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
     val captions = scene.captions
-    Item(R.string.edit_script, scene.text) { open = SceneDialog.SCRIPT }
+    Item(R.string.edit_script, scene.text) { open(SceneDialog.SCRIPT) }
     Item(
         R.string.lesson_captions,
         if (captions ==
@@ -264,17 +277,17 @@ private fun ColumnScope.SceneKeys(
         } else {
             stringResource(R.string.edit_captions_count, captions.size)
         },
-    ) { open = SceneDialog.CAPTIONS }
-    Item(R.string.edit_chapter, scene.chapter ?: stringResource(R.string.edit_none)) { open = SceneDialog.CHAPTER }
-    Item(R.string.edit_quiz, scene.quiz?.question ?: stringResource(R.string.edit_none)) { open = SceneDialog.QUIZ }
-    TimeStepper(R.string.edit_lead, scene.leadMs) { editor.setField("lead_ms", msOf(it)) }
-    TimeStepper(R.string.edit_tail, scene.tailMs) { editor.setField("tail_ms", msOf(it)) }
+    ) { open(SceneDialog.CAPTIONS) }
+    Item(R.string.edit_chapter, scene.chapter ?: stringResource(R.string.edit_none)) { open(SceneDialog.CHAPTER) }
+    Item(R.string.edit_quiz, scene.quiz?.question ?: stringResource(R.string.edit_none)) { open(SceneDialog.QUIZ) }
+    TimeStepper(editor, R.string.edit_lead, scene.leadMs) { editor.setField("lead_ms", msOf(it)) }
+    TimeStepper(editor, R.string.edit_tail, scene.tailMs) { editor.setField("tail_ms", msOf(it)) }
     Group {
         OutlinedButton({ editor.moveScene(-1) }, enabled = at > 0) { Text(stringResource(R.string.edit_scene_earlier)) }
         OutlinedButton({ editor.moveScene(1) }, enabled = at < count - 1) { Text(stringResource(R.string.edit_scene_later)) }
-        if (count > 1) DangerButton(R.string.edit_scene_remove) { open = SceneDialog.REMOVE }
+        if (count > 1) DangerButton(R.string.edit_scene_remove) { open(SceneDialog.REMOVE) }
     }
-    when (open) {
+    when (opened) {
         SceneDialog.SCRIPT -> ScriptDialog(scene, close, editor::setText)
         SceneDialog.CAPTIONS -> CaptionsDialog(editor.draft.scene(at), timed.voiceMs, close) { editor.setField("captions", it) }
         SceneDialog.CHAPTER -> ChapterDialog(scene.chapter.orEmpty(), close) { editor.setField("chapter", it) }

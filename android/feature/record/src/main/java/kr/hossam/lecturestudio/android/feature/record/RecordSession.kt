@@ -62,6 +62,11 @@ internal class RecordSession(
     @Volatile
     var pause = false
 
+    /** 마이크가 막혀 저절로 일시 정지함. 이어서 녹화하거나 알림을 닫으면 풀림 */
+    @Volatile
+    var muted = false
+    private var wasSilenced = false
+
     /** 정하면 끝냄 */
     @Volatile
     var end: RecordEnd? = null
@@ -136,6 +141,15 @@ internal class RecordSession(
         video?.drain(POLL)
         if (now - checkedAt < CHECK_EVERY) return
         checkedAt = now
+        // 막힌 줄 알고도 이어서 녹화하면 다시 묻지 않음
+        if (!clock.paused) {
+            val isSilenced = sources.any { it.isSilenced }
+            if (isSilenced && !wasSilenced) {
+                muted = true
+                pause = true
+            }
+            wasSilenced = isSilenced
+        }
         when {
             disk.space() < SPACE_TO_KEEP -> end = RecordEnd.NO_SPACE
             (writer?.bytes ?: 0) > MAX_FILE -> end = RecordEnd.FILE_LIMIT

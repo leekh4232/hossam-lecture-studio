@@ -11,12 +11,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kr.hossam.lecturestudio.android.core.model.FloatRect
 import kr.hossam.lecturestudio.android.core.model.InkStyle
+import kr.hossam.lecturestudio.android.core.model.PageSize
 import kr.hossam.lecturestudio.android.core.model.Pt
 import kr.hossam.lecturestudio.android.core.model.classroom.ClassLine
 import kr.hossam.lecturestudio.android.core.model.classroom.ClassLines
 import kr.hossam.lecturestudio.android.core.model.classroom.ClassTelling
 import kr.hossam.lecturestudio.android.core.model.classroom.DrawnLine
 import kr.hossam.lecturestudio.android.core.model.classroom.TimedLine
+import kr.hossam.lecturestudio.android.core.model.lesson.Box
 import kr.hossam.lecturestudio.android.core.model.lesson.Spot
 import kr.hossam.lecturestudio.android.core.ui.ClassView
 import kr.hossam.lecturestudio.android.engine.api.AnnotKind
@@ -43,6 +45,8 @@ internal class PdfClass(
         val lines: ClassLines,
         /** 지금 쪽마다 강의의 쪽 번호. 시작한 뒤에 넣은 쪽은 0 */
         var numbers: List<Int>,
+        /** 강의의 쪽마다 시작할 때 돌아가 있던 만큼([OpenDocument.turns]) */
+        val turns: List<Int>,
     ) {
         var shown = 0
         val fading = mutableListOf<Int>()
@@ -52,6 +56,9 @@ internal class PdfClass(
     private var document: OpenDocument? = null
     private var canvas: PageCanvasState? = null
     private var going: Going? = null
+
+    /** 시작을 준비할 때부터 문서를 닫은 것을 말할 곳 */
+    private var telling: ClassTelling? = null
 
     // [OpenDocument.pageId]마다 강의의 쪽 번호
     private var numberOf = emptyMap<Int, Int>()
@@ -68,6 +75,7 @@ internal class PdfClass(
         title: String,
         tell: ClassTelling,
     ): String {
+        telling = tell
         val path = "$title.pdf"
         val filed = copy(File(folder, path))
         val document = document!!
@@ -94,7 +102,7 @@ internal class PdfClass(
                 at,
             )
         }
-        going = Going(tell, lines, sizes.indices.map { it + 1 })
+        going = Going(tell, lines, sizes.indices.map { it + 1 }, sizes.indices.map(document::turns))
         watchPages()
         return path
     }
@@ -103,6 +111,7 @@ internal class PdfClass(
         settle()
         going?.watching?.cancel()
         going = null
+        telling = null
     }
 
     /** 바뀐 쪽을 다 읽기를 기다림. 문서를 닫기 전에 부름 */
@@ -110,7 +119,7 @@ internal class PdfClass(
 
     /** 문서를 닫거나 다른 내용으로 바꿈 */
     fun close() {
-        going?.tell?.closed()
+        telling?.closed()
     }
 
     /** 이제부터 [document]와 [canvas]를 봄. 저장한 뒤 다시 연 문서는 쪽의 차례가 그대로이고, 같은 문서면 쪽이 바뀌었음 */
@@ -152,6 +161,12 @@ internal class PdfClass(
 
     // ---------- 판서 ----------
 
+    /** 지금의 [page]쪽을, 강의에 든 시작할 때의 쪽으로 되돌리는 것 */
+    private fun Going.unturned(page: Int): Unturned {
+        val document = document!!
+        return Unturned(document.pageSize(page), Math.floorMod(document.turns(page) - turns[numbers[page] - 1], 4))
+    }
+
     override fun edited(page: Int?) {
         val going = going ?: return
         val document = document ?: return
@@ -160,11 +175,12 @@ internal class PdfClass(
             reading.withLock {
                 for ((i, number) in going.numbers.withIndex()) {
                     if (number == 0 || (if (page == null) !going.lines.has(number) else i != page)) continue
+                    val unturned = going.unturned(i)
                     val lines =
                         document.annotator
                             .annots(i)
                             .filter { it.isWritten }
-                            .flatMap { it.toLines() }
+                            .flatMap { it.toLines(unturned) }
                     // 그 사이에 문서를 다시 열었으면 새 문서에서 읽음
                     if (document !== this@PdfClass.document) return@withLock
                     going.lines.now(number, lines, at)
@@ -183,7 +199,9 @@ internal class PdfClass(
         if (number == 0) return
         // 두 쪽 보기에서는 쓰는 쪽이 보는 쪽임
         show(page, line.at.first())
-        if (fades) going.lines.alone(number, line)?.let(going.fading::add) else going.lines.wrote(line)
+        val unturned = going.unturned(page)
+        val drawn = DrawnLine(unturned.line(line.line), line.raw.map(unturned::spot), line.at)
+        if (fades) going.lines.alone(number, drawn)?.let(going.fading::add) else going.lines.wrote(drawn)
     }
 
     override fun faded() {
@@ -207,22 +225,54 @@ internal fun hexOf(color: Int) = "#%06x".format(color)
 internal val PageAnnot.isWritten get() = kind == AnnotKind.INK || kind == AnnotKind.MARK
 
 /** 강의에 담을 선들. 글자 표시는 줄마다 획 하나 */
-private fun PageAnnot.toLines(isMarker: Boolean? = null): List<ClassLine> {
+private fun PageAnnot.toLines(
+    unturned: Unturned? = null,
+    isMarker: Boolean? = null,
+): List<ClassLine> {
     val color = hexOf(style.color)
-    val mark = mark ?: return lines.map { line -> ClassLine(line.map(Pt::toSpot), color, style.width.toDouble(), isMarker) }
-    return areas.map { it.toLine(mark, color) }
+    val back = { line: ClassLine -> unturned?.line(line) ?: line }
+    val mark = mark ?: return lines.map { line -> back(ClassLine(line.map(Pt::toSpot), color, style.width.toDouble(), isMarker)) }
+    return areas.map { area ->
+        val now = Box(area.left.toDouble(), area.top.toDouble(), area.right.toDouble(), area.bottom.toDouble())
+        val before = unturned?.box(now) ?: now
+        // 글은 옆으로 길므로, 되돌려 옆으로 길면 돌리기 전의 글이고 아니면 돌린 뒤에 똑바로 보이는 글임
+        val isOfBefore = before.width >= before.height
+        if (isOfBefore) before.toLine(mark, color) else back(now.toLine(mark, color))
+    }
 }
 
-private fun FloatRect.toLine(
+private fun Box.toLine(
     mark: MarkKind,
     color: String,
 ): ClassLine {
-    val high = (bottom - top).toDouble()
+    val high = height
     val width = high * if (mark == MarkKind.HIGHLIGHT) 1.0 else 0.07
     val y = top + high * if (mark == MarkKind.UNDERLINE) 0.95 else 0.5
     // 둥근 끝이 굵기의 반만큼 더 나감
-    val end = minOf(width, (right - left).toDouble()) / 2
+    val end = minOf(width, right - left) / 2
     return ClassLine(listOf(Spot(left + end, y), Spot(right - end, y)), color, width, isMarker = mark == MarkKind.HIGHLIGHT)
+}
+
+/** 시계 방향으로 [turns]번(90도씩) 돌아가 크기가 [size]인 쪽의 자리를 돌리기 전의 자리로 되돌림 */
+internal class Unturned(
+    private val size: PageSize,
+    private val turns: Int,
+) {
+    fun spot(spot: Spot): Spot =
+        when (turns) {
+            1 -> Spot(spot.y, size.width - spot.x)
+            2 -> Spot(size.width - spot.x, size.height - spot.y)
+            3 -> Spot(size.height - spot.y, spot.x)
+            else -> spot
+        }
+
+    fun line(line: ClassLine) = line.copy(points = line.points.map(::spot))
+
+    fun box(box: Box): Box {
+        val a = spot(Spot(box.left, box.top))
+        val b = spot(Spot(box.right, box.bottom))
+        return Box(minOf(a.x, b.x), minOf(a.y, b.y), maxOf(a.x, b.x), maxOf(a.y, b.y))
+    }
 }
 
 private fun Pt.toSpot() = Spot(x.toDouble(), y.toDouble())

@@ -199,6 +199,9 @@ fun RecordHost(
             screen.launch(context.screenRequest())
         }
     }
+    if ((state as? RecordState.Recording)?.muted == true) {
+        LostDialog(R.string.record_muted, R.string.record_resume, recorder::togglePause, recorder::dismissMuted)
+    }
     (state as? RecordState.Done)?.let { DoneDialog(it, recorder::dismiss) }
 }
 
@@ -263,6 +266,20 @@ internal fun RunningControls(
         Row(verticalAlignment = Alignment.CenterVertically) { controls() }
     }
 }
+
+/** 마이크가 끊겨 저절로 멈춘 것을 알리고 이어 갈지 물음. 화면 녹화와 수업 저장이 함께 씀 */
+@Composable
+internal fun LostDialog(
+    @StringRes text: Int,
+    @StringRes resume: Int,
+    onResume: () -> Unit,
+    onClose: () -> Unit,
+) = AlertDialog(
+    onDismissRequest = onClose,
+    text = { Text(stringResource(text)) },
+    confirmButton = { Button(onResume) { Text(stringResource(resume)) } },
+    dismissButton = { TextButton(onClose) { Text(stringResource(R.string.action_close)) } },
+)
 
 /** 「화면 녹화」, 녹화 중에는 「녹화 끝」 */
 @Composable

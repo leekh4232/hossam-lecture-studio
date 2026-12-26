@@ -10,6 +10,9 @@ android {
     defaultConfig {
         minSdk = 29
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 dependencies {

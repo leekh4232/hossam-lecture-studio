@@ -108,6 +108,9 @@ interface OpenDocument : AutoCloseable {
     /** 쪽을 옮겨도 그대로인 번호. 연 파일에 있던 쪽은 그 파일에서의 쪽 번호이고, 그 뒤에 넣은 쪽은 음수 */
     fun pageId(index: Int): Int = index
 
+    /** 쪽이 시계 방향으로 돌아간 만큼(90도가 1, 0~3). [pageSize]와 판서의 자리는 이만큼 돌린 것임 */
+    fun turns(index: Int): Int = 0
+
     fun renderer(): PageRenderer
 
     val annotator: Annotator

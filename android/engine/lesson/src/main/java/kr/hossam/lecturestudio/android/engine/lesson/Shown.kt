@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.ParcelFileDescriptor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -28,6 +29,7 @@ import kr.hossam.lecturestudio.android.engine.api.DocumentEngine
 import kr.hossam.lecturestudio.android.engine.api.OpenDocument
 import kr.hossam.lecturestudio.android.engine.api.OpenResult
 import kr.hossam.lecturestudio.android.engine.api.OpenSource
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -90,7 +92,12 @@ internal suspend fun openPages(
             OpenResult.NeedsPassword -> throw LessonException("암호가 걸린 PDF는 쓰지 못합니다($name)")
             is OpenResult.Failed -> throw LessonException("PDF를 읽지 못했습니다($name)")
         }
-    opened.sizesKnown.first { it >= opened.pageCount }
+    try {
+        opened.sizesKnown.first { it >= opened.pageCount }
+    } catch (e: CancellationException) {
+        opened.close()
+        throw e
+    }
     return Pages(opened, video)
 }
 
@@ -198,9 +205,12 @@ internal suspend fun save(
     file: File,
 ) = withContext(Dispatchers.IO) {
     // PNG는 화질 값을 보지 않음
-    val saved = file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    val png = ByteArrayOutputStream()
+    val saved = picture.compress(Bitmap.CompressFormat.PNG, 100, png)
     picture.recycle()
     if (!saved) throw IOException("화면 그림을 저장하지 못했습니다")
+    // 파일에 바로 묶으면 쓰지 못한 까닭을 알 수 없음
+    storing { file.outputStream().use(png::writeTo) }
 }
 
 /** 장면이 보는 곳마다 화면을 그려 [work] 폴더에 둠. 재생과 영상이 같은 그림을 씀 */

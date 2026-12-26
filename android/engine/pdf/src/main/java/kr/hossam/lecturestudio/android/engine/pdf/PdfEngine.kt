@@ -205,9 +205,13 @@ internal fun Rect.toPageSize() = PageSize(x1 - x0, y1 - y0)
 private class Sheet(
     val size: PageSize,
     val isNote: Boolean,
+    val turns: Int,
 )
 
-private fun PDFDocument.readSheet(index: Int) = Sheet(loadPage(index).fitzUse { it.bounds.toPageSize() }, findPage(index).isNote())
+private fun PDFDocument.readSheet(index: Int): Sheet {
+    val page = findPage(index)
+    return Sheet(loadPage(index).fitzUse { it.bounds.toPageSize() }, page.isNote(), page.turns())
+}
 
 /** 쪽 하나의 표시 목록. [users]는 지금 그리고 있는 수 */
 private class PageLists(
@@ -317,6 +321,8 @@ private class PdfDocument(
     private fun sheetAt(index: Int) = sheets.list.let { if (index < it.length()) it[index] else first }
 
     override fun pageId(index: Int): Int = sheets.ids?.let { it.getOrNull(index) ?: GONE } ?: index
+
+    override fun turns(index: Int): Int = sheetAt(index).turns
 
     override fun renderer(): PageRenderer = this
 

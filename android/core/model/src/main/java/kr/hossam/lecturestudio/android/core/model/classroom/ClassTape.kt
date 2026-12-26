@@ -89,13 +89,13 @@ class ClassTape(
         push(samples, out, left)
     }
 
-    /** [now]에 멈춤. ms로 딱 떨어지게 맞추고 녹음의 길이(ms)를 돌려줌 */
+    /** [now]에 멈춤. ms로 딱 떨어지게 맞추고 녹음의 길이(ms)를 돌려줌. 쓰지 못해 던져도 멈춘 것임 */
     fun pause(now: Long): Long {
         if (since != null) {
             // 끊긴 마이크는 기다릴 것이 없음
             val end = maxOf(if (isLost(now)) 0 else due(now), given)
-            silence((end + CLASS_FRAMES - 1) / CLASS_FRAMES * CLASS_FRAMES - given)
             since = null
+            silence((end + CLASS_FRAMES - 1) / CLASS_FRAMES * CLASS_FRAMES - given)
         }
         return ms
     }

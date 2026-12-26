@@ -100,6 +100,24 @@ class LessonTest {
         }
     }
 
+    /** PC판의 `JSON.parse`가 거절하는 것 */
+    @Test
+    fun `what only kotlinx reads is refused in both files`() {
+        for (said in listOf("{\"a\":True}", "{\"a\":FALSE}", "{\"a\":\"두\n줄\"}", "{\"a\":\"탭\t\"}", "{\"a\\\"\n\":1}")) {
+            assertThrows(said, LessonException::class.java) { parseLesson(said) }
+            assertThrows(said, LessonException::class.java) { parseDraft(said) { LessonKind.PAGES } }
+        }
+        for (said in listOf("{\n\t\"a\": true,\r\n \"b\\\\\": \"두\\n줄\\\"\"\n}", "\uFEFF{}")) {
+            assertEquals(
+                1,
+                parseLesson(said).errors.count {
+                    "format" in
+                        it.message
+                },
+            )
+        }
+    }
+
     @Test
     fun `a null is a wrong value, not a field left out`() {
         val read = parseLesson(json("""[{"id":"s1","page":1,"audio":null,"lead_ms":null,"steps":[{"do":"box",$area,"color":null}]}]"""))

@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonDraft
 
 /** 강의 파일이나 초안을 고치는 화면이 함께 쓰는 것: 고친 차례, 되돌리기, 한 번에 하나씩만 하는 일 */
@@ -29,7 +31,11 @@ internal abstract class SceneEdits(
     private var before by mutableStateOf<List<Past>>(emptyList())
     private var after by mutableStateOf<List<Past>>(emptyList())
 
-    /** 고친 것을 검사하거나 저장하는 중. 그동안 다른 것을 고치지 못함 */
+    // 앞의 일을 검사하는 동안 온 일은 차례를 기다림. 버리면 창에 적은 글이 사라짐
+    private val turn = Mutex()
+    private var left = 0
+
+    /** 고친 것을 검사하거나 저장하는 중 */
     var busy by mutableStateOf(false)
         private set
     val canUndo get() = before.isNotEmpty() && !busy
@@ -54,20 +60,20 @@ internal abstract class SceneEdits(
     /** 되돌리거나 다시 했음 */
     protected open fun undone() = Unit
 
-    /** 한 번에 하나씩만 함 */
+    /** 부른 차례대로 한 번에 하나씩만 함. [block]은 앞의 일이 끝난 뒤의 [draft]를 봄 */
     fun work(block: suspend () -> Unit) {
-        if (busy) return
+        left++
         busy = true
         scope.launch {
             try {
-                block()
+                turn.withLock { block() }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 // 화면 밖의 웹뷰와 해독기가 던지는 예외가 저마다 다름
                 failed()
             } finally {
-                busy = false
+                busy = --left > 0
                 settled()
             }
         }
@@ -95,7 +101,8 @@ internal abstract class SceneEdits(
     }
 
     fun undo() {
-        val past = before.lastOrNull() ?: return
+        if (!canUndo) return
+        val past = before.last()
         work {
             val now = goTo(past)
             before = before.dropLast(1)
@@ -104,7 +111,8 @@ internal abstract class SceneEdits(
     }
 
     fun redo() {
-        val next = after.lastOrNull() ?: return
+        if (!canRedo) return
+        val next = after.last()
         work {
             val now = goTo(next)
             after = after.dropLast(1)

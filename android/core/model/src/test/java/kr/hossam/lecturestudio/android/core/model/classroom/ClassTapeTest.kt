@@ -2,8 +2,10 @@ package kr.hossam.lecturestudio.android.core.model.classroom
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import kotlin.math.abs
 
 /** PC판 desktop/src-tauri/src/class.rs의 시험을 옮김 */
@@ -50,6 +52,18 @@ class ClassTapeTest {
             val kept = tape.pause(0)
             assertTrue("$off: $kept", abs(kept - 25_000 - off) <= 1)
         }
+    }
+
+    @Test
+    fun `a tape that cannot be written is paused all the same`() {
+        var full = false
+        val tape = ClassTape { _, _, _ -> if (full) throw IOException("no space") }
+        tape.go(0)
+        tape.say(0, 1000)
+        full = true
+        assertThrows(IOException::class.java) { tape.pause(1500) }
+        // 끝내는 길에서 다시 멈춰도 던지지 않음
+        assertEquals(tape.ms, tape.pause(1600))
     }
 
     @Test
