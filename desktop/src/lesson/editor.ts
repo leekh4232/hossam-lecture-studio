@@ -10,6 +10,7 @@ import { addStep, aimAt, dropChoice, dropScene, dropStep, moveScene, moveStroke,
 import { button, Edits, listOf, make, type EditsHost } from './edits.ts';
 import { drawnAt, faultLine, type Act, type Mark, type Timed } from './lesson.ts';
 import type { Picture } from './picture.ts';
+import { forgetPress } from './presses.ts';
 import { strokeBox, THICKEST } from './stroke.ts';
 
 const NAMES: Record<Shape | 'ink' | 'erase', string> = { highlight: '형광펜', underline: '밑줄', circle: '동그라미', box: '네모', arrow: '화살표', ink: '손으로 쓴 판서', erase: '지우기' };
@@ -69,6 +70,7 @@ export class Editor extends Edits<Host> {
   follow(at: number): void {
     if (this.checking) return;
     if (at !== this.scene) {
+      forgetPress();
       this.flush();
       // what is dragged is of the scene before
       Object.assign(this, { scene: at, picked: null, drag: null, press: null, notice: '' });
@@ -80,7 +82,7 @@ export class Editor extends Edits<Host> {
     this.flush();
     if (!this.past.undo(redo)) return;
     // what is dragged may be gone
-    this.picked = this.drag = null;
+    this.picked = this.drag = this.press = null;
     this.changed(this.scene);
   }
 
@@ -140,7 +142,7 @@ export class Editor extends Edits<Host> {
   }
 
   private drop(n: number): void {
-    this.picked = this.drag = null;
+    this.picked = this.drag = this.press = null;
     this.set(dropStep(this.past.value, this.scene, n));
   }
 
@@ -347,6 +349,8 @@ export class Editor extends Edits<Host> {
     });
     const list = steps.map((step, n) => {
       const el = button(`${n + 1}. ${this.nameOf(step)}`, () => this.pick(picked === n ? null : n));
+      // its name changes with its time and its text
+      el.dataset.key = 'step';
       el.ariaPressed = String(picked === n);
       return make('li', {}, el);
     });
