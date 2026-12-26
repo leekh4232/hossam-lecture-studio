@@ -69,3 +69,4 @@ DECK='---\ntheme: default\n---\n\n# Alpha beta gamma\n\nSecond line here\n\n---\
 lecture('slidev 강의','slides.md',DECK,paged)
 put('slidev 초안/slides.md',DECK); js('slidev 초안/draft.json',{**D(3),"document":"slides.md"})
 put('client.json',json.dumps({'installed':{'client_id':'made-up.apps.googleusercontent.com','client_secret':'made-up','redirect_uris':['http://localhost']}}))
+V=D(4); V['scenes'][0]['say']=['안녕하세요. 오늘은 평균과 표준편차가 무엇인지, 그리고 둘을 함께 보면 무엇을 알 수 있는지 차근차근 살펴보겠습니다.','쀍쁿 큐엑스제트 뷁훑 싸똘똘 쿼럴럴 읊조릶 삵괭흙']; V['scenes'][0].pop('steps',None); put('초안 목소리/a.pdf',PDF); js('초안 목소리/draft.json',V)

@@ -2,7 +2,7 @@
 import sys; sys.stdout.reconfigure(encoding='utf-8',errors='replace')
 import subprocess,os,json,time,urllib.request,threading
 H=os.path.dirname(os.path.abspath(__file__)); D=H+'/자료/'
-p=subprocess.Popen([sys.executable,H+'/'+os.environ.get('RUN','mac.py'),'기다림.js','56'],stdout=subprocess.DEVNULL)
+p=subprocess.Popen([sys.executable,H+'/'+os.environ.get('RUN','mac.py'),'기다림.js','56'],stdout=open(H+'/ai-out.txt','w'))
 def rpc(m,pa={}):
     r=urllib.request.Request('http://127.0.0.1:18777/mcp',json.dumps({'jsonrpc':'2.0','id':1,'method':m,'params':pa}).encode(),{'Authorization':'Bearer p5','Content-Type':'application/json'})
     return json.load(urllib.request.urlopen(r,timeout=40))['result']

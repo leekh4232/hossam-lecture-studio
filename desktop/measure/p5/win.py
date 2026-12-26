@@ -44,6 +44,10 @@ def doit(what,p):
     if w=='클립보드': return subprocess.run(['powershell','-c','[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw'],capture_output=True).stdout.decode('utf-8','replace').strip()
     if w=='창들': return [t['url'].split('/')[-1] for t in targets() if t['type']=='page']
     if w=='바깥창': time.sleep(3); return [w[:2] for w in wins() if w[0] in ('CabinetWClass','Chrome_WidgetWin_1') and w[2]!=own]
+    if w in ('막기','풀기'):
+        me=os.environ['USERNAME']; V=os.path.expanduser('~/Videos'); r=[subprocess.run(['icacls',V,*x],capture_output=True,text=True,errors='replace').stdout[-90:] for x in ([['/deny',me+':(OI)(CI)(W,D,DC)']] if w=='막기' else [['/remove:d',me,'/T']])]; return r
+    if w=='주소': time.sleep(4); return subprocess.run(['powershell','-c',"(Get-CimInstance Win32_Process | ? {$_.CommandLine -match 'example.com/a' -and $_.Name -ne 'powershell.exe'} | select -First 1).Name"],capture_output=True,text=True).stdout.strip()
+    if w=='음성프로세스': return int(subprocess.run(['powershell','-c',"@(Get-CimInstance Win32_Process | ? {$_.Name -eq 'hossam-lecture-studio.exe' -and $_.CommandLine -match '--voice'}).Count"],capture_output=True,text=True).stdout.strip() or -1)
     if w=='찍기': shot(a); return True
     if w=='유튜브': return youtube(own,a)
     if w=='가짜유튜브':

@@ -9,7 +9,7 @@ const $=(id)=>d.getElementById(id);
 const all=(sel,top=d)=>[...top.querySelectorAll(sel)];
 const btn=(t,top=d)=>all('button',top).find(b=>b.textContent===t||b.title===t||b.getAttribute('aria-label')===t);
 const press=(t,top=d)=>{const b=btn(t,top);b?.click();return !!b&&!b.disabled};
-const K=(el,key,more={})=>{const e=new el.ownerDocument.defaultView.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...more});el.dispatchEvent(e);return e.defaultPrevented};
+const K=(el,key,more={})=>{const e=new el.ownerDocument.defaultView.KeyboardEvent('keydown',{key,view:el.ownerDocument.defaultView,bubbles:true,cancelable:true,...more});el.dispatchEvent(e);return e.defaultPrevented};
 const dlg=()=>all('dialog[open]').at(-1);
 const answer=async(t)=>{const x=await until(dlg,3000);const h=x?.querySelector('h3')?.textContent;if(x)press(t,x);await sleep(150);return h};
 const F=(k)=>$('panel').querySelector(`[data-key="${k}"]`);

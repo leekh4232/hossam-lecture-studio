@@ -1,1 +1,1 @@
-await until(()=>now().hvDraft);await w.hvDraft;await until(()=>!$('stage').hidden);await sleep(600);await hand('앞으로');press('https://example.com/a',$('panel'));const f=await hand('바깥창');ok(253,'근거 주소 열기',f.some(([c,t])=>c==='Chrome_WidgetWin_1'),f);await hand('앞으로');
+await until(()=>now().hvDraft);await w.hvDraft;await until(()=>!$('stage').hidden);await sleep(600);await hand('앞으로');press('https://example.com/a',$('panel'));const p=await hand('주소'),f=await hand('바깥창');ok(253,'근거 주소 열기',/msedge/.test(p),p,f);await hand('앞으로');
