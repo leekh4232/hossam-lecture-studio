@@ -14,6 +14,7 @@ import { Board } from '../lesson/board.ts';
 import { choose, copy, make, timeOf } from '../lesson/edits.ts';
 import { runsText } from '../lesson/load.ts';
 import { Picture } from '../lesson/picture.ts';
+import { keepPresses } from '../lesson/presses.ts';
 import { minutesOf, STAGES } from './draft.ts';
 import { OpenedDraft } from './load.ts';
 import { askWay } from './pick.ts';
@@ -37,6 +38,7 @@ let review: Review | null = null;
 /** The draft being given a voice, in place of the review. */
 let voicing: Voicing | null = null;
 const board = new Board($('view'), $('sheet'), canvas);
+keepPresses(document);
 
 // ---------- the slide ----------
 
@@ -478,7 +480,7 @@ document.addEventListener('keydown', (event) => {
 const textOf = (at: number) => opened!.draft!.scenes[at].sentences.map(({ text }) => text).join('\n');
 // a scene is to the AI what a page is (src/shell/mcp.ts)
 window.hvRead = {
-  where: () => ({ page: review && opened?.draft?.scenes.length ? review.scene + 1 : null, pages: opened?.draft?.scenes.length ?? null, kind: '강의 초안(쪽 번호는 장면 번호)' }),
+  where: () => ({ page: review && opened?.draft?.scenes.length ? review.scene + 1 : null, pages: opened ? (opened.draft?.scenes.length ?? 0) : null, kind: '강의 초안(쪽 번호는 장면 번호)' }),
   shown: async () => (review && opened?.draft?.scenes.length ? textOf(review.scene) : ''),
   selected: async () => '',
   all: async (from = 1, to = Infinity) => (opened?.draft?.scenes ?? []).slice(from - 1, to).map(({ id }, i) => `[${id}] ${textOf(from - 1 + i)}`).join('\n'),

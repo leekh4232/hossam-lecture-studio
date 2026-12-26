@@ -30,7 +30,7 @@ function open({ height, box, held = false, frames = [], outer }: { height: numbe
     parent, top: parent, innerWidth: 1000, innerHeight: 800,
     location: { pathname: '/a/b.html', hash: '', protocol: 'hvdoc:', host: 'localhost', assign: (url: string) => went.push(url) },
     history: { pushState() {}, replaceState() {} }, navigator: { userAgent: '' }, clearInterval() {},
-    performance: { now: () => clock.now }, setTimeout: (run: (id: number) => void, _: number, id: number) => clock.waits.push(() => run(id)),
+    performance: { now: () => clock.now }, setTimeout: (run: (...args: number[]) => void, _: number, ...args: number[]) => clock.waits.push(() => run(...args)),
     NodeFilter: {}, getSelection: () => '',
     __hvPlaces: { hold: (_: unknown, { nth }: El) => ({ rects: () => [[0, nth, 1, 2]] }) },
     // a window behind others: no frame ever comes
@@ -38,14 +38,14 @@ function open({ height, box, held = false, frames = [], outer }: { height: numbe
     addEventListener: (name: string, listener: (event: El) => void) => (heard[name] ??= []).push(listener),
     ResizeObserver: class { observe() {} },
     getComputedStyle: (one: El) => one.style,
-    document: { images: [], createTreeWalker: () => ({ nextNode: () => null }), scrollingElement: root, documentElement: root, body, querySelector: () => null, getElementById: () => null, elementFromPoint: () => ({ parentElement: inner ?? body, style: {} }) },
+    document: { baseURI: 'hvdoc://localhost/a/b.html', readyState: 'complete', addEventListener() {}, querySelectorAll: () => [], images: [], createTreeWalker: () => ({ nextNode: () => null }), scrollingElement: root, documentElement: root, body, querySelector: () => null, getElementById: () => null, elementFromPoint: () => ({ parentElement: inner ?? body, style: {} }) },
   };
   page.window = page;
   page.URL = URL;
   Object.assign(page, { length: frames.length }, frames.map((name) => ({ name, length: 0 })));
   vm.runInNewContext(source, page);
   return {
-    root, inner, went,
+    root, inner, went, window: page, document: page.document as El,
     write: (text: string) => (body.innerText = text),
     ask: (id: number) => heard.message.forEach((listener) => listener({ source: parent, data: { hv: 'read', id } })),
     pass: (ms: number) => ((clock.now += ms), clock.waits.splice(0).forEach((run) => run())),
@@ -66,7 +66,7 @@ function open({ height, box, held = false, frames = [], outer }: { height: numbe
     },
     press(link: El) {
       let stopped = false;
-      const a = { target: '', ...link };
+      const a = { getAttribute: (name: string) => link[name] ?? null };
       heard.click.forEach((listener) => listener({ target: { closest: () => a }, preventDefault: () => (stopped = true) }));
       return { stopped, link: said.filter(({ kind }) => kind === 'link').at(-1)?.href };
     },
@@ -103,19 +103,19 @@ test('a popup that holds the page leaves its lines where they are', () => {
 
 test('a link to the web goes to the tab, one beside the page stays', () => {
   const { press, went } = open({ height: 800 });
-  const web = { protocol: 'https:', host: 'hossam.kr', href: 'https://hossam.kr/' };
+  const web = { href: 'https://hossam.kr/' };
   assert.deepEqual(press(web), { stopped: true, link: web.href });
-  const own = { protocol: 'hvdoc:', host: 'localhost', href: 'hvdoc://localhost/a/c.html' };
+  const own = { href: 'hvdoc://localhost/a/c.html' };
   assert.equal(press(own).stopped, false);
   // it may open no window
   assert.equal(press({ ...own, target: '_blank' }).stopped, true);
   assert.deepEqual(went, [own.href]);
-  assert.equal(press({ protocol: 'javascript:', host: '', href: 'javascript:void 0' }).stopped, false);
+  assert.equal(press({ href: 'javascript:void 0' }).stopped, false);
 });
 
 test('a link opens in the frame of the document it names', () => {
   const { press, went } = open({ height: 800, frames: ['본문'] });
-  const own = { protocol: 'hvdoc:', host: 'localhost', href: 'hvdoc://localhost/a/c.html' };
+  const own = { href: 'hvdoc://localhost/a/c.html' };
   assert.equal(press({ ...own, target: '본문' }).stopped, false);
   assert.deepEqual(went, []);
   assert.equal(press({ ...own, target: '없는 틀' }).stopped, true);
@@ -127,7 +127,7 @@ test('a link of one frame of a document opens in another by the page that has bo
   const outer: El = { length: 2, 0: { name: '차례', length: 0 }, 1: { name: '본문', length: 0 }, document: {}, postMessage: (message: El) => asked.push(message) };
   outer.parent = {};
   const { press, went } = open({ height: 800, outer });
-  const own = { protocol: 'hvdoc:', host: 'localhost', href: 'hvdoc://localhost/a/c.html' };
+  const own = { href: 'hvdoc://localhost/a/c.html' };
   for (const target of ['본문', '_top', '_parent']) assert.equal(press({ ...own, target }).stopped, true);
   assert.deepEqual(asked.filter(({ hv }) => hv === 'open').map(({ name }) => name), ['본문', '_top', '_parent']);
   assert.deepEqual(went, []);
@@ -148,8 +148,7 @@ test('a page speaks for the frames of its document, not for those of another sit
   assert.equal(from(ours, link)[0].href, link.href);
   assert.equal(from(ours, { hv: true, kind: 'key', code: 'KeyP' })[0].code, 'KeyP');
   assert.equal(from(ours, { hv: true, kind: 'drag' }).length, 1);
-  // its places are not the page's
-  assert.deepEqual(from(ours, { hv: true, kind: 'menu', x: 1, y: 1 }), []);
+  assert.deepEqual(from(ours, { hv: true, kind: 'scroll', x: 1, y: 1 }), []);
 });
 
 test('a deck whose server starts again goes on at its slide', () => {
@@ -208,4 +207,60 @@ test('each place the AI draws on is told at once, also where no frame comes', ()
   hold(1, 1);
   hold(2, 2);
   assert.deepEqual(held(), [1, 2]);
+});
+
+test('a link opens as the page and its elements name it', () => {
+  const { press, went, document } = open({ height: 800, frames: ['본문'] });
+  const beside = 'hvdoc://localhost/a/c.html';
+  // of a drawing (svg), written as it is
+  assert.equal(press({ 'xlink:href': 'https://hossam.kr/' }).link, 'https://hossam.kr/');
+  press({ href: 'c.html', target: '_BLANK' });
+  assert.equal(press({ href: 'c.html', target: '_SELF' }).stopped, false);
+  assert.deepEqual(went, [beside]);
+  // what the page's <base> names is of the links that name nothing themselves
+  document.querySelector = (what: string) => (what === 'base[target]' ? { getAttribute: () => '_blank' } : null);
+  press({ href: 'c.html' });
+  assert.equal(press({ href: 'c.html', target: '_self' }).stopped, false);
+  assert.equal(press({ href: 'c.html', target: '본문' }).stopped, false);
+  assert.deepEqual(went, [beside, beside]);
+  assert.equal(press({ href: 'http://' }).stopped, false);
+});
+
+test('_TOP is the page over the frames, as _top is', () => {
+  const asked: El[] = [];
+  const outer: El = { length: 0, document: {}, postMessage: (message: El) => asked.push(message) };
+  outer.parent = {};
+  open({ height: 800, outer }).press({ href: 'c.html', target: '_TOP' });
+  assert.equal(asked.find(({ hv }) => hv === 'open')?.name, '_top');
+});
+
+test('a page still coming in is read with what it has, after a second and a half', () => {
+  const { ask, pass, write, texts, document } = open({ height: 800 });
+  document.readyState = 'loading';
+  write('이미 보이는 글');
+  ask(1);
+  pass(1400);
+  assert.deepEqual(texts(), []);
+  pass(100);
+  assert.deepEqual(texts(), ['이미 보이는 글']);
+  // no longer waited for once it is all there
+  document.readyState = 'complete';
+  ask(2);
+  assert.equal(texts().length, 2);
+});
+
+test('the pages in the frames of a document are read and right-clicked as parts of it', () => {
+  const { ask, texts, from, window } = open({ height: 800 });
+  const frame = (left: number, innerText: string): El => {
+    const page: El = { length: 0, location: { href: 'hvdoc://localhost/a/d.html' }, getSelection: () => '' };
+    page.document = { readyState: 'complete', images: [], body: { innerText }, createTreeWalker: () => ({ nextNode: () => null }) };
+    page.frameElement = { clientLeft: 2, clientTop: 2, offsetWidth: 400, getBoundingClientRect: () => ({ left, top: 0, width: 400, height: 800 }) };
+    return page;
+  };
+  const [list, text] = [frame(0, '차례'), frame(400, '본문')];
+  Object.assign(window, { length: 2, 0: list, 1: text });
+  ask(1);
+  assert.deepEqual(texts(), ['차례\n\n본문']);
+  const [{ x, y }] = from(text, { hv: true, kind: 'menu', x: 10, y: 20 });
+  assert.deepEqual([x, y], [412, 22]);
 });
