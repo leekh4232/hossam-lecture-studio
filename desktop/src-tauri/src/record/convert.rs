@@ -48,7 +48,7 @@ pub fn to_48k(samples: &[f32], channels: usize, rate: u32) -> Vec<f32> {
 /// The BGRA picture `src` (`width`×`height`, `stride` bytes to a row) as
 /// NV12 of `out_w`×`out_h` (both even), each output pixel the average of what
 /// it covers of the picture, in BT.709's video range as the recording's
-/// colors are (Windows' recording, and a lecture's video on both systems).
+/// colors are (a lecture's video on both systems).
 pub fn bgra_to_nv12(
     src: &[u8],
     width: usize,
@@ -68,7 +68,7 @@ pub fn bgra_to_nv12(
 }
 
 /// As `bgra_to_nv12`, the picture kept in its shape in the middle with
-/// black around it (the broadcast, whose size is fixed while the window's is not).
+/// black around it (Windows' recording and the broadcast, whose size is fixed while the window's is not).
 #[cfg(any(windows, test))]
 pub fn bgra_to_nv12_boxed(
     src: &[u8],
@@ -114,7 +114,8 @@ pub fn bgra_to_rgba_boxed(
 }
 
 /// The box `[x, y, w, h]` (all even) of `out_w`×`out_h` that holds a
-/// `width`×`height` picture in its shape, in the middle.
+/// `width`×`height` picture in its shape, in the middle; all of it for one
+/// whose shape is off by no more than the rounding to even.
 #[cfg(any(windows, test))]
 fn fit(width: usize, height: usize, out_w: usize, out_h: usize) -> [usize; 4] {
     let (box_w, box_h) = if width * out_h > height * out_w {
@@ -122,6 +123,9 @@ fn fit(width: usize, height: usize, out_w: usize, out_h: usize) -> [usize; 4] {
     } else {
         ((width * out_h / height) & !1, out_h)
     };
+    if box_w + 2 >= out_w && box_h + 2 >= out_h {
+        return [0, 0, out_w, out_h];
+    }
     let (box_w, box_h) = (box_w.max(2), box_h.max(2));
     [
         ((out_w - box_w) / 2) & !1,
@@ -412,5 +416,10 @@ mod tests {
         let out = bgra_to_nv12_boxed(&src, 2, 2, 8, 8, 4);
         assert_eq!(&out[..8], &[16, 16, 235, 235, 235, 235, 16, 16]);
         assert_eq!(&out[32..40], &[128; 8]);
+        // a window made wide while it is recorded: bands above and below, its letters as they were
+        assert_eq!(fit(2560, 1080, 1440, 1080), [0, 236, 1440, 606]);
+        // the size a recording takes of an odd one fills it (quality.rs `fit`)
+        assert_eq!(fit(1437, 899, 1436, 898), [0, 0, 1436, 898]);
+        assert_eq!(fit(1437, 899, 1726, 1080), [0, 0, 1726, 1080]);
     }
 }

@@ -30,6 +30,7 @@ extern "C" {
     fn hv_rec_pause();
     fn hv_rec_resume();
     fn hv_rec_write(samples: *const f32, frames: i32, pos: i64);
+    fn hv_hide_window(window: u32, hidden: bool);
     fn hv_rec_stop() -> *mut c_char;
     fn hv_rec_meter_start(
         source: i32,
@@ -41,11 +42,12 @@ extern "C" {
     fn hv_rec_meter_stop(meter: *mut c_void);
 }
 
-/// What the sources of the Swift side are (Recorder.swift MIC … TICK).
+/// What the sources of the Swift side are (Recorder.swift MIC … NO_MIC).
 const MIC: i32 = 0;
 const SYSTEM: i32 = 1;
 const FLUSH: i32 = 2;
 const TICK: i32 = 3;
+const NO_MIC: i32 = 4;
 
 /// The text the Swift side made, freed; none for a null (also ocr.rs).
 pub(crate) fn take(text: *mut c_char) -> Option<String> {
@@ -109,6 +111,12 @@ pub fn source_size(window: &WebviewWindow, scope: &str) -> Result<(u32, u32), St
     }
 }
 
+/// Leaves the app's window of number `window` out of every recording and
+/// broadcast of a screen, or no more once it is closed.
+pub fn hide(window: u32, hidden: bool) {
+    unsafe { hv_hide_window(window, hidden) }
+}
+
 /// What the Swift side's callbacks reach: the sound's way, and the app to tell.
 struct Context {
     shared: Arc<Shared>,
@@ -131,6 +139,9 @@ extern "C" fn on_audio(
     pos: i64,
 ) {
     let context = unsafe { &*(context as *const Context) };
+    if source == MIC {
+        context.shared.mic_alive();
+    }
     match source {
         MIC | SYSTEM if !samples.is_null() && frames > 0 => {
             let samples =
@@ -146,6 +157,7 @@ extern "C" fn on_audio(
         }
         TICK => write(context.shared.mixed(pos)),
         FLUSH => write(context.shared.flush(pos)),
+        NO_MIC => context.shared.is_missing(Source::Mic),
         _ => {}
     }
 }
@@ -208,13 +220,10 @@ pub fn start(
         "micId": config.mic_id,
         "system": config.system,
         "synthetic": config.synthetic,
-        // the window of the recording (info.rs), left out of the screen
-        "exclude": window
-            .get_webview_window(super::info::LABEL)
-            .and_then(|info| window_number(&info).ok())
-            .unwrap_or(0),
         "settle": super::SETTLE.as_millis() as u64,
         "arrive": super::ARRIVE.as_millis() as u64,
+        "lost": super::LOST.as_secs_f64(),
+        "again": super::AGAIN.as_secs_f64(),
     });
     let json = CString::new(json.to_string()).unwrap();
     let context = Box::into_raw(Box::new(Context {

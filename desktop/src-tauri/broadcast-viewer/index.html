@@ -52,6 +52,8 @@
     let pc = null;
     let leave = null;
     let ended = false;
+    // what the broadcast said last of itself: shown again as a lost connection comes back
+    let last = null;
     // ms the picture and the sound are held before they are shown, so that a
     // packet lost has the time to be sent again (Chrome, Edge, Firefox)
     const HOLD = 200;
@@ -86,6 +88,11 @@
       try { state = JSON.parse(text); } catch { return; }
       if (state.ended) return stopped('방송이 끝났습니다', '방송하는 분이 방송을 껐습니다.');
       if (state.kicked) return stopped('연결이 끊겼습니다', '방송하는 분이 이 기기의 연결을 끊었습니다.');
+      last = state;
+      show(state);
+    }
+
+    function show(state) {
       $('mic-state').textContent = state.mic ? '마이크 켜짐' : '마이크 꺼짐';
       message(state.paused ? '일시 정지' : '', state.paused ? '방송하는 분이 잠시 멈췄습니다.' : '');
     }
@@ -101,6 +108,7 @@
 
     async function watch(key) {
       message('연결하는 중…', '');
+      last = null;
       pc?.close();
       pc = new RTCPeerConnection();
       for (const kind of ['video', 'audio']) {
@@ -117,7 +125,8 @@
       pc.onconnectionstatechange = () => {
         if (ended) return;
         if (pc.connectionState === 'connected') {
-          message('');
+          if (last) show(last);
+          else message('');
           $('bar').hidden = false;
         } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
           message('연결이 끊겼습니다', '네트워크를 확인한 뒤 다시 연결하세요.', true);

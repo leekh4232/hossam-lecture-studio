@@ -43,7 +43,7 @@ export function castLabel(state: CastState): string {
     case 'stopping':
       return '끄는 중…';
     case 'on':
-      return state.paused ? '일시 정지' : `방송 중 ${watching(state)}`;
+      return state.lost ? '화면 끊김' : state.paused ? '일시 정지' : `방송 중 ${watching(state)}`;
     default:
       return '방송';
   }

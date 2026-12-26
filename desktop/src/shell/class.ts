@@ -27,8 +27,10 @@ let open: (path: string) => void = () => {};
 let going: { folder: string; view: ClassView; frame: Window; clock: Clock; paused: boolean } | null = null;
 /** Between two states: starting, or being made into its lecture. */
 let busy = false;
+let making = false;
 
-export const keepingClass = (): boolean => going !== null || busy;
+/** What the app is doing with a class: getting ready for one, keeping it, or making its lecture; none without one. */
+export const classState = (): 'preparing' | 'keeping' | 'making' | null => (going ? 'keeping' : making ? 'making' : busy ? 'preparing' : null);
 
 /** Whether the viewer's page is still there with the document the class began with. */
 const isHere = () => {
@@ -165,6 +167,7 @@ export async function endClass(why = '', closes = false): Promise<void> {
     await Promise.resolve(view.end()).catch(() => {});
     await invoke('class_stop');
     going = null;
+    making = true;
     const made = await finish(folder);
     hide();
     if (made && !closes) await tellMade(made, why || '수업을 강의로 저장했습니다.');
@@ -173,7 +176,7 @@ export async function endClass(why = '', closes = false): Promise<void> {
     hide();
     await fail(`${why ? `${why}\n\n` : ''}녹음과 판서는 남아 있습니다. 앱을 다시 켜면 강의로 다시 마무리합니다.`, error);
   } finally {
-    busy = false;
+    busy = making = false;
   }
 }
 
@@ -183,7 +186,8 @@ async function finish(folder: string): Promise<string | null> {
   const { head, notes } = notesOf(kept.notes);
   const { lesson, cuts } = lessonOf(head, notes, kept.ms);
   if (!kept.ms || !cuts.length) {
-    await invoke('class_drop', { folder });
+    const stays = await invoke<boolean>('class_drop', { folder });
+    if (stays) await message(`녹음된 소리가 없어 강의로 만들지 못했습니다. 판서는 수업 폴더에 남겨 두었습니다.\n\n${folder}`, { title: APP, kind: 'warning' });
     return null;
   }
   // a point of a stroke on one line, as a long class has hundreds of thousands
@@ -199,8 +203,7 @@ async function tellMade(path: string, said: string): Promise<void> {
 // ---------- the panel ----------
 
 const panel = Object.assign(document.createElement('div'), { className: 'hv-class', hidden: true });
-panel.setAttribute('role', 'status');
-panel.innerHTML = '<i></i><b></b><span class="time"></span><span class="level"><u></u></span><button type="button" class="btn" value="pause"></button><button type="button" class="btn" value="end">끝내기</button>';
+panel.innerHTML = '<i></i><b role="status"></b><span class="time"></span><span class="level"><u></u></span><button type="button" class="btn" value="pause"></button><button type="button" class="btn" value="end">끝내기</button>';
 const part = <T extends HTMLElement>(what: string) => panel.querySelector<T>(what)!;
 let ticking = 0;
 
@@ -218,7 +221,9 @@ function show(): void {
 function draw(): void {
   const paused = !going || going.paused;
   panel.classList.toggle('paused', paused);
-  part('b').textContent = !going ? '수업 저장 준비 중' : busy ? '기다리는 중' : paused ? '수업 저장 멈춤' : '수업 저장 중';
+  const said = !going ? '수업 저장 준비 중' : busy ? '기다리는 중' : paused ? '수업 저장 멈춤' : '수업 저장 중';
+  // read out as it changes, unlike the time beside it: the microphone would hear it all along
+  if (part('b').textContent !== said) part('b').textContent = said;
   part('.time').textContent = going ? clockOf(going.clock.ms(performance.now())) : '';
   part('[value=pause]').textContent = going?.paused ? '계속' : '일시 정지';
   for (const button of panel.querySelectorAll('button')) button.disabled = busy;

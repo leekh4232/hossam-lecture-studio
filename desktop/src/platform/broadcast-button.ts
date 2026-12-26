@@ -1,6 +1,6 @@
 // The toolbar's button of the screen broadcast (docs/broadcast/ARCHITECTURE.md
 // 「툴바 단추」), before 발표 모드, the same on every toolbar: grey off, a
-// red dot and the viewers while on, a yellow one paused, turning while it
+// red dot and the viewers while on, a yellow one paused or without its screen, turning while it
 // starts or stops. It follows the window's page (src/shell/broadcast.ts) by
 // a channel and does what the menu's 「화면 방송」 does.
 import { CAST_CHANNEL, castLabel, type CastState } from './broadcast-state.ts';
@@ -36,7 +36,7 @@ export function castButton(header: Element): void {
   const show = (state: CastState) => {
     const text = castLabel(state);
     button.dataset.stage = state.stage;
-    button.classList.toggle('paused', state.stage === 'on' && state.paused);
+    button.classList.toggle('paused', state.stage === 'on' && (state.paused || state.lost));
     button.classList.toggle('failed', state.stage === 'off' && !!state.error);
     button.disabled = state.stage === 'stopping';
     button.setAttribute('aria-pressed', String(state.stage === 'on'));
