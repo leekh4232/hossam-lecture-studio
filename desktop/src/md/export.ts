@@ -17,8 +17,8 @@ import { spellFonts } from '../export/spelled.ts';
 import { mdSpace, type Block } from './blocks.ts';
 import { wholeMath } from './math.ts';
 
-/** What the tab hands over: its column's width, its 확대, and its lines with their blocks. */
-type MdJob = { column: number; zoom: number; strokes: (Line & { at: Block })[] };
+/** What the tab hands over: its column's width, its 확대, which <details> are open, and its lines with their blocks. */
+type MdJob = { column: number; zoom: number; open: boolean[]; strokes: (Line & { at: Block })[] };
 
 declare global {
   interface Window {
@@ -50,9 +50,10 @@ async function until<T>(got: () => T | null | undefined | false, ms: number, wha
   }
 }
 
-/** The document drawn, its pictures loaded, and nothing changed for a while. */
-async function drawn(): Promise<void> {
+/** The document drawn, its <details> as `open` in the tab, its pictures loaded, and nothing changed for a while. */
+async function drawn(open: boolean[]): Promise<void> {
   await until(() => !document.body.classList.contains('v-no-doc') && doc.childElementCount > 0, 30_000, '문서를 그리지 못했습니다');
+  doc.querySelectorAll('details').forEach((el, i) => (el.open = open[i] ?? el.open));
   let changed = Date.now();
   const watch = new MutationObserver(() => (changed = Date.now()));
   watch.observe(doc, { childList: true, subtree: true, attributes: true });
@@ -64,7 +65,7 @@ async function drawn(): Promise<void> {
 
 async function run(): Promise<void> {
   const job = await until(() => window.__hvExport, 30_000, '앱이 내보낼 판서를 주지 않았습니다');
-  await drawn();
+  await drawn(job.open);
   if (mac) await spellFonts(doc);
   const settings = await (window as unknown as { chrome: { storage: { local: { get(d: object): Promise<typeof DEFAULTS> } } } }).chrome.storage.local.get(DEFAULTS);
   const [short, long] = PAPER_SIZES[settings.pdfPageSize as keyof typeof PAPER_SIZES] ?? PAPER_SIZES.A4;

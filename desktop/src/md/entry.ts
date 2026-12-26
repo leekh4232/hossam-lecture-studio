@@ -135,6 +135,7 @@ function exportDoc(pick: boolean): void {
   const job = {
     column: $('v-paper').offsetWidth,
     zoom: zoom.level,
+    open: [...doc.querySelectorAll('details')].map((el) => el.open),
     // one hidden as its text is gone stays so
     strokes: ink.strokes.filter((s) => find(s.at as Block)).map(({ at, ...line }) => {
       const { index, text } = at as Block;

@@ -110,7 +110,7 @@ test('the place read is kept as the document is enlarged, or the AI draws, befor
   const sections = Array.from({ length: 12 }, (_, i) => `# 절${i}\n\n${i > 2 && i < 7 ? `![](${i}.svg)\n\n` : ''}${'글 '.repeat(300)}\n`).join('\n');
   const path = await chrome.file('a.md', sections);
   for (let i = 3; i < 7; i++) await writeFile(join(dirname(path), `${i}.svg`), SVG(400));
-  for (const act of ['zoom', 'draw'] as const) {
+  for (const act of ['zoom', 'zoom key', 'pen key', 'pen button', 'draw'] as const) {
     let page = await chrome.tab(path);
     await page.until(PICTURES);
     await page.run(`document.getElementById('v-viewer').scrollTop += document.querySelectorAll('#v-doc h1')[8].getBoundingClientRect().top - 200`);
@@ -120,14 +120,17 @@ test('the place read is kept as the document is enlarged, or the AI draws, befor
     chrome.hold('read_near');
     page = await chrome.tab(path, `sessionStorage.setItem('scroll:' + new URLSearchParams(location.search).get('file'), '${was}')`);
     if (act === 'zoom') await page.run(`hvMenu('zoom-in'), hvMenu('zoom-in')`);
+    else if (act === 'zoom key') await page.run(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '=', code: 'Equal', ctrlKey: true, bubbles: true }))`);
+    else if (act === 'pen key') await page.run(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', bubbles: true }))`);
+    else if (act === 'pen button') await page.run(`document.querySelector('#strip [data-tool=pen]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`);
     else await page.run(`hvDraw.play({ steps: [{ do: 'box', target: { text: '절2' }, duration_ms: 50 }] }).then(() => new Promise((done) => setTimeout(done, 200)))`);
     chrome.release();
     await page.until(PICTURES);
     await sleep(300);
-    if (act === 'zoom') {
+    if (act !== 'draw') {
       // as when it is enlarged once they are in
-      const [now, level] = await page.run(`[document.getElementById('v-viewer').scrollTop, Number(document.getElementById('v-doc').style.zoom)]`);
-      assert.ok(level > 1 && Math.abs(now - was * level) < 2, `${was} × ${level}: ${now}`);
+      const [now, level] = await page.run(`[document.getElementById('v-viewer').scrollTop, Number(document.getElementById('v-doc').style.zoom) || 1]`);
+      assert.ok(level > 1 === act.startsWith('zoom') && Math.abs(now - was * level) < 2, `${act}: ${was} × ${level}: ${now}`);
     } else {
       const now = await page.run(`[...document.querySelectorAll('#v-doc h1')][2].getBoundingClientRect().top`);
       assert.ok(now > 0 && now < 800, `draw: ${now}px`);
@@ -270,6 +273,24 @@ test('a mark put on the end of one that goes over paragraphs stays there', { ski
   assert.deepEqual(await marks('<u>앞 문단\n\n**뒤** 문단</u>\n', '뒤', '문단', ['[data-tag=b]']), ['<u>앞 문단\n\n**<b>뒤</b>** <b>문단</b></u>\n']);
 });
 
+test('a mark with spaces at the ends of its tags comes off', { skip }, async () => {
+  for (const [source, from, to, button, expected] of [
+    ['# <b>제목 </b>\n', '제목', '제목', 'b', '# 제목 \n'],
+    ['| <b>이름 </b> | <b>값 </b> |\n|---|---|\n| 가 | 나 |\n', '이름', '이름', 'b', '| 이름  | <b>값 </b> |\n|---|---|\n| 가 | 나 |\n'],
+    ['- <b> 항목</b>\n', '항목', '항목', 'b', '-  항목\n'],
+    ['<u>첫 줄  </u>\n둘째 줄\n', '첫', '첫 줄  ', 'u', '첫 줄  \n둘째 줄\n'],
+    ['<mark>**해설: **</mark> 내용입니다\n', '**해설', ': **', '', '**해설: ** 내용입니다\n'],
+  ]) {
+    assert.deepEqual(await marks(source, from, to, [button ? `[data-tag=${button}]` : '#v-marker-clear']), [expected], source);
+  }
+});
+
+test('a mark on some paragraphs of one over many leaves the others marked', { skip }, async () => {
+  const bold = ['[data-tag=b]'];
+  assert.deepEqual(await marks('<b>첫 문단\n\n둘째 문단</b>\n\n셋째 문단\n', '둘째', '셋째 문단', bold), ['<b>첫 문단\n\n둘째 문단</b>\n\n<b>셋째 문단</b>\n']);
+  assert.deepEqual(await marks('보통 글\n\n<b>첫 문단\n\n둘째 문단</b>\n', '보통', '둘째', bold), ['<b>보통 글</b>\n\n<b>첫 문단\n\n둘째 문단</b>\n']);
+});
+
 test('a mark goes on the very word selected, whatever stands before it', { skip }, async () => {
   for (const [source, find, expected] of [
     ['R&amp;D 비용 $x$ 는 target 이다', 'target', 'R&amp;D 비용 $x$ 는 <b>target</b> 이다'],
@@ -290,6 +311,7 @@ test('a mark goes on the very word selected, whatever stands before it', { skip 
 
 test('an underline is not ended by a </u> that closes nothing', { skip }, async () => {
   assert.deepEqual(await marks('가 </u> 나 다 라', '가', '다', ['[data-tag=u]', '[data-tag=u]']), ['<u>가  나 다</u> 라', '가  나 다 라']);
+  assert.deepEqual(await marks('가 <!-- 메모 </u> 메모 --> 나 </u> 다', '가', '다', ['[data-tag=u]']), ['<u>가 <!-- 메모 </u> 메모 --> 나  다</u>']);
   assert.deepEqual(await marks('가 `</u>` 나 다', '가', '나', ['[data-tag=u]']), ['<u>가 `</u>` 나</u> 다']);
 });
 
@@ -452,7 +474,7 @@ test('lines go with their list item, table row and paragraph, and a lost picture
   await page.until(`document.title === 'a.md'`);
   const began = Date.now();
   const stroke = (text: string) => ({ tool: 'pen', color: '#000', width: 2, opacity: 1, points: [[0, 0], [0.5, 4]], at: { index: -1, text } });
-  await page.run((strokes: unknown[]) => void Object.assign(window, { __hvExport: { column: 700, zoom: 1, strokes } }), ['둘째 문단', '안쪽', '다\n라'].map(stroke));
+  await page.run((strokes: unknown[]) => void Object.assign(window, { __hvExport: { column: 700, zoom: 1, open: [], strokes } }), ['둘째 문단', '안쪽', '다\n라'].map(stroke));
   await page.until(`document.querySelectorAll('.hv-ink-print').length === 3`);
   assert.ok(Date.now() - began < 5000, `${Date.now() - began}ms`);
   const lines = await page.run(() =>

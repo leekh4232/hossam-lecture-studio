@@ -46,6 +46,8 @@ export class Browser {
   answer = 'Cancel';
   /** What the page of 「PDF로 내보내기」 told the app last. */
   told: { error?: string; rects?: [number, number, number, number][]; paper?: [number, number]; scale?: number } | null = null;
+  /** What was handed over to be laid out as a PDF last. */
+  exported: { job: { strokes: { at: { text: string } }[] } } | null = null;
   /** A command held back until `release`, as a file that is slow to come. */
   private held: { command: string; until: Promise<void> } | null = null;
   release = () => {};
@@ -129,6 +131,11 @@ export class Browser {
         return JSON.stringify({ id: '', size: body.length });
       case 'list_fonts':
         return '[]';
+      case 'pick_save':
+        return JSON.stringify(join(this.dir, args.name));
+      case 'export_pdf':
+        this.exported = args;
+        return JSON.stringify('a.pdf');
       case 'message': // the plugin of the system's dialogs
         this.asked.push(args.message);
         return JSON.stringify(this.answer);
@@ -212,6 +219,17 @@ export class Browser {
     const page = await this.open(`md/viewer.html?file=${encodeURIComponent(pathToFileURL(path).href)}`, {}, first);
     await page.until(`document.title === ${JSON.stringify(basename(path))} && !!window.viewerMenu && document.getElementById('v-empty').hidden`);
     return page;
+  }
+
+  /** The document at `path` laid out as 「PDF로 내보내기」 does with `job` (src/md/export.ts); tells where its pages are. */
+  async laidOut(path: string, job: object, windows = false) {
+    const page = await this.open(`md/export.html?file=${encodeURIComponent(pathToFileURL(path).href)}`, { windows });
+    await page.until(`document.title === ${JSON.stringify(basename(path))}`);
+    this.told = null;
+    await page.run((job: unknown) => void Object.assign(window, { __hvExport: job }), job);
+    const told = (await until('the layout', async () => this.told))!;
+    if (told.error) throw new Error(told.error);
+    return { page, told };
   }
 
   /** Opens a document, runs a function in the page and closes it. */

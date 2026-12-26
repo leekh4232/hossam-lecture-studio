@@ -474,10 +474,13 @@ function show(next, restoreScroll) {
 }
 
 // Counts what the reader does, to leave the position alone once they move.
-// PC판: hv-moved, once the app has gone to what the AI drew (src/md/entry.ts)
+// PC판: hv-moved, once the app has gone to what the AI drew (src/md/entry.ts);
+// the app's toolbar (.hpv), its pinch and the keys that do not scroll leave the reader there
+const MOVING_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Tab', 'Enter'];
+const moves = ({ type, key, ctrlKey, target }) => !target.closest?.('.hpv') && !(type === 'wheel' && ctrlKey) && (type !== 'keydown' || MOVING_KEYS.includes(key));
 let gestures = 0;
 for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown', 'hv-moved']) {
-  window.addEventListener(type, () => gestures++, { capture: true, passive: true });
+  window.addEventListener(type, (event) => moves(event) && gestures++, { capture: true, passive: true });
 }
 
 function parseNotebook(text) {
@@ -1539,8 +1542,8 @@ function emphasisAsTags(units, pieces) {
 
 // Whether the document still reads the same with the edits: the same text and
 // structure once the marks are taken out. Taking a mark off may also mend
-// emphasis that the mark had broken, so its signs, and nothing else, may go
-// from the text. `shapes` keeps the cells as they are now, for the next try.
+// emphasis that the mark had broken, or bring its spaces to the end of a line,
+// so those signs and spaces, and nothing else, may go from the text. `shapes` keeps the cells as they are now, for the next try.
 function keepsShape(edits, erasing, shapes) {
   const draw = (text) => {
     const template = document.createElement('template');
@@ -1562,7 +1565,7 @@ function keepsShape(edits, erasing, shapes) {
     const now = draw(edited(text, edits.filter((edit) => edit.cell === cell)));
     if (now.innerHTML === was.innerHTML) return true;
     const [before, after] = [was, now].map((template) => template.content.textContent);
-    const letters = (shown) => shown.replace(/[*_~]/g, '');
+    const letters = (shown) => shown.replace(/[*_~\s]/g, '');
     return erasing && after.length < before.length && letters(after) === letters(before);
   });
 }
@@ -1594,12 +1597,13 @@ function once(edits) {
 }
 
 // Cuts for the closing tags inside the pieces that close nothing there: the
-// tag put around a piece would end at one.
+// tag put around a piece would end at one. Those in a comment are its text.
 function strays(list, tag) {
   const cuts = [];
   for (const { cell, a, b } of list) {
     let open = 0;
-    for (const { 0: written, 1: closing, index } of cellText(cell).slice(a, b).matchAll(new RegExp(`<(/?)${tag}(?:\\s[^>]*)?>`, 'gi'))) {
+    for (const { 0: written, 1: closing, index } of cellText(cell).slice(a, b).matchAll(new RegExp(`<!--[^]*?-->|<(/?)${tag}(?:\\s[^>]*)?>`, 'gi'))) {
+      if (closing === undefined) continue;
       if (!closing) open++;
       else if (open) open--;
       else cuts.push({ cell, at: a + index, cut: written.length });
@@ -1634,8 +1638,8 @@ function marked(tag, color) {
   } else if (erasing) {
     gone = units.map((unit) => holder(unit.node, tag));
   } else {
-    // The same mark lying wholly inside the selection is replaced.
-    gone = [...doc.querySelectorAll(`${tag}[data-o]`)].filter((el) => isCovered(el, covered));
+    // The same mark lying wholly inside the selection is replaced, with all its paragraphs.
+    gone = [...doc.querySelectorAll(`${tag}[data-o]`)].filter((el) => isCovered(el, covered) && piecesOf(el).every((piece) => isCovered(piece, covered)));
     const open = tag === 'mark' && HL[color] ? `<mark style="background-color:${HL[color]}">` : `<${tag}>`;
     const todo = units.filter((unit) => {
       const el = holder(unit.node, tag);

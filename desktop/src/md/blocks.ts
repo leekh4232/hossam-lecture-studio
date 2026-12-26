@@ -29,6 +29,9 @@ export function follow(was: string[], index: number, now: string[]): number {
   return beside.length === 1 ? beside[0] : -1;
 }
 
+/** How many pixels across one up or down counts for, as a line looks for its block. */
+const DOWN = 20;
+
 /** The class the renderer gives the written part of a cell. */
 export const BODY = 'markdown-body';
 
@@ -54,8 +57,9 @@ export function mdSpace(viewer: HTMLElement, doc: HTMLElement, zoom: () => numbe
 
   /**
    * What a line is kept with: the smallest parts a text flows in, as those
-   * before it may take more lines. One with others inside counts by what it
-   * has beside them (`own`), as a list item's text over the list in it.
+   * before it may take more lines. One with others inside, whatever it is,
+   * counts by what it has beside them (`own`), as a list item's text over the
+   * list in it.
    */
   const SPOTS = `${BLOCKS}, li, tr, p, pre:not(.jp-LineNumbers), h1, h2, h3, h4, h5, h6, dt, dd, summary, .jp-OutputArea`;
   type Spot = { el: Element; own: ChildNode[] | null };
@@ -66,17 +70,25 @@ export function mdSpace(viewer: HTMLElement, doc: HTMLElement, zoom: () => numbe
     if (seen?.root === root) return seen;
     const { all, outer } = nested(SPOTS);
     const within = new Set<Node>([...all, ...outer]);
-    const spots = all.flatMap((el): Spot[] => {
+    const spots = [...doc.querySelectorAll('*')].filter((el) => within.has(el)).flatMap((el): Spot[] => {
       if (!outer.has(el)) return [{ el, own: null }];
-      const own = [...el.childNodes].filter((node) => !within.has(node) && (node.nodeType === Node.ELEMENT_NODE || (node.nodeType === Node.TEXT_NODE && node.textContent!.trim())));
+      const own = [...el.childNodes].filter((node) => !within.has(node) && ((node instanceof Element && !node.matches('.jp-LineNumbers, style')) || (node.nodeType === Node.TEXT_NODE && node.textContent!.trim())));
       return own.length ? [{ el, own }] : [];
     });
-    return (seen = { root, spots, texts: spots.map(({ el }) => textOf(el)) });
+    return (seen = { root, spots, texts: spots.map(({ el, own }) => textOf(own ?? [el])) });
   }
-  /** What a block holds, to know it by: its first words, or its pictures where it has none. */
-  const textOf = (el: Element) =>
-    (el.textContent ?? '').trim().slice(0, 60) ||
-    [...el.querySelectorAll('img')].map((img) => img.dataset.src ?? img.getAttribute('src') ?? '').map((src) => `${src.length}:${src.slice(-60)}`).join(' ');
+  /**
+   * What a block of `nodes` holds, to know it by: its first words, or its
+   * pictures where it has none; no half of an emoji cut in two, which the app
+   * could not be handed (export.rs).
+   */
+  function textOf(nodes: Node[]): string {
+    const words = nodes.map((node) => node.textContent).join('').trim().slice(0, 60);
+    const imagesIn = (node: Node) => (node instanceof HTMLImageElement ? [node] : node instanceof Element ? [...node.querySelectorAll('img')] : []);
+    const sourceOf = (img: HTMLImageElement) => img.dataset.src ?? img.getAttribute('src') ?? '';
+    const text = words || nodes.flatMap(imagesIn).map(sourceOf).map((src) => `${src.length}:${src.slice(-60)}`).join(' ');
+    return text.replace(/\p{Cs}/gu, '');
+  }
 
   /** The element of the block now: the one it had, or the one in its place as the document was drawn anew. */
   function find(block: Block): Element | null {
@@ -97,9 +109,8 @@ export function mdSpace(viewer: HTMLElement, doc: HTMLElement, zoom: () => numbe
   const shows = (el: Element) => el.checkVisibility?.() !== false && !el.matches('details:not([open])');
 
   /** An element's box on the layer, which scrolls with the document. */
-  function boxOf(el: Element | Range) {
+  function boxOf(el: Element | Range, host = viewer.getBoundingClientRect()) {
     const box = el.getBoundingClientRect();
-    const host = viewer.getBoundingClientRect();
     return { left: box.left - host.left + viewer.scrollLeft, top: box.top - host.top + viewer.scrollTop, width: box.width, height: box.height };
   }
 
@@ -111,21 +122,32 @@ export function mdSpace(viewer: HTMLElement, doc: HTMLElement, zoom: () => numbe
   }
 
   const space: Space = {
-    anchor([, y]: Point) {
+    anchor([x, y]: Point) {
       const { spots, texts } = look();
+      const host = viewer.getBoundingClientRect();
+      const off = (at: number, from: number, size: number) => Math.max(0, from - at, at - from - size);
+      // the nearest first, so that few are looked into; an empty cell's line has no height
+      const near = spots
+        .map(({ el }, i) => {
+          const box = boxOf(el, host);
+          return { i, box, away: off(y, box.top, box.height) };
+        })
+        .filter(({ box }) => box.width)
+        .sort((a, b) => a.away - b.away);
       let best = -1;
       let bestScore = Infinity;
-      spots.forEach(({ el, own }, i) => {
-        const box = boxOf(own ? around(own) : el);
-        if (!box.width || !box.height) return;
-        // the smallest block the point is in, else the nearest one
-        const away = y < box.top ? box.top - y : y > box.top + box.height ? y - box.top - box.height : 0;
-        const score = away ? 1e6 + away : box.height;
+      for (const { i, box, away } of near) {
+        if (away * DOWN >= bestScore) break;
+        const { el, own } = spots[i];
+        const part = own ? boxOf(around(own), host) : box;
+        if (!part.width) continue;
+        // up or down counts most, then across (two columns), then the smallest that has the point in it
+        const score = off(y, part.top, part.height) * DOWN + off(x, box.left, box.width) + (off(x, part.left, part.width) && 0.5) + part.height / 1e7;
         if (score < bestScore && shows(el)) {
           best = i;
           bestScore = score;
         }
-      });
+      }
       return best < 0 ? null : ({ index: best, text: texts[best], el: spots[best].el, all: texts } satisfies Block);
     },
     place(at) {
