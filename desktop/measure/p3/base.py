@@ -25,7 +25,8 @@ const row=(t)=>[...sd().querySelectorAll('.lrow')].find(r=>(r.querySelector('.l'
 def wrap(code): return '(async()=>{'+PRE+('return ('+code+')' if not code.lstrip().startswith('{') else code)+'})()'
 
 class Common:
-    def js(s,code): return s.raw(wrap(code))
+    # the web view of a window out of sight says it is hidden, which a user's never does
+    def js(s,code): return s.raw(wrap(('{for(const f of document.querySelectorAll("iframe"))try{Object.defineProperty(f.contentDocument,"hidden",{get:()=>false,configurable:true})}catch{};'+('return ('+code+')' if not code.lstrip().startswith('{') else code)+'}') if s.mac else code))
     def wait(s,code,ms=15000):
         r=s.js('{try{return (await until(async()=>('+code+'),'+str(ms)+'))}catch{return false}}'); return r
     def tabs(s): return s.js('tabs()')

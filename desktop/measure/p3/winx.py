@@ -8,10 +8,9 @@ def target(m,ms=10):
 RECOFF="{const r=(await app()).record??{};await invoke('store_put',{name:'app',value:{id:'record',value:{folder:"+json.dumps(os.path.join(W,'rec'))+",scope:'window',height:0,fps:30,micOn:false,micId:'',micVolume:1,denoiseOn:false,denoise:.7,systemOn:false,systemVolume:.7,...r}}});return 1}"
 @section
 def files():
-    A.start(f('a.pdf')); A.shown('a.pdf'); A.menu('펜'); A.stroke(.2,.3,.6,.35); A.menu('다른 이름으로 저장…'); time.sleep(1); shot('saveas'); log(A.js("$('.sheet[open]')?.innerText")); n=os.path.join(F,'사본 1.pdf'); fd=A.file(n); time.sleep(2)
+    A.start(f('a.pdf')); A.shown('a.pdf'); A.menu('펜'); A.stroke(.2,.3,.6,.35); A.menu('다른 이름으로 저장…'); time.sleep(1); shot('saveas'); n=os.path.join(F,'사본 1.pdf'); A.js("{const s=$('.sheet[open]');const p=[...s.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.value==='pick'));p.value='pick';p.dispatchEvent(new Event('change',{bubbles:true}));setTimeout(()=>[...s.querySelectorAll('button')].find(b=>b.textContent.trim()==='저장').click(),100);return 1}"); fd=A.file(n); time.sleep(2)
     ok(121,fd and os.path.exists(n) and not A.tabs()[0].endswith('!'),'다른 이름으로 저장',[A.tabs(),A.js("$('#toast').textContent"),os.path.exists(n)])
-    A.front(); A.key('KeyS','S',ctrl=True,shift=True); h=A.dialog(6); ok(121,h,'Ctrl+Shift+S'); 
-    if h: A.push(h,'취소') or A.push(h,'Cancel')
+    A.front(); A.key('KeyS','S',ctrl=True,shift=True); time.sleep(.5); ok(121,A.js("$('.sheet[open]')?.innerText.includes('다른 이름으로 저장')"),'Ctrl+Shift+S'); A.key('Escape')
     A.second(f('m1.md')); A.shown('m1.md'); A.menu('펜'); A.stroke(.2,.4,.6,.45); A.menu('PDF로 내보내기…'); time.sleep(1.5); n=os.path.join(F,'내보냄.pdf'); fd=A.file(n)
     for _ in range(40):
         if os.path.exists(n) and os.path.getsize(n)>1000: break

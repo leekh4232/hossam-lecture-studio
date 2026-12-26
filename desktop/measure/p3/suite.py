@@ -37,7 +37,7 @@ def menus():
     A.menu('펜'); log('획',A.stroke(.2,.3,.6,.35)); dirty=A.tabs(); A.menu('실행 취소'); time.sleep(.5); u=A.tabs(); A.menu('다시 실행'); time.sleep(.5); r=A.tabs()
     ok(127,dirty[0].endswith('!') and not u[0].endswith('!') and r[0].endswith('!'),'pdf 판서 실행 취소·다시 실행',[dirty,u,r])
     size=os.path.getsize(f('a.pdf')); A.menu('저장'); ok(121,A.wait("!tabs()[0].endsWith('!')") and os.path.getsize(f('a.pdf'))>size,'저장',[A.tabs(),size,os.path.getsize(f('a.pdf')),A.js("$('#toast').textContent")])
-    A.stroke(.2,.5,.6,.55); A.menu('이 쪽 판서 지우기'); time.sleep(1); q=A.js("$('.sheet[open]')?.textContent??null"); ok(131,True,'판서 지우기 실행',[q,A.tabs(),A.js("$('#toast').textContent")])
+    pic=lambda: A.js("[...$$('#pages .page')[0].querySelectorAll('canvas')].map(c=>c.toDataURL()).join()"); time.sleep(1); c0=pic(); A.menu('이 쪽 판서 지우기'); time.sleep(1.5); c1=pic(); A.stroke(.2,.5,.6,.55); time.sleep(1); c2=pic(); A.menu('이 쪽 판서 지우기'); time.sleep(1.5); c3=pic(); ok(131,c0!=c1 and c1!=c2 and c3==c1,'메뉴 판서 지우기(그림으로 견줌)',[len(x) for x in (c0,c1,c2,c3)])
     A.menu('저장'); time.sleep(2); left=A.js("tabs()"); ok(121,not left[0].endswith('!'),'지운 뒤 저장',left)
     A.menu('찾기…'); a=A.js("vis($('#find-box'))&&d().activeElement.id"); A.js("{const i=$('#find-input');i.focus();i.value='apple';i.dispatchEvent(new Event('input',{bubbles:true}));return 1}"); time.sleep(1.5)
     ok(128,a=='find-input' and '5' in (A.js("$('#find-status').textContent") or ''),'pdf 찾기',[a,A.js("$('#find-status').textContent")]); A.key('Escape')
@@ -45,7 +45,7 @@ def menus():
     if WIN:
         shot('begin'); A.key('Tab'); at=A.js("document.activeElement.name"); ok(120,at=='audience','대화 상자 안의 Tab',at)
     A.js("document.querySelector('.hv-begin .btn.main').click()"); ok(120,A.shown('draft.json'),'빈 초안을 만들어 탭으로 열기',[A.tabs(),A.js("document.querySelector('.hv-begin .errtxt')?.textContent")])
-    A.menu('문서 닫기'); time.sleep(1); ok(124,A.tabs()==['*a.pdf'],'문서 닫기(초안 탭)',A.tabs())
+    time.sleep(2); A.menu('문서 닫기'); time.sleep(1); ok(124,A.tabs()==['*a.pdf'],'문서 닫기(초안 탭)',A.tabs())
     A.menu('녹화 시작'); time.sleep(1); r=A.js("document.querySelectorAll('.hv-rec-pick').length"); A.key('KeyR'); r2=A.js("document.querySelectorAll('.hv-rec-pick').length"); A.js("document.querySelector('.hv-rec-pick [value=cancel]').click()"); time.sleep(.5)
     ok(132,r==1 and r2==1 and A.js("S.recordState().phase")=='idle','녹화 범위 창, 겹치지 않음, 취소(결함 106)',[r,r2])
     if WIN:
@@ -119,18 +119,18 @@ def settings():
     try:
         q=urllib.request.Request(url[0],data=json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/list'}).encode(),headers={'Authorization':'Bearer '+key[1],'Content-Type':'application/json','Accept':'application/json, text/event-stream'}); b=urllib.request.urlopen(q,timeout=10).read().decode(); ok(303,'viewer_read' in b,'화면에 보인 주소와 키로 붙기',b[:200])
     except Exception as e: ok(303,False,'화면에 보인 주소와 키로 붙기',[url and url[0],e])
-    cp=A.js("{const b=[...sd().querySelectorAll('#sec-window button')].filter(b=>b.textContent==='복사');if(!b.length)return 'none';b[0].click();await sleep(600);return [b.length,b[0].textContent]}"); ok(303,WIN and cp and cp[1]=='복사함' or not WIN,'복사 단추',cp)
+    cp=not A.mac and A.js("{const b=[...sd().querySelectorAll('#sec-window button')].filter(b=>b.textContent==='복사');if(!b.length)return 'none';b[0].click();await sleep(600);return [b.length,b[0].textContent]}"); ok(303,WIN and cp and cp[1]=='복사함' or not WIN,'복사 단추',cp)
     tog('AI 연결(MCP)'); time.sleep(1); ok(303,'꺼져 있습니다' in A.js("sd().getElementById('sec-window').innerText"),'AI 연결 끄기')
     # 모양
     A.settings('화면 모양')
     for l in ('stage','case','line'):
         r=A.js("{sd().querySelector('[data-look=%s]').click();await sleep(500);return [sd().querySelector('[data-look=%s]').getAttribute('aria-pressed'),d().documentElement.dataset.look,(await app()).look]}"%(l,l)); ok(302,r[0]=='true' and r[1]==l and r[2]==l,'화면 모양 '+l,r)
     # 여는 방식
-    A.settings('여는 방식'); 
+    A.settings('처음 열 때'); 
     for t in ('sepia','dark','light'): pick('읽기 테마',t); ok(154,A.js('sett()').get('theme')==t,'읽기 테마 '+t)
     pick('읽기 테마','dark'); pick('확대','page'); pick('쪽 표시','single'); pick('사이드바','outline'); k=A.js('sett()'); ok(306,k.get('layout')=='single' and k.get('side')=='outline' and k.get('zoom')=='page','여는 방식 저장',{x:k.get(x) for x in('layout','side','zoom','theme')}); A.unsettle()
     A.second(f('c.pdf')); A.shown('c.pdf'); time.sleep(1); th=A.js("[$('#pages').dataset.theme,vis($('#side')),$('#tab-outline').getAttribute('aria-selected')]"); ok(306,th[0]=='dark' and th[1],'다음 문서에 적용',th)
-    A.settings('여는 방식'); pick('읽기 테마','light'); pick('확대','width'); pick('쪽 표시','continuous'); pick('사이드바','thumbs')
+    A.settings('처음 열 때'); pick('읽기 테마','light'); pick('확대','width'); pick('쪽 표시','continuous'); pick('사이드바','thumbs')
     # 펜과 메모
     A.settings('펜과 메모'); r=A.js("{const q=()=>sd().querySelectorAll('#pen-colors .chip').length;const n=q();[...sd().querySelectorAll('#pen-colors .btn')].at(-1).click();await sleep(300);const a=q();sd().querySelector('#pen-colors .x').click();await sleep(300);const b=q();sd().getElementById('reset-colors').click();await sleep(300);const f=sd().getElementById('fade-seconds');f.value='5';f.dispatchEvent(new Event('change'));sd().getElementById('remember-tools').click();sd().getElementById('reset-tools').click();await sleep(300);return [n,a,b,q(),(await sett()).fadeSeconds,(await sett()).rememberTools]}"); ok(306,r[1]==r[0]+1 and r[2]==r[0] and r[3]==r[0] and r[4]==5,'펜 색 더하기·빼기·되돌리기, 지워지는 시간',r); A.js("sd().getElementById('remember-tools').click()")
     # 저장, 보관
@@ -165,7 +165,7 @@ def keys():
     A.key('KeyP','p'); cs=[]
     for i in (3,1): A.key('Digit%d'%i,str(i)); cs.append(A.js("$('#strip > .sw[aria-pressed=true]')?.dataset.color"))
     ok(300,cs[0] and cs[0]!=cs[1],'숫자로 색 고르기',cs)
-    A.stroke(.2,.3,.6,.35); a=A.tabs(); A.key('KeyC','c'); time.sleep(1); t=A.js("$('#toast').textContent"); ok(300,a[0].endswith('!') and (not A.tabs()[0].endswith('!') or t),'C 판서 지우기',[a,A.tabs(),t])
+    pic=lambda: A.js("[...$$('#pages .page')[0].querySelectorAll('canvas')].map(c=>c.toDataURL()).join()"); c0=pic(); A.stroke(.2,.3,.6,.35); time.sleep(1); c1=pic(); A.key('KeyC','c'); time.sleep(1.5); c2=pic(); ok(300,c0!=c1 and c2==c0,'C 판서 지우기(그림이 처음과 같음)',[len(c0),len(c1),len(c2)])
     A.key('Escape'); A.key('KeyR','r'); time.sleep(1); r=A.js("!!document.querySelector('.hv-rec-pick')"); 
     if WIN: A.key('Escape')
     else: A.js("document.querySelector('.hv-rec-pick [value=cancel]').click()")
