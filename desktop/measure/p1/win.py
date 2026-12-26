@@ -7,7 +7,7 @@ R='C:\\p1'; OUT=R+'\\out'; DL=os.path.expandvars('%USERPROFILE%\\Downloads'); os
 app.HERE=OUT; OWN={'form':'form','a1':'form','lock':'lock','perm':'perm','damaged':'damaged','not':'not','signed':'signed','tagged':'tagged','pens':'pens'}
 P=ctypes.c_void_p
 def fresh():
-    for n in ('s1 m1 p1 n1 n3 h1 h3 h4 v1 w1 k1 g1 g2 m9 esc real sys '+' '.join(OWN)).split():
+    for n in ('s1 m1 p1 h5 f1 n1 n3 h1 h3 h4 v1 w1 k1 g1 g2 m9 esc real sys '+' '.join(OWN)).split():
         if not (n in('n1',) and os.path.exists(R+f'\\doc\\{n}.pdf')): shutil.copy(R+f'\\src\\{OWN.get(n,"book")}.pdf',R+f'\\doc\\{n}.pdf')
 picks=queue.Queue(); asked=[]
 def kids(h):
@@ -29,7 +29,7 @@ def dialogs(pid):
                 if not edit: log('작은 창',title(h)); send(h,0x466,6,None); time.sleep(.8); continue
                 time.sleep(.8); f=picks.get_nowait() if not picks.empty() else '-'; asked.append(f); log('파일 창',title(h),f)
                 if f=='-': U.PostMessageW(P(h),0x111,P(2),P(0))
-                else: send(edit[0],0xC,0,ctypes.cast(ctypes.c_wchar_p(f),P)); time.sleep(.3); U.PostMessageW(P(h),0x111,P(1),P(0))
+                else: send(edit[0],0xC,0,ctypes.cast(ctypes.c_wchar_p(f),P)); U.GetParent.restype=P; send(U.GetParent(P(edit[0])),0x111,0x03000000|U.GetDlgCtrlID(P(edit[0])),P(edit[0])); time.sleep(.4); U.PostMessageW(P(h),0x111,P(1),P(0))
                 time.sleep(1.5)
         except Exception as e: log('창 오류',repr(e))
 def w(p): return p.replace('/tmp/p1/home/Downloads',DL).replace('/tmp/p1',R).replace('/','\\')
@@ -84,6 +84,7 @@ def do(k,a):
     if k=='test_menu': return menus()
     if k=='test_menu_click': return press_menu(a['id'])
     if k=='shot': return app.shot(a)
+    if k=='browser': return app.powershell("(Get-Process msedge -ErrorAction SilentlyContinue | ? {$_.MainWindowTitle}).MainWindowTitle")
     if k=='clip': return app.powershell("Add-Type -A System.Windows.Forms,System.Drawing; $i=[Windows.Forms.Clipboard]::GetImage(); if($i){\"$($i.Width)x$($i.Height)\"}else{'없음'}")
     if k=='cliptext': return app.powershell('Get-Clipboard -Raw').strip()
     return {'sh':sh,'keys':keys,'drags':drags,'clicks':clicks,'later':later}[k](a)
@@ -117,8 +118,9 @@ for n in names:
         if not done: log('!!!! 끝나지 않음',n,'앱',proc.poll()); app.shot('stuck-'+n)
     except Exception as e: log('오류',repr(e)); app.shot('err-'+n)
     over.set(); app.end(proc)
+    shutil.copytree(R+'\\doc',OUT+'\\doc-'+n,dirs_exist_ok=True,ignore=shutil.ignore_patterns('big.pdf'))
     if n in('k1','k2'): shutil.copy(OUT+f'\\{n}.out',OUT+f'\\{n}.copy')
     if n!='k1':
         for g in glob.glob(os.path.expandvars('%APPDATA%\\*hossam*\\**\\kept*'),recursive=True)+glob.glob(os.path.expandvars('%LOCALAPPDATA%\\*hossam*\\kept*')): shutil.rmtree(g,ignore_errors=True)
 if os.path.exists(R+'\\doc\\big.pdf'): os.remove(R+'\\doc\\big.pdf')
-for g in glob.glob(DL+'\\*.pdf'): shutil.copy(g,R+'\\doc\\dl-'+os.path.basename(g))
+for g in glob.glob(DL+'\\*.pdf')+glob.glob(DL+'\\..\\Documents\\*.pdf'): shutil.copy(g,R+'\\doc\\dl-'+os.path.basename(g))
