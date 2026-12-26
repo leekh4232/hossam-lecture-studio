@@ -11,6 +11,7 @@
 
 ## 문서
 
+- [사용법](https://lecture-studio.hossam.kr/manual.html): PC판과 Android판의 설치, 따라 하기, 기능별 사용법, 단축키, 예제 파일
 - [강의 파일 형식](https://github.com/leekh4232/hossam-lecture-studio/blob/main/docs/LESSON.md): `lesson.json`의 필드와 검사, 영상 만들기 규칙
 - [PC판 기능](https://github.com/leekh4232/hossam-lecture-studio/blob/main/desktop/docs/FEATURES.md): 기능과 AI 연결(MCP) 도구
 - [Android판](https://github.com/leekh4232/hossam-lecture-studio/blob/main/android/README.md): 되는 일과 확인하지 못한 것

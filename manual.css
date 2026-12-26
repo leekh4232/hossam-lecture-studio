@@ -1,0 +1,58 @@
+/* 사용법(manual.html)에만 쓰는 모양. 공통은 style.css */
+.hero { padding-bottom: clamp(32px, 4vw, 56px); }
+.hero .intro { margin-bottom: 0; }
+h1 { font-size: clamp(2.375rem, 5vw, 4rem); }
+h4 { margin: 0; font-size: 1.125rem; line-height: 1.4; }
+small { color: var(--soft); font-size: 0.875em; font-weight: 400; }
+em { padding: 2px 8px; background: var(--marker); font-size: 0.8125rem; font-style: normal; white-space: nowrap; }
+section:not(.hero) { padding-block: 0; scroll-margin-top: 16px; }
+
+.toc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 56px; padding-block: clamp(40px, 5vw, 72px); }
+.toc h2 { font-size: 1.5rem; }
+.toc p { color: var(--soft); font-size: 0.9375rem; }
+.toc ol { margin-top: 12px; padding: 0; list-style: none; border-top: 2px solid var(--ink); }
+.toc li { border-bottom: 1px solid var(--rule); }
+.toc a { display: flex; align-items: center; min-height: 44px; padding-block: 6px; text-decoration: none; }
+.toc a:hover { text-decoration: underline; }
+
+section.edition { padding-block: clamp(56px, 7vw, 104px); border-top: 2px solid var(--ink); }
+.edition:nth-of-type(odd) { background: var(--white); }
+.part { margin-top: clamp(48px, 5vw, 80px); }
+.part > p { max-width: 46rem; margin-top: 14px; }
+.part > figure { max-width: 60rem; margin-top: 28px; }
+.part table { margin-top: 24px; }
+caption { padding-bottom: 8px; color: var(--soft); font-size: 0.9375rem; text-align: start; }
+tbody th { width: 32%; }
+figure img { border: 1px solid var(--rule); background: var(--white); }
+
+.key { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 0 40px; max-width: 72rem; margin-top: 16px; padding: 0; list-style: none; counter-reset: key; }
+.key li { counter-increment: key; display: grid; grid-template-columns: 1.75rem auto 1fr; gap: 0 10px; align-items: baseline; padding-block: 8px; border-bottom: 1px solid var(--rule); line-height: 1.45; }
+.key li::before, .do > li::before { display: grid; place-items: center; border-radius: 50%; background: var(--red); color: var(--white); font-weight: 700; }
+.key li::before { content: counter(key); width: 1.625rem; height: 1.625rem; font-size: 0.875rem; }
+
+.plan { margin-top: 16px; }
+.plan > div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 4px 20px; padding-block: 8px; }
+.plan dt { font-weight: 700; }
+
+/* 단계: 넓으면 글과 그림을 나란히, 좁으면 위아래로 */
+.do { margin-top: 20px; padding: 0; list-style: none; counter-reset: do; }
+.do > li { counter-increment: do; display: grid; grid-template-columns: 2.25rem minmax(0, 4fr) minmax(0, 8fr); gap: 16px 20px; align-items: start; padding-block: 28px; border-top: 1px solid var(--rule); }
+.do > li::before { content: counter(do); width: 2.25rem; height: 2.25rem; background: var(--ink); }
+.do .say { padding-top: 4px; padding-right: 20px; }
+
+.done { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 24px clamp(18px, 3vw, 36px) 28px; background: var(--marker); }
+.done p { max-width: 46rem; }
+.done figure { max-width: 46rem; }
+
+.feats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 25rem), 1fr)); gap: 48px 40px; margin-top: 28px; }
+.feats article { display: grid; align-content: start; gap: 10px; padding-top: 16px; border-top: 2px solid var(--ink); }
+.feats figure { margin-top: 6px; }
+footer p + p { margin-top: 10px; }
+
+@media (max-width: 44rem) {
+  .bar nav { display: flex; }
+  .toc { grid-template-columns: minmax(0, 1fr); }
+  .do > li { grid-template-columns: 2.25rem minmax(0, 1fr); }
+  .do figure { grid-column: 1 / -1; }
+  .do .say { padding-right: 0; }
+}

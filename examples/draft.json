@@ -1,0 +1,85 @@
+{
+  "format": "hossam-lecture-draft",
+  "version": 1,
+  "title": "평균과 중앙값 첫걸음",
+  "document": "mean-median.pdf",
+  "about": {
+    "topic": "평균과 중앙값",
+    "audience": "통계를 처음 배우는 학생",
+    "minutes": 0.3,
+    "goals": [
+      "평균과 중앙값의 차이를 말할 수 있음"
+    ]
+  },
+  "sources": [
+    {
+      "id": "a1",
+      "title": "위키백과 「중앙값」",
+      "url": "https://ko.wikipedia.org/wiki/%EC%A4%91%EC%95%99%EA%B0%92",
+      "read": "2026-12-26"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "s01",
+      "page": 1,
+      "say": [
+        "안녕하세요. 오늘은 평균과 중앙값을 배웁니다."
+      ],
+      "steps": [
+        {
+          "do": "underline",
+          "target": {
+            "text": "평균과 중앙값"
+          },
+          "on": "평균과 중앙값"
+        }
+      ]
+    },
+    {
+      "id": "s02",
+      "page": 2,
+      "say": [
+        "평균은 모두 더한 뒤 개수로 나눈 값입니다.",
+        {
+          "say": "다섯 명의 평균은 이만 원입니다.",
+          "text": "다섯 명의 평균은 2만 원입니다."
+        }
+      ],
+      "steps": [
+        {
+          "do": "circle",
+          "target": {
+            "text": "평균 2만 원"
+          },
+          "on": "2만 원"
+        }
+      ]
+    },
+    {
+      "id": "s03",
+      "page": 4,
+      "say": [
+        {
+          "say": "중앙값은 크기 순서로 세웠을 때 한가운데 있는 값입니다.",
+          "sources": [
+            "a1"
+          ]
+        },
+        {
+          "say": "학생들은 이 부분을 가장 어려워합니다.",
+          "unsure": "가장 어려워한다는 근거를 찾지 못함"
+        }
+      ],
+      "steps": [
+        {
+          "do": "highlight",
+          "target": {
+            "text": "한가운데 있는 값"
+          },
+          "on": "한가운데"
+        }
+      ]
+    }
+  ]
+}

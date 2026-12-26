@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>평균과 중앙값 계산기</title>
+<style>
+body { font: 18px/1.7 sans-serif; max-width: 640px; margin: 40px auto; padding: 0 20px; color: #1d2433; }
+input { font: inherit; width: 100%; box-sizing: border-box; padding: 8px 12px; }
+output { display: block; margin-top: 16px; padding: 16px; background: #eef3ff; font-weight: 700; }
+</style>
+</head>
+<body>
+<h1>평균과 중앙값 계산기</h1>
+<p>쉼표로 나눈 숫자를 고치면 결과가 바로 바뀝니다.</p>
+<label>용돈(만 원) <input id="values" value="1, 2, 2, 2, 23"></label>
+<output id="result"></output>
+<script>
+const values = document.querySelector('#values');
+const show = () => {
+  const n = values.value.split(',').map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+  const mid = n.length >> 1;
+  const median = n.length % 2 ? n[mid] : (n[mid - 1] + n[mid]) / 2;
+  document.querySelector('#result').textContent = `평균 ${n.reduce((a, b) => a + b, 0) / n.length}, 중앙값 ${median}`;
+};
+values.addEventListener('input', show);
+show();
+</script>
+</body>
+</html>
