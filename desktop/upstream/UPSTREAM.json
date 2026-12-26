@@ -167,6 +167,22 @@
       {
         "file": "src/worker/engine.ts, src/worker/pdf-worker.ts, src/shared/protocol.ts",
         "why": "PC판 수업을 강의로 저장하기: 요청 lecture. 파일에 아직 저장하지 않은 획과 글 표시를 뺀 문서의 바이트와, 뺀 것의 번호를 쪽마다 돌려줌. 열린 문서는 바꾸지 않음"
+      },
+      {
+        "file": "src/worker/engine.ts",
+        "why": "저장이 판서를 잃는 결함(원본 a8d3b5d, daa746e, 7fde0dd와 같은 방법): 열 때와 사본을 만들 때 모든 객체를 읽어 수리를 먼저 끝내고(repairNow), 저장한 바이트를 다시 열어 쪽과 주석의 수를 견줌(mustHold). PC판만의 것: 덧붙임 저장(appended)도 견주고 다르면 파일 전체 저장으로 넘어감, 360MB(COPIED)가 넘는 파일은 사본을 만들지 않음"
+      },
+      {
+        "file": "src/viewer/save.ts, src/viewer/edits.ts, src/viewer/markup.ts, src/viewer/organizer.ts, src/viewer/main.ts",
+        "why": "저장은 하나씩 하고, 하던 변경과 쓰던 글 상자가 끝나기를 기다림. 연 뒤에 밖에서 바뀐 파일은 덮어쓸지 물음"
+      },
+      {
+        "file": "src/shared/kept.ts, src/viewer/keeper.ts, src/viewer/main.ts, src/options.ts",
+        "why": "임시 보관을 지문과 파일의 자리로 가리고, 자리 없는 옛 보관본과 옮긴 파일의 보관본도 찾음. 계속 써도 60초마다 보관하고, 보관하지 못하면 알림"
+      },
+      {
+        "file": "src/viewer/bookmarks.ts, src/shared/kept.ts",
+        "why": "북마크를 저장 전까지 파일의 쪽 번호로 보관하고, 두 창이 바꾼 것을 합침(mergeMarks)"
       }
     ],
     "swapped": "src/shared/db.ts: 빌드가 src/platform/db.ts로 바꿔 끼움(scripts/build.mjs, 앱 데이터 폴더 저장소)",
@@ -212,6 +228,10 @@
       {
         "file": "extension/media/page-themes/indigo.css, extension/viewer.css",
         "why": "PC판 0.9.5(주인 결정 2026-12-23): 기본 스타일의 3수준 제목 아래 연한 회색 점선과 여백. 원본 3ea130d의 두 파일 변경만 옮김, 그 사이 다른 변경은 가져오지 않음"
+      },
+      {
+        "file": "extension/viewer.js",
+        "why": "UTF-8이 아닌 md에는 텍스트 강조를 쓰지 않고 알림(isUtf8). 글자를 잃은 채 원본을 덮는 것을 막음"
       }
     ]
   }
