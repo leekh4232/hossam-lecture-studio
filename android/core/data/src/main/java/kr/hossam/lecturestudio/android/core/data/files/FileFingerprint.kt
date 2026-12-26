@@ -2,6 +2,7 @@ package kr.hossam.lecturestudio.android.core.data.files
 
 import android.os.ParcelFileDescriptor
 import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.security.MessageDigest
@@ -14,9 +15,31 @@ import java.security.MessageDigest
 object FileFingerprint {
     internal const val CHUNK = 1L shl 20
 
-    /** [descriptor]를 읽고 닫음. 크기를 알 수 없으면 null. 파이프의 채널은 크기가 늘 0이라 모든 파일의 지문이 같아짐 */
-    fun of(descriptor: ParcelFileDescriptor): String? =
-        ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { if (descriptor.statSize < 0) null else of(it.channel) }
+    /** [descriptor]를 읽고 닫음. 파이프의 채널은 크기가 늘 0이라 모든 파일의 지문이 같아지므로 끝까지 읽어 셈 */
+    fun of(descriptor: ParcelFileDescriptor): String =
+        ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { if (descriptor.statSize < 0) of(it) else of(it.channel) }
+
+    /** 크기를 모르는 흐름을 끝까지 읽어, 같은 내용의 파일과 같은 지문을 냄 */
+    internal fun of(stream: InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        // 마지막 1MB. 가득 차면 가장 오래된 자리부터 덮어씀
+        val tail = ByteArray(CHUNK.toInt())
+        var size = 0L
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            val head = minOf(read.toLong(), maxOf(0, CHUNK - size)).toInt()
+            digest.update(buffer, 0, head)
+            for (i in head until read) tail[((size + i) % CHUNK).toInt()] = buffer[i]
+            size += read
+        }
+        val start = (size % CHUNK).toInt()
+        // 앞 1MB 뒤가 1MB보다 짧으면 앞에서부터만 차 있음
+        if (size >= 2 * CHUNK) digest.update(tail, start, tail.size - start)
+        if (size > CHUNK) digest.update(tail, 0, start)
+        return "$size-" + digest.digest().toHexString()
+    }
 
     /** 채널의 위치를 움직이지 않고 읽음. 결과는 `<크기>-<SHA-256 16진수>` */
     fun of(channel: FileChannel): String {

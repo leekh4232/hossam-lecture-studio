@@ -141,7 +141,7 @@ class DocumentFiles(
             throw e
         }
 
-    /** 엔진에 넘긴 설명자를 닫거나 건드리지 않도록 따로 연 설명자로 [FileFingerprint]를 셈. 열 수 없거나 크기를 알 수 없으면(파이프) null */
+    /** 엔진에 넘긴 설명자를 닫거나 건드리지 않도록 따로 연 설명자로 [FileFingerprint]를 셈. 열 수 없으면 null */
     fun fingerprint(uri: Uri): String? {
         val descriptor = openDescriptor(uri, "r") ?: return null
         return try {

@@ -90,15 +90,15 @@ class DocumentFilesTest {
         assertEquals(expected, files.fingerprint(uri))
     }
 
-    /** 파이프는 채널의 크기가 늘 0이라, 지문을 세면 다른 파일끼리 같은 문서로 보임 */
+    /** 파이프는 채널의 크기가 늘 0이라, 채널로 세면 다른 파일끼리 같은 문서로 보임 */
     @Test
-    fun pipesHaveNoFingerprint() {
-        val opened = ParcelFileDescriptor.open(folder.newFile("a.md"), ParcelFileDescriptor.MODE_READ_ONLY)
+    fun pipesAreReadToTheEnd() {
+        val opened = ParcelFileDescriptor.open(folder.newFile("a.md").apply { writeText("abc") }, ParcelFileDescriptor.MODE_READ_ONLY)
         val pipe =
             object : ParcelFileDescriptor(opened) {
                 override fun getStatSize() = -1L
             }
-        assertNull(FileFingerprint.of(pipe))
+        assertEquals(FileFingerprint.of("abc".byteInputStream()), FileFingerprint.of(pipe))
     }
 
     @Test

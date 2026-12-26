@@ -54,3 +54,11 @@ fun SecurityChange?.passwordAfter(now: String?): String? =
         SecurityChange.Remove -> null
         is SecurityChange.Lock -> owner
     }
+
+/** 이대로 저장한 파일을 열 때 암호를 묻는지. [now]는 지금 문서를 열 때 물었는지 */
+fun SecurityChange?.lockedAfter(now: Boolean): Boolean =
+    when (this) {
+        null -> now
+        SecurityChange.Remove -> false
+        is SecurityChange.Lock -> user.isNotEmpty()
+    }
