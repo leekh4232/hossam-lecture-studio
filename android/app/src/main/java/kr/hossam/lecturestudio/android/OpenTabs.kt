@@ -9,7 +9,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
-import kr.hossam.lecturestudio.android.core.data.settings.Settings
 import kr.hossam.lecturestudio.android.core.model.DocumentKind
 import kr.hossam.lecturestudio.android.feature.document.TabDocument
 import java.util.UUID
@@ -37,6 +36,9 @@ class DocumentTab(
     var document: TabDocument? = null
     var onScreen = false
 
+    /** 마지막으로 보인 차례. 클수록 요즘 봄 */
+    var turn = 0
+
     fun clear() {
         document = null
         viewModelStore.clear()
@@ -59,8 +61,15 @@ class OpenTabs(
     val list: List<DocumentTab> get() = tabs
 
     /** 문서 화면에 보일 탭. 마지막 탭을 닫아도 화면이 사라지는 동안 그대로 둠 */
-    var shown by mutableStateOf<DocumentTab?>(null)
-        private set
+    var shown: DocumentTab?
+        get() = current
+        private set(tab) {
+            tab?.turn = ++turns
+            tab?.document?.wake()
+            current = tab
+        }
+    private var current by mutableStateOf<DocumentTab?>(null)
+    private var turns = 0
 
     /** 방금 만든 노트의 주소. 처음 열 때 한 번만 「메모·펜」으로 엶 */
     var fresh: String? = null
@@ -75,9 +84,6 @@ class OpenTabs(
     /** 앱이 꺼지면 잃을 변경이나 판서가 있는 문서가 있는지 */
     val hasUnsaved get() = tabs.any { it.document?.run { asksOnLeave || losesMarks } == true }
 
-    /** 새 탭을 더 열 수 없는지 */
-    fun isFull(options: Settings) = options.tabs && tabs.size >= options.maxTabs
-
     fun find(uri: String): DocumentTab? = tabs.find { it.uri == uri }
 
     fun show(tab: DocumentTab) {
@@ -91,31 +97,23 @@ class OpenTabs(
     ) = put(tabs.size, DocumentTab(uri, name))
 
     /**
-     * 차례로 열고 맨 앞 문서를 보임. 이미 열린 문서는 그 탭을 쓰고, 새 탭은 자리만큼만 엶.
-     * 보이지 않는 탭의 문서는 처음 볼 때 읽음. 자리가 없어 열지 못한 수를 돌려줌
+     * 차례로 열고 맨 앞 문서를 보임. 이미 열린 문서는 그 탭을 씀.
+     * 보이지 않는 탭의 문서는 처음 볼 때 읽음
      */
-    fun openAll(
-        wanted: List<WantedTab>,
-        options: Settings,
-    ): Int {
-        var first: DocumentTab? = null
-        var left = 0
-        for (document in wanted) {
-            val same = document.same
-            when {
-                // 열지 못한 문서는 그 자리에서 다시 엶
-                same?.document?.failed == true -> replace(same, document.uri)
-                same != null -> show(same)
-                isFull(options) -> {
-                    left++
-                    continue
+    fun openAll(wanted: List<WantedTab>) {
+        val opened =
+            wanted.map { document ->
+                val same = document.same
+                when {
+                    // 내려놓은 탭을 모두 깨우지 않게 여기서 보이지 않음
+                    same != null && same.document?.failed != true -> return@map same
+                    // 열지 못한 문서는 그 자리에서 다시 엶
+                    same != null -> replace(same, document.uri)
+                    else -> open(document.uri, document.name)
                 }
-                else -> open(document.uri, document.name)
+                shown
             }
-            if (first == null) first = shown
-        }
-        first?.let(::show)
-        return left
+        opened.firstOrNull()?.let(::show)
     }
 
     /** [old]의 자리에 [uri]를 엶 */
@@ -162,7 +160,16 @@ class OpenTabs(
     fun leaveScreen(tab: DocumentTab) {
         tab.onScreen = false
         if (tab !in tabs) tab.clear()
+        restOld()
     }
+
+    /** 요즘 본 [AWAKE]개를 뺀 나머지의 메모리를 비움. 탭의 수를 막지 않으므로 메모리는 여기서 지킴 */
+    private fun restOld() =
+        tabs
+            .filter { it !== shown && !it.onScreen && it.document?.canRest == true }
+            .sortedByDescending { it.turn }
+            .drop(AWAKE)
+            .forEach { it.document?.rest() }
 
     private fun put(
         at: Int,
@@ -207,6 +214,9 @@ class OpenTabs(
     }
 
     private companion object {
+        /** 보는 탭 말고 웹뷰를 그대로 둘 탭의 수. 오가며 보는 문서가 바로 보일 만큼만 둠 */
+        const val AWAKE = 3
+
         const val KEY = "tabs"
         const val URIS = "uris"
         const val KEYS = "keys"

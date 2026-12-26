@@ -95,6 +95,7 @@
     const page = deck ? undefined : covered ? whole() : scroller();
     const now = {
       path: location.pathname,
+      at: location.pathname + location.search + location.hash,
       deck,
       slide: deck ? slideNumber() : null,
       total: (deck && window.__slidev__?.nav?.total) || null,
@@ -224,5 +225,6 @@
   const isField = (el) => !!el?.closest?.('input, textarea, select, [contenteditable]');
   addEventListener('focusin', ({ target }) => tell('typing', { on: isField(target) }));
   addEventListener('focusout', () => tell('typing', { on: false }));
+  addEventListener('input', () => tell('filled'), true);
   tell('typing', { on: false }); // 앞 문서의 입력 칸에서 바로 옮겨 왔을 수 있음
 })();

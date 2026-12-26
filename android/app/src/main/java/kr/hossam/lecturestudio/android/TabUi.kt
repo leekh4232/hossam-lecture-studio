@@ -140,9 +140,6 @@ internal enum class TabNotice(
     @param:StringRes val title: Int,
     @param:StringRes val text: Int,
 ) {
-    /** 최대 탭 수에 닿아 열지 않음 */
-    FULL(R.string.tabs_full_title, R.string.tabs_full),
-
     /** 앱이 꺼지면서 되살리지 못한 판서가 있음 */
     LOST(R.string.tabs_lost_title, R.string.tabs_lost),
 }

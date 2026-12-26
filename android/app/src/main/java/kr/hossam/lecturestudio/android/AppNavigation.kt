@@ -145,13 +145,7 @@ fun AppNavigation(
             shown == null -> tabs.open(uri)
             // 저장하지 않은 변경을 물은 뒤 그 문서를 바꿈
             !options.tabs -> shown.document?.leave(uri) ?: tabs.replace(shown, uri)
-            !tabs.isFull(options) -> tabs.open(uri)
-            else -> {
-                notice = TabNotice.FULL
-                container.recent.letGo(uri)
-                next = null
-                return@LaunchedEffect
-            }
+            else -> tabs.open(uri)
         }
         if (Destination.Feedback in backStack) container.feedback.leave()
         backStack.showDocument()
@@ -193,30 +187,25 @@ fun AppNavigation(
     }
     // 첫 화면에서 함께 고른 문서. 다 열면 비움
     var several by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    // 함께 열다가 빠진 문서가 있음을 한 번에 알리는 글
+    // 함께 열다가 빠진 문서가 있음을 알리는 글
     var skipped by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(several) {
         val given = several.ifEmpty { return@LaunchedEffect }
         val found = withContext(Dispatchers.IO) { given.filter { container.files.reachable(Uri.parse(it)) } }
-        val notes = mutableListOf<String>()
         if (found.size > 1) {
             // 탭을 꺼 두었으면 첫 화면이 켜도 되는지 물은 뒤에 여기로 옴
             container.settings.update { it.copy(tabs = true) }
-            val options = container.settings.all.first()
             tabs.shown
                 ?.takeIf { it in tabs.list }
                 ?.document
                 ?.awaitIdle()
-            val wanted = tabs.wanted(container, found)
-            val left = tabs.openAll(wanted, options)
-            if (left > 0) notes += resources.getString(R.string.tabs_skipped_full, options.maxTabs, left, Settings.MAX_TABS.last)
-            if (left < wanted.size) backStack.showDocument()
+            tabs.openAll(tabs.wanted(container, found))
+            backStack.showDocument()
         } else {
             found.firstOrNull()?.let { next = it }
         }
         val missing = given.size - found.size
-        if (missing > 0) notes += resources.getString(R.string.tabs_skipped_missing, missing)
-        if (notes.isNotEmpty()) skipped = notes.joinToString("\n\n")
+        if (missing > 0) skipped = resources.getString(R.string.tabs_skipped_missing, missing)
         several = emptyList()
     }
     val showing = tabs.shown?.name?.takeIf { Destination.Document in backStack }
@@ -258,10 +247,7 @@ fun AppNavigation(
                     HomeScreen(
                         viewModel = home,
                         onPickFile = pickFile,
-                        onNewNote = {
-                            // 만든 뒤에 열 탭이 없으면 파일만 남으므로 먼저 봄
-                            if (settings?.let(tabs::isFull) == true) notice = TabNotice.FULL else home.askNote()
-                        },
+                        onNewNote = home::askNote,
                         onMade = {
                             tabs.fresh = it
                             next = it
@@ -349,7 +335,7 @@ fun AppNavigation(
             },
     )
     Box(Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 80.dp), Alignment.BottomCenter) { MessageHost(snackbar) }
-    notice?.let { NoticeDialog(it.title, stringResource(it.text, settings?.maxTabs ?: Settings().maxTabs)) { notice = null } }
+    notice?.let { NoticeDialog(it.title, stringResource(it.text)) { notice = null } }
     skipped?.let { NoticeDialog(R.string.tabs_skipped_title, it) { skipped = null } }
 }
 

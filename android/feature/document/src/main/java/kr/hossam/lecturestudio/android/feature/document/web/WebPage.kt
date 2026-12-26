@@ -126,6 +126,14 @@ internal class WebPage(
     var typing = false
         private set
 
+    /** html 문서의 입력 칸에 쓴 글이 있음. 웹뷰를 버리면 사라짐 */
+    var filled = false
+        private set
+
+    /** 웹뷰를 버렸음([rest]). [wake]로 새로 만들 때까지 화면에 붙이지 않음 */
+    var resting = false
+        private set
+
     /** 지워지는 펜의 선이 모두 사라짐(html) */
     var onFaded: () -> Unit = {}
 
@@ -151,9 +159,37 @@ internal class WebPage(
     }
 
     fun close() {
+        if (!resting) destroyView()
+        if (site != null) forgetSite(this)
+    }
+
+    private fun destroyView() {
         (view.parent as? ViewGroup)?.removeView(view)
         view.destroy()
-        if (site != null) forgetSite(this)
+    }
+
+    // ---------- 내려놓기 ----------
+
+    /** 판서와 되돌리기, 펴 둔 글을 다시 열 때 넘길 글로 옮김. 옮기지 못하면 `null`이라는 글 */
+    suspend fun pack(): String = evaluate("pack()")
+
+    /** 웹뷰를 버림. 제목과 읽던 자리, 되돌릴 것이 있는지는 그대로 둠 */
+    fun rest() {
+        destroyView()
+        resting = true
+        forgetView()
+    }
+
+    /** 새 웹뷰를 만듦. 문서를 다시 보여 줘야 함 */
+    fun wake() {
+        resting = false
+        view = newView()
+    }
+
+    private fun forgetView() {
+        ready = false
+        waiting.clear()
+        port = null
     }
 
     // ---------- 문서 ----------
@@ -163,19 +199,23 @@ internal class WebPage(
         if (site == null) run("look('${settings.readTheme}','${settings.bodyWidth}',${settings.textScale})")
     }
 
-    /** html 문서를 엶. 그 자리로 가기 전에 닫아도 [place]를 잃지 않음 */
-    fun showSite(place: WebPlace) {
+    /** html 문서를 엶. 그 자리로 가기 전에 닫아도 [place]를 잃지 않음. [kept]는 [pack]이 준 것 */
+    fun showSite(
+        place: WebPlace,
+        kept: String,
+    ) {
         this.place = place
-        run("open('${site?.origin}',${JSONObject.quote(site?.base)},${place.toJson()})")
+        run("open('${site?.origin}',${JSONObject.quote(site?.base)},${place.toJson()},$kept)")
     }
 
-    /** 다 그린 뒤 [then]에 그리지 못한 까닭을 넘김. 그렸으면 null */
+    /** 다 그린 뒤 [then]에 그리지 못한 까닭을 넘김. 그렸으면 null. [kept]는 [pack]이 준 것 */
     fun show(
         kind: DocumentKind,
         text: String,
         place: WebPlace,
+        kept: String,
         then: (AppError?) -> Unit,
-    ) = run("show('$kind',${JSONObject.quote(text)},${place.toJson()})") {
+    ) = run("show('$kind',${JSONObject.quote(text)},${place.toJson()},$kept)") {
         then(
             when (it) {
                 "true" -> null
@@ -312,6 +352,7 @@ internal class WebPage(
         call: String,
         then: (String) -> Unit = {},
     ) {
+        if (resting) return
         if (ready) view.evaluateJavascript("page.$call") { then(it ?: "null") } else waiting += { run(call, then) }
     }
 
@@ -363,6 +404,7 @@ internal class WebPage(
             "link" -> listener.onLink(args.getString(0))
             "blocked" -> blocked = true
             "typing" -> typing = args.getBoolean(0)
+            "filled" -> filled = true
             "at" -> deckWatch?.at(args.toDeckPlace())
             "lines" -> deckWatch?.lines(args.getInt(0), args.getJSONArray(1).each { getJSONObject(it).toClassLine() })
             "faded" -> onFaded()
@@ -406,9 +448,7 @@ internal class WebPage(
         ): Boolean {
             (gone.parent as? ViewGroup)?.removeView(gone)
             gone.destroy()
-            ready = false
-            waiting.clear()
-            port = null
+            forgetView()
             view = newView()
             listener.onRestarted()
             return true

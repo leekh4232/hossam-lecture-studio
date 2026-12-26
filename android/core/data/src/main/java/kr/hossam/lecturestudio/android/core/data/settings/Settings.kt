@@ -44,7 +44,6 @@ data class Settings(
     val textScale: Float = 1f,
     /** 문서마다 탭을 엶. 거짓이면 문서 하나를 바꿔 엶 */
     val tabs: Boolean = true,
-    val maxTabs: Int = 5,
     /** 녹화에 마이크와 기기 소리를 넣을지. 녹화 시작 창에서 바꿈 */
     val recordMic: Boolean = true,
     val recordDevice: Boolean = true,
@@ -72,7 +71,6 @@ data class Settings(
     companion object {
         val TEXT_SCALES = listOf(0.7f, 0.8f, 0.9f, 1f, 1.1f, 1.2f, 1.35f, 1.5f, 1.75f, 2f)
         val FADE_SECONDS = 1..10
-        val MAX_TABS = 2..10
     }
 }
 
@@ -88,7 +86,6 @@ private val DRAFTS = booleanPreferencesKey("drafts")
 private val BODY_WIDTH = stringPreferencesKey("web.width")
 private val TEXT_SCALE = floatPreferencesKey("web.textScale")
 private val TABS = booleanPreferencesKey("tabs")
-private val MAX_TABS = intPreferencesKey("maxTabs")
 
 /** 화면 모양 하나에서 도구 막대를 둔 자리의 키. 「도구의 색과 굵기 기억하기」를 끄면 지우는 `tools.` 키와 섞이지 않게 함 */
 private class BarKeys(
@@ -140,7 +137,6 @@ internal fun Preferences.toSettings(installedAt: Long): Settings {
         bodyWidth = BodyWidth.entries.firstOrNull { it.name == this[BODY_WIDTH] } ?: first.bodyWidth,
         textScale = this[TEXT_SCALE]?.takeIf { it in Settings.TEXT_SCALES } ?: first.textScale,
         tabs = this[TABS] ?: first.tabs,
-        maxTabs = this[MAX_TABS]?.coerceIn(Settings.MAX_TABS) ?: first.maxTabs,
         recordMic = this[RECORD_MIC] ?: first.recordMic,
         recordDevice = this[RECORD_DEVICE] ?: first.recordDevice,
         recordAsked = this[RECORD_ASKED] == installedAt,
@@ -225,7 +221,6 @@ internal fun MutablePreferences.put(
     put(BODY_WIDTH, { bodyWidth }) { it.name }
     put(TEXT_SCALE, { textScale }) { it }
     put(TABS, { tabs }) { it }
-    put(MAX_TABS, { maxTabs }) { it }
     put(RECORD_MIC, { recordMic }) { it }
     put(RECORD_DEVICE, { recordDevice }) { it }
     put(RECORD_ASKED, { recordAsked }) { if (it) installedAt else NOT_ASKED }

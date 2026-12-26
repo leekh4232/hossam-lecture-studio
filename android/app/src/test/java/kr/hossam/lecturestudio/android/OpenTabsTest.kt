@@ -1,7 +1,6 @@
 package kr.hossam.lecturestudio.android
 
 import kotlinx.coroutines.flow.emptyFlow
-import kr.hossam.lecturestudio.android.core.data.settings.Settings
 import kr.hossam.lecturestudio.android.feature.document.TabDocument
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,20 +31,62 @@ class OpenTabsTest {
     }
 
     @Test
-    fun openingSeveralFillsTheRoomAndShowsTheFirst() {
+    fun openingSeveralShowsTheFirst() {
         tabs.open("a")
-        val wanted = listOf("b", "a", "c", "d").map { WantedTab(it, "$it.pdf", tabs.find(it)) }
-        assertEquals(1, tabs.openAll(wanted, Settings(tabs = true, maxTabs = 3)))
-        assertEquals(listOf("a", "b", "c"), uris)
+        tabs.openAll(listOf("b", "a", "c", "d").map { WantedTab(it, "$it.pdf", tabs.find(it)) })
+        assertEquals(listOf("a", "b", "c", "d"), uris)
         assertEquals("b", tabs.shown?.uri)
-        assertEquals("c.pdf", tabs.list.last().name)
+        assertEquals("d.pdf", tabs.list.last().name)
+    }
+
+    /** 다음 탭을 보임. 화면이 바뀌면 앞 탭의 화면이 사라짐 */
+    private fun look(tab: DocumentTab) {
+        val before = tabs.shown
+        tabs.show(tab)
+        tab.onScreen = true
+        if (before != null && before !== tab) tabs.leaveScreen(before)
     }
 
     @Test
-    fun openingSeveralWithoutRoomKeepsTheShownOne() {
-        listOf("a", "b").forEach { tabs.open(it) }
-        assertEquals(1, tabs.openAll(listOf(WantedTab("c", "", null)), Settings(tabs = true, maxTabs = 2)))
-        assertEquals("b", tabs.shown?.uri)
+    fun onlyTabsSeenLongAgoRest() {
+        val names = ('a'..'f').map { it.toString() }
+        names.forEach(tabs::open)
+        val documents = tabs.list.map { Fake(restable = it.uri != "a").apply { it.document = this } }
+        tabs.list.toList().forEach(::look)
+        // 보는 f와 그 앞의 셋(c, d, e)은 그대로이고, a는 비울 수 없음
+        assertEquals(listOf("b"), names.filterIndexed { i, _ -> documents[i].resting })
+        look(tabs.list[1])
+        assertEquals(listOf("c"), names.filterIndexed { i, _ -> documents[i].resting })
+        // 함께 열어도 맨 앞에 보이는 것만 되살림
+        tabs.openAll(listOf("d", "c").map { WantedTab(it, "", tabs.find(it)) })
+        assertEquals(listOf("c"), names.filterIndexed { i, _ -> documents[i].resting })
+    }
+
+    private class Fake(
+        override val asksOnLeave: Boolean = false,
+        private val restable: Boolean = false,
+    ) : TabDocument {
+        val left = mutableListOf<String?>()
+        var resting = false
+        override val names = emptyFlow<String>()
+        override val failed = false
+        override val fingerprint = null
+        override val losesMarks = false
+        override val canRest get() = restable && !resting
+
+        override fun leave(to: String?) {
+            left += to
+        }
+
+        override suspend fun awaitIdle() = Unit
+
+        override fun rest() {
+            resting = true
+        }
+
+        override fun wake() {
+            resting = false
+        }
     }
 
     @Test
@@ -61,31 +102,15 @@ class OpenTabsTest {
 
     @Test
     fun unsavedDocumentIsAskedBeforeItCloses() {
-        val left = mutableListOf<String?>()
-
-        class Fake(
-            override val asksOnLeave: Boolean,
-        ) : TabDocument {
-            override val names = emptyFlow<String>()
-            override val failed = false
-            override val fingerprint = null
-            override val losesMarks = false
-
-            override fun leave(to: String?) {
-                left += to
-            }
-
-            override suspend fun awaitIdle() = Unit
-        }
         tabs.open("a")
         val tab = tabs.list.single()
         assertTrue(tabs.mayClose(tab))
-        tab.document = Fake(asksOnLeave = false)
+        val saved = Fake(asksOnLeave = false).also { tab.document = it }
         assertTrue(tabs.mayClose(tab))
-        assertEquals(emptyList<String?>(), left)
-        tab.document = Fake(asksOnLeave = true)
+        assertEquals(emptyList<String?>(), saved.left)
+        val unsaved = Fake(asksOnLeave = true).also { tab.document = it }
         assertFalse(tabs.mayClose(tab))
-        assertEquals(listOf<String?>(null), left)
+        assertEquals(listOf<String?>(null), unsaved.left)
     }
 
     @Test

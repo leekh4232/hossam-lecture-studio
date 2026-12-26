@@ -75,7 +75,8 @@ private val openSites = mutableSetOf<Any>()
 
 /** html 문서를 여는 웹뷰를 앞서 연 문서와 떼어 놓음. [owner]는 닫을 때 [forgetSite]에 넘김 */
 internal fun WebView.keepSiteApart(owner: Any) {
-    clearStorage(owner)
+    // 내려놓았다가 다시 여는 문서는 저장해 둔 것을 그대로 씀
+    if (owner !in openSites) clearStorage(owner)
     openSites += owner
     CookieManager.getInstance().setAcceptCookie(false)
     // 저장이 막히면 멈추는 문서가 많음

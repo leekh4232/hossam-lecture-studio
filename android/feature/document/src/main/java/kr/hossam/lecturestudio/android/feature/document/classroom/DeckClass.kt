@@ -73,6 +73,9 @@ internal class DeckClass(
     /** 수업을 시작하기 전에 들은 선 */
     private val before = mutableMapOf<Int, List<ClassLine>>()
 
+    /** 수업을 저장하는 중인지 */
+    val active get() = going != null
+
     override val name get() = site.name
 
     override suspend fun beside(): ClassBeside? =

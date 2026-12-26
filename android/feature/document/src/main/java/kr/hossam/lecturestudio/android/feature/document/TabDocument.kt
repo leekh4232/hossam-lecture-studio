@@ -31,6 +31,15 @@ interface TabDocument {
     /** 문서를 떠남. 물을 것이 있으면 물은 뒤 [DocumentHost.onLeave]로 감. [to]는 이어서 열 문서, 없으면 닫기만 함 */
     fun leave(to: String?)
 
+    /** 화면에 없는 동안 메모리를 비울 수 있는지. 되살릴 수 없는 것이 있거나 이미 비웠으면 거짓 */
+    val canRest: Boolean get() = false
+
+    /** 되살릴 것을 옮겨 두고 메모리를 비움. 화면에 없고 [canRest]일 때 부름 */
+    fun rest() = Unit
+
+    /** 다시 보이기 바로 전. [rest]로 비운 것을 되살림 */
+    fun wake() = Unit
+
     /** 화면을 떼면 안 되는 일(저장, 내보내기)이 끝나기를 기다림 */
     suspend fun awaitIdle()
 

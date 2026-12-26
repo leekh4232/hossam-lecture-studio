@@ -65,11 +65,6 @@ internal fun OpeningItems(
         }
     }
     SwitchRow(R.string.set_tabs, settings.tabs, R.string.set_tabs_note) { on -> update { it.copy(tabs = on) } }
-    if (settings.tabs) {
-        CountItem(R.string.set_max_tabs, R.string.set_max_tabs_count, settings.maxTabs, Settings.MAX_TABS) { count ->
-            update { it.copy(maxTabs = count) }
-        }
-    }
 }
 
 @Composable

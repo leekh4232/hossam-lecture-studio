@@ -52,7 +52,6 @@ class SettingsTest {
                 bodyWidth = BodyWidth.WIDE,
                 textScale = 1.35f,
                 tabs = false,
-                maxTabs = 9,
                 look = Look.CASE,
                 bars = Look.entries.associateWith { BarPlace(BarEdge.FLOAT, x = 0.1f * it.ordinal, y = 0.9f) },
                 recordMic = false,
@@ -134,9 +133,9 @@ class SettingsTest {
     @Test
     fun askedOnlyInThisInstall() {
         val file = mutablePreferencesOf()
-        file.put(Settings(), Settings(recordAsked = true, storageAsked = true, maxTabs = 3), INSTALLED)
+        file.put(Settings(), Settings(recordAsked = true, storageAsked = true, fadeSeconds = 3), INSTALLED)
         assertTrue(file.toSettings(INSTALLED).run { recordAsked && storageAsked })
-        assertEquals(Settings(maxTabs = 3), file.toSettings(INSTALLED + 1))
+        assertEquals(Settings(fadeSeconds = 3), file.toSettings(INSTALLED + 1))
     }
 
     private companion object {

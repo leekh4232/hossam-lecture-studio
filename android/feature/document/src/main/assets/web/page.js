@@ -35,8 +35,8 @@ let settling = false; // 문서에 든 그림을 기다리는 중
 
 // ---------- 문서 ----------
 
-// 다 그렸으면 true, 열 수 없으면 까닭을 돌려줌. 그리다 실패하면 앱은 null을 받음
-function show(kind, text, at) {
+// kept는 내려놓기 전에 pack이 준 것. 다 그렸으면 true, 열 수 없으면 까닭을 돌려줌. 그리다 실패하면 앱은 null을 받음
+function show(kind, text, at, kept) {
   const math = new MathText();
   const content = RENDERERS[kind](text, math);
   if (typeof content === 'string') return content;
@@ -49,7 +49,8 @@ function show(kind, text, at) {
   const images = [...content.querySelectorAll('img')].map(window.hvLost ? readImage : holdImage);
   doc.replaceChildren(content);
   blocks = doc.querySelectorAll(`.jp-MarkdownCell .markdown-body > *, ${ink.CELL_BLOCKS}`);
-  ink.swap();
+  if (kept) folds().forEach((el, i) => (el.open = kept.open[i]));
+  ink.swap(kept && ink.unpack(kept.ink));
   const all = [...doc.querySelectorAll('h1, h2, h3, h4, h5, h6')];
   nameHeadings(all);
   headings = all.filter((h) => textOf(h).trim());
@@ -61,6 +62,8 @@ function show(kind, text, at) {
   if (math.formulas.length) mathFonts().then(relayout);
   return true;
 }
+
+const folds = () => [...doc.querySelectorAll('details')];
 
 // 그림이 와서 글이 밀리면 읽던 자리로 다시 감
 async function settle() {
@@ -231,6 +234,8 @@ function goTo(el) {
 
 window.page = {
   show,
+  // 웹뷰를 내려놓기 전에 옮겨 둘 것
+  pack: () => ({ ink: ink.pack(), open: folds().map((el) => el.open) }),
   look,
   // 겹쳐 뜬 도구가 가리는 높이(px). 읽던 글은 도구 바로 아래에 그대로 둠
   makeRoom(top, bottom) {

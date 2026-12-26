@@ -52,8 +52,8 @@ class AppSettingsTest {
             val settings = AppSettings(context)
             assertEquals(Settings(), settings.all.first())
             assertEquals(SettingsTrouble.RESET, settings.trouble.first())
-            settings.update { it.copy(maxTabs = 3) }
-            assertEquals(3, settings.all.first().maxTabs)
+            settings.update { it.copy(fadeSeconds = 3) }
+            assertEquals(3, settings.all.first().fadeSeconds)
         }
 
     /** 폴더 자리에 파일이 있어 적을 수 없음 */
@@ -63,7 +63,7 @@ class AppSettingsTest {
             val context = ApplicationProvider.getApplicationContext<Context>()
             checkNotNull(context.preferencesDataStoreFile("settings").parentFile).writeText("")
             val settings = AppSettings(context)
-            settings.update { it.copy(maxTabs = 3) }
+            settings.update { it.copy(fadeSeconds = 3) }
             assertEquals(SettingsTrouble.NOT_SAVED, settings.trouble.first())
         }
 }

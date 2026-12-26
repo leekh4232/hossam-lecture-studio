@@ -382,8 +382,6 @@
     <string name="set_theme_note">앱에서 만든 노트와 플래너는 늘 원래 색으로 보입니다.</string>
     <string name="set_tabs">탭 사용</string>
     <string name="set_tabs_note">문서를 열 때마다 새 탭에 엽니다. 끄면 다음부터 보던 문서를 바꿔 엽니다. 이미 열린 탭은 그대로 둡니다.</string>
-    <string name="set_max_tabs">최대 탭 수</string>
-    <string name="set_max_tabs_count">%1$d개. 많이 열수록 메모리를 더 씁니다.</string>
     <string name="set_stylus_only">S펜으로만 그리기</string>
     <string name="set_stylus_only_note">손가락과 손바닥은 그리지 않고 스크롤·확대만 합니다</string>
     <string name="set_finger_note">켜면 한 손가락은 그리고 두 손가락은 스크롤합니다</string>
@@ -461,10 +459,7 @@
     <!-- 탭 -->
     <string name="tabs_close">%1$s 탭 닫기</string>
     <string name="tabs_unnamed">문서</string>
-    <string name="tabs_full_title">탭을 더 열 수 없습니다</string>
-    <string name="tabs_full">탭은 %1$d개까지 엽니다. 열린 탭을 닫고 다시 여세요. 최대 탭 수는 설정에서 바꿉니다.</string>
     <string name="tabs_skipped_title">열지 못한 문서가 있습니다</string>
-    <string name="tabs_skipped_full">탭은 %1$d개까지라 %2$d개를 열지 못했습니다. 열린 탭을 닫거나 설정에서 최대 탭 수를 늘린 뒤 다시 여세요. 최대 탭 수는 %3$d개까지 늘릴 수 있습니다.</string>
     <string name="tabs_skipped_missing">찾을 수 없는 파일 %1$d개는 열지 않았습니다.</string>
     <string name="tabs_lost_title">판서가 사라졌습니다</string>
     <string name="tabs_lost">앱이 꺼졌다가 다시 열리면서 이 문서의 저장하지 않은 판서를 되살리지 못했습니다.</string>

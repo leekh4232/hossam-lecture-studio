@@ -45,6 +45,35 @@ export function swap(kept) {
   return left;
 }
 
+const allBlocks = () => [doc, ...doc.querySelectorAll(BLOCKS)];
+
+// 웹뷰를 내려놓는 동안 앱이 들고 있을 꼴로 바꿈. 같은 글을 다시 그리면 블록의 차례가 같으므로 블록을 차례로 적음.
+// 되돌리기의 단계마다 앞 단계와 같은 첫머리의 수와 나머지 선만 적음. 다 적으면 선이 많을 때 너무 커짐
+export function pack(page = { strokes, done, undone }) {
+  const blocks = allBlocks();
+  const steps = [...page.done, page.strokes, ...[...page.undone].reverse()];
+  const all = [...new Set(steps.flat())];
+  const numbers = new Map(all.map((stroke, i) => [stroke, i]));
+  return {
+    all: all.map((stroke) => ({ ...stroke, block: blocks.indexOf(stroke.block) })),
+    steps: steps.map((step, i) => {
+      let same = 0;
+      while (same < step.length && step[same] === steps[i - 1]?.[same]) same++;
+      return [same, ...step.slice(same).map((stroke) => numbers.get(stroke))];
+    }),
+    now: page.done.length,
+  };
+}
+
+// pack을 되돌려 swap에 넘길 것을 만듦
+export function unpack({ all, steps, now }) {
+  const blocks = allBlocks();
+  const known = all.map((stroke) => ({ ...stroke, block: blocks[stroke.block] ?? doc }));
+  let last = [];
+  const full = steps.map(([same, ...rest]) => (last = [...last.slice(0, same), ...rest.map((i) => known[i])]));
+  return { strokes: full[now], done: full.slice(0, now), undone: full.slice(now + 1).reverse() };
+}
+
 export function setScale(next) {
   scale = next;
 }

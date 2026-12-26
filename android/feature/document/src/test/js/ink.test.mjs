@@ -37,3 +37,31 @@ test('글이 없는 문서의 판서도 남음', async () => {
   ink.add(stroke);
   assert.equal(ink.strokesNow().length, 1);
 });
+
+test('내려놓았다가 다시 그려도 판서와 되돌리기가 그대로임', async () => {
+  const doc = Object.assign(element({ width: 200 }), { querySelectorAll: () => [] });
+  const named = { 'v-doc': doc, 'v-ink-marker': element(), 'v-ink-pen': element(), 'v-ink-fading': element() };
+  globalThis.document = { documentElement: element(), getElementById: (id) => named[id], createElementNS: () => element() };
+  const ink = await load('ink.js?pack');
+  const line = (y) => ({ points: [[10, y], [60, y]], color: '#000000', width: 2, opacity: 1, marker: false });
+  const heights = () => ink.strokesNow().map(({ lines }) => lines[0][0][1]);
+  [10, 40, 80].forEach((y) => ink.add(line(y)));
+  // 가운데 선만 지움
+  ink.erase([[30, 40]], 5, false);
+  ink.endErase();
+  ink.add(line(120));
+  ink.undo();
+  assert.deepEqual(heights(), [10, 80]);
+  const packed = JSON.parse(JSON.stringify(ink.pack()));
+  ink.swap();
+  ink.swap(ink.unpack(packed));
+  assert.deepEqual(heights(), [10, 80]);
+  ink.redo();
+  assert.deepEqual(heights(), [10, 80, 120]);
+  const steps = [];
+  for (let i = 0; i < 5; i++) {
+    ink.undo();
+    steps.push(heights());
+  }
+  assert.deepEqual(steps, [[10, 80], [10, 40, 80], [10, 40], [10], []]);
+});

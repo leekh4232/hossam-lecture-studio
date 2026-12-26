@@ -34,6 +34,8 @@ import kr.hossam.lecturestudio.android.feature.document.output.WorkFiles
 import kr.hossam.lecturestudio.android.feature.document.save.DocumentEvent
 import kr.hossam.lecturestudio.android.feature.document.save.DocumentSaver
 import kr.hossam.lecturestudio.android.feature.document.save.refusal
+import java.io.File
+import java.io.IOException
 
 /** 찾는 중인 글과 찾은 곳 */
 internal data class WebFind(
@@ -97,6 +99,17 @@ class WebDocumentViewModel(
     override var fingerprint: String? = null
         private set
 
+    /** 내려놓은 문서. 글은 메모리를 쓰지 않게 [file]에 둠 */
+    private class Rested(
+        val file: File,
+        /** [WebPage.pack]이 준 것 */
+        val kept: String,
+    )
+
+    // 다시 연 글을 다 읽을 때까지 남음
+    private var rested: Rested? = null
+    private var restJob: Job? = null
+
     /** 웹뷰가 죽어 다시 연 적이 있음 */
     private var restarted = false
 
@@ -136,7 +149,7 @@ class WebDocumentViewModel(
                 is Outcome.Failed -> return fail(outcome.error)
             }
         name = opened.displayName
-        if (!read(opened)) return fail(AppError.Engine("cannot read the text"))
+        if (!read(opened)) return fail(AppError.Engine(CANNOT_READ))
         show(withContext(Dispatchers.IO) { record(opened) })
     }
 
@@ -154,13 +167,16 @@ class WebDocumentViewModel(
         this.error = error
     }
 
-    private fun show(place: WebPlace) {
+    private fun show(
+        place: WebPlace,
+        kept: String = "null",
+    ) {
         if (html != null) {
-            page.showSite(place)
+            page.showSite(place, kept)
             shown = true
             return
         }
-        page.show(kind, text, place) { failure ->
+        page.show(kind, text, place, kept) { failure ->
             if (failure == null) shown = true else fail(failure)
         }
     }
@@ -209,7 +225,74 @@ class WebDocumentViewModel(
         savePlace()
         classroom?.close()
         page.close()
+        rested?.file?.delete()
     }
+
+    // ---------- 내려놓기 ----------
+
+    override val canRest: Boolean
+        get() {
+            if (page.resting) return false
+            if (failed) return true
+            val busy = exporting || markupBefore != null || classroom?.active == true || page.filled
+            return shown && !busy && rested == null && restJob?.isActive != true
+        }
+
+    override fun rest() {
+        // 보일 문서가 없음
+        if (failed) return page.rest()
+        closeFind()
+        restJob =
+            viewModelScope.launch {
+                val kept = page.pack()
+                if (kept == "null") return@launch
+                val file = workFiles.newFile()
+                try {
+                    if (!withContext(Dispatchers.IO) { put(file) }) return@launch
+                    rested = Rested(file, kept)
+                    text = ""
+                    html?.open(name, ByteArray(0))
+                    page.rest()
+                } finally {
+                    if (rested == null) file.delete()
+                }
+            }
+    }
+
+    private fun put(file: File): Boolean =
+        try {
+            file.writeBytes(html?.document ?: text.toByteArray())
+            true
+        } catch (_: IOException) {
+            false
+        }
+
+    override fun wake() {
+        restJob?.cancel()
+        if (!page.resting) return
+        page.wake()
+        val rested = rested ?: return
+        page.look(ink.options)
+        viewModelScope.launch {
+            val back = withContext(Dispatchers.IO) { take(rested.file) || readAgain() }
+            this@WebDocumentViewModel.rested = null
+            if (back) show(page.place, rested.kept) else fail(AppError.Engine(CANNOT_READ))
+        }
+    }
+
+    private fun take(file: File): Boolean =
+        try {
+            val content = file.readBytes()
+            if (html == null) text = content.decodeToString() else html.open(name, content)
+            true
+        } catch (_: IOException) {
+            false
+        } finally {
+            file.delete()
+        }
+
+    /** 저장 공간이 모자라 시스템이 옮겨 둔 글을 지웠음 */
+    private suspend fun readAgain() = (files.open(uri) as? Outcome.Ok)?.let { read(it.value) } == true
 
     internal fun removeFromRecent() {
         closeScope.launch { recent.remove(uri) }
@@ -314,6 +397,9 @@ class WebDocumentViewModel(
             classroom?.close()
             // 죽은 화면의 답을 기다리지 않게 함
             exportJob?.cancel()
+            restJob?.cancel()
+            // 내려놓았던 글을 읽는 중이면 다 읽은 뒤에 보임([wake])
+            if (rested != null) return page.look(ink.options)
             // 글을 그리다 죽었으면 다시 해도 같으므로 열 수 없다고 알림
             // html은 다 그렸는지 알 수 없으므로 두 번째부터 그렇게 봄
             if (!shown || (html != null && restarted)) return fail(AppError.Engine("the web view is gone"))
@@ -327,6 +413,8 @@ class WebDocumentViewModel(
 
     private companion object {
         val LINK_SCHEMES = setOf("http", "https", "mailto")
+
+        const val CANNOT_READ = "cannot read the text"
 
         /** 글꼴과 그림까지 한 파일에 넣은 Slidev 덱도 열 수 있는 크기 */
         const val MAX_HTML_BYTES = 64L * 1024 * 1024
