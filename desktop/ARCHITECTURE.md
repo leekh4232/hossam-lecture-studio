@@ -945,15 +945,17 @@ object-src 'none';
 
 ### 강의 파일
 
+- 파일 찾기와 읽기(`src-tauri/src/lesson/mod.rs`): 적힌 이름의 파일이 없으면 한글을 합친 꼴(NFC)과 푼 꼴(NFD)로 다시 찾음(`file_beside`). macOS에서 온 폴더의 이름이 Windows에서는 다른 이름이기 때문임. json은 맨 앞의 BOM을 빼고 읽음(`json_of`)
 - 시각 계산은 `src/lesson/lesson.ts` 한 곳. 재생(`player.ts`)과 영상(`src/shell/lesson.ts`)이 같은 `Picture.draw(t)`로 그림
 - 그리는 방법: PDF 쪽(mupdf 작업자의 `ImageBitmap`)과 판서를 캔버스에 바로 그리고 RGBA로 Rust에 넘김. 창 없는 WKWebView에서 잰 값은 그리기와 꺼내기 3.6ms, 넘기기 2.3ms, 웹뷰 스냅샷은 12ms 이상(1920×1080 한 장)
 - 초안(`draft.json`)
   - `src/draft/draft.ts`의 `readDraft`가 초안을 「음성 길이를 글자로 어림한 `lesson.json`」으로 바꿔 `lesson.ts`의 `read`에 넘김. 검사, 시각 계산, 판서 찾기는 강의 파일의 것을 그대로 씀
   - `src/draft/load.ts`의 `OpenedDraft`는 `load.ts`의 `Opened`를 이어받아 읽는 파일과 읽는 방법만 바꿈
   - 대본 확인 화면은 `draft.html`과 `src/draft/entry.ts`, 문장 판은 `src/draft/review.ts`. 되돌리기·저장·입력 칸은 `src/lesson/edits.ts`(`Edits`), 펜·확대·툴바는 `src/lesson/board.ts`(`Board`), 모양은 `lesson.css`로 강의 재생 탭과 함께 씀
+  - 편집 판을 다시 그릴 때 입력 중인 칸은 페이지에서 떼지 않고 둘레만 바꿈(`edits.ts`의 `putAround`). 잠깐이라도 떼면 조합 중인 한글과 커서 자리를 잃음
   - 화면은 2초마다 `draft.json`의 내용과 문서 파일의 크기·고친 때(`draft_glance`)를 보고, 두 번 이어 같은 상태일 때만 다시 읽음. 쓰는 중인 파일을 읽지 않기 위함
   - 승인은 `src-tauri/src/lesson/approve.rs`가 앱 자료 폴더의 `approvals/<초안 경로의 SHA-256>.json`에 적음. 승인한 `draft.json`의 글, 문서 파일들의 SHA-256, 승인한 때가 듦. `draft_approve`는 화면이 보인 내용과 디스크의 내용이 다르면 적지 않음
-  - 무엇이 바뀌었는지는 `src/draft/approval.ts`의 `changesSince`가 아는 필드만 견주어 계산함. 필드의 차례, 부탁, 모르는 필드로는 승인이 풀리지 않음
+  - 무엇이 바뀌었는지는 `src/draft/approval.ts`의 `changesSince`가 아는 필드만 견주어 계산함. 필드의 차례, 부탁, 모르는 필드로는 승인이 풀리지 않음. 오류가 있는 초안은 견준 결과와 관계없이 승인된 것으로 보지 않음(`OpenedDraft.approved`). 음성 만들기를 시작할 때 화면이 이것을 다시 봄
   - 초안의 글은 `textContent`와 입력 칸의 값으로만 넣고 html로 해석하지 않음
   - 「강의 만들기」의 창은 `src/shell/begin.ts`, 폴더와 빈 초안은 `src-tauri/src/lesson/begin.rs`. 폴더 만들기와 문서 복사는 수업 저장의 `class.rs` `make_folder`를 함께 씀
   - 문장마다 음성을 주는 화면의 공통 부분은 `src/draft/voicing.ts`(문장, 듣기, 목록, 강의 만들기), 읽어 녹음하는 것은 `reader.ts`, 컴퓨터가 만드는 것은 `speaker.ts`, 길 고르기는 `pick.ts`

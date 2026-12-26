@@ -65,6 +65,8 @@ export function changesSince(approved: string, now: unknown, sameFiles: boolean)
   if (JSON.stringify(video(was.video)) !== JSON.stringify(video(is.video))) whole.push('영상의 크기나 배경이 바뀌었습니다');
   const sameDocument = sameFiles && was.document === is.document;
   if (!sameDocument) whole.push('문서나 그 옆의 파일이 바뀌었습니다');
+  // known by no id of its own, one of them is in neither list
+  if (Array.isArray(is.scenes) && is.scenes.length !== after.size) whole.push('id가 없거나 다른 장면과 같은 장면이 있습니다');
   for (const id of before.keys()) if (!after.has(id)) whole.push(`장면 「${id}」이(가) 없어졌습니다`);
   const changed = sameDocument ? [...after].flatMap(([id, says]) => (before.get(id) === says ? [] : [id])) : [...after.keys()];
   return { whole, scenes: new Set([...changed, ...movedOf([...before.keys()], [...after.keys()])]) };

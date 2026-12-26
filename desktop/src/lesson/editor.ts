@@ -75,7 +75,8 @@ export class Editor extends Edits<Host> {
   undo(redo: boolean): void {
     this.flush();
     if (!this.past.undo(redo)) return;
-    this.picked = null;
+    // what is dragged may be gone
+    this.picked = this.drag = null;
     this.changed(this.scene);
   }
 
@@ -135,7 +136,7 @@ export class Editor extends Edits<Host> {
   }
 
   private drop(n: number): void {
-    this.picked = null;
+    this.picked = this.drag = null;
     this.set(dropStep(this.past.value, this.scene, n));
   }
 

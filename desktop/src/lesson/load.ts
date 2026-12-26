@@ -61,14 +61,16 @@ export interface Shown {
   close(): void;
 }
 
-/** Gives what `load` does of `what`, the last few kept by their `keyOf`. */
-function kept<T, V>(load: (what: T) => Promise<V>, keyOf: (what: T) => unknown): (what: T) => Promise<V> {
+/** Gives what `load` does of `what`, the last few that did not fail kept by their `keyOf`. */
+export function kept<T, V>(load: (what: T) => Promise<V>, keyOf: (what: T) => unknown): (what: T) => Promise<V> {
   const all = new Map<unknown, Promise<V>>();
   return (what) => {
     const key = keyOf(what);
     const got = all.get(key) ?? load(what);
     all.delete(key);
     all.set(key, got);
+    // the disk may be back the next time
+    got.catch(() => all.get(key) === got && all.delete(key));
     if (all.size > KEPT) all.delete(all.keys().next().value!);
     return got;
   };

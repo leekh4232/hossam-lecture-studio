@@ -37,9 +37,9 @@ export class OpenedDraft extends Opened {
     this.changes = approval && changesSince(approval.draft, this.value, approval.files === files);
   }
 
-  /** Whether it is as the user approved it. */
+  /** Whether it is as the user approved it, which was without errors. That its code waits for the user's leave is none. */
   get approved(): boolean {
-    return this.changes !== null && !this.changes.whole.length && !this.changes.scenes.size;
+    return this.errors.length === Number(this.asks) && this.changes !== null && !this.changes.whole.length && !this.changes.scenes.size;
   }
 
   get stage(): ReturnType<typeof stageOf> {

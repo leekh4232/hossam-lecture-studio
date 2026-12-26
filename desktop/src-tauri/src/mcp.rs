@@ -566,7 +566,7 @@ fn draft(app: &AppHandle, what: &str, args: &Value) -> Result<Value, String> {
     let mut content = vec![json!({ "type": "text", "text": GUIDE })];
     if args.get("path").is_some_and(|path| !path.is_null()) {
         let text = std::fs::read(file()?).map_err(|e| format!("초안을 읽지 못했습니다: {e}"))?;
-        let draft: Value = serde_json::from_slice(&text)
+        let draft = crate::lesson::json_of(&text)
             .map_err(|e| format!("draft.json을 읽지 못했습니다: {e}"))?;
         content.push(json!({ "type": "text", "text": asked_in(&draft) }));
     }

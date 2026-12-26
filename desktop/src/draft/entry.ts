@@ -119,7 +119,7 @@ function tell(): void {
   const box = $('standing');
   box.hidden = !approval;
   if (approval) {
-    box.querySelector('span')!.textContent = approved ? `${timeOf(approval.at)}에 승인했습니다.` : `${timeOf(approval.at)}에 승인한 뒤 바뀌어 다시 승인해야 합니다. 바뀐 장면 ${changes!.scenes.size}개`;
+    box.querySelector('span')!.textContent = approved ? `${timeOf(approval.at)}에 승인했습니다.` : `${timeOf(approval.at)}에 승인한 뒤 ${errors.length ? '오류가 생겨 고친 뒤' : '바뀌어'} 다시 승인해야 합니다. 바뀐 장면 ${changes!.scenes.size}개`;
     fill(box.querySelector('ul')!, changes!.whole);
     box.querySelector('label')!.hidden = !changes!.scenes.size;
     if (!changes!.scenes.size && review?.onlyChanged) only(false);
@@ -271,6 +271,8 @@ window.hvVoiceAgain = async (id) => {
 window.hvSpeaking = {
   async start() {
     if (opened!.asks) throw new Error('이 초안의 문서는 코드가 실행되는 것이라 사용자의 허락을 기다립니다. 앱에 열어 두었으니 「허락하고 열기」를 눌러 달라고 한 뒤 다시 하세요');
+    // it may have changed since it was found approved
+    if (!opened!.approved) throw new Error('그 사이에 초안이나 문서가 바뀌어 음성을 만들지 않았습니다. 사용자가 대본 확인 화면에서 바뀐 곳을 보고 다시 승인해야 합니다');
     if (voicing) throw new Error('사용자가 앱에서 이 초안의 음성을 만들고 있습니다');
     if (!(await readPick())) throw new Error('고른 목소리가 없습니다');
     const speaker = await speak();
