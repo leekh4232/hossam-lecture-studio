@@ -302,9 +302,7 @@ class DocumentViewModel(
         val draft = fingerprint?.let { drafts.find(it) }
         val changes = draft?.let { drafts.read(it.fingerprint).map(::decodeCommand).changeCount() } ?: 0
         if (draft != null && changes > 0) {
-            // 넘겨받은 주소로 열었을 때는 바뀐 때를 모를 수 있음. 지문이 같은 파일이므로 그때는 지문만 믿음
-            val unchanged = draft.lastModified == null || draft.lastModified == opened.lastModified
-            val restorable = unchanged && document is EditableDocument
+            val restorable = draft.sameTime(opened.lastModified) && document is EditableDocument
             return setLoad(DocumentLoad.DraftFound(draft.savedAt, changes, restorable))
         }
         // 모두 실행 취소하고 닫은 문서의 기록은 되살릴 것이 없음. 기록하지 않는 문서도 끼워 넣은 PDF의 사본이 남았을 수 있음
