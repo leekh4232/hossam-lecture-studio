@@ -738,7 +738,8 @@ const rows = new WeakMap<mupdf.StructuredText, mupdf.Rect[]>();
  * PC판: `a` and `b`, the ends of a drag, each at the middle of the line it is
  * on, or is just above or below: mupdf selects nothing, or text the drag did
  * not go over, from an end in the space between two lines. Only the lines the
- * drag reaches sideways count, so those of the next column do not.
+ * drag reaches sideways count, so those of the next column do not. A drag that
+ * goes up or down by less than half a line stays on the one it started on.
  */
 function onRows(page: mupdf.StructuredText, a: mupdf.Point, b: mupdf.Point): [mupdf.Point, mupdf.Point] {
   let all = rows.get(page);
@@ -748,19 +749,22 @@ function onRows(page: mupdf.StructuredText, a: mupdf.Point, b: mupdf.Point): [mu
   }
   const [left, right] = a[0] < b[0] ? [a[0], b[0]] : [b[0], a[0]];
   const reached = all.filter(([x0, , x1]) => x0 <= right && x1 >= left);
-  const onRow = ([x, y]: mupdf.Point): mupdf.Point => {
+  /** The line at height `y`: its middle and its height. */
+  const rowAt = (y: number): [middle: number, height: number] => {
+    let row: [number, number] = [y, 0];
     let best = Infinity;
-    let at = y;
     for (const [, y0, , y1] of reached) {
       const middle = (y0 + y1) / 2;
       const away = Math.abs(y - middle);
       if (away >= best || away > y1 - y0) continue;
       best = away;
-      at = middle;
+      row = [middle, y1 - y0];
     }
-    return [x, at];
+    return row;
   };
-  return [onRow(a), onRow(b)];
+  const [start, height] = rowAt(a[1]);
+  const end = Math.abs(b[1] - a[1]) < height / 2 ? start : rowAt(b[1])[0];
+  return [[a[0], start], [b[0], end]];
 }
 
 /** The smallest upright rectangle around some quads. */

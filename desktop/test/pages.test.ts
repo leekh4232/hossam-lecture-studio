@@ -51,8 +51,9 @@ test('a drag in the space between two lines selects the line it is by', () => {
   // the lines' middles are at 146 and 162
   for (let y = 138; y < 154; y++) assert.deepEqual([text(y).text, text(y).rects.length], [first, 1], String(y));
   for (let y = 155; y < 170; y++) assert.equal(text(y).text, second, String(y));
-  // an end that slips over the space goes with its own line, not to the end of the one before
-  assert.equal(text(146, 153).text, first);
+  // a hand that slips over the space stays on the line it started on
+  assert.equal(text(153, 158).text, first);
+  assert.equal(text(155, 152).text, second);
   assert.equal(engine.select(0, [80, 146], [200, 178], 'chars').rects.length, 3);
 });
 
