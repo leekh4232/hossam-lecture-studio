@@ -295,7 +295,7 @@ object-src 'none';
 - md 원본: Slidev 개발 서버 주소 `http://localhost:<포트>`를 탭 화면(`html.html?slidev=<경로>`)의 틀에 엶. 출처가 달라 앱 IPC에 닿지 않음. 앱 CSP `frame-src`에 `http://localhost:*`를 더함
 - 다리 스크립트 넣기: Slidev를 `node --require <앱 자료>/slidev-hook.cjs`로 띄움. 훅이 Node `http.ServerResponse.prototype.end`를 감싸 `text/html` 응답의 `<head>` 뒤에 `window.__hvSlides=true`와 다리 스크립트를 넣고 `content-length`·`etag`를 뺌. Slidev 소스는 고치지 않음
 - 훅은 Open with Slidev(MIT)의 두 고침도 함께 함: 대괄호 든 경로를 피하는 `unplugin-vue-components` 정규식 고침, 포트마다 다른 Vite 캐시 폴더(`HV_SLIDEV_PORT`)
-- 훅은 덱이 Slidev와 다른 드라이브에 있을 때(Windows)도 고침: Slidev 53은 그 경로가 `..`로 시작하지 않아 자기가 덱 폴더에 설치된 줄 알고, Vite가 Slidev의 꾸러미를 묶지 않아 슬라이드가 비어 보임
+- 훅은 덱이 Slidev와 다른 드라이브에 있을 때(Windows)도 고침: Slidev 53은 그 경로가 `..`로 시작하지 않아 자기가 덱 폴더에 설치된 줄 알고, Vite가 Slidev의 꾸러미를 묶지 않아 슬라이드가 비어 보임. `v-click` 같은 Slidev의 부품도 덱의 드라이브에서만 찾아 나오지 않으므로 부품이 있는 드라이브에서 찾게 함
 - 다리 스크립트는 postMessage로만 말함: 스크롤, 쪽 번호(`{kind:'slide', n}`), 글쇠, 우클릭 자리, 파일 끌기. 탭 화면은 휠과 쪽 넘김(`{hv:'go', next}`)만 보냄
 
 - 한 파일 HTML은 인라인 스크립트가 가득해 앱 CSP 안에서 돌릴 수 없음(추정, 앞선 분석)
