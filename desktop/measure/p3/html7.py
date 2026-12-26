@@ -1,7 +1,8 @@
 from links import *
 import base64
 SECS.clear()
-open(g('x.md'),'w').write('# 옆 문서\n\n글 apple\n'); open(g('x.py'),'w').write('print("파이썬 본문")\n'); shutil.copy(f('a.pdf'),g('x.pdf')); shutil.copy(f('n.ipynb'),g('x.ipynb')); open(g('c.txt'),'w').write('plain text\n')
+open(g('x.md'),'w').write('# 옆 문서\n\n글 apple\n'); open(g('x.py'),'w').write('print("파이썬 본문")\n'); shutil.copy(f('a.pdf'),g('x.pdf')); shutil.copy(f('n.ipynb'),g('x.ipynb')); open(g('c.txt'),'w').write('plain text\n'); open(g('x.docx'),'w').write('PK'); open(g('d.csv'),'w',encoding='utf-8').write('이름,값\n')
+for n in ('1.2절','빈'): os.makedirs(g(n))
 os.makedirs(g('in')); shutil.copy(f('b.pdf'),g('밖.pdf'))
 open(g('big.pdf'),'wb').write(b'%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n'+b'% AbCdEfGh\n'*18000+b'trailer<</Root 1 0 R>>\n%%EOF')
 FR='width=400 height=150'
@@ -14,7 +15,9 @@ page('e4.html','<p>본문 글 apple</p><iframe %s src="big.pdf"></iframe><iframe
 page('e5.html','<p>본문 글 apple</p><a id=a href="x.py" download>받기</a> <a id=b href="x.py" target="_blank" download="y.py">받기</a>','<base target="_blank">')
 page('e6.html','<p>본문 글 apple</p><iframe %s name="body" src="c.html"></iframe><div style="height:3000px">긴 글</div>'%FR)
 page('in/e7.html','<p>본문 글 apple</p>'+''.join('<a id=%s href="%s">x</a> '%x for x in (('out1','..%2F밖.pdf'),('out2','../밖.pdf'),('out3','%2e%2e%2f밖.pdf'))))
-page('e7.html','<p>본문 글 apple</p>'+''.join('<a id=%s href="%s" %s>x</a> '%x for x in (('pdf','x.pdf',''),('pdfb','x.pdf','target=_blank'),('md','x.md',''),('nb','x.ipynb',''),('py','x.py',''),('no','없음.pdf',''),('txt','c.txt',''),('html','c.html',''),('hash','#z',''))))
+page('e7.html','<p>본문 글 apple</p>'+''.join('<a id=%s href="%s" %s>x</a> '%x for x in (('pdf','x.pdf',''),('pdfb','x.pdf','target=_blank'),('md','x.md',''),('nb','x.ipynb',''),('py','x.docx',''),('no','없음.pdf',''),('txt','c.txt',''),('html','c.html',''),('hash','#z',''))))
+page('1.2절/index.html','<p>절의 쪽 글</p>')
+page('e8.html','<p>본문 글 apple</p><iframe %s src="x.py"></iframe><iframe %s src="d.csv"></iframe><p id=r></p><div id=sh></div><a id=dir href="1.2절/">절</a> <a id=dirb href="1.2절/" target=_blank>절</a> <a id=bare href="빈/">빈</a> <a id=csv href="d.csv">csv</a><script>addEventListener("message",e=>{if(e.data&&!e.data.act&&!e.data.loaded)r.textContent+="["+JSON.stringify(e.data)+"]"});postMessage({hv:42,volt:1});postMessage({hv:"kV"});sh.attachShadow({mode:"open"}).innerHTML="<a href=\\"x.pdf\\">pdf</a>";addEventListener("message",e=>{if(e.data?.shadow)sh.shadowRoot.querySelector("a").dispatchEvent(new MouseEvent(e.data.shadow,{bubbles:true,cancelable:true,composed:true,clientX:9,clientY:9}))})</script>'%(FR,FR))
 def watch2(): A.js("{const w=v();if(!w.__m){w.__m=[];w.addEventListener('message',e=>{if(e.data?.hv===true||e.data?.loaded)w.__m.push(e.data)})}w.__m.length=0;return 1}")
 def do(js): # in the page, by an act that runs there
     watch2(); return js
@@ -26,6 +29,13 @@ def click(id): watch2(); A.js("{$('#doc').contentWindow.postMessage({act:'click'
 def said(k): return [x for x in A.js("v().__m") if x.get('kind')==k]
 toast=lambda: A.js("[$('#toast')?.hidden,$('#toast')?.textContent]")
 opened=lambda: (lambda p: open(p).read() if os.path.exists(p) else '')(A.env.get('P3_OPENED','-'))
+def picture():
+    q=urllib.request.Request('http://127.0.0.1:47615/mcp',json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'viewer_picture','arguments':{}}}).encode(),{'Authorization':'Bearer '+A.js("app()")['mcpKey'],'Content-Type':'application/json','Accept':'application/json, text/event-stream'})
+    j=json.loads(urllib.request.urlopen(q,timeout=30).read())['result']
+    for c in j['content']:
+        if c['type']=='image': open(OUT+'/pic-'+os.path.basename(APP)+'.png','wb').write(base64.b64decode(c['data']))
+        else: log(c['text'][:200])
+    log(str(j)[:300])
 @section
 def one():
     ask=doc('e1.html'); r=ask('viewer_read'); r2=ask('viewer_read'); ok(1,r2[0]<.6 and 'apple' in r2[2],'빈 틀이 있는 문서의 읽기 시간',[r[0],r2[0],r2[2][-80:]]); A.kill()
@@ -80,6 +90,14 @@ def built(): # a built deck turns its slides, and its files that do not show go 
     r=[a,turn('ArrowRight'),turn('ArrowRight'),turn('ArrowLeft')]; ok(0,r==['1','2','3','2'] or len(set(r))>1 and r[0]!=r[1],'빌드한 덱의 쪽 넘김',r)
     click('dl'); time.sleep(1); ok(7,'*x.pdf' in A.tabs(),'덱의 PDF 링크는 새 탭',A.tabs())
 @section
+def eight():
+    ask=doc('e8.html'); r=ask('viewer_read'); ok(3,'파이썬 본문' in r[2] and '이름,값' in r[2],'틀에 넣은 py와 csv를 AI가 읽음',r[2][-250:]); ok(4,'volt' in r[2] and 'kV' in r[2] and '"id"' not in r[2],'문서가 스스로 쓰는 hv 메시지',r[2][-200:])
+    click('bare'); t=toast(); ok(6,t==[False,'링크를 열지 못했습니다. 파일이 없습니다'] and '본문 글' in ask('viewer_read')[2],'쪽이 없는 폴더는 문서를 그대로 두고 알림',t)
+    click('dir'); r=ask('viewer_read'); ok(6,'절의 쪽 글' in r[2],'폴더 링크는 그 index.html',r[2][-80:]); A.kill()
+    doc('e8.html'); click('dirb'); r=ask('viewer_read'); ok(6,'절의 쪽 글' in r[2],'새 창으로 적은 폴더 링크',r[2][-80:]); A.kill()
+    doc('e8.html'); click('csv'); r=ask('viewer_read'); t=toast(); ok(2,'답하지' in r[2] and t[0] and A.tabs()==['*e8.html'],'csv 링크는 그 자리에 글로(알림 없음)',[r,t]); WIN and shot('csv'); q=picture(); A.kill()
+    doc('e8.html'); watch2(); sh=lambda k: (A.js("{$('#doc').contentWindow.postMessage({shadow:%s},'*');return 1}"%json.dumps(k)),time.sleep(1.5)); sh('contextmenu'); ok(5,not said('menu'),'shadow DOM 안 링크의 오른쪽 클릭은 웹뷰 메뉴',said('menu')); sh('click'); ok(5,'*x.pdf' in A.tabs(),'shadow DOM 안의 링크',A.tabs())
+@section
 def raw(): # what a link to each kind does to the document's frame
     ask=doc('e7.html'); A.kill()
     for id in ('pdf','pdfb','py'):
@@ -97,12 +115,7 @@ def off_():
 @section
 def pic():
     page('pf.html','<p>본문</p><iframe width=700 height=500 src="x.pdf"></iframe>'); ask=doc('pf.html'); time.sleep(2); WIN and shot('pdf-frame')
-    q=urllib.request.Request('http://127.0.0.1:47615/mcp',json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'viewer_picture','arguments':{}}}).encode(),{'Authorization':'Bearer '+A.js("app()")['mcpKey'],'Content-Type':'application/json','Accept':'application/json, text/event-stream'})
-    j=json.loads(urllib.request.urlopen(q,timeout=30).read())['result']
-    for c in j['content']:
-        if c['type']=='image': open(OUT+'/pic-'+os.path.basename(APP)+'.png','wb').write(base64.b64decode(c['data']))
-        else: log(c['text'][:200])
-    log(str(j)[:300])
+    picture()
 APP=sys.argv[1]
 if __name__=='__main__':
     which=[x for x in sys.argv[2:] if x!='x'] or [s.__name__ for s in SECS]
