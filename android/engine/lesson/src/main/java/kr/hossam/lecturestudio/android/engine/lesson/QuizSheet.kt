@@ -1,5 +1,6 @@
 package kr.hossam.lecturestudio.android.engine.lesson
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -8,6 +9,42 @@ import android.graphics.Typeface
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonVideo
 import kr.hossam.lecturestudio.android.core.model.lesson.Quiz
 
+/** 수식이 놓인 자리. [size]는 글자의 크기이고 [baseline]은 글의 밑줄 */
+internal class Spot(
+    val formula: Formula,
+    val size: Float,
+    val left: Float,
+    val baseline: Float,
+)
+
+/** 멈춤 문제의 글. 차례는 [QuizTexts.of]가 받는 것과 같음 */
+internal class QuizTexts(
+    val question: QuizText,
+    val choices: List<QuizText>,
+    val explain: QuizText,
+) {
+    companion object {
+        /** 문제, 보기, 설명의 차례로 적은 글 */
+        fun written(quiz: Quiz) = listOf(quiz.question) + quiz.choices + quiz.explain
+
+        fun of(texts: List<QuizText>) = QuizTexts(texts.first(), texts.subList(1, texts.lastIndex), texts.last())
+    }
+}
+
+/** 누를 수 있는 보기의 상자와 화면 낭독이 읽을 이름 */
+class Choice(
+    val box: RectF,
+    val name: String,
+)
+
+/** 수식만 그린 투명한 그림과 영상에서의 자리 */
+internal class FormulaPicture(
+    val picture: Bitmap,
+    val place: RectF,
+    /** 정답을 보일 때만 보이는지 */
+    val answers: Boolean,
+)
+
 /**
  * 멈춤 문제의 화면(docs/LESSON.md 「멈춤 문제」). 영상에 남으므로 모양은 PC판과 같음. 자리는 영상의 px.
  * 정답과 설명의 자리까지 처음부터 비워 두어, 정답을 보일 때 문제와 보기가 움직이지 않음
@@ -15,8 +52,10 @@ import kr.hossam.lecturestudio.android.core.model.lesson.Quiz
 internal class QuizSheet(
     private val video: LessonVideo,
     private val quiz: Quiz,
+    private val texts: QuizTexts = QuizTexts.of(QuizTexts.written(quiz).map(::QuizText)),
 ) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+    private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
     private val layout: Layout = sizes().map(::Layout).run { firstOrNull { it.height <= room } ?: last() }
 
     private val room get() = video.height * ROOM
@@ -25,14 +64,24 @@ internal class QuizSheet(
     val fits get() = layout.height <= room
 
     /** 보기의 상자 */
-    val choices: List<RectF> get() = layout.boxes
+    val choices: List<Choice> get() = layout.boxes.mapIndexed { i, box -> Choice(box, layout.choices[i].text.spoken) }
 
-    /** [left]는 보일 남은 시간(초). [answered]면 정답과 설명을 보임. [picked]는 앱에서 고른 보기(1부터) */
+    /** 문제와 보기에 든 수식의 자리 */
+    val asked get() = (layout.choices + layout.question).flatMap { it.spots }
+
+    /** 설명에 든 수식의 자리 */
+    val explained get() = layout.explain.spots
+
+    /** 문제와 보기의 수식과 설명의 수식을 가르는 높이. 둘 사이에 「정답 N번」이 있음 */
+    val split get() = (layout.answer.top + layout.answer.bottom) / 2
+
+    /** [formulas]는 [asked]와 [explained]의 자리에 그린 수식. [left]는 보일 남은 시간(초). [answered]면 정답과 설명을 보임. [picked]는 앱에서 고른 보기(1부터) */
     fun draw(
         canvas: Canvas,
         left: Int?,
         answered: Boolean,
         picked: Int?,
+        formulas: List<FormulaPicture>,
     ) {
         canvas.drawColor(Color.WHITE)
         layout.question.draw(canvas)
@@ -57,6 +106,7 @@ internal class QuizSheet(
             layout.answer.draw(canvas)
             layout.explain.draw(canvas)
         }
+        for (drawn in formulas) if (answered || !drawn.answers) canvas.drawBitmap(drawn.picture, null, drawn.place, smooth)
         if (left != null) {
             val size = video.height * COUNT
             canvas.write("남은 시간 ${left}초", video.width - size, size * 1.5f, size, INK, Paint.Align.RIGHT)
@@ -88,29 +138,72 @@ internal class QuizSheet(
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, weight, false)
     }
 
-    /** 줄을 바꾼 글 한 덩이 */
+    /** 줄을 바꾼 글 한 덩이. [width]보다 넓은 수식은 그것만 줄임 */
     private inner class Block(
-        text: String,
+        val text: QuizText,
         private val left: Float,
-        private val top: Float,
-        width: Float,
+        val top: Float,
+        private val width: Float,
         private val size: Float,
         private val weight: Int = NORMAL,
         private val color: Int = INK,
     ) {
-        private val lines: List<String>
+        private val lines: List<Line>
+        val bottom: Float
+
+        /** 수식이 놓인 자리 */
+        val spots = mutableListOf<Spot>()
 
         init {
             set(size, weight)
-            lines = if (text.isEmpty()) emptyList() else text.split('\n').flatMap { paint.wrapped(it, width) }
+            val words = text.text
+            val wrapped = if (words.isEmpty()) emptyList() else words.split('\n').flatMap { wrapped(it, width, ::measure, ::fitting) }
+            // 줄의 가운데에서 밑줄까지
+            val drop = -(paint.ascent() + paint.descent()) / 2
+            // 줄보다 높은 수식 때문에 더 벌어진 만큼
+            var extra = 0f
+            lines =
+                wrapped.mapIndexed { i, line ->
+                    val runs = text.runs(line)
+                    val sizes = runs.mapNotNull { run -> formulaOf(run)?.let { it to sizeOf(it) } }
+                    extra += sizes.maxOfOrNull { (it, size) -> it.up * size - (this.size * LINE / 2 + drop) }?.coerceAtLeast(0f) ?: 0f
+                    val middle = top + size * LINE * (i + 0.5f) + extra
+                    extra += sizes.maxOfOrNull { (it, size) -> it.down * size - (this.size * LINE / 2 - drop) }?.coerceAtLeast(0f) ?: 0f
+                    var x = left
+                    val pieces = mutableListOf<Pair<String, Float>>()
+                    for (run in runs) {
+                        val formula = formulaOf(run)
+                        if (formula == null) pieces += run to x else spots += Spot(formula, sizeOf(formula), x, middle + drop)
+                        x += widthOf(run)
+                    }
+                    Line(pieces, middle)
+                }
+            bottom = top + (lines.size * size * LINE + extra)
         }
 
-        val height = lines.size * size * LINE
-        val bottom = top + height
+        private fun formulaOf(run: String) = text.formulas[run[0]]
+
+        private fun sizeOf(formula: Formula) = minOf(size, width / formula.width)
+
+        private fun widthOf(run: String) = formulaOf(run)?.let { minOf(it.width * size, width) } ?: paint.measureText(run)
+
+        private fun measure(line: String) = text.runs(line).map(::widthOf).sum()
+
+        private fun fitting(line: String): Int =
+            if (text.formulas.isEmpty()) {
+                paint.breakText(line, true, width, null)
+            } else {
+                (line.length downTo 1).firstOrNull { !line[it - 1].isHighSurrogate() && measure(line.take(it)) <= width } ?: 1
+            }
 
         fun draw(canvas: Canvas) =
-            lines.forEachIndexed { i, it -> canvas.write(it, left, top + size * LINE * (i + 0.5f), size, color, weight = weight) }
+            lines.forEach { line -> line.pieces.forEach { (run, x) -> canvas.write(run, x, line.middle, size, color, weight = weight) } }
     }
+
+    private class Line(
+        val pieces: List<Pair<String, Float>>,
+        val middle: Float,
+    )
 
     /** 모든 글자를 [scale]배로 했을 때의 자리 */
     private inner class Layout(
@@ -144,7 +237,7 @@ internal class QuizSheet(
         private inner class Rows(
             top: Float,
         ) {
-            val question = Block(quiz.question, left, top, width, h * QUESTION, BOLD)
+            val question = Block(texts.question, left, top, width, h * QUESTION, BOLD)
             val boxes = mutableListOf<RectF>()
             val choices = mutableListOf<Block>()
             val answer: Block
@@ -154,14 +247,15 @@ internal class QuizSheet(
                 set(small, NORMAL)
                 val within = width - side * 3 - paint.measureText(PICKED)
                 var next = question.bottom + h * GAP * 2
-                quiz.choices.forEachIndexed { i, text ->
-                    val block = Block("${i + 1}. $text", left + side, next + h * PAD, within, h * CHOICE)
+                texts.choices.forEachIndexed { i, choice ->
+                    val numbered = QuizText("${i + 1}. ${choice.text}", choice.formulas)
+                    val block = Block(numbered, left + side, next + h * PAD, within, h * CHOICE)
                     choices += block
                     boxes += RectF(left, next, left + width, block.bottom + h * PAD)
                     next = boxes.last().bottom + h * GAP
                 }
-                answer = Block("정답 ${quiz.answer}번", left, next + h * GAP, width, h * CHOICE, BOLD, RIGHT.line)
-                explain = Block(quiz.explain, left, answer.bottom, width, h * EXPLAIN)
+                answer = Block(QuizText("정답 ${quiz.answer}번"), left, next + h * GAP, width, h * CHOICE, BOLD, RIGHT.line)
+                explain = Block(texts.explain, left, answer.bottom, width, h * EXPLAIN)
             }
         }
     }
@@ -201,28 +295,4 @@ internal class QuizSheet(
         /** 넘치면 5%씩 절반까지 줄임 */
         fun sizes() = (20 downTo 10).map { it / 20f }.asSequence()
     }
-}
-
-/** 낱말 사이에서 줄을 바꾸고, 한 줄보다 긴 낱말은 글자 사이에서 바꿈 */
-private fun Paint.wrapped(
-    text: String,
-    most: Float,
-): List<String> {
-    val lines = mutableListOf<String>()
-    var line = ""
-    for (word in text.split(' ')) {
-        val longer = if (line.isEmpty()) word else "$line $word"
-        if (measureText(longer) <= most) {
-            line = longer
-            continue
-        }
-        if (line.isNotEmpty()) lines += line
-        line = word
-        while (measureText(line) > most) {
-            val count = breakText(line, true, most, null).coerceAtLeast(1)
-            lines += line.take(count)
-            line = line.drop(count)
-        }
-    }
-    return lines + line
 }

@@ -4,7 +4,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
 import android.graphics.Typeface
 import kr.hossam.lecturestudio.android.core.model.lesson.Box
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonMark
@@ -52,6 +51,9 @@ class LessonPicture(
     private val video = opened.lesson!!.video
     private var sheet: Sheet? = null
 
+    /** 준비된 멈춤 문제의 수식 */
+    private var formulas = emptyList<FormulaPicture>()
+
     /** 준비된 화면. 아직 없으면 null */
     private var shown: Any? = null
 
@@ -82,7 +84,9 @@ class LessonPicture(
     suspend fun ready(t: Double) {
         val next = sceneAt(t)
         if (has(t)) return
-        sheet = if (next.scene.quiz == null) opened.sheet(next.scene.view) else null
+        val isQuiz = next.scene.quiz != null
+        sheet = if (isQuiz) null else opened.sheet(next.scene.view)
+        formulas = if (isQuiz) opened.formulas(next.scene) else emptyList()
         shown = screenOf(next)
     }
 
@@ -90,8 +94,7 @@ class LessonPicture(
     suspend fun prepareAfter(t: Double) {
         times.scenes
             .getOrNull(times.sceneAt(t) + 1)
-            ?.takeIf { it.scene.quiz == null }
-            ?.let { opened.sheet(it.scene.view) }
+            ?.let { if (it.scene.quiz == null) opened.sheet(it.scene.view) else opened.formulas(it.scene) }
     }
 
     /** [t]에 보이는 것. 같으면 그림도 같음 */
@@ -119,7 +122,7 @@ class LessonPicture(
     ) {
         val scene = sceneAt(t)
         if (scene.scene.quiz != null) {
-            quizOf(scene).draw(canvas, leftAt(scene, t), t >= scene.answered, picked)
+            quizOf(scene).draw(canvas, leftAt(scene, t), t >= scene.answered, picked, formulas)
             captionAt(t)?.let { drawCaption(canvas, it) }
             return
         }
@@ -160,8 +163,8 @@ class LessonPicture(
         drawPath(path, paint)
     }
 
-    /** [t]에 답을 고를 수 있는 보기의 상자 */
-    fun choicesAt(t: Double): List<RectF> = times.askedAt(t)?.let { quizOf(it).choices }.orEmpty()
+    /** [t]에 답을 고를 수 있는 보기 */
+    fun choicesAt(t: Double): List<Choice> = times.askedAt(t)?.let { quizOf(it).choices }.orEmpty()
 
     private fun sceneAt(t: Double) = times.scenes[times.sceneAt(t)]
 

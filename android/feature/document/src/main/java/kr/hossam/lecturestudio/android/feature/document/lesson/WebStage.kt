@@ -40,9 +40,12 @@ import kr.hossam.lecturestudio.android.core.model.lesson.LessonFiles
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonKind
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonVideo
 import kr.hossam.lecturestudio.android.core.model.lesson.open
+import kr.hossam.lecturestudio.android.engine.lesson.FORMULA_LONG
+import kr.hossam.lecturestudio.android.engine.lesson.FormulaScreen
 import kr.hossam.lecturestudio.android.engine.lesson.LessonStage
 import kr.hossam.lecturestudio.android.engine.lesson.StageDocument
 import kr.hossam.lecturestudio.android.engine.lesson.StageScreen
+import kr.hossam.lecturestudio.android.engine.lesson.clearOf
 import kr.hossam.lecturestudio.android.feature.document.web.HtmlSite
 import kr.hossam.lecturestudio.android.feature.document.web.ORIGIN
 import kr.hossam.lecturestudio.android.feature.document.web.POLICY
@@ -57,6 +60,7 @@ import kr.hossam.lecturestudio.android.feature.document.web.keepSiteApart
 import kr.hossam.lecturestudio.android.feature.document.web.missing
 import kr.hossam.lecturestudio.android.feature.document.web.webViewVersion
 import kr.hossam.lecturestudio.android.feature.document.web.withScripts
+import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayOutputStream
@@ -77,11 +81,21 @@ class WebStage(
     override suspend fun open(
         document: StageDocument,
         work: suspend (StageScreen) -> Unit,
+    ) = open(document.video, { if (LessonKind.isHtml(document.name)) SitePage(app, document) else TextPage(app, document) }, work)
+
+    override suspend fun openFormulas(
+        video: LessonVideo,
+        work: suspend (FormulaScreen) -> Unit,
+    ) = open(video, { FormulaPage(app) }, work)
+
+    private suspend fun open(
+        video: LessonVideo,
+        make: () -> StagePage,
+        work: suspend (WebStageScreen) -> Unit,
     ) = one.withLock {
-        val page =
-            withContext(Dispatchers.IO) { if (LessonKind.isHtml(document.name)) SitePage(app, document) else TextPage(app, document) }
+        val page = withContext(Dispatchers.IO) { make() }
         val look = settings.all.first()
-        val screen = withContext(Dispatchers.Main) { WebStageScreen(app, document.video, page) }
+        val screen = withContext(Dispatchers.Main) { WebStageScreen(app, video, page) }
         try {
             screen.load(look)
             work(screen)
@@ -193,6 +207,16 @@ private class TextPage(
     }
 }
 
+/** 멈춤 문제의 수식. 문서와 이어진 것이 없음 */
+private class FormulaPage(
+    private val app: Context,
+) : StagePage {
+    private val headers = fence(POLICY)
+    override val url = "$ORIGIN/quiz.html"
+
+    override fun answer(request: WebResourceRequest) = app.assets.answer(request, headers)
+}
+
 private val SCRIPTS = listOf("places.js", "stage.js")
 
 private fun StageDocument.read(): ByteArray {
@@ -238,7 +262,8 @@ private class WebStageScreen(
     private val app: Context,
     video: LessonVideo,
     private val page: StagePage,
-) : StageScreen {
+) : StageScreen,
+    FormulaScreen {
     private val main = Handler(Looper.getMainLooper())
 
     /** 긴 변이 1280 CSS px이면서 영상보다 작지 않은 밀도. dpi 160이 CSS px 하나에 점 하나임 */
@@ -302,16 +327,36 @@ private class WebStageScreen(
 
     override suspend fun look(job: String): String =
         withContext(Dispatchers.Main) {
-            val ask = "window.__hvStage?.look(${++asked}, $job) ?? null"
-            withTimeoutOrNull(WAIT) {
-                var said = evaluate(ask)
-                while (said !is String) {
-                    delay(LOOK)
-                    said = evaluate(ask)
-                }
-                said
-            } ?: throw late()
+            ask("window.__hvStage?.look(${++asked}, $job) ?? null")
         }
+
+    /** [script]가 글을 돌려줄 때까지 다시 물음 */
+    private suspend fun ask(script: String): String =
+        withTimeoutOrNull(WAIT) {
+            var said = evaluate(script)
+            while (said !is String) {
+                delay(LOOK)
+                said = evaluate(script)
+            }
+            said
+        } ?: throw late()
+
+    // 글꼴을 다 읽어야 window.quiz가 생김
+    override suspend fun read(texts: List<String>): String =
+        withContext(Dispatchers.Main) { ask("window.quiz?.read(${JSONArray(texts)}) ?? null") }
+
+    override suspend fun place(spots: String) {
+        withContext(Dispatchers.Main) { evaluate("quiz.place($spots)") }
+    }
+
+    override suspend fun formulas(box: Box): Bitmap {
+        suspend fun on(ground: String): Bitmap {
+            withContext(Dispatchers.Main) { evaluate("quiz.ground('$ground')") }
+            return picture(box)
+        }
+        val (light, dark) = on("#fff") to on("#000")
+        return withContext(Dispatchers.Default) { clearOf(light, dark) }
+    }
 
     override suspend fun words(slides: Boolean): String =
         withContext(Dispatchers.Main) {
@@ -408,7 +453,7 @@ private class WebStageScreen(
 
     private companion object {
         /** 배치하는 화면의 긴 변(CSS px) */
-        const val LONG = 1280.0
+        const val LONG = FORMULA_LONG
         const val DP = LONG / 160
         const val LEAST_DPI = 80
 

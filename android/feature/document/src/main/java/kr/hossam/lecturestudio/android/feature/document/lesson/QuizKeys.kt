@@ -29,20 +29,19 @@ internal fun QuizKeys(
     ready: LessonLoad.Ready,
 ) {
     val timed = ready.opened.times.scenes[viewModel.scene]
-    val quiz = timed.scene.quiz ?: return
+    if (timed.scene.quiz == null) return
     val t = viewModel.now
     if (t < timed.asked) return
     val asking = t < timed.answered
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val video = ready.opened.lesson!!.video
         val placed = placeOf(Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()), video.width, video.height)
-        ready.picture.choicesAt(t).forEachIndexed { i, box ->
-            val label = "${i + 1}. ${quiz.choices[i]}"
+        ready.picture.choicesAt(t).forEachIndexed { i, choice ->
             Box(
                 Modifier
-                    .over(box, placed)
+                    .over(choice.box, placed)
                     .clickable(role = Role.Button) { viewModel.pick(i + 1) }
-                    .semantics { contentDescription = label },
+                    .semantics { contentDescription = choice.name },
             )
         }
         // 마지막 장면의 정답에서는 갈 곳이 없음

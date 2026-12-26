@@ -122,10 +122,11 @@ open class OpenedLesson internal constructor(
     /** [scene]번째 장면의 음성. 음성이 없는 장면이면 null */
     internal suspend fun voice(scene: Int): Voice? = lesson!!.scenes[scene].audio?.let { source.voices.get(it) }
 
-    private val quizzes = mutableMapOf<LessonScene, QuizSheet>()
-
     /** 멈춤 문제 [scene]의 화면 */
-    internal fun quiz(scene: LessonScene): QuizSheet = quizzes.getOrPut(scene) { QuizSheet(lesson!!.video, scene.quiz!!) }
+    internal fun quiz(scene: LessonScene): QuizSheet = source.quizzes.get(lesson!!.video, scene.quiz!!)
+
+    /** 멈춤 문제 [scene]의 수식 */
+    internal suspend fun formulas(scene: LessonScene): List<FormulaPicture> = source.quizzes.formulas(lesson!!.video, scene.quiz!!)
 
     /** 유튜브 설명란에 붙일 챕터. 하나도 없으면 비었음 */
     val chapters by lazy { chaptersOf(lesson!!.title, times) }
@@ -191,6 +192,7 @@ open class OpenedLesson internal constructor(
         times = timesOf(lesson.scenes, lesson.scenes.indices.map { lengthOf(lesson, it) }, guessed)
         mutableWarnings += times.warnings
         mutableWarnings += chapterWarnings(chapters, times.total)
+        source.quizzes.prepare(lesson.video, lesson.scenes.mapNotNull { it.quiz })
         for (scene in lesson.scenes) {
             val quiz = scene.quiz ?: continue
             if (quiz.choices.isNotEmpty() && !quiz(scene).fits) mutableWarnings += Fault(scene.id, "문제가 길어 화면에 다 들어가지 않습니다")
@@ -293,6 +295,7 @@ internal class LessonSource(
 ) : AutoCloseable {
     var shown: Shown? = null
         private set
+    val quizzes = QuizSheets(stage, work)
     val sheets = Kept<LessonView, Sheet>({}) { shown!!.sheet(it) }
 
     /** 음성 파일의 이름마다 푼 것 */
