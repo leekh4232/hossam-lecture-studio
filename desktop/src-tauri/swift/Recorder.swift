@@ -395,11 +395,8 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
         self.context = context
         self.audio = audio
         self.event = event
-        let url = URL(fileURLWithPath: config.path)
-        writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-        // the index before the samples (YouTube's Fast Start), and a movie
-        // fragment every 10 s, so that a recording cut off plays up to its last
-        writer.shouldOptimizeForNetworkUse = true
+        writer = try mp4Writer(config.path)
+        // a movie fragment every 10 s, so that a recording cut off plays up to its last
         writer.movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 1_000)
 
         videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings(writer, config.width, config.height, config.fps, config.videoBitrate))

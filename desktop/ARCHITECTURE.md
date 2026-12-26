@@ -814,7 +814,7 @@ object-src 'none';
 
 ### macOS
 
-- `src-tauri/swift/Recorder.swift`: ScreenCaptureKit으로 화면·운영체제 소리, AVCaptureSession으로 마이크, AVAssetWriter(VideoToolbox)로 H.264·AAC. `build.rs`가 시스템 `swiftc`로 정적 라이브러리를 만들어 묶음. 새 꾸러미는 받지 않음
+- `src-tauri/swift/Recorder.swift`: ScreenCaptureKit으로 화면·운영체제 소리, AVCaptureSession으로 마이크, AVAssetWriter(VideoToolbox)로 H.264·AAC. 색인은 `mp4.rs`가 앞으로 옮김(`shouldOptimizeForNetworkUse`를 켜면 macOS 27이 파일 옆에 숨은 사본을 남김). `build.rs`가 시스템 `swiftc`로 정적 라이브러리를 만들어 묶음. 새 꾸러미는 받지 않음
 - Swift는 10.15 이상으로 컴파일함(Tauri가 넘기는 기본 10.13에는 마이크 목록·화면 권한 API가 없음). 녹화 자체는 macOS 13 이상에서만 켬. 앱의 `minimumSystemVersion`은 바꾸지 않음
 - 화면에 담지 않을 앱의 창(녹화 정보 창, 방송 제어 창, 방송 표시 창)은 `HiddenWindows` 한 목록에 두고 녹화와 방송이 함께 씀. 지금 화면에 없는 창도 찾아 넣음
 - Swift가 타이머로 최신 화면을 프레임 번호에 맞춰 쓰고, 소리는 Rust로 넘겨 섞은 뒤 다시 받아 씀
