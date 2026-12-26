@@ -6,6 +6,7 @@
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use serde::Serialize;
@@ -124,6 +125,9 @@ pub fn save(
     text: &str,
     force: bool,
 ) -> Result<Outcome, String> {
+    // one after another: the second finds the file the first wrote changed
+    static SAVING: Mutex<()> = Mutex::new(());
+    let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let same = || {
         if force || to.is_some() || stamp_of(path).map_err(io::Error::other)? == stamp {
             Ok(())
@@ -283,6 +287,33 @@ mod tests {
         assert!(repack(&path, &path, "five", || Err(io::Error::other("cut"))).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         assert_eq!(names(&folder), ["a.lecture", "b.lecture"]);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn of_two_saves_at_once_one_finds_it_changed() {
+        let folder = empty("save-at-once");
+        let path = folder.join("a.lecture");
+        let voice = "voice".repeat(200_000);
+        pack(&path, &[("audio/s01.wav", &*voice), (LESSON, "one")], None);
+        let opened = stamp_of(&path).unwrap();
+        let long = "long".repeat(1000);
+        let outcomes: Vec<Outcome> = std::thread::scope(|scope| {
+            [&*long, "short"]
+                .map(|text| {
+                    let (path, opened) = (&path, &opened);
+                    scope.spawn(move || over(path, opened, text))
+                })
+                .map(|thread| thread.join().unwrap())
+                .into()
+        });
+        let saved = outcomes.iter().position(|o| *o != Outcome::Changed);
+        assert_eq!(
+            outcomes.iter().filter(|o| **o == Outcome::Changed).count(),
+            1
+        );
+        let lesson = String::from_utf8(read_packed(&path, LESSON).unwrap()).unwrap();
+        assert_eq!(lesson, [&*long, "short"][saved.unwrap()]);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

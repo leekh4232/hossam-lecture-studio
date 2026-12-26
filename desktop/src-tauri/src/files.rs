@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use serde::Serialize;
@@ -93,11 +94,13 @@ pub fn replace(
             "the file is read-only",
         ));
     }
-    // a recording's name leaves room for these (record.ts `AFTER_NAME`)
+    // each write has its own, as two of one file may go on at once
+    static WRITES: AtomicU64 = AtomicU64::new(0);
     let temp = path.with_file_name(format!(
-        ".{}.hv-{}",
+        ".{}.hv-{}-{}",
         name.to_string_lossy(),
-        std::process::id()
+        std::process::id(),
+        WRITES.fetch_add(1, Ordering::Relaxed)
     ));
     let written = (|| {
         let mut out = BufWriter::new(File::create(&temp)?);
@@ -189,21 +192,45 @@ pub fn read_near(
 }
 
 /// Writes the raw request body over the picked file whose path is in the
-/// `path` header, percent-encoded, as header values are ASCII only.
+/// `path` header, percent-encoded, as header values are ASCII only. One that
+/// is there and has not the fingerprint in the `was` header is left alone
+/// (`CHANGED`); an empty `was` writes over any.
 #[tauri::command]
 pub fn write_file(
     request: Request<'_>,
     picked: State<Picked>,
     store: State<Store>,
-) -> Result<(), String> {
+) -> Result<Written, String> {
     let path = PathBuf::from(&*header(&request, "path")?);
     picked.check(&store, &path)?;
-    let bytes = body(&request)?;
-    replace(&path, |out| out.write_all(bytes)).map_err(|e| e.to_string())
+    write_over(&path, &header(&request, "was")?, body(&request)?)
+}
+
+/// What a write fails with when another program changed the file since the page read or wrote it.
+const CHANGED: &str = "changed";
+
+fn write_over(path: &Path, was: &str, bytes: &[u8]) -> Result<Written, String> {
+    if !was.is_empty() {
+        match hash_of(path) {
+            Ok(now) if now != was => return Err(CHANGED.into()),
+            // one taken away meanwhile is written anew
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => {}
+        }
+    }
+    let mut written = None;
+    replace(path, |out| {
+        let mut hashing = Hashing::new(out);
+        hashing.write_all(bytes)?;
+        written = Some(hashing.finish());
+        Ok(())
+    })
+    .map_err(|e| e.to_string())?;
+    written.ok_or_else(|| "nothing written".into())
 }
 
 /// What a file is after a write: its SHA-256 in hex, as the page fingerprints files, and its size.
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct Written {
     id: String,
     size: u64,
@@ -258,8 +285,8 @@ impl<W> Hashing<W> {
 
 /// Keeps the first `keep` bytes of a picked file and writes the raw request
 /// body after them, in place of the rest (DESIGN 「큰 파일」: only what changed
-/// is written after the file). `size` is how big the page last knew the file
-/// to be; a file changed since is left alone.
+/// is written after the file). A file without the fingerprint in the `was`
+/// header, which the page last knew it by, is left alone (`CHANGED`).
 #[tauri::command]
 pub fn write_after(
     request: Request<'_>,
@@ -268,25 +295,29 @@ pub fn write_after(
 ) -> Result<Written, String> {
     let path = PathBuf::from(&*header(&request, "path")?);
     picked.check(&store, &path)?;
-    let number = |name| {
-        header(&request, name)?
-            .parse::<u64>()
-            .map_err(|e| e.to_string())
-    };
-    let (keep, size) = (number("keep")?, number("size")?);
-    let tail = body(&request)?;
-    let mut file = File::open(&path).map_err(|e| e.to_string())?;
-    let now = file.metadata().map_err(|e| e.to_string())?.len();
-    if now != size || keep > size {
-        return Err(format!("the file changed: {now} bytes, not {size}"));
-    }
+    let keep = header(&request, "keep")?
+        .parse()
+        .map_err(|e: std::num::ParseIntError| e.to_string())?;
+    write_tail(&path, keep, &header(&request, "was")?, body(&request)?)
+}
+
+fn write_tail(path: &Path, keep: u64, was: &str, tail: &[u8]) -> Result<Written, String> {
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let mut before = BufReader::with_capacity(COPY_BUFFER, file);
     let mut written = None;
-    replace(&path, |out| {
+    replace(path, |out| {
         let mut hashing = Hashing::new(out);
-        io::copy(
-            &mut BufReader::with_capacity(COPY_BUFFER, (&mut file).take(keep)),
-            &mut hashing,
-        )?;
+        io::copy(&mut (&mut before).take(keep), &mut hashing)?;
+        // read to its end, it tells whether it is the file the page knew
+        let mut whole = Hashing {
+            out: io::sink(),
+            hash: hashing.hash.clone(),
+            size: hashing.size,
+        };
+        io::copy(&mut before, &mut whole)?;
+        if hashing.size != keep || whole.finish().id != was {
+            return Err(io::Error::other(CHANGED));
+        }
         hashing.write_all(tail)?;
         written = Some(hashing.finish());
         Ok(())
@@ -424,4 +455,70 @@ pub fn download(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<String, Str
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty(name: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("hv-files-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    #[test]
+    fn leaves_a_file_another_program_changed() {
+        let folder = empty("changed");
+        let path = folder.join("a.pdf");
+        std::fs::write(&path, "opened").unwrap();
+        let opened = hash_of(&path).unwrap();
+        let first = write_over(&path, &opened, b"saved").unwrap();
+        assert_eq!((first.size, first.id.clone()), (5, hash_of(&path).unwrap()));
+        let second = write_tail(&path, 5, &first.id, b" more").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"saved more");
+        assert_eq!(second.id, hash_of(&path).unwrap());
+        // the end of what was written last goes for what is written now
+        let third = write_tail(&path, 5, &second.id, b" other").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"saved other");
+
+        // of the same size, or shorter than what is kept
+        for theirs in ["saved OTHER", "s"] {
+            std::fs::write(&path, theirs).unwrap();
+            assert_eq!(write_over(&path, &third.id, b"mine").unwrap_err(), CHANGED);
+            assert_eq!(
+                write_tail(&path, 5, &third.id, b"mine").unwrap_err(),
+                CHANGED
+            );
+            assert_eq!(std::fs::read(&path).unwrap(), theirs.as_bytes());
+        }
+        write_over(&path, "", b"mine").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"mine");
+        // taken away: the whole is written anew
+        std::fs::remove_file(&path).unwrap();
+        write_over(&path, &third.id, b"whole").unwrap();
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn writes_of_one_file_at_once_do_not_mix() {
+        let folder = empty("at-once");
+        let path = folder.join("a.lecture");
+        std::thread::scope(|scope| {
+            for letter in b'a'..b'i' {
+                let path = &path;
+                scope.spawn(move || {
+                    for size in [300_000, 10] {
+                        replace(path, |out| out.write_all(&vec![letter; size])).unwrap();
+                    }
+                });
+            }
+        });
+        let bytes = std::fs::read(&path).unwrap();
+        assert!([300_000, 10].contains(&bytes.len()) && bytes.iter().all(|b| *b == bytes[0]));
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

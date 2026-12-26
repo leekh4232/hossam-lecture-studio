@@ -9,6 +9,7 @@ mod broadcast;
 mod capture;
 mod class;
 mod credential;
+mod died;
 mod docs;
 #[cfg(windows)]
 mod drop_win;
@@ -16,6 +17,8 @@ mod export;
 mod feedback;
 mod files;
 mod fonts;
+#[cfg(windows)]
+mod guard_win;
 mod html;
 mod lesson;
 mod mcp;
@@ -123,10 +126,12 @@ macro_rules! commands {
             store::store_put,
             store::store_delete,
             store::kept_put,
+            store::kept_record,
             store::kept_info,
             store::kept_get,
             store::kept_list,
             store::kept_delete,
+            store::file_gone,
             fonts::list_fonts,
             fonts::read_font,
             docs::open_document,
@@ -144,6 +149,7 @@ macro_rules! commands {
             record::rec_go,
             record::rec_pause,
             record::rec_stop,
+            record::rec_closed,
             record::rec_reveal,
             record::rec_pick_folder,
             record::rec_meter,
@@ -271,6 +277,7 @@ pub fn run() {
                 app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
             }
             let store = store::init(app)?;
+            died::keep_in(store.root());
             app.manage(feedback::Feedback::new(
                 store.root().into(),
                 &app.package_info().version.to_string(),

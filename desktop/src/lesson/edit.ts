@@ -89,9 +89,9 @@ export class Past {
     return this.value !== this.saved;
   }
 
-  /** Takes the value there is as the one in the file. */
-  keep(): void {
-    this.saved = this.value;
+  /** Takes `value` as the one in the file, not what was changed while it was written. */
+  keep(value: unknown): void {
+    this.saved = value;
   }
 
   set(value: unknown): void {
