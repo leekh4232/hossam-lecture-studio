@@ -10,6 +10,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -17,6 +18,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 class DraftsTest {
@@ -52,7 +55,7 @@ class DraftsTest {
     fun copyOfTheSameContentKeepsItsOwnDraft() =
         runBlocking {
             val first = draft("a", lastModified = 1_000, savedAt = 10)
-            val second = first.copy(key = Draft.keyOf("a", "content://copy"), uri = "content://copy", savedAt = 5)
+            val second = first.copy(key = Draft.newKey("a"), uri = "content://copy", savedAt = 5)
             drafts.append(first, "one")
             // 내용이 같은 다른 파일이 그대로 있으면 그 보관본을 묻지도 지우지도 않음
             assertNull(find("a", uri = "content://copy", isElsewhere = true))
@@ -93,9 +96,64 @@ class DraftsTest {
         runBlocking {
             db.openHelper.writableDatabase.execSQL("DROP TABLE drafts")
             assertFalse(drafts.append(draft("a", lastModified = null, savedAt = 10), "one"))
-            assertNull(find("a"))
             drafts.delete("a")
             assertEquals(emptyList<String>(), drafts.read("a"))
+        }
+
+    @Test
+    fun unreadableRecordsAreNotTakenForNone() {
+        runBlocking { drafts.append(draft("a", lastModified = null, savedAt = 10), "one") }
+        db.openHelper.writableDatabase.execSQL("ALTER TABLE drafts RENAME TO away")
+        assertThrows(IOException::class.java) { runBlocking { find("a") } }
+        assertThrows(IOException::class.java) { runBlocking { drafts.lastKept("content://a", "a") { false } } }
+        // 어느 폴더를 쓰는지 모르므로 지우지 않음
+        runBlocking { drafts.sweep() }
+        db.openHelper.writableDatabase.execSQL("ALTER TABLE away RENAME TO drafts")
+        assertEquals(listOf("one"), runBlocking { drafts.read("a") })
+        val log = folder.root.resolve("a/log.jsonl")
+        log.delete()
+        // 있는데 읽을 수 없는 기록
+        log.mkdir()
+        assertThrows(IOException::class.java) { runBlocking { drafts.read("a") } }
+    }
+
+    @Test
+    fun copiedDraftHasItsOwnFiles() =
+        runBlocking {
+            val drafts = Drafts(db.draftDao(), folder.root)
+            val from = draft("a", lastModified = null, savedAt = 10)
+            val inserted = drafts.newFile("a").apply { writeText("x") }
+            drafts.append(from, inserted.path)
+            val to = from.copy(key = "b", uri = "content://b")
+            drafts.copy(from, to)
+            drafts.delete("a")
+            assertEquals("x", File(drafts.read("b").single()).readText())
+            assertEquals(to, find("a", uri = "content://b"))
+        }
+
+    @Test
+    fun refusedDraftIsKeptButNotAskedAgain() =
+        runBlocking {
+            drafts.append(draft("a", lastModified = null, savedAt = 10), "one")
+            drafts.refuse("b", "a", "content://b")
+            assertEquals("b", find("a", uri = "content://b")!!.key)
+            assertEquals(emptyList<String>(), drafts.read("b"))
+            assertEquals("a", find("a")!!.key)
+            // 묻지 않기로 한 것은 새로 보관한 것이 아님
+            assertEquals(10L, drafts.lastKept("content://b", "a") { false })
+        }
+
+    @Test
+    fun sweepLeavesOnlyRecordedAndOpenFolders() =
+        runBlocking {
+            drafts.append(draft("a", lastModified = null, savedAt = 10), "one")
+            val open = drafts.newFile("b").apply { writeText("x") }
+            val left = drafts.newFile("c").apply { writeText("x") }
+            drafts.hold("b")
+            drafts.sweep()
+            assertEquals(listOf("one"), drafts.read("a"))
+            assertTrue(open.exists())
+            assertFalse(left.exists())
         }
 
     @Test

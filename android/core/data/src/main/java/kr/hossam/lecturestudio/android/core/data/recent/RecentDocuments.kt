@@ -1,7 +1,9 @@
 package kr.hossam.lecturestudio.android.core.data.recent
 
 import android.net.Uri
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import kr.hossam.lecturestudio.android.core.data.files.DocumentFiles
 import kr.hossam.lecturestudio.android.core.data.files.OpenedFile
 import kr.hossam.lecturestudio.android.core.data.keepReading
@@ -36,6 +38,15 @@ class RecentDocuments(
 
     /** 연 문서를 목록에 넣고 읽던 자리를 돌려줌. 처음 여는 문서면 null */
     suspend fun opened(
+        file: OpenedFile,
+        fingerprint: String,
+        persisted: Boolean,
+        openedAt: Long,
+    ): PagePosition? =
+        // 옛 자리의 파일을 열어 볼 수 있음
+        withContext(Dispatchers.IO) { list(file, fingerprint, persisted, openedAt) }
+
+    private suspend fun list(
         file: OpenedFile,
         fingerprint: String,
         persisted: Boolean,

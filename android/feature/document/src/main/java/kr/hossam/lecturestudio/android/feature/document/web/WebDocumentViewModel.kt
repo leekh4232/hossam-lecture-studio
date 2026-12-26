@@ -63,6 +63,7 @@ class WebDocumentViewModel(
     TabDocument {
     /** html이 아니면 null */
     internal val html = if (kind == DocumentKind.HTML) HtmlSite(context.assets) else null
+    private val canDraw = canDraw(context)
     internal val page = WebPage(context.applicationContext, PageListener(), html)
     internal val ink = WebInk(page, settings, context.resources.displayMetrics.density, viewModelScope)
 
@@ -128,6 +129,7 @@ class WebDocumentViewModel(
 
     private suspend fun open() {
         if (html != null && !canFence(webViewVersion())) return fail(AppError.OldWebView)
+        if (html == null && !canDraw) return fail(AppError.OldTextWebView)
         val opened =
             when (val outcome = withContext(Dispatchers.IO) { files.open(uri) }) {
                 is Outcome.Ok -> outcome.value

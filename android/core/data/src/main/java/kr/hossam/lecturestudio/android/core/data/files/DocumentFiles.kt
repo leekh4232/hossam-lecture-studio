@@ -32,6 +32,21 @@ enum class Written {
     Broken,
 }
 
+/** 문서에서 본 다른 자리([DocumentFiles.compare]) */
+enum class Place {
+    /** 주소만 다른 같은 파일 */
+    Same,
+
+    /** 다른 파일이 있음 */
+    Other,
+
+    /** 꽂혀 있는 저장소에 그 파일이 없음 */
+    Gone,
+
+    /** 지금은 열 수 없음. 없어졌는지, 뽑아 둔 저장소에 그대로 있는지 모름 */
+    Unseen,
+}
+
 /**
  * 문서 파일 읽기·쓰기는 여기서만 함(ARCHITECTURE 「계층과 의존 방향」).
  * 주소는 다른 앱이나 시스템 창이 준 `content://`와, 폴더 트리나 [direct]로 찾은 실제 파일의 `file://` 둘임.
@@ -87,11 +102,22 @@ class DocumentFiles(
     fun isOther(
         uri: Uri,
         other: Uri,
-    ): Boolean {
-        if (uri == other) return false
-        val one = openDescriptor(uri, "r") ?: return false
-        return one.use { mine ->
-            openDescriptor(other, "r")?.use { !storage.isSame(mine, it) && real(uri) != real(other) } ?: false
+    ) = compare(uri, other) == Place.Other
+
+    /** [uri]에 연 파일에서 본 [other] 자리. 내용은 견주지 않음 */
+    fun compare(
+        uri: Uri,
+        other: Uri,
+    ): Place {
+        if (uri == other) return Place.Same
+        val mine = openDescriptor(uri, "r") ?: return Place.Unseen
+        return mine.use {
+            val theirs = openDescriptor(other, "r")
+            when {
+                theirs != null -> theirs.use { if (storage.isSame(mine, it) || real(uri) == real(other)) Place.Same else Place.Other }
+                storage.fileOf(other)?.exists() == false -> Place.Gone
+                else -> Place.Unseen
+            }
         }
     }
 
@@ -192,12 +218,19 @@ class DocumentFiles(
         }
 
     /** 엔진에 넘긴 설명자를 닫거나 건드리지 않도록 따로 연 설명자로 [FileFingerprint]를 셈. 열 수 없으면 null */
-    fun fingerprint(uri: Uri): String? = openDescriptor(uri, "r")?.use(::fingerprint)
+    fun fingerprint(uri: Uri): String? {
+        val descriptor = openDescriptor(uri, "r") ?: return null
+        return try {
+            FileFingerprint.of(descriptor)
+        } catch (_: IOException) {
+            null
+        }
+    }
 
-    /** 열어 둔 [descriptor]의 지문. 위치를 움직이지 않음 */
+    /** 열어 둔 [descriptor]의 지문. 닫지 않고 위치도 움직이지 않음. 한 번만 읽을 수 있는 파이프면 null */
     fun fingerprint(descriptor: ParcelFileDescriptor): String? =
         try {
-            FileFingerprint.of(FileInputStream(descriptor.fileDescriptor).channel)
+            if (descriptor.statSize < 0) null else FileFingerprint.of(FileInputStream(descriptor.fileDescriptor).channel)
         } catch (_: IOException) {
             null
         }

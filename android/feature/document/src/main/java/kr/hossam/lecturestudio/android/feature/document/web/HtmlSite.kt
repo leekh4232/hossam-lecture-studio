@@ -10,6 +10,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kr.hossam.lecturestudio.android.core.data.files.DocumentFolder
 import kr.hossam.lecturestudio.android.core.model.classroom.callsFiles
+import kr.hossam.lecturestudio.android.core.model.lesson.length
+import kr.hossam.lecturestudio.android.core.model.unescaped
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.SequenceInputStream
@@ -56,7 +59,7 @@ internal class HtmlSite(
     ) {
         this.name = name
         this.document = document
-        base = basePath(document.front())
+        base = basePath(document.inUtf8().front())
     }
 
     /** [folder]에 이 문서가 바로 들어 있으면 쓰고 참을 돌려줌. 파일을 읽으므로 IO 스레드에서 부름 */
@@ -72,7 +75,10 @@ internal class HtmlSite(
     /** 문서가 고른 폴더의 다른 파일을 부르는지. 파일을 찾으므로 IO 스레드에서 부름 */
     fun callsFiles(): Boolean {
         val folder = folder ?: return false
-        return callsFiles(document.decodeToString(), base) { path -> path != listOf(name) && folder.open(path)?.use { true } == true }
+        return callsFiles(document.inUtf8().decodeToString(), base) { path ->
+            path != listOf(name) &&
+                folder.open(path)?.use { true } == true
+        }
     }
 
     // ---------- 요청에 답하기. 웹뷰의 다른 스레드에서 부름 ----------
@@ -80,7 +86,12 @@ internal class HtmlSite(
     fun owns(request: WebResourceRequest) = request.url.host == host
 
     fun answer(request: WebResourceRequest): WebResourceResponse {
-        val path = request.url.pathSegments
+        val path =
+            request.url.encodedPath
+                .orEmpty()
+                .split('/')
+                .filter { it.isNotEmpty() }
+                .map(::unescaped)
         // 고른 폴더가 [base]의 자리임
         val above = Uri.parse(base).pathSegments
         val inside = if (path.take(above.size) == above) path.drop(above.size) else path
@@ -88,7 +99,11 @@ internal class HtmlSite(
         val script = request.url.path?.removePrefix(SCRIPTS_AT)
         if (script in scripts) return found("text/javascript", assets.open("web/$script"))
         // [base]와 이름이 같은 폴더가 있을 수 있어 적힌 경로를 먼저 봄
-        val beside = beside(path) ?: if (inside == path) null else beside(inside)
+        val range =
+            request.requestHeaders.entries
+                .firstOrNull { it.key.equals("Range", ignoreCase = true) }
+                ?.value
+        val beside = beside(path, range) ?: if (inside == path) null else beside(inside, range)
         return when {
             beside != null -> beside
             // 쪽 번호가 주소인 Slidev의 쪽
@@ -100,13 +115,20 @@ internal class HtmlSite(
         }
     }
 
-    /** 고른 폴더 안의 파일 */
-    private fun beside(path: List<String>): WebResourceResponse? {
+    /** 고른 폴더 안의 파일. [range]는 문서가 청한 부분 */
+    private fun beside(
+        path: List<String>,
+        range: String?,
+    ): WebResourceResponse? {
         val type = typeOf(path.last())
-        return if (type == HTML) folder?.read(path)?.let(::page) else folder?.open(path)?.let { found(type, it) }
+        if (type == HTML) return folder?.read(path)?.let(::page)
+        val file = folder?.open(path) ?: return null
+        val part = partOf(range, file.length()) ?: return found(type, file)
+        // 앞부분은 웹뷰가 `Range`를 보고 스스로 건너뜀(웹뷰 162). 여기서도 건너뛰면 두 번이 됨
+        return WebResourceResponse(type, null, 206, "Partial Content", HEADERS + part.headers, Front(file, part.last + 1))
     }
 
-    private fun page(html: ByteArray) = found(HTML, html.withScripts(scripts.map { SCRIPTS_AT + it }))
+    private fun page(html: ByteArray) = found(HTML, html.inUtf8().withScripts(scripts.map { SCRIPTS_AT + it }))
 
     // 글자 코드는 적지 않아 웹뷰가 문서에 적힌 대로 읽게 함
     private fun found(
@@ -141,7 +163,65 @@ internal fun ByteArray.withScripts(scripts: List<String>): InputStream {
     return SequenceInputStream(SequenceInputStream(inputStream(0, at), added.inputStream()), inputStream(at, size - at))
 }
 
-private val STARTS = listOf("<head(\\s[^>]*)?>", "<html(\\s[^>]*)?>", "<!doctype[^>]*>").map { Regex(it, RegexOption.IGNORE_CASE) }
+private val STARTS =
+    listOf("<head(\\s[^>]*)?>", "<html(\\s[^>]*)?>", "<!doctype[^>]*>", "^\u00EF\u00BB\u00BF").map {
+        Regex(it, RegexOption.IGNORE_CASE)
+    }
+
+/** UTF-16으로 저장한 문서(BOM으로 가림)를 BOM이 있는 UTF-8로. 그 밖에는 그대로 */
+internal fun ByteArray.inUtf8(): ByteArray {
+    val wide = size >= 2 && setOf(this[0].toInt() and 0xFF, this[1].toInt() and 0xFF) == setOf(0xFF, 0xFE)
+    return if (wide) "\uFEFF${toString(Charsets.UTF_16)}".toByteArray() else this
+}
+
+/** 문서가 청한 파일의 부분. 끝도 든 것으로 셈. 동영상과 소리는 이 답을 받아야 자리를 옮길 수 있음 */
+internal class Part(
+    val first: Long,
+    val last: Long,
+    val size: Long,
+) {
+    val headers get() =
+        mapOf(
+            "Accept-Ranges" to "bytes",
+            "Content-Range" to "bytes $first-$last/$size",
+            "Content-Length" to "${last - first + 1}",
+        )
+}
+
+/** [file]의 앞 [left]바이트까지만 읽히는 흐름 */
+internal class Front(
+    file: InputStream,
+    private var left: Long,
+) : FilterInputStream(file) {
+    override fun available() = left.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+    override fun skip(count: Long) = super.skip(minOf(count, left)).also { left -= it }
+
+    override fun read(): Int = if (left <= 0) -1 else super.read().also { if (it >= 0) left-- }
+
+    override fun read(
+        to: ByteArray,
+        offset: Int,
+        length: Int,
+    ): Int {
+        if (left <= 0) return -1
+        return super.read(to, offset, minOf(length.toLong(), left).toInt()).also { if (it > 0) left -= it }
+    }
+}
+
+/** `Range` 머리글 [asked]가 크기 [size]인 파일에서 청한 부분. 하나로 이어진 부분이 아니면 null */
+internal fun partOf(
+    asked: String?,
+    size: Long,
+): Part? {
+    val (from, to) = asked?.let(RANGE::matchEntire)?.destructured ?: return null
+    if (size <= 0) return null
+    val first = from.toLongOrNull() ?: (size - (to.toLongOrNull() ?: return null)).coerceAtLeast(0)
+    val last = if (from.isEmpty()) size - 1 else (to.toLongOrNull() ?: Long.MAX_VALUE).coerceAtMost(size - 1)
+    return if (first <= last) Part(first, last, size) else null
+}
+
+private val RANGE = Regex("bytes=(\\d*)-(\\d*)")
 
 /** `<head>`가 있을 앞부분. 글자 코드를 모르므로 바이트를 그대로 글자로 봄 */
 private fun ByteArray.front() = String(this, 0, minOf(size, 64 * 1024), Charsets.ISO_8859_1)

@@ -212,7 +212,7 @@ pub fn record_alone(app: &AppHandle) {
             tauri::async_runtime::block_on(record::rec_start(app.clone(), window, options));
         log.insert("start".into(), serde_json::json!(started));
         if started.is_ok() {
-            record::rec_go(app.clone());
+            record::rec_go(app.clone()).unwrap();
             log.insert("phaseGo".into(), serde_json::json!(record::phase(&app)));
             std::thread::sleep(secs("seconds"));
             record::rec_pause(app.clone(), true);

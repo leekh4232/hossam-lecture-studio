@@ -8,19 +8,17 @@ use std::path::Path;
 #[cfg(feature = "test-driver")]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde::Deserialize;
 
 use super::mixer::{Mixer, Sound, LATENCY};
-use super::{convert, Meter, Source};
+use super::{convert, Meter, Source, LOST};
 use crate::files::replace;
 
 /// Frames to a millisecond, and bytes to a frame.
 pub const FRAMES: i64 = 48;
 pub const BYTES: u64 = 2;
-/// How long the microphone may be silent before it is taken for gone.
-const LOST: Duration = Duration::from_secs(3);
 /// How far the sound may be off the clock once `LOOKS` frames came, 40 ms and 10 s.
 const OFF: i64 = 40 * FRAMES;
 const LOOKS: i64 = 10_000 * FRAMES;
@@ -257,7 +255,7 @@ fn tone(tape: Arc<Mutex<Tape>>) -> Ear {
     std::thread::spawn(move || {
         let (began, mut at) = (Instant::now(), 0usize);
         while !ended.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_millis(10));
+            std::thread::sleep(std::time::Duration::from_millis(10));
             let to = began.elapsed().as_millis() as usize * FRAMES as usize;
             let samples: Vec<f32> = (at..to)
                 .map(|i| {
@@ -326,6 +324,7 @@ pub fn cut(sound: &mut File, path: &Path, from: u64, to: u64) -> io::Result<()> 
 pub mod tests {
     use super::*;
     use crate::lesson::tests::empty;
+    use std::time::Duration;
 
     const SOUND: &str = "sound.pcm";
 

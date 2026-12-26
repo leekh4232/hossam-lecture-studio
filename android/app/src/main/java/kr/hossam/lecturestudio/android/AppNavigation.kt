@@ -56,6 +56,7 @@ import kotlinx.coroutines.withContext
 import kr.hossam.lecturestudio.android.core.data.files.COPY_FOLDER
 import kr.hossam.lecturestudio.android.core.data.files.DocumentFiles
 import kr.hossam.lecturestudio.android.core.data.settings.Settings
+import kr.hossam.lecturestudio.android.core.data.settings.SettingsTrouble
 import kr.hossam.lecturestudio.android.core.model.DocumentKind
 import kr.hossam.lecturestudio.android.core.ui.MessageHost
 import kr.hossam.lecturestudio.android.core.ui.R
@@ -165,6 +166,16 @@ fun AppNavigation(
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
     val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        container.settings.trouble.collect {
+            val text =
+                when (it) {
+                    SettingsTrouble.RESET -> R.string.set_file_reset
+                    SettingsTrouble.NOT_SAVED -> R.string.set_not_saved
+                }
+            snackbar.showSnackbar(resources.getString(text), duration = SnackbarDuration.Long)
+        }
+    }
     // 문서를 닫은 뒤에도 보이게 화면들 위에 둠
     val tellCopied = { name: String ->
         scope.launch {

@@ -472,12 +472,13 @@ internal fun DraftDialog(
         } else {
             stringResource(R.string.save_draft_changed)
         }
+    val from = draft.from?.let { "\n\n" + stringResource(R.string.save_draft_from, it) }.orEmpty()
     AlertDialog(
         onDismissRequest = onCancel,
         properties = DialogProperties(dismissOnClickOutside = false),
         icon = { Icon(painterResource(R.drawable.ic_history), contentDescription = null) },
         title = { Text(stringResource(R.string.save_draft_title)) },
-        text = { Text(body) },
+        text = { Text(body + from) },
         confirmButton = {
             if (draft.restorable) Button(onClick = onRestore) { Text(stringResource(R.string.save_draft_restore)) }
         },

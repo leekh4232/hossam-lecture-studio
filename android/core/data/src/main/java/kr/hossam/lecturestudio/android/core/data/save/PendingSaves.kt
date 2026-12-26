@@ -9,6 +9,7 @@ import kr.hossam.lecturestudio.android.core.data.files.DocumentFiles
 import kr.hossam.lecturestudio.android.core.data.files.Written
 import kr.hossam.lecturestudio.android.core.data.recorded
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 enum class Replaced {
@@ -19,6 +20,17 @@ enum class Replaced {
 
     /** 바꾸다 실패해 원래 파일이 온전하지 않음. 쓸 내용은 앱 안에 남아 있음 */
     Broken,
+}
+
+/** 끝나지 않은 저장을 이어서 해 본 결과 */
+enum class Recovered {
+    /** 할 것이 없거나 할 수 없었음 */
+    Nothing,
+
+    /** 이번에도 쓰지 못해 저장 전 내용으로 되돌림. 고친 때는 바뀌었을 수 있음 */
+    PutBack,
+
+    Finished,
 }
 
 /**
@@ -64,25 +76,56 @@ class PendingSaves(
             Replaced.Kept
         }
 
-    /** 끝나지 않은 저장이 있으면 이어서 끝냄. 끝냈으면 참 */
-    suspend fun recover(uri: Uri): Boolean =
+    /**
+     * 끝나지 않은 저장이 있으면 이어서 끝냄. [lastKept]는 원래 파일의 지문을 받아 그 파일의 변경을 마지막으로 임시 보관한 때를 알려 줌.
+     * 저장을 시작한 뒤에 보관한 것이 있으면 사용자가 원래 파일에서 다시 시작한 것이므로 옛 내용으로 덮지 않음
+     */
+    suspend fun recover(
+        uri: Uri,
+        lastKept: suspend (String?) -> Long?,
+    ): Recovered =
         withContext(NonCancellable + Dispatchers.IO) {
-            val save = find(uri) ?: return@withContext false
+            val save = find(uri) ?: return@withContext Recovered.Nothing
             val content = File(save.path)
+            val keptAt =
+                try {
+                    lastKept(save.origin)
+                } catch (_: IOException) {
+                    // 더 새것이 있는지 모르므로 다음에 다시 봄
+                    return@withContext Recovered.Nothing
+                }
             // 첫 바이트를 쓰기 전에 멈췄으면 원래 파일이 그대로임
-            val untouched = content.exists() && save.origin != null && files.fingerprint(uri) == save.origin
-            when (if (untouched) true else files.startsWithin(uri, save.keep, content)) {
+            val untouched = isUntouched(save)
+            if (keptAt != null && keptAt > content.lastModified()) {
+                // 쓰다 만 파일이면 온전한 내용은 여기에만 있으므로 남김
+                if (untouched) clear(uri, content)
+                return@withContext Recovered.Nothing
+            }
+            when (if (untouched && content.exists()) true else files.startsWithin(uri, save.keep, content)) {
                 // 지금 파일을 열 수 없음. 다음에 다시 봄
-                null -> false
+                null -> Recovered.Nothing
                 // 이번에도 쓰지 못하면 내용을 남겨 두고 다음에 다시 함
-                true -> finish(uri, save.keep, content, forgetsKept = false) { true } == Replaced.Done
+                true ->
+                    when {
+                        finish(uri, save.keep, content, forgetsKept = false) { true } == Replaced.Done -> Recovered.Finished
+                        isUntouched(save) -> Recovered.PutBack
+                        else -> Recovered.Nothing
+                    }
                 // 그 뒤에 다른 앱이 파일을 바꿨으므로 건드리지 않음
                 false -> {
                     clear(uri, content)
-                    false
+                    Recovered.Nothing
                 }
             }
         }
+
+    /** 끝나지 않은 저장을 사용자가 버림. 쓰다 만 파일이면 온전한 내용은 여기에만 있으므로 남김 */
+    suspend fun forget(uri: Uri): Unit =
+        withContext(NonCancellable + Dispatchers.IO) {
+            find(uri)?.takeIf(::isUntouched)?.let { clear(uri, File(it.path)) }
+        }
+
+    private fun isUntouched(save: PendingSave) = save.origin != null && files.fingerprint(Uri.parse(save.uri)) == save.origin
 
     /**
      * 끝나지 않은 저장의 내용을 새 파일 [target]에 씀. 원래 파일의 기록은 그대로 둠.

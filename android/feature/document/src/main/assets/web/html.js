@@ -30,7 +30,7 @@ const isCount = (value) => Number.isInteger(value) && value > 0 && value < 1e5;
 const isSize = (value) => Number.isFinite(value) && value > 0;
 
 const HEARD = {
-  page({ path, deck: isDeck, slide, total, box }) {
+  page({ path, deck: isDeck, slide, total, box, part }) {
     if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite) || typeof path !== 'string') return;
     deck = isDeck === true;
     const number = deck && isCount(slide) ? slide : null;
@@ -39,7 +39,7 @@ const HEARD = {
     if (deck) native('slide', number ?? 0, isCount(total) ? total : 0);
     // 옆 문서로 옮겨 갔으면 처음 문서의 자리를 그대로 둠
     if (number) report(number, 0);
-    else if (!deck && path === base && !start) report(0, box[3] > 0 ? Math.min(1, Math.max(0, -box[1] / box[3])) : 0);
+    else if (!deck && path === base && !start) report(0, Number.isFinite(part) ? Math.min(1, Math.max(0, part)) : 0);
   },
   loaded() {
     if (start && !deck) ask('scrollTo', { part: start });

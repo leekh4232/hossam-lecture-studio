@@ -4,6 +4,7 @@ import kr.hossam.lecturestudio.android.core.data.recent.RecentDocument
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.text.Normalizer
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -25,6 +26,15 @@ class HomeStateTest {
         assertEquals(listOf(items[0]), items.matching("강의"))
         assertEquals(listOf(items[1]), items.matching("  data "))
         assertEquals(emptyList<RecentItem>(), items.matching("없는이름"))
+    }
+
+    /** 맥에서 온 이름은 자모가 나뉘어 있어도 화면에는 똑같이 보임 */
+    @Test
+    fun matchingFindsDecomposedNames() {
+        val split = item(Normalizer.normalize("강의노트.pdf", Normalizer.Form.NFD))
+        assertEquals(listOf(split), listOf(split).matching("강의"))
+        val whole = item("강의노트.pdf")
+        assertEquals(listOf(whole), listOf(whole).matching(Normalizer.normalize("노트", Normalizer.Form.NFD)))
     }
 
     @Test

@@ -16,7 +16,7 @@ import { fileUrl } from '../md/paths.ts';
 import { handDrop } from '../platform/drop.ts';
 import { talkToAi } from './ai.ts';
 import { beginLecture } from './begin.ts';
-import { endClass, followClass, keepingClass, toggleClass } from './class.ts';
+import { classState, endClass, followClass, toggleClass } from './class.ts';
 import { cancelLesson, makeLesson, makingLesson } from './lesson.ts';
 import { serveMcp } from './mcp.ts';
 import { castKey, castState, castStop, castToggle, followBroadcast } from './broadcast.ts';
@@ -584,6 +584,13 @@ document.getElementById('settings-close')!.addEventListener('click', () => shell
 /** The tab whose question about changes not saved the closing window waits for. */
 let asking: Tab | null = null;
 
+/** What the closing window asks of a class, by what the app is doing with it. */
+const CLASS_CLOSES = {
+  preparing: { said: '수업 저장을 준비하고 있습니다. 아직 녹음한 것은 없습니다. 그만두고 닫을까요?', close: '그만두고 닫기', stay: '계속 준비' },
+  keeping: { said: '수업을 저장하고 있습니다. 수업 저장을 끝내고 닫을까요?', close: '끝내고 닫기', stay: '계속 수업' },
+  making: { said: '수업을 강의로 만들고 있습니다. 지금 닫으면 다음에 앱을 켤 때 마무리합니다. 닫을까요?', close: '닫기', stay: '계속 만들기' },
+};
+
 // The window asks before it closes about each document with changes not
 // saved, showing it, with the viewer's own question as 문서 닫기 has.
 void win.onCloseRequested(async (event) => {
@@ -611,8 +618,10 @@ void win.onCloseRequested(async (event) => {
     if (!close) return event.preventDefault();
     await castStop();
   }
-  if (keepingClass()) {
-    const close = await ask('수업을 저장하고 있습니다. 수업 저장을 끝내고 닫을까요?', { title: APP, kind: 'warning', okLabel: '끝내고 닫기', cancelLabel: '계속 수업' });
+  const klass = classState();
+  if (klass) {
+    const { said, close: okLabel, stay } = CLASS_CLOSES[klass];
+    const close = await ask(said, { title: APP, kind: 'warning', okLabel, cancelLabel: stay });
     if (!close) return event.preventDefault();
     await endClass('', true);
   }

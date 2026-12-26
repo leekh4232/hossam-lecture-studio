@@ -1,5 +1,6 @@
 package kr.hossam.lecturestudio.android.core.data.draft
 
+import android.database.SQLException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,7 +39,7 @@ class Drafts(
     /**
      * [uri]에 연, 지문이 [fingerprint]인 파일의 보관본. 이 자리에서 보관한 것을 먼저 찾고, 없으면 다른 자리에서 옮겨 온 것을 찾음.
      * [isElsewhere]는 보관한 자리에 내용이 같은 다른 파일이 그대로 있는지 알려 줌. 그 보관본과, 고친 때가 달라 되살릴 수 없는
-     * 다른 자리의 보관본은 이 파일의 것이 아닐 수 있으므로 내주지 않음
+     * 다른 자리의 보관본은 이 파일의 것이 아닐 수 있으므로 내주지 않음. 기록을 읽지 못하면 [IOException]
      */
     suspend fun find(
         fingerprint: String,
@@ -46,10 +47,36 @@ class Drafts(
         lastModified: Long?,
         isElsewhere: suspend (String) -> Boolean,
     ): Draft? =
-        recorded(null) {
+        reading {
             val all = dao.of(fingerprint)
             all.find { it.uri == uri } ?: all.find { it.sameTime(lastModified) && (it.uri == null || !isElsewhere(it.uri)) }
         }
+
+    /** [uri]에 있는 파일에 마지막으로 보관한 때. [origin]은 그 파일의 지문. 보관한 것이 없으면 null, 기록을 읽지 못하면 [IOException] */
+    suspend fun lastKept(
+        uri: String,
+        origin: String?,
+        isElsewhere: suspend (String) -> Boolean,
+    ): Long? =
+        reading {
+            dao
+                .near(uri, origin.orEmpty())
+                .filter { it.uri == null || it.uri == uri || !isElsewhere(it.uri) }
+                .maxOfOrNull { it.savedAt }
+        }
+
+    private suspend fun <T> reading(block: suspend () -> T): T =
+        try {
+            block()
+        } catch (e: SQLException) {
+            throw IOException("cannot read the drafts", e)
+        }
+
+    /** 저장하다 되돌린 [uri]의 파일은 내용이 같아도 고친 때가 [lastModified]로 바뀜 */
+    suspend fun touch(
+        uri: String,
+        lastModified: Long?,
+    ) = locked { recorded(Unit) { dao.touch(uri, lastModified) } }
 
     /** 보관한 파일이 지금 [uri]에 있고 고친 때가 [lastModified]임. 저장하다 되돌린 파일은 내용이 같아도 고친 때가 바뀜 */
     suspend fun place(
@@ -81,15 +108,33 @@ class Drafts(
             }
         }
 
-    /** 적은 차례대로. 읽지 못하면 빈 목록 */
-    suspend fun read(key: String): List<String> =
-        locked {
-            try {
-                log(key).readLines()
-            } catch (_: IOException) {
-                emptyList()
-            }
+    /** 적은 차례대로. 적은 것이 없으면 빈 목록, 읽지 못하면 [IOException] */
+    suspend fun read(key: String): List<String> = locked { log(key).takeIf { it.exists() }?.readLines().orEmpty() }
+
+    /** [from]의 기록과 끼워 넣은 PDF의 사본을 [to]에도 둠. [from]은 그대로 둠. 다 베끼지 못하면 [IOException] */
+    suspend fun copy(
+        from: Draft,
+        to: Draft,
+    ) = locked {
+        val source = folder(from.key)
+        val target = folder(to.key)
+        try {
+            source.copyRecursively(target)
+            // 기록은 사본의 자리를 적고 있음
+            log(to.key).writeText(log(from.key).readText().replace(source.path, target.path))
+            reading { dao.put(to) }
+        } catch (e: IOException) {
+            target.deleteRecursively()
+            throw e
         }
+    }
+
+    /** 다른 자리의 보관본을 되살리지 않기로 한 것을 적어 다시 묻지 않게 함. 그 보관본은 그대로 둠 */
+    suspend fun refuse(
+        key: String,
+        fingerprint: String,
+        uri: String,
+    ) = locked { recorded(Unit) { dao.put(Draft(key, fingerprint, uri, lastModified = null, savedAt = 0)) } }
 
     /** 앞 [count]줄만 남김. 줄이 가리키는 파일은 그대로 둠 */
     suspend fun cut(
@@ -116,6 +161,16 @@ class Drafts(
         }
 
     suspend fun delete(key: String) = locked { forget(key) }
+
+    /** 되살릴 변경이 남지 않은 기록을 비움. 다른 자리의 보관본을 묻지 않도록 이 파일의 줄은 둠 */
+    suspend fun empty(key: String) = locked { folder(key).deleteRecursively() }
+
+    /** 보관하지 않은 문서에 끼워 넣은 PDF의 사본처럼 주인 없는 폴더를 지움. 기록을 읽지 못하면 그대로 둠 */
+    suspend fun sweep() =
+        locked {
+            val used = recorded(null) { dao.keys() } ?: return@locked
+            for (key in root.list().orEmpty().toSet() - used.toSet() - held.toSet()) folder(key).deleteRecursively()
+        }
 
     /** [uri]에 있던 파일의 보관본을 모두 지움. 끝나지 않은 저장을 이어서 끝내면 그 안에 다 들어 있음 */
     suspend fun deleteAt(uri: String) = locked { recorded(emptyList()) { dao.keysAt(uri) }.forEach { forget(it) } }

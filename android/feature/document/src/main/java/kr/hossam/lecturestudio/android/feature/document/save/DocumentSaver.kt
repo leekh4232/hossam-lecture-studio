@@ -9,6 +9,7 @@ import kr.hossam.lecturestudio.android.core.data.files.DocumentFiles
 import kr.hossam.lecturestudio.android.core.data.files.OpenedFile
 import kr.hossam.lecturestudio.android.core.data.files.Written
 import kr.hossam.lecturestudio.android.core.data.save.PendingSaves
+import kr.hossam.lecturestudio.android.core.data.save.Recovered
 import kr.hossam.lecturestudio.android.core.data.save.Replaced
 import kr.hossam.lecturestudio.android.core.model.AppError
 import kr.hossam.lecturestudio.android.core.model.Outcome
@@ -46,8 +47,14 @@ class DocumentSaver(
     private val pending: PendingSaves,
     private val engine: DocumentEngine,
 ) {
-    /** 끝나지 않은 저장이 있으면 이어서 끝냄. 파일을 열기 전에 부름 */
-    suspend fun recover(uri: Uri): Boolean = pending.recover(uri)
+    /** 끝나지 않은 저장이 있으면 이어서 끝냄. 파일을 열기 전에 부름. [lastKept]는 [PendingSaves.recover] */
+    suspend fun recover(
+        uri: Uri,
+        lastKept: suspend (String?) -> Long?,
+    ): Recovered = pending.recover(uri, lastKept)
+
+    /** 끝나지 않은 저장에 든 변경을 사용자가 버림 */
+    suspend fun forget(uri: Uri) = pending.forget(uri)
 
     /**
      * 같은 파일에 저장. 바뀐 것만 덧붙일 수 있으면 [onStep]을 부르지 않음. [onStep]은 단계와 그 단계에서 쓴 바이트 수를 받음.

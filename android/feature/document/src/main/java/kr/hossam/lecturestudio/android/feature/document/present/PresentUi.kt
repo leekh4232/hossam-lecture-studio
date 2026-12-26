@@ -2,6 +2,7 @@ package kr.hossam.lecturestudio.android.feature.document.present
 
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +58,7 @@ import kr.hossam.lecturestudio.android.feature.document.ink.PresentBar
 import kr.hossam.lecturestudio.android.feature.document.ink.actionOf
 import kr.hossam.lecturestudio.android.feature.document.ink.heldTool
 import kr.hossam.lecturestudio.android.feature.document.ink.inkColor
+import kr.hossam.lecturestudio.android.feature.document.ink.swatchEdge
 
 /** 잠깐 나왔다 숨는 도구 막대. 만질 때마다 [show]로 시간을 다시 잼 */
 @Stable
@@ -131,7 +133,9 @@ private fun HeldTool(
         ) {
             Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp))
             Text(stringResource(label), fontSize = 13.sp)
-            session.styleOf(session.held)?.let { Box(Modifier.size(14.dp).background(inkColor(it.color), CircleShape)) }
+            session.styleOf(session.held)?.let {
+                Box(Modifier.size(14.dp).background(inkColor(it.color), CircleShape).border(1.dp, swatchEdge(), CircleShape))
+            }
         }
     }
 }

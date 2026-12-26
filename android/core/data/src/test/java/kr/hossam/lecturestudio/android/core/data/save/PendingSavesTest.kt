@@ -24,6 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 class PendingSavesTest {
@@ -53,6 +54,10 @@ class PendingSavesTest {
     fun tearDown() = db.close()
 
     private fun content(text: String) = pending.newFile().apply { writeText(text) }
+
+    private suspend fun recover(lastKept: Long? = null) = pending.recover(uri) { lastKept }
+
+    private val origin get() = DocumentFiles(context.contentResolver, SharedStorage(context)).fingerprint(uri)
 
     // 쓰는 도중에 앱이 죽은 것을 흉내 냄
     private suspend fun interrupted(
@@ -105,15 +110,43 @@ class PendingSavesTest {
     fun recoverFinishesReplaceStoppedBeforeTheFirstByte() =
         runBlocking {
             val whole = content("whole new")
-            val origin = DocumentFiles(context.contentResolver, SharedStorage(context)).fingerprint(uri)
             dao.put(PendingSave(uri.toString(), 0, whole.path, origin))
             // 이번에도 쓸 수 없으면 남겨 두고, 쓸 수 있을 때 끝냄
             provider.docs["a.pdf"] = FakeDocumentsProvider.Doc(original, null, allowsReadWrite = false)
-            assertFalse(pending.recover(uri))
+            assertEquals(Recovered.PutBack, recover())
             assertTrue(whole.exists())
             provider.docs["a.pdf"] = FakeDocumentsProvider.Doc(original, null, allowsReadWrite = true)
-            assertTrue(pending.recover(uri))
+            assertEquals(Recovered.Finished, recover())
             assertEquals("whole new", original.readText())
+        }
+
+    @Test
+    fun changesKeptAfterTheSaveAreNotOverwritten() =
+        runBlocking {
+            val tail = content("+old")
+            dao.put(PendingSave(uri.toString(), 8, tail.path, origin))
+            assertEquals(Recovered.Nothing, pending.recover(uri) { throw IOException("unreadable") })
+            assertTrue(tail.exists())
+            assertEquals(Recovered.Nothing, recover(lastKept = tail.lastModified() + 1))
+            assertEquals("original", original.readText())
+            assertNull(dao.find(uri.toString()))
+            // 쓰다 만 파일이면 온전한 내용은 앱 안에만 있음
+            val other = content("+tail")
+            dao.put(PendingSave(uri.toString(), 8, other.path, origin))
+            original.writeText("original+t")
+            assertEquals(Recovered.Nothing, recover(lastKept = other.lastModified() + 1))
+            pending.forget(uri)
+            assertEquals(Recovered.Finished, recover(lastKept = other.lastModified()))
+            assertEquals("original+tail", original.readText())
+        }
+
+    @Test
+    fun droppedSaveIsNotFinishedLater() =
+        runBlocking {
+            dao.put(PendingSave(uri.toString(), 8, content("+old").path, origin))
+            pending.forget(uri)
+            assertEquals(Recovered.Nothing, recover())
+            assertEquals("original", original.readText())
         }
 
     @Test
@@ -122,23 +155,23 @@ class PendingSavesTest {
             db.openHelper.writableDatabase.execSQL("DROP TABLE pending_saves")
             assertEquals(Replaced.Kept, pending.commit(uri, 0, content("new")) { true })
             assertEquals("original", original.readText())
-            assertFalse(pending.recover(uri))
+            assertEquals(Recovered.Nothing, recover())
         }
 
     @Test
     fun recoverFinishesInterruptedAppend() =
         runBlocking {
             interrupted(8, content("+tail"), written = "original+t")
-            assertTrue(pending.recover(uri))
+            assertEquals(Recovered.Finished, recover())
             assertEquals("original+tail", original.readText())
-            assertFalse(pending.recover(uri))
+            assertEquals(Recovered.Nothing, recover())
         }
 
     @Test
     fun recoverFinishesInterruptedReplace() =
         runBlocking {
             interrupted(0, content("whole new"), written = "")
-            assertTrue(pending.recover(uri))
+            assertEquals(Recovered.Finished, recover())
             assertEquals("whole new", original.readText())
         }
 
@@ -146,7 +179,7 @@ class PendingSavesTest {
     fun recoverLeavesFileChangedByOthers() =
         runBlocking {
             interrupted(8, content("+tail"), written = "original+other")
-            assertFalse(pending.recover(uri))
+            assertEquals(Recovered.Nothing, recover())
             assertEquals("original+other", original.readText())
             assertNull(dao.find(uri.toString()))
         }

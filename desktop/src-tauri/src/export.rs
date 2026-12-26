@@ -132,9 +132,10 @@ fn run(
                     eprintln!("cannot hand the export page its job: {error}");
                 }
             }
-        })
-        .build()
-        .map_err(|e| e.to_string())?;
+        });
+    #[cfg(windows)]
+    let window = crate::docs::windows_webview(window);
+    let window = window.build().map_err(|e| e.to_string())?;
     let done = got
         .recv_timeout(WAIT)
         .map_err(|_| "내보낼 쪽을 제때 준비하지 못했습니다".to_string())

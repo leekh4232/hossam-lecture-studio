@@ -13,10 +13,9 @@ import kr.hossam.lecturestudio.android.core.data.recent.RecentDocument
 import kr.hossam.lecturestudio.android.core.data.save.PendingSave
 import kr.hossam.lecturestudio.android.core.data.save.PendingSaveDao
 import kr.hossam.lecturestudio.android.core.data.signature.SignatureDao
-import kr.hossam.lecturestudio.android.core.data.signature.SignatureRow
 
 @Database(
-    entities = [RecentDocument::class, PendingSave::class, Draft::class, SignatureRow::class, Bookmark::class],
+    entities = [RecentDocument::class, PendingSave::class, Draft::class, Bookmark::class],
     version = 2,
     exportSchema = false,
 )
@@ -27,15 +26,17 @@ abstract class AppDatabase : RoomDatabase() {
 
     abstract fun draftDao(): DraftDao
 
-    abstract fun signatureDao(): SignatureDao
-
     abstract fun bookmarkDao(): BookmarkDao
 
     companion object {
-        fun create(context: Context): AppDatabase =
+        /** [signatures]는 예전 판이 이 DB에 함께 둔 서명을 옮길 곳 */
+        fun create(
+            context: Context,
+            signatures: SignatureDao,
+        ): AppDatabase =
             Room
                 .databaseBuilder(context, AppDatabase::class.java, "lecture-studio.db")
-                .addMigrations(PLACES_IN_RECORDS)
+                .addMigrations(SecondVersion(signatures))
                 .build()
     }
 }

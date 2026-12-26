@@ -39,7 +39,7 @@
     <string name="s1_open_tabs_confirm">탭을 켜고 열기</string>
     <string name="s1_share_missing">찾을 수 없는 파일 %1$d개는 공유하지 않습니다</string>
     <string name="s3_empty_title">아직 연 문서가 없습니다</string>
-    <string name="s3_empty_body">기기의 PDF, 마크다운(.md), 노트북(.ipynb), HTML 파일을 고르거나 다른 앱에서 「Hossam Lecture Studio로 열기」를 고르세요.</string>
+    <string name="s3_empty_body">기기의 PDF, 마크다운(.md), 노트북(.ipynb), HTML, 강의(.lecture) 파일을 고르거나 다른 앱에서 「Hossam Lecture Studio로 열기」를 고르세요.</string>
     <string name="action_cancel">취소</string>
     <string name="action_side_panel">옆 칸</string>
     <string name="page_failed">이 쪽을 그리지 못했습니다</string>
@@ -62,6 +62,7 @@
     <string name="s25_old_notebook">옛 형식(nbformat 3 이하)의 노트북이라 열 수 없습니다.\nJupyter에서 열어 다시 저장한 뒤 골라 주세요.</string>
     <string name="s25_not_notebook">노트북의 JSON이 깨졌거나 노트북(.ipynb) 파일이 아닙니다.\n파일 관리자에서 다시 골라 주세요.</string>
     <string name="s25_old_web_view">html 문서의 외부 연결을 막으려면 안드로이드 시스템 웹뷰 152 이상이 필요합니다.\nPlay 스토어에서 「Android System WebView」와 Chrome을 업데이트한 뒤 다시 열어 주세요.</string>
+    <string name="s25_old_text_web_view">이 문서를 보려면 안드로이드 시스템 웹뷰 88 이상이 필요합니다.\nPlay 스토어에서 「Android System WebView」와 Chrome을 업데이트한 뒤 다시 열어 주세요.</string>
     <string name="s25_repairable">파일 일부가 깨져 있습니다.\n고쳐서 열면 읽을 수 있지만 원래와 다르게 보일 수 있습니다.</string>
     <string name="s25_engine">문서를 처리하지 못했습니다.\n파일 관리자에서 다시 골라 주세요.</string>
     <string name="s25_find_again">다시 찾기</string>
@@ -91,7 +92,7 @@
     <string name="files_documents">문서</string>
     <string name="files_by_name">이름순</string>
     <string name="files_by_date">날짜순</string>
-    <string name="files_empty">이 폴더에는 열 수 있는 파일(PDF, md, ipynb, html)과 폴더가 없습니다</string>
+    <string name="files_empty">이 폴더에는 열 수 있는 파일(PDF, md, ipynb, html, 강의)과 폴더가 없습니다</string>
     <string name="files_unreadable">이 폴더를 읽을 수 없습니다. 폴더가 없어졌거나 안드로이드가 다른 앱의 자료를 막아 둔 폴더입니다.</string>
     <string name="access_open_title">태블릿의 폴더를 보려면 허락이 필요합니다</string>
     <string name="access_open_body">「모든 파일에 대한 접근」을 켜면 태블릿과 SD 카드의 폴더를 여기에서 보고, 연 파일의 원래 자리에 바로 저장합니다. 파일을 인터넷으로 보내지 않습니다.\n\n켜지 않아도 「다른 위치에서 열기」로 파일을 골라 열 수 있습니다. 구글 드라이브 같은 클라우드의 파일도 거기에서 엽니다.</string>
@@ -131,6 +132,8 @@
     <string name="save_draft_title">저장하지 않은 변경이 남아 있습니다</string>
     <string name="save_draft_body">%1$d월 %2$d일 %3$02d:%4$02d에 보관한 변경 %5$d개가 있습니다. 되살리면 저장할 변경이 있는 상태로 엽니다.</string>
     <string name="save_draft_changed">파일이 그 뒤에 바뀌어 되살릴 수 없습니다.</string>
+    <string name="save_draft_from">지금 열 수 없는 「%1$s」에서 보관한 변경입니다. 여기서 버려도 그 파일의 보관본은 남습니다.</string>
+    <string name="save_draft_unread">임시 보관본을 읽지 못했습니다. 남은 것이 있어도 지우지 않았습니다. 저장 공간을 확인하고 문서를 다시 열어 주세요.</string>
     <string name="save_draft_drop">버리기</string>
     <string name="save_draft_restore">되살리기</string>
     <string name="save_restore_partly">일부 변경은 되살리지 못했습니다</string>
@@ -425,6 +428,8 @@
     <string name="set_copyright">© 2026 이광호 · GNU AGPL-3.0으로 배포하는 오픈소스</string>
     <string name="set_app_license">이 앱의 라이선스 전문</string>
     <string name="set_update">앱을 켤 때 새 판 확인</string>
+    <string name="set_file_reset">설정 파일이 깨져 모든 설정을 처음 값으로 되돌렸습니다</string>
+    <string name="set_not_saved">바꾼 설정을 저장하지 못했습니다. 저장 공간을 확인하세요</string>
     <string name="set_update_note">하루 한 번까지 GitHub에서 확인합니다. 문서와 기기 정보는 보내지 않습니다.</string>
     <string name="set_update_now">새 판 확인</string>
     <string name="set_licenses">오픈소스 라이선스</string>
@@ -565,6 +570,7 @@
     <string name="update_downloading">새 판을 받고 있습니다</string>
     <string name="update_installing">설치를 준비했습니다</string>
     <string name="update_installing_body">안드로이드의 설치 창에서 이어서 하세요. 설치하는 동안 앱이 꺼집니다.</string>
+    <string name="update_installing_open">설치 창 열기</string>
     <string name="update_check_failed">새 판을 확인하지 못했습니다</string>
     <string name="update_download_failed">새 판을 받지 못했습니다</string>
     <string name="update_install_failed">새 판을 설치하지 못했습니다</string>

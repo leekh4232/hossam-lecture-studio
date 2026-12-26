@@ -1,6 +1,7 @@
 package kr.hossam.lecturestudio.android.feature.document
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
@@ -11,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kr.hossam.lecturestudio.android.core.data.AppStores
 import kr.hossam.lecturestudio.android.core.data.files.DocumentFiles
 import kr.hossam.lecturestudio.android.core.data.files.SharedStorage
@@ -257,6 +259,107 @@ class DocumentSaveTest {
         val moved = File(storage.lectures, "moved.pdf")
         second.renameTo(moved)
         assertTrue(open(moved).state.value.load is DocumentLoad.DraftFound)
+    }
+
+    private val database get() = context.getDatabasePath("lecture-studio.db").path
+
+    @Test
+    fun unreadableDraftIsLeftForTheNextTime() {
+        val file = file("a.pdf")
+        open(file).write("one")
+        quit()
+        SQLiteDatabase.openDatabase(database, null, 0).use { it.execSQL("ALTER TABLE drafts RENAME TO away") }
+        stores = AppStores(context, files)
+        val model = open(file)
+        idleUntil("telling") { said.isNotEmpty() }
+        assertEquals(DocumentEvent.Say(R.string.save_draft_unread), said.single())
+        model.write("two")
+        quit()
+        SQLiteDatabase.openDatabase(database, null, 0).use { it.execSQL("ALTER TABLE away RENAME TO drafts") }
+        stores = AppStores(context, files)
+        assertEquals(1, (open(file).state.value.load as DocumentLoad.DraftFound).changes)
+    }
+
+    /** 「저장」을 눌렀지만 첫 바이트를 쓰기 전에 앱이 꺼짐 */
+    private fun stopWhileSaving(
+        file: File,
+        text: String,
+    ) {
+        runBlocking { stores.pendingSaves.clean() }
+        val content = stores.pendingSaves.newFile().apply { writeText(text) }
+        val origin = files.fingerprint(Uri.fromFile(file))
+        SQLiteDatabase.openDatabase(database, null, 0).use {
+            it.execSQL("INSERT INTO pending_saves VALUES (?, 0, ?, ?)", arrayOf(Uri.fromFile(file).toString(), content.path, origin))
+        }
+        quit()
+        stores = AppStores(context, files)
+    }
+
+    @Test
+    fun laterChangesAreNotLostToTheUnfinishedSave() {
+        val file = file("a.pdf")
+        open(file).write("one")
+        stopWhileSaving(file, "page\npage\nmark one\n")
+        file.setWritable(false)
+        val model = open(file)
+        model.restoreDraft()
+        idleUntil("restoring") { model.state.value.load is DocumentLoad.Ready }
+        Thread.sleep(5)
+        model.write("two")
+        quit()
+        file.setWritable(true)
+        assertEquals(2, (open(file).state.value.load as DocumentLoad.DraftFound).changes)
+        assertEquals("page\npage\n", file.readText())
+    }
+
+    @Test
+    fun droppedChangesDoNotComeBackWithTheUnfinishedSave() {
+        for (restores in listOf(false, true)) {
+            val file = file("$restores.pdf", text = "page $restores\n")
+            open(file).write("one")
+            stopWhileSaving(file, "page $restores\nmark one\n")
+            file.setWritable(false)
+            val model = open(file)
+            if (restores) model.restoreDraft() else model.dropDraft()
+            idleUntil("answering") { model.state.value.load is DocumentLoad.Ready }
+            if (restores) model.discard(DocumentEvent.Leave(null))
+            quit()
+            file.setWritable(true)
+            // 지우는 일이 앱 수명에서 이어짐
+            idleUntil("forgetting") { !File(context.noBackupFilesDir, "saving").listFiles().orEmpty().any() }
+            assertTrue(open(file).state.value.load is DocumentLoad.Ready)
+            assertEquals("page $restores\n", file.readText())
+        }
+    }
+
+    @Test
+    fun draftOfAnUnseenPlaceIsAskedByNameAndKept() {
+        val file = file("a.pdf")
+        open(file).write("one")
+        quit()
+        // 뽑아 둔 USB의 파일
+        val away = "content://usb/document/1234-ABCD%3Aa.pdf"
+        SQLiteDatabase.openDatabase(database, null, 0).use { it.execSQL("UPDATE drafts SET uri = ?", arrayOf(away)) }
+        stores = AppStores(context, files)
+        val draft = { model: DocumentViewModel -> model.state.value.load as? DocumentLoad.DraftFound }
+
+        val dropping = open(file)
+        assertEquals("a.pdf", draft(dropping)!!.from)
+        dropping.dropDraft()
+        idleUntil("dropping") { dropping.state.value.load is DocumentLoad.Ready }
+        quit()
+        assertEquals(null, draft(open(file)))
+        quit()
+
+        val copy = file("copy.pdf").apply { setLastModified(file.lastModified()) }
+        val restoring = open(copy)
+        assertEquals("a.pdf", draft(restoring)!!.from)
+        restoring.restoreDraft()
+        idleUntil("restoring") { restoring.state.value.changes == 1 }
+        restoring.saveAndWait()
+        assertEquals("page\npage\nmark one\n", copy.readText())
+        // 원래 자리의 것은 그대로 남음
+        assertEquals(1, runBlocking { stores.drafts.kept() }.count)
     }
 
     @Test

@@ -239,7 +239,7 @@ private fun Subtitle(entry: RecentEntry) {
         color = if (entry.item.lost) colors.error else colors.onSurfaceVariant,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        maxLines = 1,
+        maxLines = 2,
         overflow = TextOverflow.Ellipsis,
     )
 }

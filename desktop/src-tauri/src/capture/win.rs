@@ -5,20 +5,26 @@
 
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use windows::core::{Interface, GUID, PCWSTR};
+use windows::core::{IInspectable, Interface, BOOL, GUID, PCWSTR};
+use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{
     Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
 };
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Graphics::SizeInt32;
-use windows::Win32::Foundation::{HMODULE, HWND, PROPERTYKEY};
+use windows::Win32::Foundation::{HMODULE, HWND, LPARAM, PROPERTYKEY, RECT};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
-use windows::Win32::Graphics::Gdi::{MonitorFromWindow, HMONITOR, MONITOR_DEFAULTTONEAREST};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFO,
+    MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
+};
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::MediaFoundation::{
     IMFActivate, IMFMediaType, IMFSample, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample,
@@ -36,6 +42,8 @@ use windows::Win32::System::WinRT::Direct3D11::{
     CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
 };
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+
+use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
 
 use crate::record::{Device, Source};
 
@@ -102,66 +110,193 @@ pub fn microphones() -> windows::core::Result<(Vec<Device>, String)> {
     }
 }
 
+/// How long no picture comes before a monitor captured is looked for: one
+/// whose picture stays the same gives none either.
+const STILL: Duration = Duration::from_secs(2);
+
+pub fn all_monitors() -> Vec<HMONITOR> {
+    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> BOOL {
+        unsafe { (*(list.0 as *mut Vec<HMONITOR>)).push(monitor) };
+        true.into()
+    }
+    let mut list: Vec<HMONITOR> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&mut list as *mut _ as isize));
+    }
+    list
+}
+
+/// A monitor's device name (its id here), its size in pixels and whether it is the main one.
+pub fn monitor_info(monitor: HMONITOR) -> Option<(String, i32, i32, bool)> {
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    let got = unsafe { GetMonitorInfoW(monitor, &mut info as *mut _ as *mut MONITORINFO) };
+    got.as_bool().then(|| {
+        let name = String::from_utf16_lossy(&info.szDevice);
+        let r = info.monitorInfo.rcMonitor;
+        (
+            name.trim_end_matches('\0').to_string(),
+            r.right - r.left,
+            r.bottom - r.top,
+            info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
+        )
+    })
+}
+
+/// What is captured, with the name of the monitor when it is one.
+pub struct Item {
+    pub item: GraphicsCaptureItem,
+    monitor: Option<String>,
+}
+
 /// What `scope` captures of window `hwnd`: the window, or the monitor it is on.
-pub fn item(hwnd: isize, scope: &str) -> windows::core::Result<GraphicsCaptureItem> {
+pub fn item(hwnd: isize, scope: &str) -> windows::core::Result<Item> {
     let window = HWND(hwnd as *mut c_void);
     if scope == "display" {
         item_of_monitor(unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) })
     } else {
         let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
-        unsafe { interop.CreateForWindow(window) }
+        Ok(Item {
+            item: unsafe { interop.CreateForWindow(window) }?,
+            monitor: None,
+        })
     }
 }
 
 /// The capture of monitor `monitor`.
-pub fn item_of_monitor(monitor: HMONITOR) -> windows::core::Result<GraphicsCaptureItem> {
+pub fn item_of_monitor(monitor: HMONITOR) -> windows::core::Result<Item> {
     let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
-    unsafe { interop.CreateForMonitor(monitor) }
+    Ok(Item {
+        item: unsafe { interop.CreateForMonitor(monitor) }?,
+        monitor: monitor_info(monitor).map(|(name, ..)| name),
+    })
 }
 
-/// The client of the sound of `source` (the default output's loopback, or
-/// microphone `id`, the default one when empty): its capture, channels, rate
-/// and whether its samples are floats.
-///
-/// # Safety
-/// On a thread that called `com`.
-pub unsafe fn open_sound(
+/// A sound device open (the default output's loopback, or a microphone),
+/// closed when dropped; on the thread that made it, which called `com`.
+pub struct Opened {
+    client: IAudioClient,
+    capture: IAudioCaptureClient,
+    pub channels: usize,
+    pub rate: u32,
+    /// Whether its samples are floats.
+    float: bool,
     source: Source,
-    id: &str,
-) -> windows::core::Result<(IAudioClient, IAudioCaptureClient, usize, u32, bool)> {
+    id: String,
+}
+
+/// The default device for `source`.
+unsafe fn default_device(source: Source) -> windows::core::Result<IMMDevice> {
     unsafe {
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let device = match source {
-            Source::System => devices.GetDefaultAudioEndpoint(eRender, eConsole)?,
-            Source::Mic if id.is_empty() => devices.GetDefaultAudioEndpoint(eCapture, eConsole)?,
-            Source::Mic => {
+        let flow = match source {
+            Source::System => eRender,
+            Source::Mic => eCapture,
+        };
+        devices.GetDefaultAudioEndpoint(flow, eConsole)
+    }
+}
+
+impl Opened {
+    /// The sound of `source`: microphone `id`, or the default one when it is empty or not there.
+    ///
+    /// # Safety
+    /// On a thread that called `com`.
+    pub unsafe fn new(source: Source, id: &str) -> windows::core::Result<Self> {
+        unsafe {
+            let picked = || -> windows::core::Result<IMMDevice> {
+                let devices: IMMDeviceEnumerator =
+                    CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
                 let id = wide(id);
-                devices
-                    .GetDevice(PCWSTR(id.as_ptr()))
-                    .or_else(|_| devices.GetDefaultAudioEndpoint(eCapture, eConsole))?
-            }
-        };
-        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-        let format = client.GetMixFormat()?;
-        let flags = if matches!(source, Source::System) {
-            AUDCLNT_STREAMFLAGS_LOOPBACK
-        } else {
-            0
-        };
-        // 200 ms of buffer
-        let initialized =
-            client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_000_000, 0, format, None);
-        let (channels, rate, bits) = (
-            { (*format).nChannels } as usize,
-            { (*format).nSamplesPerSec },
-            { (*format).wBitsPerSample },
-        );
-        CoTaskMemFree(Some(format as *const c_void));
-        initialized?;
-        let capture: IAudioCaptureClient = client.GetService()?;
-        client.Start()?;
-        // the shared mode's mix is 32-bit float; 16-bit integers otherwise
-        Ok((client, capture, channels.max(1), rate, bits == 32))
+                let device = devices.GetDevice(PCWSTR(id.as_ptr()))?;
+                // one unplugged is still known by its id
+                if device.GetState()? != DEVICE_STATE_ACTIVE {
+                    return Err(windows::core::HRESULT(NOT_FOUND).into());
+                }
+                Ok(device)
+            };
+            let device = match source {
+                Source::Mic if !id.is_empty() => picked().or_else(|_| default_device(source))?,
+                _ => default_device(source)?,
+            };
+            let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+            let format = client.GetMixFormat()?;
+            let flags = if matches!(source, Source::System) {
+                AUDCLNT_STREAMFLAGS_LOOPBACK
+            } else {
+                0
+            };
+            // 200 ms of buffer
+            let initialized =
+                client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_000_000, 0, format, None);
+            let (channels, rate, bits) = (
+                { (*format).nChannels } as usize,
+                { (*format).nSamplesPerSec },
+                { (*format).wBitsPerSample },
+            );
+            CoTaskMemFree(Some(format as *const c_void));
+            initialized?;
+            let capture: IAudioCaptureClient = client.GetService()?;
+            client.Start()?;
+            Ok(Self {
+                client,
+                capture,
+                channels: channels.max(1),
+                rate: rate.max(1),
+                // the shared mode's mix is 32-bit float; 16-bit integers otherwise
+                float: bits == 32,
+                source,
+                id: take(device.GetId()?),
+            })
+        }
+    }
+
+    /// Whether it is still the default device of its source, when that can be told.
+    ///
+    /// # Safety
+    /// On the thread that made it.
+    pub unsafe fn is_default(&self) -> bool {
+        unsafe { default_device(self.source).and_then(|device| device.GetId()) }
+            .map_or(true, |id| take(id) == self.id)
+    }
+
+    /// The packets it has now, each as samples (silence as zeros, so the
+    /// time goes on) and its frames, to `heard`; an error once the device is gone.
+    ///
+    /// # Safety
+    /// On the thread that made it.
+    pub unsafe fn each_packet(
+        &self,
+        mut heard: impl FnMut(&[f32], u32),
+    ) -> windows::core::Result<()> {
+        while unsafe { self.capture.GetNextPacketSize() }? > 0 {
+            let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
+            unsafe {
+                self.capture
+                    .GetBuffer(&mut data, &mut frames, &mut flags, None, None)
+            }?;
+            let count = frames as usize * self.channels;
+            let samples: Vec<f32> =
+                if data.is_null() || flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
+                    vec![0.0; count]
+                } else if self.float {
+                    unsafe { std::slice::from_raw_parts(data as *const f32, count) }.to_vec()
+                } else {
+                    unsafe { std::slice::from_raw_parts(data as *const i16, count) }
+                        .iter()
+                        .map(|s| *s as f32 / 32_768.0)
+                        .collect()
+                };
+            unsafe { self.capture.ReleaseBuffer(frames) }?;
+            heard(&samples, frames);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        let _ = unsafe { self.client.Stop() };
     }
 }
 
@@ -242,42 +377,6 @@ pub fn number(value: u32) -> VARIANT {
     variant
 }
 
-/// The packets a sound capture has now, each as samples (silence as
-/// zeros, so the time goes on) and its frames, to `heard`.
-///
-/// # Safety
-/// On the thread that opened it.
-pub unsafe fn each_packet(
-    capture: &IAudioCaptureClient,
-    channels: usize,
-    float: bool,
-    mut heard: impl FnMut(&[f32], u32),
-) {
-    while let Ok(n) = unsafe { capture.GetNextPacketSize() } {
-        if n == 0 {
-            break;
-        }
-        let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
-        if unsafe { capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None) }.is_err() {
-            break;
-        }
-        let count = frames as usize * channels;
-        let samples: Vec<f32> =
-            if data.is_null() || flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
-                vec![0.0; count]
-            } else if float {
-                unsafe { std::slice::from_raw_parts(data as *const f32, count) }.to_vec()
-            } else {
-                unsafe { std::slice::from_raw_parts(data as *const i16, count) }
-                    .iter()
-                    .map(|s| *s as f32 / 32_768.0)
-                    .collect()
-            };
-        let _ = unsafe { capture.ReleaseBuffer(frames) };
-        heard(&samples, frames);
-    }
-}
-
 /// The capture of the picture: the device, the frames, and two staging
 /// textures to read them by in turn. A frame is copied to one while the one
 /// copied the time before is read, so the read does not wait for the copy.
@@ -287,6 +386,13 @@ pub struct Picture {
     winrt: IDirect3DDevice,
     pool: Direct3D11CaptureFramePool,
     session: GraphicsCaptureSession,
+    item: GraphicsCaptureItem,
+    /// Of the item's `Closed`, which sets `closed`.
+    token: i64,
+    closed: Arc<AtomicBool>,
+    /// The name of the monitor captured, and when a picture last came of it.
+    monitor: Option<String>,
+    heard: Instant,
     size: SizeInt32,
     staging: [Option<Staging>; 2],
     /// the staging texture the next frame goes to
@@ -314,7 +420,8 @@ impl Picture {
     ///
     /// # Safety
     /// On a thread that called `com`.
-    pub unsafe fn new(item: &GraphicsCaptureItem, border: bool) -> windows::core::Result<Self> {
+    pub unsafe fn new(item: Item, border: bool) -> windows::core::Result<Self> {
+        let Item { item, monitor } = item;
         unsafe {
             let mut device = None;
             let mut context = None;
@@ -339,11 +446,21 @@ impl Picture {
                 2,
                 size,
             )?;
-            let session = pool.CreateCaptureSession(item)?;
+            let session = pool.CreateCaptureSession(&item)?;
             let _ = session.SetIsCursorCaptureEnabled(true);
             if !border {
                 let _ = session.SetIsBorderRequired(false);
             }
+            let closed = Arc::new(AtomicBool::new(false));
+            let token = {
+                let closed = closed.clone();
+                item.Closed(
+                    &TypedEventHandler::<GraphicsCaptureItem, IInspectable>::new(move |_, _| {
+                        closed.store(true, Ordering::Relaxed);
+                        Ok(())
+                    }),
+                )?
+            };
             session.StartCapture()?;
             Ok(Self {
                 device,
@@ -351,6 +468,11 @@ impl Picture {
                 winrt,
                 pool,
                 session,
+                item,
+                token,
+                closed,
+                monitor,
+                heard: Instant::now(),
                 size,
                 staging: [None, None],
                 turn: 0,
@@ -359,9 +481,25 @@ impl Picture {
         }
     }
 
+    /// Whether the window or the monitor captured went away: no picture comes
+    /// any more. The system may not tell of a monitor (`Closed`) on a thread
+    /// without a message loop (unconfirmed), so one that gives no picture is
+    /// also looked for among those there are.
+    pub fn is_closed(&self) -> bool {
+        let gone = |name: &String| {
+            !all_monitors()
+                .into_iter()
+                .filter_map(monitor_info)
+                .any(|(there, ..)| there == *name)
+        };
+        self.closed.load(Ordering::Relaxed)
+            || self.heard.elapsed() > STILL && self.monitor.as_ref().is_some_and(gone)
+    }
+
     /// The frame copied the time before, as `convert` makes it of the BGRA
     /// picture, its width, height and bytes to a row, with when it was taken;
-    /// the newest frame since is copied for the next time.
+    /// the newest frame since is copied for the next time. An error also when
+    /// the graphics device is gone, as with a new driver: no frame comes then.
     ///
     /// # Safety
     /// On the thread that made it.
@@ -376,8 +514,12 @@ impl Picture {
             while let Ok(frame) = self.pool.TryGetNextFrame() {
                 last = Some(frame);
             }
-            if let Some(frame) = last {
-                self.copy(&frame)?;
+            match last {
+                Some(frame) => {
+                    self.heard = Instant::now();
+                    self.copy(&frame)?
+                }
+                None => self.device.GetDeviceRemovedReason()?,
             }
             let Some(Copied {
                 width: w,
@@ -482,6 +624,7 @@ fn taken(frame: &Direct3D11CaptureFrame) -> Instant {
 
 impl Drop for Picture {
     fn drop(&mut self) {
+        let _ = self.item.RemoveClosed(self.token);
         let _ = self.session.Close();
         let _ = self.pool.Close();
     }

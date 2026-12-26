@@ -5,7 +5,6 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kr.hossam.lecturestudio.android.core.data.AppDatabase
 import kr.hossam.lecturestudio.android.core.data.Kept
 import kr.hossam.lecturestudio.android.core.model.Pt
 import org.junit.After
@@ -17,12 +16,13 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class SignaturesTest {
-    private lateinit var db: AppDatabase
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private lateinit var db: SignatureDatabase
     private lateinit var signatures: Signatures
 
     @Before
     fun setUp() {
-        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java).build()
+        db = Room.inMemoryDatabaseBuilder(context, SignatureDatabase::class.java).build()
         signatures = Signatures(db.signatureDao())
     }
 

@@ -38,6 +38,7 @@ internal fun failureMessage(
         error == AppError.OldNotebook -> R.string.s25_old_notebook
         error == AppError.NotNotebook -> R.string.s25_not_notebook
         error == AppError.OldWebView -> R.string.s25_old_web_view
+        error == AppError.OldTextWebView -> R.string.s25_old_text_web_view
         else -> R.string.s25_engine
     }
 

@@ -10,7 +10,7 @@
 // Slidev viewers have the same panel over the same toolbar (src/ink/toolbar.ts),
 // whose tools they lack are turned off. The last row has the recording's
 // buttons, as the toolbar's (record-buttons.ts).
-import { pausable, pauseName, recordName } from './record-state.ts';
+import { pausable, pauseName, recordable, recordName } from './record-state.ts';
 import { shell } from './shell.ts';
 
 /** What the panel reads of the viewer: whether the pages are shown, text is picked on them, and they turn. */
@@ -132,7 +132,7 @@ export function toolPanel(root: ParentNode, holder: Element, has: Has): (x: numb
     words.push(captureBtn);
     const recording = shell.recordState();
     const record = button('btn', recordName(recording), () => shell.recordToggle(), recordName(recording));
-    record.disabled = !recording.supported;
+    record.disabled = !recordable(recording);
     const pause = button('btn', pauseName(recording), () => shell.recordPause(), pauseName(recording));
     pause.disabled = !pausable(recording);
     panel.replaceChildren(...[tools, colors, history, words, [record, pause]].flatMap((items) => rowOf(items) ?? []));

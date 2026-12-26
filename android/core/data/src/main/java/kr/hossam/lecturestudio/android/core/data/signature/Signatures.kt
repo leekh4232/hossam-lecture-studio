@@ -9,7 +9,7 @@ import kr.hossam.lecturestudio.android.core.data.recorded
 import kr.hossam.lecturestudio.android.core.model.InkMath
 import kr.hossam.lecturestudio.android.core.model.Pt
 
-/** 한 번 써 두고 아무 문서에나 넣는 서명. 앱 안에만 둠 */
+/** 한 번 써 두고 아무 문서에나 넣는 서명. 앱 안에만 두고 백업에도 넣지 않음 */
 class Signatures(
     private val dao: SignatureDao,
 ) {

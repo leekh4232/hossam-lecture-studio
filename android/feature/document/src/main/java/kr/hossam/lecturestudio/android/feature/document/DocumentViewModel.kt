@@ -1,5 +1,6 @@
 package kr.hossam.lecturestudio.android.feature.document
 
+import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.snapshotFlow
@@ -31,9 +32,11 @@ import kr.hossam.lecturestudio.android.core.data.draft.Drafts
 import kr.hossam.lecturestudio.android.core.data.files.COPY_FOLDER
 import kr.hossam.lecturestudio.android.core.data.files.DocumentFiles
 import kr.hossam.lecturestudio.android.core.data.files.OpenedFile
+import kr.hossam.lecturestudio.android.core.data.files.Place
 import kr.hossam.lecturestudio.android.core.data.files.SharedStorage
 import kr.hossam.lecturestudio.android.core.data.recent.RecentDocuments
 import kr.hossam.lecturestudio.android.core.data.recent.Thumbnails
+import kr.hossam.lecturestudio.android.core.data.save.Recovered
 import kr.hossam.lecturestudio.android.core.data.settings.AppSettings
 import kr.hossam.lecturestudio.android.core.data.settings.Settings
 import kr.hossam.lecturestudio.android.core.data.signature.Signatures
@@ -66,6 +69,7 @@ import kr.hossam.lecturestudio.android.engine.api.SecurityChange
 import kr.hossam.lecturestudio.android.engine.api.changeCount
 import kr.hossam.lecturestudio.android.engine.api.decodeCommand
 import kr.hossam.lecturestudio.android.engine.api.encode
+import kr.hossam.lecturestudio.android.engine.api.lockedAfter
 import kr.hossam.lecturestudio.android.engine.api.passwordAfter
 import kr.hossam.lecturestudio.android.feature.document.classroom.FiledInk
 import kr.hossam.lecturestudio.android.feature.document.classroom.PdfClass
@@ -142,6 +146,8 @@ sealed interface DocumentLoad {
         val savedAt: Long,
         val changes: Int,
         val restorable: Boolean,
+        /** 보관한 자리. 이 파일의 자리이거나 이 파일이 옮겨 온 것이 분명하면 null */
+        val from: String? = null,
     ) : DocumentLoad
 
     /** 열 수 없음(S25). [repairable]이면 엔진이 고쳐서 연 문서가 있고 「고쳐서 열기」로 보여 줌 */
@@ -159,6 +165,10 @@ sealed interface DocumentLoad {
         val reopened: Boolean = false,
     ) : DocumentLoad
 }
+
+/** 사람이 읽을 [place]의 이름. 문서 제공자의 주소는 저장소 이름 뒤의 경로 */
+private fun placeName(place: Uri) =
+    if (place.scheme == ContentResolver.SCHEME_FILE) place.path.orEmpty() else place.lastPathSegment.orEmpty().substringAfter(':')
 
 data class FileInfo(
     val displayName: String,
@@ -208,6 +218,9 @@ class DocumentViewModel(
     // 저장한 뒤 다시 열 때 씀. 권한을 풀었으면 소유자 암호. 어디에도 적지 않고 문서를 닫으면 함께 사라짐
     private var password: String? = null
 
+    // [uri]의 파일을 열 때 암호를 묻는지
+    private var locked = false
+
     // 연 때의 파일 지문. 저장하기 전에 다른 앱이 파일을 바꿨는지 볼 때 씀
     override var fingerprint: String? = null
         private set
@@ -240,6 +253,12 @@ class DocumentViewModel(
     // 저장하지 않은 변경. 한 차례대로
     private val commands = mutableListOf<DocumentCommand>()
     private var draftStopped = false
+
+    // 묻고 있는 보관본이 지금 볼 수 없는 자리의 것이면 그 줄. 이 파일의 것이 아닐 수 있음
+    private var borrowed: Draft? = null
+
+    // 임시 보관에서 되살린 변경이 [commands]에 있음
+    private var restored = false
     private var saveJob: Job? = null
 
     /** 수업을 강의로 저장하는 동안 이 문서에서 있던 일을 말함 */
@@ -272,9 +291,11 @@ class DocumentViewModel(
     }
 
     private suspend fun open() {
-        if (saver.recover(uri)) {
+        val place = uri.toString()
+        val recovered = saver.recover(uri) { origin -> drafts.lastKept(place, origin) { hasCopyAt(it, origin) } }
+        if (recovered == Recovered.Finished) {
             // 보관한 변경은 이어서 끝낸 저장에 다 들어 있음
-            drafts.deleteAt(uri.toString())
+            drafts.deleteAt(place)
             say(R.string.save_recovered)
         }
         val opened =
@@ -282,6 +303,7 @@ class DocumentViewModel(
                 is Outcome.Ok -> outcome.value
                 is Outcome.Failed -> return setLoad(DocumentLoad.Failed(outcome.error))
             }
+        if (recovered == Recovered.PutBack) drafts.touch(place, opened.lastModified)
         file = opened
         mutableState.update {
             it.copy(file = FileInfo(opened.displayName, opened.size, opened.writable), load = DocumentLoad.Opening())
@@ -297,6 +319,7 @@ class DocumentViewModel(
         if (result is OpenResult.Opened) {
             document = result.document
             this.password = password
+            locked = password != null
         }
         val next = loadAfterOpen(result)
         when {
@@ -310,22 +333,44 @@ class DocumentViewModel(
         document: OpenDocument,
     ) {
         readingPosition = withContext(Dispatchers.IO) { record(opened) }
-        val draft = fingerprint?.let { print -> drafts.find(print, uri.toString(), opened.lastModified) { hasCopyAt(it, print) } }
-        draft?.let { draftKey = it.key }
-        val changes = draft?.let { drafts.read(it.key).map(::decodeCommand).changeCount() } ?: 0
-        if (draft != null && changes > 0) {
-            val restorable = draft.sameTime(opened.lastModified) && document is EditableDocument
-            return setLoad(DocumentLoad.DraftFound(draft.savedAt, changes, restorable))
+        try {
+            findDraft(opened, document)?.let { return setLoad(it) }
+            // 모두 실행 취소하고 닫은 문서의 기록은 되살릴 것이 없음
+            draftKey?.let { drafts.empty(it) }
+            drafts.sweep()
+        } catch (_: IOException) {
+            leaveUnread()
         }
-        // 모두 실행 취소하고 닫은 문서의 기록은 되살릴 것이 없음. 기록하지 않는 문서도 끼워 넣은 PDF의 사본이 남았을 수 있음
-        draftKey?.let { drafts.delete(it) }
         ready(document, readingPosition)
+    }
+
+    /** 이 파일에 되살릴 변경이 남아 있으면 물을 것. 읽지 못하면 [IOException] */
+    private suspend fun findDraft(
+        opened: OpenedFile,
+        document: OpenDocument,
+    ): DocumentLoad.DraftFound? {
+        val fingerprint = fingerprint ?: return null
+        val draft = drafts.find(fingerprint, uri.toString(), opened.lastModified) { hasCopyAt(it, fingerprint) } ?: return null
+        val changes = drafts.read(draft.key).map(::decodeCommand).changeCount()
+        val from = draft.uri?.let(Uri::parse)?.takeIf { withContext(Dispatchers.IO) { files.compare(uri, it) } == Place.Unseen }
+        if (from == null) draftKey = draft.key
+        if (changes == 0) return null
+        borrowed = draft.takeIf { from != null }
+        val restorable = draft.sameTime(opened.lastModified) && document is EditableDocument
+        return DocumentLoad.DraftFound(draft.savedAt, changes, restorable, from?.let(::placeName))
+    }
+
+    /** 임시 보관본을 읽지 못함. 남은 것이 있을 수 있으므로 지우지 않고, 저장할 때까지 새로 적지도 않음 */
+    private fun leaveUnread() {
+        draftKey = fingerprint?.let(Draft::newKey)
+        draftStopped = true
+        say(R.string.save_draft_unread)
     }
 
     /** [place]에 지문이 [fingerprint]로 같은 다른 파일이 그대로 있는지 */
     private suspend fun hasCopyAt(
         place: String,
-        fingerprint: String,
+        fingerprint: String?,
     ): Boolean =
         withContext(Dispatchers.IO) {
             val other = Uri.parse(place)
@@ -391,11 +436,21 @@ class DocumentViewModel(
     /** S22 「되살리기」. 기록한 명령을 차례로 다시 실행함. 도중에 막히면 그때까지 되살린 상태로 엶 */
     fun restoreDraft() =
         leaveDraft { document, key ->
+            borrowed?.let { drafts.copy(it, it.copy(key = key, uri = uri.toString(), lastModified = file?.lastModified)) }
             replay(document as EditableDocument, drafts.read(key).map(::decodeCommand))
+            restored = true
         }
 
-    /** S22 「버리기」 */
-    fun dropDraft() = leaveDraft { _, key -> drafts.delete(key) }
+    /** S22 「버리기」. 다른 자리에 있을 수 있는 파일의 보관본은 지우지 않음 */
+    fun dropDraft() =
+        leaveDraft { _, key ->
+            if (borrowed == null) {
+                drafts.delete(key)
+                saver.forget(uri)
+            } else {
+                fingerprint?.let { drafts.refuse(key, it, uri.toString()) }
+            }
+        }
 
     private fun leaveDraft(block: suspend (OpenDocument, String) -> Unit) {
         val document = document ?: return
@@ -403,7 +458,11 @@ class DocumentViewModel(
         if (state.value.load !is DocumentLoad.DraftFound) return
         setLoad(DocumentLoad.Opening(percent = 100))
         viewModelScope.launch {
-            block(document, key)
+            try {
+                block(document, key)
+            } catch (_: IOException) {
+                leaveUnread()
+            }
             // 읽던 자리는 파일의 쪽 번호로 적혀 있음
             ready(document, readingPosition?.let { document.placeOf(it.page, it) })
         }
@@ -953,7 +1012,10 @@ class DocumentViewModel(
                     }
                 },
             )
-        if (result != SaveResult.Failed) password = security.passwordAfter(password)
+        if (result != SaveResult.Failed) {
+            password = security.passwordAfter(password)
+            locked = security.lockedAfter(locked)
+        }
         when (result) {
             SaveResult.Saved -> {
                 forgetChanges()
@@ -1005,10 +1067,7 @@ class DocumentViewModel(
         val document = document as? EditableDocument ?: return
         val position = position
         val saved = saver.saveAs(document, target, password, security, flatten, ::onStep)
-        if (saved && !flatten) {
-            password = security.passwordAfter(password)
-            return follow(target, position, leave, copied)
-        }
+        if (saved && !flatten) return follow(target, position, leave, security, copied)
         reopen(position)
         say(if (saved) R.string.save_copy_done else R.string.save_failed)
     }
@@ -1027,12 +1086,13 @@ class DocumentViewModel(
 
     /**
      * 새 파일을 최근 목록에 넣어 읽던 자리를 물려주고, [leave]가 없으면 이 화면이 그 파일을 따르게 함. 화면을 새로 만들지 않아
-     * 고른 도구와 보던 자리가 남음. [copied]면 쓸 수 없는 원래 파일 대신 목록에 둠
+     * 고른 도구와 보던 자리가 남음. 새 파일의 암호는 [security]대로 바뀌었음. [copied]면 쓸 수 없는 원래 파일 대신 목록에 둠
      */
     private suspend fun follow(
         target: Uri,
         position: PagePosition?,
         leave: DocumentEvent.Leave?,
+        security: SecurityChange? = null,
         copied: Boolean = false,
     ) {
         withContext(Dispatchers.IO) {
@@ -1054,8 +1114,10 @@ class DocumentViewModel(
             mutableEvents.trySend(leave.copy(notice = notice))
             return
         }
-        // 원래 파일은 목록에 남음
+        // 원래 파일은 목록에 남음. 원래 파일의 암호를 보고 그림을 남긴 뒤에 새 파일의 것으로 바꿈
         if (!copied && position != null) document?.let { writeLast(it, position) }
+        password = security.passwordAfter(password)
+        locked = security.lockedAfter(locked)
         uri = target
         reopen(position)
         notice?.let(::say)
@@ -1238,6 +1300,8 @@ class DocumentViewModel(
     /** S18 「저장하지 않고 닫기」 */
     fun discard(leave: DocumentEvent.Leave) {
         closeDialog()
+        // 되살린 변경은 끝나지 않은 저장에도 들어 있어, 두면 다음에 열 때 파일에 써짐
+        if (restored) closeScope.launch { saver.forget(uri) }
         forgetChanges()
         mutableEvents.trySend(leave)
     }
@@ -1362,7 +1426,7 @@ class DocumentViewModel(
         val fingerprint = files.fingerprint(uri)
         val isSame = fingerprint == this.fingerprint
         this.fingerprint = fingerprint
-        if (!isSame || draftKey == null) draftKey = fingerprint?.let { Draft.keyOf(it, uri.toString()) }
+        if (!isSame || draftKey == null) draftKey = fingerprint?.let(Draft::newKey)
         if (fingerprint == null) return recent.position(uri)
         val position = recent.opened(opened, fingerprint, files.hasKeptAccess(uri), System.currentTimeMillis())
         watchBookmarks(fingerprint)
@@ -1409,11 +1473,14 @@ class DocumentViewModel(
         writePosition(document.placeInFile(position))
     }
 
-    /** 첫 쪽을 그려 최근 카드 위 작은 그림으로 둠 */
+    /** 첫 쪽을 그려 최근 카드 위 작은 그림으로 둠. 열 때 암호를 묻는 문서의 내용은 암호 없이 보이지 않게, 전에 둔 그림도 지움 */
     private suspend fun writeThumbnail(document: OpenDocument) {
+        // 그리는 동안 다른 이름으로 저장하면 바뀜
+        val uri = uri.toString()
+        if (locked) return withContext(Dispatchers.IO) { thumbnails.delete(uri) }
         val bitmap = drawPage(document, 0, THUMBNAIL_WIDTH) ?: return
         try {
-            withContext(Dispatchers.IO) { thumbnails.write(uri.toString(), bitmap) }
+            withContext(Dispatchers.IO) { thumbnails.write(uri, bitmap) }
         } finally {
             bitmap.recycle()
         }
