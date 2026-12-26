@@ -59,6 +59,9 @@ jobs:
       SIGNED: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # the voice engine, desktop/upstream/qwentts.cpp
+          submodules: recursive
 
       - name: A release needs the signing key
         if: github.ref_type == 'tag' && env.SIGNED != 'true'
@@ -111,6 +114,19 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} --config "{\"bundle\":{\"createUpdaterArtifacts\":$SIGNED}}"
 
+      # the voice engine answers in the program itself, which asks for no
+      # runtime of Visual C++ that a computer may not have
+      - name: Voice engine
+        run: |
+          program=src-tauri/target/${{ matrix.target }}/release/hossam-lecture-studio
+          answer=$(echo '{"talker":"none","codec":"none","temperature":0.6,"voice":{"named":"none"}}' | "$program" --voice)
+          echo "$answer"
+          [[ $answer == '{"error":'*none* ]]
+          if [[ -f $program.exe ]] && grep -aiqE 'msvcp140|vcruntime140' "$program.exe"; then
+            echo "::error::the program needs Visual C++'s runtime"
+            exit 1
+          fi
+
       # Windows also as a portable zip: the program, the data folder that makes
       # it keep its data beside itself (store.rs `portable`), and the licences;
       # and, with the key, the program alone, signed, which the portable app
@@ -129,6 +145,7 @@ jobs:
           cp -r src-tauri/windows/portable/data "$staging/"
           cp LICENSE "$staging/LICENSE.txt"
           cp node_modules/mupdf/LICENSE "$staging/mupdf-LICENSE.txt"
+          cp dist/VOICE-LICENSE.txt "$staging/voice-LICENSE.txt"
           (cd "$staging" && 7z a -tzip "../bundle/portable/Hossam Lecture Studio_${version}_x64-portable.zip" .)
           if [[ $SIGNED == true ]]; then
             program="$release/bundle/portable/Hossam Lecture Studio_${version}_x64-portable.exe"

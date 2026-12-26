@@ -1,0 +1,3 @@
+[submodule "desktop/upstream/qwentts.cpp"]
+	path = desktop/upstream/qwentts.cpp
+	url = https://github.com/ServeurpersoCom/qwentts.cpp.git

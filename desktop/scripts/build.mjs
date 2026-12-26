@@ -48,6 +48,10 @@ await writeFile(
 );
 // the app's licence, which 설정's 정보 shows
 await cp('LICENSE', `${out}/LICENSE.txt`);
+// the voice engine built into the program (src-tauri/src/speech/): two works under the MIT licence
+const engine = 'upstream/qwentts.cpp';
+const licences = await Promise.all([['qwentts.cpp', engine], ['ggml', `${engine}/ggml`]].map(async ([name, from]) => `${name}\n\n${await readFile(`${from}/LICENSE`, 'utf8')}`));
+await writeFile(`${out}/VOICE-LICENSE.txt`, licences.join('\n\n'));
 // The md viewer's pages load the app's bundles in place of their own scripts,
 // which those bundle with the stand-ins for Chrome (src/md/).
 const md = 'upstream/md-viewer/extension';

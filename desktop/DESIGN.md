@@ -935,7 +935,7 @@
 - 서명이 없으므로 macOS Gatekeeper와 Windows SmartScreen 경고는 남음. 푸는 법은 `docs/DISTRIBUTION.md`에 적고 README에서 이음
 - 소개 페이지: 주소는 `lecture-studio.hossam.kr`. 페이지는 아직 없음
 - Windows는 설치 파일(NSIS `setup.exe`)과 함께 포터블판 zip(`Hossam Lecture Studio_<판>_x64-portable.zip`)도 올림(주인 지시 2026-12-20)
-  - zip 안: `hossam-lecture-studio.exe`, `data` 폴더(안내 `README.txt`), `LICENSE.txt`, `mupdf-LICENSE.txt`. 풀어서 바로 실행함
+  - zip 안: `hossam-lecture-studio.exe`, `data` 폴더(안내 `README.txt`), `LICENSE.txt`, `mupdf-LICENSE.txt`, `voice-LICENSE.txt`. 풀어서 바로 실행함
   - exe 옆에 `data` 폴더가 있으면 설정·최근 문서·임시 보관 자료(`data/store`)와 WebView2 자료(`data/webview`)를 모두 거기에 둠. USB로 옮겨도 따라감(주인 결정 2026-12-20)
   - 포터블 판정: exe 옆에 `data` 폴더가 있으면 포터블로 봄. 설치 프로그램은 설치 폴더에 `data`를 만들지 않으므로 설치판은 포터블로 잡히지 않음. 표시 파일 대신 폴더를 쓴 까닭은 판정과 자료 위치가 한 가지라 사용자가 보기 쉽기 때문임(작업자 판단)
   - 쓰기가 막힌 폴더(Program Files 등)나 읽기 전용 매체에 풀면 창을 띄우기 전에 「이 폴더에는 자료를 쓸 수 없어…」 알림 창을 보이고 끝냄. 조용히 다른 곳에 쓰지 않음(작업자 판단)
