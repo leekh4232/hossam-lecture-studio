@@ -238,7 +238,7 @@ class Win(Common):
         M('mouseReleased',p[2],p[3],0); time.sleep(.8)
     def drop(s,*files):
         c=s.page(); data={'items':[],'files':list(files),'dragOperationsMask':1}
-        for t in ('dragEnter','dragOver','drop'): c.do('Input.dispatchDragEvent',type=t,x=400,y=350,data=data); time.sleep(.3)
+        for t in ('dragEnter','dragOver','dragOver','dragOver','drop'): c.do('Input.dispatchDragEvent',type=t,x=400,y=350,data=data); time.sleep(.3)
         time.sleep(2.5)
     def type(s,t,sel):
         s.js("document.querySelector("+json.dumps(sel)+").focus()"); time.sleep(.3)

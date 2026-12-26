@@ -55,7 +55,7 @@ def oneby():
     for x in a[4:]: A.second(x)
     ok(141,A.wait("tabs().length===29") and A.shown(real(a[-1])),'차례로 하나씩 열기',[len(names()),round(time.time()-t0,1)])
     if WIN:
-        A.settings('창과 탭'); A.js("row('AI 연결(MCP)').querySelector('.tog').click()"); time.sleep(1.5); A.unsettle(); k=A.js("app()")['mcpKey']; A.drop(*[f(x) for x in ('c.pdf','h1.html','a.pdf')]); time.sleep(1); n0=loaded()
+        A.settings('창과 탭'); A.js("row('AI 연결(MCP)').querySelector('.tog').click()"); time.sleep(1.5); A.unsettle(); k=A.js("app()")['mcpKey']; A.drop(*[f(x) for x in ('c.pdf','h1.html','a.pdf')]); time.sleep(1); ok(143,len(names())==32,'html 탭 위에 끌어 놓기',A.tabs()[-4:]); n0=loaded()
         def ask(name,args={}):
             q=urllib.request.Request('http://127.0.0.1:47615/mcp',json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':name,'arguments':args}}).encode(),{'Authorization':'Bearer '+k,'Content-Type':'application/json','Accept':'application/json, text/event-stream'}); return urllib.request.urlopen(q,timeout=30).read().decode()
         l=ask('viewer_tabs'); r=ask('viewer_read',{'tab':30}); ok(303,'c.pdf' in l and 'Page' in r and A.tabs()[-1]=='*a.pdf','AI가 잠든 탭을 읽음, 보이는 탭은 그대로',[n0,loaded(),r[:200]])

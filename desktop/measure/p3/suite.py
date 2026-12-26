@@ -90,7 +90,7 @@ def docs():
     A.drop(f('b.pdf'),f('m1.md')); ok(143,'*m1.md' in A.tabs() and 'b.pdf' in A.tabs(),'파일 둘 끌어 놓기',A.tabs())
     said=A.answer(lambda:A.drop(f('x.txt')),'확인',True); ok(143,'x.txt' in said or '열 수 없는' in said,'못 여는 파일 알림',said)
     A.js("invoke('store_put',{name:'app',value:{id:'maxTabs',value:3}})"); A.settings(); A.unsettle(); time.sleep(.5)
-    said=A.answer(lambda:A.second(f('c.pdf')),'확인',True); ok(149,'탭을 더 열 수 없습니다' in said and 'c.pdf' not in str(A.tabs()),'최대 탭 수',[said,A.tabs()])
+    A.second(f('c.pdf')); ok(149,A.shown('c.pdf') and len(A.tabs())>3,'전에 저장된 최대 탭 수 3은 무시',A.tabs())
     A.kill()
 
 @section
@@ -105,12 +105,12 @@ def settings():
     # 창과 탭
     A.settings('창과 탭'); tog=lambda name: A.js("{row("+json.dumps(name)+").querySelector('.tog').click();await sleep(300);return row("+json.dumps(name)+").querySelector('.tog').getAttribute('aria-checked')}")
     pick=lambda name,val: A.js("{const s=row("+json.dumps(name)+").querySelector('select');s.value="+json.dumps(val)+";s.dispatchEvent(new Event('change',{bubbles:true}));await sleep(300);return s.value}")
-    c=tog('탭 사용'); pick('최대 탭 수','4'); p=tog('창 크기와 자리 기억'); pick('최근 문서 개수','3'); k=A.js('app()'); ok(301,c=='false' and k.get('tabs') is False and k.get('maxTabs')==4 and k.get('rememberWindow') is False and k.get('recentCount')==3,'창과 탭 설정 저장',k)
+    c=tog('탭 사용'); p=tog('창 크기와 자리 기억'); pick('최근 문서 개수','3'); k=A.js('app()'); ok(301,c=='false' and k.get('tabs') is False and k.get('rememberWindow') is False and k.get('recentCount')==3,'창과 탭 설정 저장',k)
     A.unsettle(); A.second(f('b.pdf')); ok(149,A.shown('b.pdf') and A.tabs()==['*b.pdf'],'탭을 끄면 보던 문서 대신 엶',A.tabs())
     for x in ('c.pdf','m1.md','h1.html'): A.second(f(x)); A.shown(x)
     rec=[T(p[-1]) for p,i in A.items() if len(p)>2 and '최근 문서' in map(T,p[:-1])]; ok(149,len(rec)==3,'최근 문서 3개',rec)
     A.settings('창과 탭'); pick('최근 문서 개수','0'); A.unsettle(); time.sleep(.5); A.second(f('a.pdf')); A.shown('a.pdf'); rec=[T(p[-1]) for p,i in A.items() if len(p)>2 and '최근 문서' in map(T,p[:-1])]; ok(149,not rec,'최근 문서 0개',rec)
-    A.settings('창과 탭'); tog('탭 사용'); pick('최근 문서 개수','20'); tog('창 크기와 자리 기억'); pick('최대 탭 수','5')
+    A.settings('창과 탭'); tog('탭 사용'); pick('최근 문서 개수','20'); tog('창 크기와 자리 기억')
     A.js("invoke('store_put',{name:'app',value:{id:'slidevFolders',value:['/x/one','/x/two']}})"); A.unsettle(); A.settings('창과 탭'); n=A.js("{const b=[...sd().querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')??'').includes('one 허락'));b.click();await sleep(500);return (await app()).slidevFolders}"); ok(150,n==['/x/two'],'허락한 폴더 지우기',n)
     # AI
     a=[A.js("(x=>x.querySelector('.tog').getAttribute('aria-checked'))(row('AI 판서'))"),tog('AI 판서'),tog('강의 파일')]; k=A.js('app()'); ok(151,k.get('mcpDraw') is True and k.get('mcpLesson') is True,'AI 판서와 강의 파일 허락',a); tog('AI 판서'); tog('강의 파일'); ok(151,A.js('app()').get('mcpDraw') is False,'허락 끄기')
@@ -151,7 +151,7 @@ def settings():
     A.settings('음성'); time.sleep(1.5); ok(305,len(A.js("sd().getElementById('sec-voice').innerText"))>80,'음성 구역',A.js("sd().getElementById('sec-voice').innerText.slice(0,400)"))
     A.unsettle(); A.kill()
     # kept over a start
-    A.start(f('a.pdf')); A.shown('a.pdf'); k=A.js('app()'); ok(301,k.get('maxTabs')==5 and k.get('look')=='line' and k['record']['micVolume']==.5,'다시 켜도 설정이 남음',k); A.kill()
+    A.start(f('a.pdf')); A.shown('a.pdf'); k=A.js('app()'); ok(301,k.get('tabs') is True and k.get('recentCount')==20 and k.get('look')=='line' and k['record']['micVolume']==.5,'다시 켜도 설정이 남음',k); A.kill()
 
 @section
 def keys():
