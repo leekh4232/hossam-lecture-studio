@@ -69,11 +69,10 @@ def drags(l):
 def clicks(a):
     x,y,n=a
     for i in range(1,n+1): mouse('mousePressed',x,y,i); mouse('mouseReleased',x,y,i,0)
-def closeprint():
-    got=[title(h)+'/'+c for c,h in app.windows(proc.pid)]
-    for c,h in app.windows(proc.pid):
-        if h!=hwnd() : U.PostMessageW(P(h),0x10,P(0),P(0))
-    return got
+def later(n):
+    def go():
+        time.sleep(9); app.shot(n); app.key(27); time.sleep(2); app.shot(n+'2')
+    threading.Thread(target=go,daemon=True).start()
 def do(k,a):
     if k=='test_log':
         if a['path'].endswith('/next'):
@@ -87,7 +86,7 @@ def do(k,a):
     if k=='shot': return app.shot(a)
     if k=='clip': return app.powershell("Add-Type -A System.Windows.Forms,System.Drawing; $i=[Windows.Forms.Clipboard]::GetImage(); if($i){\"$($i.Width)x$($i.Height)\"}else{'없음'}")
     if k=='cliptext': return app.powershell('Get-Clipboard -Raw').strip()
-    return {'sh':sh,'keys':keys,'drags':drags,'clicks':clicks,'closeprint':lambda a:closeprint()}[k](a)
+    return {'sh':sh,'keys':keys,'drags':drags,'clicks':clicks,'later':later}[k](a)
 proc=None
 for n in names:
     keep=n.endswith('+'); n=n.rstrip('+')
@@ -102,6 +101,7 @@ for n in names:
     code='(async()=>{'+code+';(async()=>{try{hear(window);await until(()=>fr()&&$("#empty"));hear(W());setup();'+open(HERE+f'\\{n}.js',encoding='utf-8').read()+'\n}catch(e){await say("ERR",String(e)+" "+(e.stack||"").slice(0,300))}await say("END",errs.length)})()})();0'
     try:
         r=js(code)
+        app._c.s.settimeout(60)
         if r!=0: log('넣지 못함',r)
         t=time.time(); done=False
         with open(OUT+f'\\{n}.out','w',encoding='utf-8') as f:
