@@ -4,7 +4,20 @@ fn main() {
     // and the text read in the pictures for the MCP (swift/Ocr.swift), built
     // with the system's swiftc
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
-        swift();
+        // Tauri passes its default 10.13; the Swift side needs 10.15 (the
+        // microphones' list, the screen's permission), as does the voice
+        // engine (std::filesystem), which the web view's WebKit already asks
+        // for and more (ARCHITECTURE 「녹화」)
+        let min = std::env::var("MACOSX_DEPLOYMENT_TARGET")
+            .ok()
+            .filter(|v| {
+                let mut parts = v.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+                (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) >= (10, 15)
+            })
+            .unwrap_or_else(|| "10.15".into());
+        // for the compiler that builds the engine, found by its crate
+        std::env::set_var("MACOSX_DEPLOYMENT_TARGET", &min);
+        swift(&min);
     }
     voice();
     // 「불편한 점 보내기」 (src/feedback/mod.rs): as a plugin's its commands need a
@@ -104,7 +117,7 @@ fn voice() {
 /// (/usr/lib/swift, macOS 10.14.4 and later) and the frameworks they use;
 /// ScreenCaptureKit weakly, as macOS before 12.3 has none and the app then
 /// only turns the recording off.
-fn swift() {
+fn swift(min: &str) {
     use std::path::PathBuf;
     use std::process::Command;
 
@@ -124,16 +137,6 @@ fn swift() {
         other => other,
     }
     .to_string();
-    // Tauri passes its default 10.13; the Swift side needs 10.15 (the
-    // microphones' list, the screen's permission), which the web view's
-    // WebKit already asks for and more (ARCHITECTURE 「녹화」)
-    let min = std::env::var("MACOSX_DEPLOYMENT_TARGET")
-        .ok()
-        .filter(|v| {
-            let mut parts = v.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
-            (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) >= (10, 15)
-        })
-        .unwrap_or_else(|| "10.15".into());
     let xcrun = |args: &[&str]| -> String {
         let output = Command::new("xcrun").args(args).output().expect("xcrun");
         assert!(output.status.success(), "xcrun {args:?} failed");
