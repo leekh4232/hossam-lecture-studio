@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
-use super::voice::{doubt_of, made, part_of, parts, samples_of, voice_in, Part, Sentence, Wrong};
+use super::voice::{
+    doubt_of, made, part_of, parts, samples_of, voice_in, Part, Sentence, Wrong, TAKES,
+};
 use super::within;
 use crate::awake::Awake;
 use crate::files::{self, Picked};
@@ -16,8 +18,6 @@ use crate::record::{free_space, DISK_LEFT};
 use crate::speech::tool::{Speaking, Tool, Voice};
 use crate::store::Store;
 
-/// Where a sentence is made, until the best of it is known.
-const TAKES: &str = "takes";
 const TRIES: usize = 3;
 /// How much of what is heard is what was to be said, at least.
 const ALIKE: f32 = 0.8;

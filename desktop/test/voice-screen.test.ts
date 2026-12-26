@@ -8,8 +8,8 @@ import { answerDraft } from '../src/shell/draft.ts';
 type Now = NonNullable<ReturnType<NonNullable<Window['hvSpeaking']>['now']>>;
 
 test('the AI does not open anew a draft whose voice screen the user is at', async () => {
-  const ask = async (what: 'open' | 'make', now: Partial<Now>) => {
-    const page = { hvSpeaking: { now: () => ({ by: 'computer', idle: true, making: null, waits_for_user: false, said: '', ...now }) } } as unknown as Window;
+  const ask = async (what: 'open' | 'make', now: Partial<Now> | null, asks = false) => {
+    const page = { hvSpeaking: { asks: () => asks, now: () => now && ({ by: 'computer', idle: true, making: null, waits_for_user: false, said: '', ...now }) } } as unknown as Window;
     let opened = false;
     const show = async () => {
       opened = true;
@@ -28,6 +28,9 @@ test('the AI does not open anew a draft whose voice screen the user is at', asyn
     assert.match((await ask(what, { idle: false, making: { done: 1, of: 2, left_ms: 3 } })).why, /만드는 중/);
   }
   assert.match((await ask('open', {})).why, /음성 화면을 열어 두어/);
+  // one that asks for a microphone, or whether to make the lecture so
+  assert.match((await ask('open', null, true)).why, /묻고 있어/);
+  assert.match((await ask('make', {}, true)).why, /묻고 있어/);
   // one the computer is done on goes on
   assert.doesNotMatch((await ask('make', {})).why, /음성 화면을 열어 두어/);
 });

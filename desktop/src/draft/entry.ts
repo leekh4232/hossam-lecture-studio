@@ -203,8 +203,19 @@ async function begin<T extends Voicing>(next: T, place?: Place): Promise<T> {
 }
 const parts = () => [$('read'), $('scenes'), $('panel')] as const;
 
+/** Whether the window asks for a microphone, which nothing here shows. */
+let picking = false;
+
 /** Has the user read the draft aloud, from `place` on when that is said. */
 async function read(place?: Place): Promise<void> {
+  picking = true;
+  try {
+    await readWith(place);
+  } finally {
+    picking = false;
+  }
+}
+async function readWith(place?: Place): Promise<void> {
   const microphone = await shell.askMicrophone({
     title: '대본 녹음',
     text: '<p>화면에 나오는 문장을 하나씩 읽어 녹음합니다. 모든 문장에 음성이 있으면 강의가 됩니다.</p><p>녹음은 강의 폴더에만 저장하고 앱이 밖으로 보내지 않습니다. 강의 폴더를 iCloud나 OneDrive로 동기화하면 그 서비스에는 올라갑니다.</p>',
@@ -251,6 +262,12 @@ function closeVoicing(): void {
   // there are voices of it now, or a lecture
   void opened!.stand().then(tell);
 }
+/** Whether what is being read or made may be cut off, as the draft closes; `asking` before the user is asked. */
+async function leavesVoice(asking = () => {}): Promise<boolean> {
+  if (!voicing || voicing.idle) return true;
+  asking();
+  return !(await choose('녹음하거나 음성을 만드는 중입니다', '지금 닫으면 읽거나 만들고 있는 것은 남지 않습니다. 이미 남긴 문장의 음성은 그대로 있습니다.', ['닫기', '계속하기']));
+}
 $('back').addEventListener('click', closeVoicing);
 $('make').addEventListener('click', () => void voicing?.make());
 
@@ -281,12 +298,13 @@ window.hvSpeaking = {
       if (right && voicing === speaker) void speaker.make(true);
     });
   },
+  asks: () => picking || !!document.querySelector('dialog[open]'),
   now: () =>
     voicing && {
       by: voicing instanceof Speaker ? 'computer' : 'user',
       idle: voicing.idle,
       making: voicing instanceof Speaker ? voicing.progress : null,
-      waits_for_user: !!document.querySelector('dialog[open]'),
+      waits_for_user: window.hvSpeaking!.asks(),
       said: voicing.said,
     },
 };
@@ -432,7 +450,7 @@ $('outside').querySelector('button')!.addEventListener('click', async () => {
 
 takeDrops();
 const step = (by: 1 | -1) => void (voicing ?? review?.goTo(review.scene + by));
-board.serve(() => (voicing ? null : review), { prev: () => step(-1), next: () => step(1), page: (n) => void (voicing ?? review?.goTo(Number(n) - 1)) });
+board.serve(() => (voicing ? null : review), { prev: () => step(-1), next: () => step(1), page: (n) => void (voicing ?? review?.goTo(Number(n) - 1)) }, leavesVoice);
 window.hvTakes = () => !!voicing;
 document.addEventListener('keydown', (event) => {
   if (voicing) return voicing.key(event);

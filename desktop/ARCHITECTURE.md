@@ -126,7 +126,7 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 - `upstream/pdf-viewer/`: 원본 저작권 표시(© 2026 이광호)와 AGPL 그대로
 - `upstream/md-viewer/`: 원본 `LICENSE`(MIT 전문)와 `THIRD_PARTY_NOTICES.md`를 폴더 안에 그대로 둠. MIT는 저작권 표시와 허락 문구를 함께 두면 AGPL 앱에 넣을 수 있음
 - 저장소 맨 위 `THIRD_PARTY_NOTICES.md`: mupdf.js(AGPL-3.0-or-later), marked(MIT), highlight.js와 그 테마 CSS(BSD-3-Clause), DOMPurify 3.5.1(Apache-2.0 OR MPL-2.0, 원본처럼 Apache-2.0으로 씀. 확인 `hossam-md-viewer/extension/THIRD_PARTY_NOTICES.md`), Feather 아이콘·색 테마(MIT), md 렌더러 묶음에 든 culori·fflate·html-entities·node-html-better-parser(MIT), tslib(0BSD), 나눔고딕(SIL OFL 1.1, NHN), Geist(SIL OFL 1.1), Tauri와 Rust 크레이트(MIT·Apache-2.0 등, `cargo` 목록으로 만듦)
-- `upstream/qwentts.cpp/`: 음성 도구. 복사하지 않고 Git 서브모듈로 커밋 f7e9ad5에 묶음. qwentts.cpp와 그 안의 ggml 모두 MIT. 받아쓰기는 `upstream/whisper.cpp/`를 커밋 96ec4d9(v1.9.6, MIT)에 묶음. 세 허가문을 빌드 때 `VOICE-LICENSE.txt`로 묶어 「정보와 라이선스」의 「음성 도구」와 포터블 zip에 넣음
+- `upstream/qwentts.cpp/`: 음성 도구. 복사하지 않고 Git 서브모듈로 커밋 f7e9ad5에 묶음. qwentts.cpp와 그 안의 ggml 모두 MIT. Windows판이 켜는 `GGML_LLAMAFILE`은 ggml 안의 `llamafile/sgemm.cpp`(Mozilla Foundation, MIT)를 넣음. 받아쓰기는 `upstream/whisper.cpp/`를 커밋 96ec4d9(v1.9.6, MIT)에 묶음. 네 허가문을 빌드 때 `VOICE-LICENSE.txt`로 묶어 「정보와 라이선스」의 「음성 도구」와 포터블 zip에 넣음
 - 앱의 「정보와 라이선스」 화면이 이 파일과 저장소 주소를 보여 줌
 - 「불편한 점 보내기」가 직접 쓰는 크레이트: reqwest 0.13.5(MIT OR Apache-2.0), rustls 0.23.49(Apache-2.0 OR ISC OR MIT), security-framework 3.7.0(MIT OR Apache-2.0, macOS만). 모두 업데이터가 이미 가져오던 판이라 새로 들어온 크레이트는 없음. 셋 다 MIT로 쓸 수 있어 AGPL-3.0-or-later 앱에 넣을 수 있음
 
@@ -976,7 +976,9 @@ object-src 'none';
   - 대본 녹음은 `src/draft/reader.ts`(화면)와 `src-tauri/src/lesson/voice.rs`(문장의 파일, 다듬기, 묶기). 소리는 수업 저장과 같은 `record/tape.rs`의 `Tape`로 받음
     - 묶는 쪽은 문장의 파일과 쓸 구간만 받고, 어디서 온 음성인지 모름. 파일 이름의 종류가 같은 것끼리 소리 크기를 먼저 맞출 뿐임. 시각은 `src/draft/voice.ts`의 `lectureOf`가 `readDraft`에 실제 길이를 넘겨 계산함
     - 장면의 음성은 `audio/.parts/making/`에 모두 만든 뒤 옮기고 `lesson.json`을 씀. 장면마다 만든 때의 초안, 강의의 장면, 문장의 음성은 `audio/.parts/made.json`에 남김
-    - `made.json`은 음성과 함께 옮기고 `lesson.json`은 맨 마지막에 씀. 하나라도 실패하면 음성과 `made.json`을 모두 전의 것으로 되돌림. 강의와 기록이 어긋나면 다음에 만들 때 판서 시각을 두 번 옮기기 때문임. 실패해도 `making/`은 비우고, 되돌리지 못한 전의 파일만 `.before`로 남김
+    - `made.json`은 음성과 함께 옮기고 `lesson.json`은 맨 마지막에 씀. 하나라도 실패하면 음성과 `made.json`을 모두 전의 것으로 되돌림. 강의와 기록이 어긋나면 다음에 만들 때 판서 시각을 두 번 옮기기 때문임. 옮기기 전에 전의 파일을 `.before`로, 옮길 것과 새 `lesson.json`의 SHA-256을 `making/puts.json`으로 남김. 실패했을 때와, 앱이 도중에 끝난 뒤 이 폴더의 음성을 읽거나 만들 때 `settle`이 이것을 보고 다 된 것이면 비우고 아니면 되돌림. 되돌리지 못하면 그대로 두고 다음에 다시 함
+    - 한 초안의 강의는 한 번에 하나만 만듦(`One`). `making/`에서는 앱이 붙인 이름의 파일만 지움
+    - `audio`, `.parts`, `making`, `takes`가 링크이면 음성을 읽지도 쓰지도 않음(`parts`). 받은 폴더의 링크를 따라 밖의 파일을 고치지 않기 위함
     - 녹음 테이프 `audio/.parts/reading.pcm`은 `Reading`이 버려질 때 지워짐(`TapeFile`). 화면을 닫을 때, 다른 녹음이 마이크를 가져갈 때, 앱이 끝날 때(`end_work`)가 모두 같은 길임
     - 다시 만들 때 무엇을 남길지는 `src/draft/remake.ts`의 `remade`가 `made.json`, 지금의 `lesson.json`, 초안을 견주어 정함. 근거와 확인 표시만 바뀐 것은 바뀐 것으로 치지 않음
     - 이미 있는 `lesson.json`은 읽은 때의 내용과 같을 때만 `save.rs`의 저장 규칙으로 바꿈

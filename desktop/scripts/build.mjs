@@ -50,9 +50,14 @@ await writeFile(
 );
 // the app's licence, which 설정's 정보 shows
 await cp('LICENSE', `${out}/LICENSE.txt`);
-// the voice engine built into the program (src-tauri/src/speech/): three works under the MIT licence
+// the voice engine built into the program (src-tauri/src/speech/): four works under the MIT licence
 const engine = 'upstream/qwentts.cpp';
 const licences = await Promise.all([['qwentts.cpp', engine], ['ggml', `${engine}/ggml`], ['whisper.cpp', 'upstream/whisper.cpp']].map(async ([name, from]) => `${name}\n\n${await readFile(`${from}/LICENSE`, 'utf8')}`));
+// the fourth, in ggml, is one file with its licence at its head
+const sgemm = await readFile(`${engine}/ggml/src/ggml-cpu/llamafile/sgemm.cpp`, 'utf8');
+const [head] = /^(\/\/.*\r?\n)+/.exec(sgemm) ?? [''];
+if (!/^\/\/ Copyright .*Mozilla[^]*Permission is hereby granted[^]*SOFTWARE\.\s*$/.test(head)) throw new Error('the licence at the head of sgemm.cpp is not as it was');
+licences.push(`llamafile\n\n${head.replace(/^\/\/ ?/gm, '')}`);
 await writeFile(`${out}/VOICE-LICENSE.txt`, licences.join('\n\n'));
 // The md viewer's pages load the app's bundles in place of their own scripts,
 // which those bundle with the stand-ins for Chrome (src/md/).
