@@ -70,6 +70,8 @@ const PENS: Record<PenTool, { name: string; width: number; opacity: number; rang
 const isPen = (tool: Tool): tool is PenTool => tool in PENS;
 /** How long after the double click that marked a word a press is the third of a triple click, in milliseconds. */
 const THIRD_PRESS = 500;
+/** How far apart the presses of a triple click may be, in CSS pixels. */
+const SAME_PLACE = 5;
 /** How long the lines of 지워지는 펜 take to fade away, in milliseconds, as the CSS of .gone does. */
 const FADE_OUT = 500;
 
@@ -164,7 +166,9 @@ export class Markup {
   /** A press of the marker on text is on: the text its drag selects is marked when it ends. */
   private marking = false;
   /** The word a double click marked just now, which the line of a triple click takes the place of. */
-  private word: { page: number; rect: Rect; at: number } | null = null;
+  private word: { page: number; at: number } | null = null;
+  /** Where the last press was, in the window. */
+  private place: Point = [0, 0];
   /** The drawing the last pen line made or joined; the next line of the same `pen` joins it while nothing else changed. */
   private drawing: { page: number; ref: number; pen: string } | null = null;
   /** The pen lines and eraser strokes being made, one after another. */
@@ -392,7 +396,7 @@ export class Markup {
   private markText(page: number, rects: Rect[], mode: SelectMode, color: Color): void {
     const { word } = this;
     const instead = mode === 'lines' && word?.page === page;
-    this.word = mode === 'words' ? { page, rect: rects[0], at: performance.now() } : null;
+    this.word = mode === 'words' ? { page, at: performance.now() } : null;
     void this.change({ op: 'mark', page, kind: 'Highlight', rects, color, instead });
   }
 
@@ -696,8 +700,10 @@ export class Markup {
     // under a pen, CSS lets presses through the annotations to the page
     const ref = Number(target.closest<HTMLElement>('.hit')?.dataset.ref);
     const annot = this.annots.get(page)?.find((a) => a.ref === ref);
-    const { word } = this;
-    const third = this.markingText && word?.page === page && performance.now() - word.at < THIRD_PRESS && holds(word.rect, this.view.pointOn(page, event.clientX, event.clientY));
+    const { word, place: [x, y] } = this;
+    this.place = [event.clientX, event.clientY];
+    // by the place, not the word's box: a double click between two words marks one it is not on
+    const third = this.markingText && word?.page === page && performance.now() - word.at < THIRD_PRESS && Math.hypot(event.clientX - x, event.clientY - y) <= SAME_PLACE;
     if (!third) this.word = null;
     if (annot && !third) {
       this.selection.clear();
@@ -1479,10 +1485,6 @@ function when(time: number): string {
 
 function bounds(rects: Rect[]): Rect {
   return [Math.min(...rects.map((r) => r[0])), Math.min(...rects.map((r) => r[1])), Math.max(...rects.map((r) => r[2])), Math.max(...rects.map((r) => r[3]))];
-}
-
-function holds([x0, y0, x1, y1]: Rect, [x, y]: Point): boolean {
-  return x >= x0 && x <= x1 && y >= y0 && y <= y1;
 }
 
 function shift([x0, y0, x1, y1]: Rect, dx: number, dy: number): Rect {
