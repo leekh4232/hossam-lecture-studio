@@ -25,6 +25,23 @@ internal fun withPdf(
     }
 }
 
+/**
+ * 깨진 곳이 있으면 지금 고치게 함. MuPDF는 객체를 처음 쓸 때 읽고, 적힌 자리에 없으면 파일을 훑어 문서를 다시 만들면서
+ * 그때까지의 변경을 말없이 버림. 문서마다 많아야 한 번이므로 고치기 전에 모두 읽어 둠
+ */
+internal fun PDFDocument.repairNow() {
+    val count = countObjects()
+    var number = 1
+    while (number < count && !wasRepaired()) {
+        val read = newIndirect(number++, 0)
+        read.isDictionary
+        read.destroy()
+    }
+}
+
+/** 쪽마다 붙은 주석과 양식 칸을 모두 더한 수. 저장한 파일에 빠진 것이 없는지 견줌 */
+internal fun PDFDocument.countMarks(): Int = (0 until countPages()).sumOf { page -> findPage(page).get("Annots").count { it.isDictionary } }
+
 /** [base] 뒤에 덧붙일 바이트만 [tail]에 씀 */
 internal fun PDFDocument.saveTail(
     base: FdSeekableStream,

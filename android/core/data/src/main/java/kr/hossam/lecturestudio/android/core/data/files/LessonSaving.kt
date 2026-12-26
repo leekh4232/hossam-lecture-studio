@@ -12,6 +12,7 @@ import java.io.OutputStream
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -88,7 +89,7 @@ class LessonSaving(
                         }
                     }
                 } != null &&
-                    files.write(target, keep = 0, made)
+                    files.write(target, keep = 0, made) == Written.Done
             } catch (_: IOException) {
                 false
             } catch (_: LessonException) {
@@ -109,8 +110,11 @@ internal fun replaceLesson(
 ): LessonSaved {
     val folder = file.parentFile!!
     // 저장하다 앱이 꺼져 남은 것
-    folder.listFiles { it -> it.name.startsWith(".${file.name}.") && it.name.endsWith(TEMPORARY) }?.forEach { it.delete() }
-    val fresh = File(folder, ".${file.name}.${UUID.randomUUID()}$TEMPORARY")
+    val prefix = ".${temporaryName(file.name)}."
+    // 전에는 원래 이름을 넣었음
+    val left = listOf(prefix, ".${file.name}.")
+    folder.listFiles { it -> it.name.endsWith(TEMPORARY) && left.any(it.name::startsWith) }?.forEach { it.delete() }
+    val fresh = File(folder, "$prefix${UUID.randomUUID()}$TEMPORARY")
     val packed = file.name !in LessonFiles.UNPACKED
     return try {
         val now = stampOf(file, packed)
@@ -180,7 +184,16 @@ private fun stampOf(
     packed: Boolean,
 ) = LessonStamp(lessonIn(file, packed), if (packed) file.length() else 0, if (packed) file.lastModified() else 0)
 
+/** 임시 파일이 어느 파일의 것인지 가르는 짧은 이름. 원래 이름을 넣으면 긴 이름에서 저장소의 한도를 넘음 */
+private fun temporaryName(name: String) =
+    MessageDigest
+        .getInstance("SHA-256")
+        .digest(name.toByteArray())
+        .toHexString()
+        .take(TEMPORARY_LETTERS)
+
 private const val TEMPORARY = ".tmp"
+private const val TEMPORARY_LETTERS = 16
 
 /** 폴더에 든 것을 모두 `.lecture`로 묶음. [lesson]이 lesson.json을 대신하고 원래 것도 남김 */
 private fun FolderLesson.pack(
