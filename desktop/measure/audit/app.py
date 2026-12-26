@@ -102,12 +102,38 @@ def focus():
     js("window.hvShell.openSettings()"); time.sleep(4); log('설정',js(who)); seen=[]
     for _ in range(6): key(0x10,0x09); seen.append(js("(e=>e.tagName+'#'+e.id+(e.tagName=='IFRAME'?' > '+(i=>i?.tagName+'#'+i?.id)(e.contentDocument?.activeElement):''))(document.activeElement)"))
     log('설정에서 Shift+Tab',seen); shot('settings'); end(p)
+def windows(pid):
+    got=[]
+    @ctypes.WINFUNCTYPE(ctypes.c_int,ctypes.c_void_p,ctypes.c_void_p)
+    def each(h,_):
+        q=ctypes.c_ulong(); U.GetWindowThreadProcessId(ctypes.c_void_p(h),ctypes.byref(q))
+        if q.value==pid and U.IsWindowVisible(ctypes.c_void_p(h)):
+            c=ctypes.create_unicode_buffer(99); U.GetClassNameW(ctypes.c_void_p(h),c,99); got.append((c.value,h))
+        return 1
+    U.EnumWindows(each,0); return got
+T="JSON.stringify(window.hvShell?.tabs().map(t=>[t.name,t.shown]))"
+def letgo(pid):
+    for c,h in windows(pid):
+        if c=='#32770': U.PostMessageW(ctypes.c_void_p(h),0x111,2,0); U.PostMessageW(ctypes.c_void_p(h),0x10,0,0)
+    time.sleep(2)
 def kill():
-    p=start('a.md'); q="Get-CimInstance Win32_Process | ? {$_.Name -match 'msedgewebview2' -and $_.CommandLine -match 'type=renderer'} | % {$_.ProcessId}"
-    ids=powershell(q).split(); log('화면 프로세스',ids)
-    for i in ids: subprocess.run(['taskkill','/F','/PID',i],capture_output=True)
-    global _c; _c=None; time.sleep(6); shot('killed'); log('뒤의 화면 프로세스',powershell(q).split(),[t['url'][:60] for t in targets()])
-    U.PostMessageW(ctypes.c_void_p(window(p.pid)),0x10,0,0); time.sleep(20); log('X를 누르고 20초 뒤 앱',('살아 있음' if p.poll() is None else f'끝남 {p.poll()}')); shot('killed-x'); end(p)
+    global _c
+    p=start('a.md','p.pdf'); q="Get-CimInstance Win32_Process | ? {$_.Name -match 'msedgewebview2' -and $_.CommandLine -match 'type=renderer'} | % {$_.ProcessId}"
+    log('탭',js(T))
+    for turn in ('처음','곧바로 다시'):
+        ids=powershell(q).split(); log(turn,'화면 프로세스',ids)
+        for i in ids: subprocess.run(['taskkill','/F','/PID',i],capture_output=True)
+        _c=None; time.sleep(9); shot('killed-'+turn[:1]); log('뒤',windows(p.pid),js(T)); letgo(p.pid); log('알림을 닫은 뒤',windows(p.pid),js(T))
+    log('errors.log',powershell("gc -Tail 9 (gci -r -fi errors.log $env:APPDATA,$env:LOCALAPPDATA,'"+os.path.dirname(EXE)+"' -ea 0 | select -First 1).FullName"))
+    main=[h for c,h in windows(p.pid) if c!='#32770'][0]
+    U.PostMessageW(ctypes.c_void_p(main),0x10,0,0); time.sleep(10); log('X를 누르고 10초 뒤 앱',('살아 있음' if p.poll() is None else f'끝남 {p.poll()}')); end(p)
+def logoff():
+    p=start('a.md'); main=[h for c,h in windows(p.pid) if c!='#32770'][0]
+    def ask():
+        out=ctypes.c_size_t(99); ok=U.SendMessageTimeoutW(ctypes.c_void_p(main),0x11,0,ctypes.c_ssize_t(-0x80000000),2,8000,ctypes.byref(out)); return ok,out.value
+    log('변경이 없을 때(1이어야 함)',ask())
+    log(js("window.__TAURI_INTERNALS__.invoke('tabs_changed',{tabs:[],shown:null,dirty:true}).then(()=>'dirty',e=>String(e))"))
+    log('변경이 있을 때(0이어야 함)',ask()); time.sleep(6); log('앱',p.poll()); end(p)
 def plainclose():
     p=start('a.md'); U.PostMessageW(ctypes.c_void_p(window(p.pid)),0x10,0,0); time.sleep(8); log('견줄 것: 멀쩡할 때 X',p.poll()); end(p)
 def video():
@@ -128,5 +154,5 @@ def video():
         if t['type']=='iframe': log('틀',t['url'][:80],CDP(t['webSocketDebuggerUrl']).do('Runtime.evaluate',expression=code,awaitPromise=True,returnByValue=True).get('result',{}).get('value'))
     shot('video'); end(p)
 only=sys.argv[2:]
-for n,f in (('새로 고침',f5),('찾기',find),('초점',focus),('html 동영상',video),('멀쩡한 닫기',plainclose),('화면 프로세스 종료',kill)): 
+for n,f in (('새로 고침',f5),('찾기',find),('초점',focus),('html 동영상',video),('멀쩡한 닫기',plainclose),('화면 프로세스 종료',kill),('로그오프',logoff)): 
     if not only or f.__name__ in only: part(n,f)
