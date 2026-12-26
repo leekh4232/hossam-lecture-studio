@@ -12,7 +12,7 @@ const source = readFileSync(new URL('../src-tauri/src/html-bridge.js', import.me
 
 type El = Record<string, any>;
 /** A page `height` high in a window of 1000 by 800, with a `box` at its middle that may scroll; `held` keeps the page still. */
-function open({ height, box, held = false, frames = [], outer }: { height: number; box?: El; held?: boolean; frames?: string[]; outer?: El }) {
+function open({ height, box, held = false, frames = [], outer, files = [] }: { height: number; box?: El; held?: boolean; frames?: string[]; outer?: El; files?: string[] }) {
   const said: El[] = [];
   const heard: Record<string, ((event: El) => void)[]> = {};
   const el = (own: El): El => {
@@ -44,6 +44,11 @@ function open({ height, box, held = false, frames = [], outer }: { height: numbe
   };
   page.window = page;
   page.URL = URL;
+  page.XMLHttpRequest = class {
+    status = 0;
+    open(_: string, url: string) { this.status = files.includes(url) ? 200 : 404; }
+    send() {}
+  };
   Object.assign(page, { length: frames.length }, frames.map((name) => ({ name, length: 0 })));
   vm.runInNewContext(source, page);
   const event = { stopImmediatePropagation() {} };
@@ -69,8 +74,8 @@ function open({ height, box, held = false, frames = [], outer }: { height: numbe
     },
     press(link: El) {
       let stopped = false;
-      const a = { isContentEditable: link.isContentEditable, getAttribute: (name: string) => link[name] ?? null, hasAttribute: (name: string) => name in link };
-      heard.click.forEach((listener) => listener({ target: { closest: () => a }, preventDefault: () => (stopped = true) }));
+      const a = { matches: () => true, isContentEditable: link.isContentEditable, getAttribute: (name: string) => link[name] ?? null, hasAttribute: (name: string) => name in link };
+      heard.click.forEach((listener) => listener({ target: { closest: () => (link.shadow ? null : a) }, composedPath: () => [{}, { matches: () => false }, a, page.document, page], preventDefault: () => (stopped = true) }));
       const last = (what: string) => said.filter(({ kind }) => kind === what).at(-1)?.href;
       return { stopped, link: last('link'), file: last('file') };
     },
@@ -305,7 +310,8 @@ test('what the pages tell each other for the app is not heard by their own scrip
   const ours = frame('');
   assert.equal(hears(ours, { hv: true, kind: 'hello' }), false);
   assert.equal(hears(window.parent, { hv: 'drop', id: 1 }), false);
-  for (const own of [3, null, '끝', { kind: 'hello' }]) {
+  // its own by the same name too
+  for (const own of [3, null, '끝', { kind: 'hello' }, { hv: 42, volt: 1 }, { hv: 'kV' }]) {
     assert.equal(hears(ours, own), true);
     assert.equal(hears(window.parent, own), true);
   }
@@ -313,12 +319,14 @@ test('what the pages tell each other for the app is not heard by their own scrip
 
 test('an editor in the page keeps its keys, its menu and its links', () => {
   const { act, press } = open({ height: 800 });
-  const el = (is: string, isContentEditable = false) => ({ isContentEditable, closest: (what: string) => (what.split(', ').includes(is) ? {} : null) });
+  const el = (is: string, isContentEditable = false) => ({ isContentEditable, closest: (what: string) => (what.split(', ').includes(is) ? {} : null), matches: () => is === 'a' });
   for (const type of ['keydown', 'contextmenu'] as const) {
     assert.deepEqual(act(type, el('p')), [type === 'keydown' ? 'key' : 'menu']);
     // a page or a part of it that is written in, and a field in a shadow tree
     assert.deepEqual(act(type, el('p', true)), []);
     assert.deepEqual(act(type, el('input'), el('my-editor')), []);
+    // a link with an element of the page's own in it
+    if (type === 'contextmenu') assert.deepEqual(act(type, el('svg'), el('a')), []);
   }
   assert.deepEqual(press({ href: 'https://hossam.kr/', isContentEditable: true }), { stopped: false, link: undefined, file: undefined });
 });
@@ -353,12 +361,12 @@ test('a frame named body takes nothing from the page', () => {
 
 test('a link to a file the page cannot show goes to the app', () => {
   const { press, went } = open({ height: 800, frames: ['본문'] });
-  for (const name of ['x.pdf', '%EA%B0%95%EC%9D%98.PDF?a=1#page=2', 'x.md', 'x.ipynb', 'x.py', 'x.zip']) {
+  for (const name of ['x.pdf', '%EA%B0%95%EC%9D%98.PDF?a=1#page=2', 'x.md', 'x.ipynb', 'x.docx', 'x.zip']) {
     const href = `hvdoc://localhost/a/${name}`;
     for (const target of [undefined, '_blank', '본문']) assert.deepEqual(press({ href: name, ...(target && { target }) }), { stopped: true, link: undefined, file: href });
   }
   assert.deepEqual(went, []);
-  for (const name of ['c.html', 'c.HTM#x', '#x', 'a.png', 'a.txt', 'a.mp3', 'a.mp4', '3']) assert.equal(press({ href: name }).stopped, false, name);
+  for (const name of ['c.html', 'c.HTM#x', '#x', 'a.png', 'a.txt', 'a.csv', 'a.py', 'a.XML', 'a.mp3', 'a.mp4', '3']) assert.equal(press({ href: name }).stopped, false, name);
 });
 
 test('a page passes on what its frames ask the app to open', () => {
@@ -384,4 +392,22 @@ test('a deck is read once its slide has text, not its buttons alone', () => {
   pass(2000);
   ask(2);
   assert.equal(texts().length, 2);
+});
+
+test('a link in a shadow tree goes as any other', () => {
+  const { press } = open({ height: 800 });
+  assert.equal(press({ href: 'https://hossam.kr/', shadow: true }).link, 'https://hossam.kr/');
+  assert.equal(press({ href: 'x.pdf', shadow: true }).file, 'hvdoc://localhost/a/x.pdf');
+});
+
+test('a link to a folder shows its page, and one with none leaves the document', () => {
+  const at = 'hvdoc://localhost/a/1.2%EC%A0%88/';
+  const there = open({ height: 800, files: [at] });
+  assert.equal(there.press({ href: '1.2절/' }).stopped, false);
+  const { press, went, window } = open({ height: 800 });
+  assert.deepEqual(press({ href: '1.2절/' }), { stopped: true, link: undefined, file: at });
+  assert.deepEqual(went, []);
+  // a deck takes it for a slide of its own
+  window.__hvSlides = true;
+  assert.equal(press({ href: '/' }).stopped, false);
 });
