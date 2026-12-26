@@ -6,9 +6,13 @@
 /** What is pressed; `data-key` tells those that would be mistaken for another. */
 const PRESSED = 'button, input, select, textarea, [data-key]';
 
+let press: { el: HTMLElement; labelled: boolean; at: number; among: number; box: DOMRect } | null = null;
+
+/** Has what is pressed now give no click to what takes its place, which is of something else from here on: another scene, or a file read anew. */
+export const forgetPress = () => void (press = null);
+
 /** Gives what took the place of what is pressed on `page` its click. */
 export function keepPresses(page: Document): void {
-  let press: { el: HTMLElement; labelled: boolean; at: number; among: number; box: DOMRect } | null = null;
   const alike = (el: HTMLElement) => [...page.querySelectorAll<HTMLElement>(PRESSED)].filter(({ dataset }) => dataset.key === el.dataset.key);
 
   // by the mouse, as a touch leaves the field only after its pointer is up

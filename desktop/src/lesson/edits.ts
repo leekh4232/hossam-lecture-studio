@@ -273,7 +273,12 @@ export abstract class Edits<Host extends EditsHost> {
     this.showing = true;
     if (field && putAround(panel, fresh, held, again)) {
       // the list of a choice may be open, which goes on as it is unless there is another
-      if (held.tagName === 'SELECT' && held.innerHTML !== again.innerHTML) held.replaceChildren(...again.childNodes);
+      if (held.tagName === 'SELECT' && held.innerHTML !== again.innerHTML) {
+        const { value } = held;
+        held.replaceChildren(...again.childNodes);
+        // Chromium picks the last of those put in one by one
+        held.value = value;
+      }
       // set only when it is another, as that moves the cursor
       if (held.value === held.dataset.was && held.value !== field.was) held.value = field.was;
       held.dataset.was = field.was;

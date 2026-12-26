@@ -188,6 +188,17 @@ export class Browser {
     await this.send('Page.navigate', { url: `http://127.0.0.1:${(this.server.address() as AddressInfo).port}/${address}` }, sessionId);
     return {
       run,
+      /** A press of the left button on the element at `selector`, let go of where it began once `held` is done. */
+      press: async (selector: string, held = async () => {}) => {
+        const [x, y] = await run((what: string) => {
+          const { left, top, width, height } = document.querySelector(what)!.getBoundingClientRect();
+          return [left + Math.min(20, width / 2), top + height / 2];
+        }, selector);
+        const button = (type: string) => this.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, sessionId);
+        await button('mousePressed');
+        await held();
+        await button('mouseReleased');
+      },
       until: (code: string) => until(code, () => run(code).catch(() => false)),
       /** The page as a PDF, by the commands the app gives WebView2 (src-tauri/src/export.rs). */
       print: async ({ paper: [paperWidth, paperHeight], scale }: { paper: [number, number]; scale: number }) => {

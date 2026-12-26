@@ -322,7 +322,10 @@ export class Finish {
         this.host.edit(at);
       }),
     ];
-    const line = make('div', { className: 'line' }, button(`${at + 1}. ${scene.chapter ?? scene.id} · ${clock(start)}`, () => this.goTo(at)), make('label', { className: 'check' }, check, '고칠 장면'));
+    const go = button(`${at + 1}. ${scene.chapter ?? scene.id} · ${clock(start)}`, () => this.goTo(at));
+    // its name changes as the lecture is checked
+    go.dataset.key = `scene-${scene.id}`;
+    const line = make('div', { className: 'line' }, go, make('label', { className: 'check' }, check, '고칠 장면'));
     return make('li', {}, line, ...(marked ? [make('div', { className: 'row' }, ...ways)] : []));
   }
 }
