@@ -4,6 +4,7 @@ import kr.hossam.lecturestudio.android.core.data.bookmark.BookmarkedPage
 import kr.hossam.lecturestudio.android.core.data.recent.RecentDocument
 import kr.hossam.lecturestudio.android.core.model.DocumentKind
 import java.io.File
+import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
 
@@ -52,11 +53,13 @@ internal fun RecentDocument.toItem(
     thumbnail: File?,
 ) = RecentItem(uri, displayName, page, openedAt, lost, persisted, thumbnail, thumbnail?.lastModified() ?: 0L)
 
-/** 위 막대 찾기(확정): 최근 목록에서 이름에 [query]가 든 것만. 대소문자를 가리지 않음 */
+/** 위 막대 찾기(확정): 최근 목록에서 이름에 [query]가 든 것만. 대소문자와, 맥에서 온 이름처럼 자모가 나뉜 것을 가리지 않음 */
 internal fun List<RecentItem>.matching(query: String?): List<RecentItem> {
-    val needle = query?.trim().orEmpty()
-    return if (needle.isEmpty()) this else filter { it.name.contains(needle, ignoreCase = true) }
+    val needle = query?.trim().orEmpty().composed()
+    return if (needle.isEmpty()) this else filter { it.name.composed().contains(needle, ignoreCase = true) }
 }
+
+private fun String.composed() = Normalizer.normalize(this, Normalizer.Form.NFC)
 
 /** [uris] 차례로 고른 카드. 목록에 없는 것은 빠짐 */
 internal fun List<RecentItem>.picked(uris: List<String>): List<RecentItem> = uris.mapNotNull { uri -> find { it.uri == uri } }

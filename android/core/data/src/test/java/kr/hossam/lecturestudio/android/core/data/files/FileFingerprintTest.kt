@@ -48,6 +48,15 @@ class FileFingerprintTest {
         assertEquals("${bytes.size}-$expected", fingerprint(file("large.pdf", bytes)))
     }
 
+    /** 크기를 모르는 흐름(파이프)도 파일과 같은 지문이어야 같은 문서로 봄 */
+    @Test
+    fun streamsMatchFiles() {
+        for (size in listOf(0, 1000, mb, mb + 5, 2 * mb - 1, 2 * mb, 2 * mb + 1, 3 * mb + 7)) {
+            val bytes = Random(size).nextBytes(size)
+            assertEquals(fingerprint(file("$size.pdf", bytes)), FileFingerprint.of(bytes.inputStream()))
+        }
+    }
+
     @Test
     fun sameContentDifferentNameSameFingerprint() {
         val bytes = Random(4).nextBytes(2 * mb + 10)

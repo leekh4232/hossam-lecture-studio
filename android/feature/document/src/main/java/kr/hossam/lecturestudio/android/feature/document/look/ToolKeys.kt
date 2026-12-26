@@ -1,6 +1,7 @@
 package kr.hossam.lecturestudio.android.feature.document.look
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import kr.hossam.lecturestudio.android.feature.document.ink.ToolIcon
 import kr.hossam.lecturestudio.android.feature.document.ink.WidthBar
 import kr.hossam.lecturestudio.android.feature.document.ink.WidthBars
 import kr.hossam.lecturestudio.android.feature.document.ink.inkColor
+import kr.hossam.lecturestudio.android.feature.document.ink.swatchEdge
 import kr.hossam.lecturestudio.android.feature.document.organize.LOCKED_ALPHA
 
 // 세 모양이 함께 쓰는 도구 단추
@@ -126,7 +128,15 @@ private fun InkMenuKey(
                 Arrangement.spacedBy(5.dp),
                 Alignment.CenterHorizontally,
             ) {
-                if (color != null) Box(Modifier.size(18.dp).background(inkColor(palette.colors[color]), CircleShape))
+                if (color != null) {
+                    Box(
+                        Modifier
+                            .size(
+                                18.dp,
+                            ).background(inkColor(palette.colors[color]), CircleShape)
+                            .border(1.dp, swatchEdge(), CircleShape),
+                    )
+                }
                 WidthBar(palette.widths.indexOf(palette.width).coerceAtLeast(0))
             }
             Icon(painterResource(R.drawable.ic_down), contentDescription = null, Modifier.padding(start = 2.dp).size(12.dp))

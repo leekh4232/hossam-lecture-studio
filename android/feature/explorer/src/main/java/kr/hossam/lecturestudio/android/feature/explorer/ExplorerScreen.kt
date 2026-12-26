@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -51,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -296,7 +298,7 @@ private fun Message(
 ) = Text(stringResource(text), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-private fun Entries(
+internal fun Entries(
     folder: File,
     entries: List<StorageEntry>,
     onPick: (StorageEntry) -> Unit,
@@ -306,18 +308,23 @@ private fun Entries(
     val time = remember { DateFormat.getTimeFormat(context) }
     // 폴더를 옮기면 맨 위부터 보임
     val list = remember(folder) { LazyListState() }
-    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 24.dp)) {
-        items(entries, key = { it.file.name }) { entry ->
-            val modified = Date(entry.modifiedAt)
-            EntryRow(entry, "${date.format(modified)} ${time.format(modified)}") { onPick(entry) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val oneLine = maxWidth >= ONE_LINE * LocalDensity.current.fontScale
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(entries, key = { it.file.name }) { entry ->
+                val modified = Date(entry.modifiedAt)
+                EntryRow(entry, "${date.format(modified)} ${time.format(modified)}", oneLine) { onPick(entry) }
+            }
         }
     }
 }
 
+/** [oneLine]이 거짓이면 이름이 보일 자리를 남기려고 고친 때와 크기를 이름 아래에 둠 */
 @Composable
 private fun EntryRow(
     entry: StorageEntry,
     modified: String,
+    oneLine: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -335,10 +342,21 @@ private fun EntryRow(
             contentDescription = if (entry.isFolder) stringResource(R.string.files_folder) else null,
             tint = if (entry.isFolder) colors.primary else colors.onSurfaceVariant,
         )
-        Text(entry.file.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val size = if (entry.isFolder) "" else sizeText(entry.size)
+        Column(Modifier.weight(1f)) {
+            Text(entry.file.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (!oneLine) {
+                Text(
+                    listOf(modified, size).filter { it.isNotEmpty() }.joinToString(" · "),
+                    color = colors.onSurfaceVariant,
+                    fontSize = 13.sp,
+                )
+            }
+        }
+        if (!oneLine) return@Row
         Text(modified, color = colors.onSurfaceVariant, fontSize = 13.sp)
         Text(
-            if (entry.isFolder) "" else sizeText(entry.size),
+            size,
             Modifier.width(64.dp),
             color = colors.onSurfaceVariant,
             fontSize = 13.sp,
@@ -348,3 +366,6 @@ private fun EntryRow(
 }
 
 private const val DEEPEST_INDENT = 6
+
+/** 이름, 고친 때, 크기를 한 줄에 두는 가장 좁은 폭(보통 글자 크기에서) */
+private val ONE_LINE = 520.dp

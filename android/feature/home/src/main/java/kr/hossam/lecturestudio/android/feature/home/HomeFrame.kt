@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -28,10 +29,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -84,8 +93,10 @@ internal fun HomeFrame(
             }
         Look.CASE ->
             Box(modifier.dots().then(sides).fillMaxSize()) {
-                content(TRAY + under)
-                CaseTray(trayShape(BarEdge.BOTTOM), Modifier.align(Alignment.BottomCenter)) {
+                // 글자가 크면 단추가 높아져 필통도 높아짐
+                var tray by remember { mutableIntStateOf(0) }
+                content(with(LocalDensity.current) { tray.toDp() })
+                CaseTray(trayShape(BarEdge.BOTTOM), Modifier.align(Alignment.BottomCenter).onSizeChanged { tray = it.height }) {
                     val room = Modifier.padding(start = 30.dp, top = 14.dp, end = 30.dp, bottom = 14.dp + under)
                     MenuRow(menu, enabled, DpSize(112.dp, 80.dp), gap = 10.dp, room, icon = 30.dp)
                 }
@@ -93,7 +104,7 @@ internal fun HomeFrame(
     }
 }
 
-/** 좁은 창에서는 단추 사이를 없애고 폭을 줄여 모두 보이게 함 */
+/** 좁은 창에서는 단추 사이를 없애고 폭을 줄여 모두 보이게 함. [size]의 높이는 글자가 크면 늘어남 */
 @Composable
 private fun MenuRow(
     menu: List<MenuKey>,
@@ -105,7 +116,7 @@ private fun MenuRow(
 ) = BoxWithConstraints(modifier) {
     val fits = size.width * menu.size + gap * (menu.size - 1) <= maxWidth
     val width = minOf(size.width, maxWidth / menu.size)
-    Row(horizontalArrangement = Arrangement.spacedBy(if (fits) gap else 0.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(if (fits) gap else 0.dp), verticalAlignment = Alignment.CenterVertically) {
         for (key in menu) MenuButton(key, enabled, width, size.height, icon)
     }
 }
@@ -117,12 +128,9 @@ private fun MenuButton(
     width: Dp,
     height: Dp,
     icon: Dp = 24.dp,
-) = KeyButton(stringResource(key.label), Modifier.size(width, height), key.selected, enabled, onClick = key.onClick) {
+) = KeyButton(stringResource(key.label), Modifier.width(width).heightIn(min = height), key.selected, enabled, onClick = key.onClick) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Icon(painterResource(key.icon), contentDescription = null, Modifier.size(icon))
-        Text(stringResource(key.label), fontSize = 13.sp, maxLines = 1)
+        Text(stringResource(key.label), fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
-
-/** 필통 메뉴의 높이 */
-private val TRAY = 108.dp

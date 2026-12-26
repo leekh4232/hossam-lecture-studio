@@ -3,6 +3,7 @@ package kr.hossam.lecturestudio.android.core.data.signature
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +35,10 @@ interface SignatureDao {
 
     @Insert
     suspend fun add(signature: SignatureRow): Long
+
+    /** 메인 스레드가 아닌 데서 부름 */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun put(signatures: List<SignatureRow>)
 
     @Query("DELETE FROM signatures WHERE id = :id")
     suspend fun delete(id: Long)

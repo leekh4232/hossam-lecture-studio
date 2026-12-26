@@ -66,6 +66,7 @@ import kr.hossam.lecturestudio.android.engine.api.SecurityChange
 import kr.hossam.lecturestudio.android.engine.api.changeCount
 import kr.hossam.lecturestudio.android.engine.api.decodeCommand
 import kr.hossam.lecturestudio.android.engine.api.encode
+import kr.hossam.lecturestudio.android.engine.api.lockedAfter
 import kr.hossam.lecturestudio.android.engine.api.passwordAfter
 import kr.hossam.lecturestudio.android.feature.document.classroom.FiledInk
 import kr.hossam.lecturestudio.android.feature.document.classroom.PdfClass
@@ -208,6 +209,9 @@ class DocumentViewModel(
     // 저장한 뒤 다시 열 때 씀. 권한을 풀었으면 소유자 암호. 어디에도 적지 않고 문서를 닫으면 함께 사라짐
     private var password: String? = null
 
+    // [uri]의 파일을 열 때 암호를 묻는지
+    private var locked = false
+
     // 연 때의 파일 지문. 임시 보관의 이름표이고, 저장하기 전에 다른 앱이 파일을 바꿨는지 볼 때도 씀
     override var fingerprint: String? = null
         private set(value) {
@@ -286,6 +290,7 @@ class DocumentViewModel(
         if (result is OpenResult.Opened) {
             document = result.document
             this.password = password
+            locked = password != null
         }
         val next = loadAfterOpen(result)
         when {
@@ -930,7 +935,10 @@ class DocumentViewModel(
                     if (security is SecurityChange.Lock && security.user.isNotEmpty()) fingerprint?.let { drafts.delete(it) }
                 },
             )
-        if (result != SaveResult.Failed) password = security.passwordAfter(password)
+        if (result != SaveResult.Failed) {
+            password = security.passwordAfter(password)
+            locked = security.lockedAfter(locked)
+        }
         when (result) {
             SaveResult.Saved -> {
                 saveBookmarks()
@@ -972,10 +980,7 @@ class DocumentViewModel(
         val document = document as? EditableDocument ?: return
         val position = position
         val saved = saver.saveAs(document, target, password, security, flatten, ::onStep)
-        if (saved && !flatten) {
-            password = security.passwordAfter(password)
-            return follow(target, position, leave, copied)
-        }
+        if (saved && !flatten) return follow(target, position, leave, security, copied)
         reopen(position)
         say(if (saved) R.string.save_copy_done else R.string.save_failed)
     }
@@ -993,12 +998,13 @@ class DocumentViewModel(
 
     /**
      * 새 파일을 최근 목록에 넣어 읽던 자리를 물려주고, [leave]가 없으면 이 화면이 그 파일을 따르게 함. 화면을 새로 만들지 않아
-     * 고른 도구와 보던 자리가 남음. [copied]면 쓸 수 없는 원래 파일 대신 목록에 둠
+     * 고른 도구와 보던 자리가 남음. 새 파일의 암호는 [security]대로 바뀌었음. [copied]면 쓸 수 없는 원래 파일 대신 목록에 둠
      */
     private suspend fun follow(
         target: Uri,
         position: PagePosition?,
         leave: DocumentEvent.Leave?,
+        security: SecurityChange? = null,
         copied: Boolean = false,
     ) {
         withContext(Dispatchers.IO) {
@@ -1020,8 +1026,10 @@ class DocumentViewModel(
             mutableEvents.trySend(leave.copy(notice = notice))
             return
         }
-        // 원래 파일은 목록에 남음
+        // 원래 파일은 목록에 남음. 원래 파일의 암호를 보고 그림을 남긴 뒤에 새 파일의 것으로 바꿈
         if (!copied && position != null) document?.let { writeLast(it, position) }
+        password = security.passwordAfter(password)
+        locked = security.lockedAfter(locked)
         uri = target
         reopen(position)
         notice?.let(::say)
@@ -1355,11 +1363,14 @@ class DocumentViewModel(
         writePosition(document.placeInFile(position))
     }
 
-    /** 첫 쪽을 그려 최근 카드 위 작은 그림으로 둠 */
+    /** 첫 쪽을 그려 최근 카드 위 작은 그림으로 둠. 열 때 암호를 묻는 문서의 내용은 암호 없이 보이지 않게, 전에 둔 그림도 지움 */
     private suspend fun writeThumbnail(document: OpenDocument) {
+        // 그리는 동안 다른 이름으로 저장하면 바뀜
+        val uri = uri.toString()
+        if (locked) return withContext(Dispatchers.IO) { thumbnails.delete(uri) }
         val bitmap = drawPage(document, 0, THUMBNAIL_WIDTH) ?: return
         try {
-            withContext(Dispatchers.IO) { thumbnails.write(uri.toString(), bitmap) }
+            withContext(Dispatchers.IO) { thumbnails.write(uri, bitmap) }
         } finally {
             bitmap.recycle()
         }
