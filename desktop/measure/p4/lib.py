@@ -200,7 +200,9 @@ else:
         def dialog(s,secs=15): return until(lambda: s.js("window.__said.shift()||null"),secs)
         def menu(s,id): return s.js(f"{INV}('test_menu_click',{{id:'{id}'}}).then(()=>1)")
         def items(s): return s.js(f"{INV}('test_menu')")
-        def close(s): s.js(f"{INV}('test_menu_click',{{id:'quit'}}).then(()=>1)")
+        def close(s):
+            try: s.js(f"{INV}('test_menu_click',{{id:'quit'}}).then(()=>1)")
+            except (OSError,EOFError,ValueError): pass  # gone before it answered
         def gone(s,secs=20): return until(lambda: s.p.poll() is not None,secs)
         def kill(s): s.p.kill(); time.sleep(1)
 class Viewer:
