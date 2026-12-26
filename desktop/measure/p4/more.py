@@ -183,10 +183,12 @@ def decks():
     """a deck on the drive of the app, and on another"""
     import pathlib
     for name,top in (('같은 드라이브',os.path.join(str(pathlib.Path(EXE).parent.parent),'deck-here')),('다른 드라이브',os.path.join(HERE,'deck'))):
-        os.makedirs(top,exist_ok=True); md=os.path.join(top,'slides.md'); open(md,'w',encoding='utf-8').write("---\ntheme: none\ntitle: 시험 덱\n---\n\n# 하나\n\n---\n\n# 둘\n"); log('####',name,md)
+        os.makedirs(top,exist_ok=True); md=os.path.join(top,'slides.md'); open(md,'w',encoding='utf-8').write("---\ntheme: none\ntitle: 시험 덱\n---\n\n# 하나\n\n<v-click>가</v-click>\n\n<v-click>나</v-click>\n\n---\n\n# 둘\n"); log('####',name,md)
         a=App(EXE,md); asked=0; end=time.time()+100
         while time.time()<end and not a.js(f"{FW}.hvRead?.where().page"):
             q=a.js(f"[...{FR}.querySelectorAll('button')].filter(b=>b.checkVisibility()&&/Slidev로 보기|허락/.test(b.textContent)).map(b=>b.textContent.trim()).join('|')")
             if q and asked<4: asked+=1; a.js(f"([...{FR}.querySelectorAll('button')].find(b=>b.checkVisibility()&&/Slidev로 보기|허락/.test(b.textContent)).click(),1)")
             a.dialog(1); time.sleep(1)
-        p=a.js(f"{FW}.hvRead?.where().page"); check('182',name+'의 덱',p==1,p); shot('decks-'+name[:2]); 0 if p else deckwhy(a); a.kill()
+        p=a.js(f"{FW}.hvRead?.where().page"); check('182',name+'의 덱',p==1,p); shot('decks-'+name[:2]);
+        t=next((t for t in targets(9333) if t['type']=='iframe'),None); c=t and CDP(t['webSocketDebuggerUrl']); time.sleep(2); log('v-click',c and c.js("JSON.stringify([document.querySelectorAll('v-click').length,document.querySelectorAll('.slidev-vclick-target').length,document.querySelector('.slidev-page-1')?.innerHTML.slice(0,700)])")); check('182',name+'의 v-click',c and c.js("document.querySelectorAll('.slidev-vclick-target').length")==2)
+         0 if p else deckwhy(a); a.kill()
