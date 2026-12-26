@@ -18,6 +18,7 @@ import { talkToAi } from './ai.ts';
 import { beginLecture } from './begin.ts';
 import { closes, type Question } from './closing.ts';
 import { classState, endClass, followClass, toggleClass } from './class.ts';
+import { cancelsCount, staysHere } from './keys.ts';
 import { cancelLesson, makeLesson, makingLesson } from './lesson.ts';
 import { serveMcp } from './mcp.ts';
 import { castKey, castState, castStop, castToggle, followBroadcast } from './broadcast.ts';
@@ -214,9 +215,10 @@ function tabKey(event: TabKey): boolean {
 /** Whether `target` takes typing, where a letter is a letter and not a key of 「단축키」. */
 const typing = (target: EventTarget | null) => !!(target as Element | null)?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable=false])');
 
-/** tabKey and the recording's keys for a key pressed in this page or in a tab's viewer, ahead of their own keys. */
+/** tabKey and the recording's keys for a key pressed in this page or in a tab's viewer, ahead of their own keys but those of `hvTakes`, which Esc in the count still goes before. */
 function onTabKey(event: KeyboardEvent): void {
-  const recording = settingsPanel.hidden && !event.defaultPrevented && !typing(event.target) && recordKey(event);
+  const taken = !settingsPanel.hidden || event.defaultPrevented || typing(event.target) || (!cancelsCount(event.key, recState().phase) && (event.view as Window | null)?.hvTakes?.(event));
+  const recording = !taken && recordKey(event);
   if (!recording && !tabKey(event)) return;
   event.preventDefault();
   event.stopImmediatePropagation();
@@ -600,11 +602,14 @@ const shell: Shell = {
     // anew each time, with the settings as they are now
     settingsFrame.src = page;
     settingsPanel.hidden = false;
+    // Tab and a screen reader stay out of the document behind
+    frames.inert = true;
     settingsFrame.focus();
   },
   closeSettings() {
     if (settingsPanel.hidden) return;
     settingsPanel.hidden = true;
+    frames.inert = false;
     settingsFrame.src = 'about:blank';
     // each viewer takes 환경 설정 again as it shows again (upstream main.ts)
     for (const tab of tabs) {
@@ -697,12 +702,13 @@ void getCurrentWebview().onDragDropEvent(({ payload }) => {
 
 window.addEventListener('keydown', onTabKey, true);
 
-// A key pressed while this page has the focus (the settings panel's head) does what it does in a viewer, and the keys go back to it.
+// A key pressed while this page has the focus (the settings panel's head, a panel's button) does what it does in a viewer, and the keys go back to it.
 document.addEventListener('keydown', (event) => {
   if (!settingsPanel.hidden) {
     if (event.key === 'Escape') shell.closeSettings();
     return;
   }
+  if (staysHere(event.key, event.target as Element, !!document.querySelector('dialog[open]'))) return;
   const id = windowsKey(event);
   if (id) event.preventDefault();
   // 설정 keeps the keys

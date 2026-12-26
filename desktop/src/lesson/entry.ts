@@ -190,13 +190,17 @@ $('warnings').addEventListener('click', () => {
 });
 $('failed').querySelector('button')!.addEventListener('click', () => location.reload());
 
+/** Whether `event` picks an answer of the question that waits. */
+const answers = ({ key }: KeyboardEvent) => /^[1-5]$/.test(key) && player?.asking != null;
+window.hvTakes = answers;
 document.addEventListener('keydown', (event) => {
   const typed = (event.target as Element).closest('input, select, textarea, dialog');
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || typed || finish?.on) return;
   if (editor?.key(event.key)) return event.preventDefault();
-  if ((event.target as Element).closest('button')) return;
-  if (event.key === ' ') toggle();
-  else if (/^[1-5]$/.test(event.key) && player?.asking != null) pick(Number(event.key));
+  if (answers(event)) pick(Number(event.key));
+  // the others press the button that has the focus, or go to the next
+  else if ((event.target as Element).closest('button')) return;
+  else if (event.key === ' ') toggle();
   else if (event.key === 'ArrowRight' || event.key === 'PageDown') step(1);
   else if (event.key === 'ArrowLeft' || event.key === 'PageUp') step(-1);
   else return;

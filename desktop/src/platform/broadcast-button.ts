@@ -19,7 +19,7 @@ const CSS =
   '#cast-btn[data-stage=on].paused .dot{background:#ffcc00}' +
   '#cast-btn[data-stage=on].paused .lbl{color:inherit}' +
   '#cast-btn[data-stage=starting] .ic,#cast-btn[data-stage=stopping] .ic{animation:hv-cast-turn 1s linear infinite}' +
-  '#cast-btn.failed::after{content:"!";position:absolute;top:1px;right:2px;font:bold 10px/1 sans-serif;color:#ff9500}' +
+  '#cast-btn.failed::after{content:"!";position:absolute;top:1px;right:2px;font:bold 10px/1 sans-serif;color:var(--red)}' +
   '@keyframes hv-cast-turn{to{transform:rotate(360deg)}}' +
   '@media (prefers-reduced-motion:reduce){#cast-btn .ic{animation:none!important}}';
 

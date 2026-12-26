@@ -6,7 +6,7 @@
 import type { Point, Rect } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
 import { around, SHAPES, type Shape } from '../ink/marks.ts';
 import { colorOf, type Step } from '../ink/steps.ts';
-import { addStep, aimAt, dropScene, dropStep, moveScene, moveStroke, put, putScene, putStep, putText, scenesOf, shifted, stepsOf, timeStroke, type Fields } from './edit.ts';
+import { addStep, aimAt, dropChoice, dropScene, dropStep, moveScene, moveStroke, put, putScene, putStep, putText, scenesOf, shifted, stepsOf, timeStroke, type Fields } from './edit.ts';
 import { button, Edits, listOf, make, type EditsHost } from './edits.ts';
 import { drawnAt, faultLine, type Act, type Mark, type Timed } from './lesson.ts';
 import type { Picture } from './picture.ts';
@@ -420,14 +420,16 @@ export class Editor extends Edits<Host> {
     const change = (fields: Fields) => this.change({ quiz: put(quiz, fields) });
     const text = (each: unknown) => (typeof each === 'string' ? each : '');
     const choices = Array.isArray(quiz.choices) ? (quiz.choices as string[]) : [];
-    const answer = Number(quiz.answer);
-    const drop = (n: number) => change({ choices: choices.toSpliced(n, 1), answer: answer > n + 1 || answer === choices.length ? Math.max(1, answer - 1) : answer });
+    const answers = Object.fromEntries(choices.map((_, n) => [n + 1, `${n + 1}번`]));
+    const answer = String(quiz.answer);
+    const unanswered = !(answer in answers);
     return [
       ...head,
       this.field('question', '문제', text(quiz.question), (question) => change({ question }), { rows: 2 }),
-      ...choices.map((choice, n) => make('div', { className: 'choice' }, this.field(`choice-${n}`, `보기 ${n + 1}`, text(choice), (now) => change({ choices: choices.with(n, now) })), button('지우기', () => drop(n), choices.length <= 2))),
+      ...choices.map((choice, n) => make('div', { className: 'choice' }, this.field(`choice-${n}`, `보기 ${n + 1}`, text(choice), (now) => change({ choices: choices.with(n, now) })), button('지우기', () => this.change({ quiz: dropChoice(quiz, n) }), choices.length <= 2))),
       make('div', { className: 'row' }, button('보기 더하기', () => change({ choices: [...choices, ''] }), choices.length >= MOST_CHOICES)),
-      this.pickOf('answer', '정답', String(answer), Object.fromEntries(choices.map((_, n) => [n + 1, `${n + 1}번`])), (now) => change({ answer: Number(now) })),
+      this.pickOf('answer', '정답', unanswered ? '' : answer, { ...(unanswered ? { '': '고르세요' } : {}), ...answers }, (now) => change({ answer: Number(now) })),
+      ...(unanswered ? [make('p', { className: 'stale', role: 'alert', textContent: '정답을 다시 고르세요. 고르기 전에는 저장하지 않습니다' })] : []),
       this.field('explain', '설명', text(quiz.explain), (explain) => change({ explain: explain.trim() ? explain : undefined }), { rows: 3 }),
       this.time('think_ms', '영상에서 생각할 시간', quiz.think_ms, (think_ms) => change({ think_ms }), '10000'),
       this.time('answer_ms', '영상에서 정답을 보이는 시간', quiz.answer_ms, (answer_ms) => change({ answer_ms }), '5000'),

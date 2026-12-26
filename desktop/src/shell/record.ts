@@ -14,6 +14,7 @@ import { keepApp, readApp, type RecordSettings } from '../platform/app-settings.
 import { loadSettings } from '../../upstream/pdf-viewer/src/shared/settings.ts';
 import { REC_INFO, RECORD_CHANNEL, type Levels, type RecControl, type RecInfo, type RecState, type Unheard } from '../platform/record-state.ts';
 import { fitting } from '../platform/fitting.ts';
+import { cancelsCount } from './keys.ts';
 import { drawLevels, METERS, MIC_METER, OFF, type Off } from './meters.ts';
 import { recordFlow, type Ended, type Source } from './record-flow.ts';
 import type { RecKey } from './api.ts';
@@ -357,7 +358,7 @@ export async function readRecordKeys(): Promise<void> {
 /** Does what a key of 「단축키」 for the recording stands for, and Esc in the count; true when it was one. */
 export function recordKey(event: RecKey): boolean {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return false;
-  if (state.phase === 'counting' && event.key === 'Escape') void toggleRecording();
+  if (cancelsCount(event.key, state.phase)) void toggleRecording();
   else if (keys.record.includes(event.code)) void toggleRecording();
   else if (keys.pause.includes(event.code)) void togglePause();
   else return false;

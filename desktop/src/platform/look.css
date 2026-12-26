@@ -217,6 +217,8 @@ body[data-look=case]{--bg:#fff;--bg2:#fff;--side:#fff;--canvas:#e6e0f7;--label:#
     --accent:#ff9dba;--accent-text:#ff9dba;--on-accent:#3a1a2b;--sel:#54375c;--red:#ff8fb0;--sheet:#322b4c;
     --dot:#2e2747;--tray:#6a4f9e;--trayfg:#fff;--pocket:#593f8c;--stitch:#c9b3f2;--tape:rgb(255 157 186/.5);--tape2:rgb(120 200 186/.5)}
 }
+/* the accent is too light to be seen as a line on the paper, the desk or the tray */
+body[data-look=case] :is(:focus-visible,.inp:focus-within){outline-color:var(--label)}
 body[data-look=case]:not([data-present]){
   :is(#main,.organizer){background:radial-gradient(var(--dot) 1.6px,transparent 2px) 0 0/22px 22px var(--canvas)}
   .tb{height:40px;padding:0 6px;border:0}
@@ -241,7 +243,7 @@ body[data-look=case]:not([data-present]){
   .look-more[data-for=note]{display:none}
 
   .strip{--label:var(--trayfg);--label2:var(--trayfg);--fill2:rgb(255 255 255/.34);--accent:#fff;--on-accent:#43375c;--sep:var(--stitch);
-    position:fixed;z-index:4;left:0;right:0;bottom:0;width:max-content;height:108px;margin:0 auto;padding:12px 26px 0;gap:0;overflow:visible;border:0;border-radius:26px 26px 0 0;color:var(--trayfg);
+    position:fixed;z-index:4;left:0;right:0;bottom:0;width:max-content;height:108px;margin:0 auto;zoom:var(--fit,1);padding:12px 26px 0;gap:0;overflow:visible;border:0;border-radius:26px 26px 0 0;color:var(--trayfg);
     background:repeating-linear-gradient(90deg,var(--stitch) 0 7px,transparent 7px 13px) 20px 7px/calc(100% - 40px) 2px no-repeat,var(--tray);transition:transform .22s ease-out}
   &[data-low] .strip{transform:translateY(76px)}
   .strip>:is(.grow,.tsep:not(.pt)),#pens>.tsep,#texts>.tsep{display:none}

@@ -816,7 +816,7 @@ object-src 'none';
 
 ### Windows
 
-- `win.rs`: Windows.Graphics.Capture로 화면, WASAPI로 마이크와 loopback, Media Foundation Sink Writer(하드웨어 MFT 우선)로 H.264 High·AAC, `MF_MPEG4SINK_MOOV_BEFORE_MDAT`
+- `win.rs`: Windows.Graphics.Capture로 화면, WASAPI로 마이크와 loopback, Media Foundation Sink Writer(하드웨어 MFT 우선)로 H.264 High·AAC. 색인은 `mp4.rs`가 앞으로 옮김
 - `clock.rs`: 프레임을 매기는 시계. 5초 넘게 묻지 않았으면 컴퓨터가 잔 것으로 보고 그 시간을 뺌. 늦어도 한 번에 1초까지만 채움
 - 압축기에 밀린 자료가 256MB를 넘으면 그림을 건너뜀(`Writer::is_behind`)
 

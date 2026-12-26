@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>화면 방송</title>
   <style>
-    :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --bg: #fff; --soft: #f5f5f7; --red: #e5332a; --yellow: #c78a00; --accent: #0a66d8; }
-    @media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c; --bg: #1c1c1e; --soft: #2c2c2e; --accent: #4c9dff; } }
+    :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --bg: #fff; --soft: #f5f5f7; --red: #e5332a; --yellow: #c78a00; --accent: #0a66d8; --on-accent: #fff; }
+    @media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c; --bg: #1c1c1e; --soft: #2c2c2e; --accent: #4c9dff; --on-accent: #1c1c1e; } }
     * { box-sizing: border-box; }
     body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; color: var(--fg); background: var(--bg); }
     main { padding: 18px 20px 20px; }
@@ -20,7 +20,7 @@
     .row.end { justify-content: flex-end; }
     #start .row.end { position: sticky; bottom: 0; padding: 10px 0; background: var(--bg); }
     button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--soft); color: var(--fg); cursor: pointer; }
-    button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
     button.stop { background: var(--red); border-color: var(--red); color: #fff; }
     button.small { padding: 2px 8px; font-size: 12px; }
     button:disabled { opacity: .5; cursor: default; }
@@ -59,17 +59,17 @@
   <main id="panel" hidden>
     <section id="start" hidden>
       <h1>화면 방송 시작</h1>
-      <div class="note error" id="start-error" hidden></div>
+      <div class="note error" id="start-error" role="alert" hidden></div>
       <h2>내보낼 화면</h2>
       <label class="choice"><input type="radio" name="scope" value="window" checked><span>앱 화면만<small>이 앱의 문서 창만 나갑니다. 창 안에 보이는 문서 이름과 메모도 함께 나갑니다</small></span></label>
       <label class="choice"><input type="radio" name="scope" value="display"><span>모니터 전체<small>알림과 다른 창이 함께 나갑니다. 방해 금지를 켜세요</small></span></label>
       <div id="monitor-row" hidden><select id="monitor" aria-label="모니터"></select></div>
       <canvas id="preview" width="320" height="180" aria-label="내보낼 화면 미리보기" hidden></canvas>
-      <div class="muted" id="preview-note" hidden></div>
+      <div class="muted" id="preview-note" role="status" hidden></div>
       <h2>네트워크</h2>
       <select id="adapter" aria-label="네트워크"></select>
-      <div class="note warn" id="no-adapter" hidden>LAN에 연결되어 있지 않습니다. 네트워크에 연결한 뒤 이 창을 다시 누르면 목록이 나옵니다.</div>
-      <div class="note warn" id="public-warn" hidden>이 네트워크는 공용으로 잡혀 있어 시청자가 들어오지 못할 수 있습니다.<br><button type="button" data-settings="network">네트워크 설정 열기</button></div>
+      <div class="note warn" id="no-adapter" role="status" hidden>LAN에 연결되어 있지 않습니다. 네트워크에 연결한 뒤 이 창을 다시 누르면 목록이 나옵니다.</div>
+      <div class="note warn" id="public-warn" role="status" hidden>이 네트워크는 공용으로 잡혀 있어 시청자가 들어오지 못할 수 있습니다.<br><button type="button" data-settings="network">네트워크 설정 열기</button></div>
       <h2>화질</h2>
       <select id="quality" aria-label="화질"></select>
       <div class="row end">
@@ -93,8 +93,8 @@
           <div class="code" id="code"></div>
         </div>
       </div>
-      <div id="notes"></div>
-      <div class="note warn" id="lost" hidden>
+      <div id="notes" role="status"></div>
+      <div class="note warn" id="lost" role="alert" hidden>
         방송하던 화면이 사라졌습니다. 다른 화면을 고르거나 방송을 끄세요.
         <div class="row">
           <select id="retarget-scope" aria-label="내보낼 화면"><option value="window">앱 화면만</option><option value="display">모니터 전체</option></select>

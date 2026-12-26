@@ -4,6 +4,7 @@
 // messages, so Node tests can call it. Places it gives and takes are relative
 // to the top left corner of each page (mupdf's page box may start elsewhere).
 import * as mupdf from 'mupdf';
+import { addStrokes, forgetPictures, halfOf, linesOf, moved, paintPen, setLines, tintPictures } from './pens.ts';
 import { erase, GRAIN_BITS, GRAIN_SIZE, grainSpecks, rubs, within } from '../shared/ink.ts';
 import {
   allows,
@@ -1695,7 +1696,8 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
           annot.addInkListStroke();
           for (const p of stroke) annot.addInkListStrokeVertex(p);
         }
-        redraw(annot);
+        addStrokes(opened(), annot, strokes);
+        redraw(page, annot);
         return change.ref;
       }
       const annot = page.createAnnotation('Ink');
@@ -1711,7 +1713,7 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
       const left = (annot: mupdf.PDFAnnotation, count: number, keep: () => void) => {
         if (!count) return remove(page, annot);
         keep();
-        redraw(annot);
+        redraw(page, annot);
       };
       // a copy, as deleting an annotation takes it out of the page's list
       for (const annot of [...page.getAnnotations()]) {
@@ -1721,8 +1723,9 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
           if (quads) left(annot, quads.length, () => annot.setQuadPoints(quads));
         } else if (annot.hasInkList()) {
           // a line is touched where the eraser meets its edge, not its middle
-          const strokes = erase(annot.getInkList(), path, change.radius + annot.getBorderWidth() / 2, change.part);
-          if (strokes) left(annot, strokes.length, () => annot.setInkList(strokes));
+          const lines = linesOf(annot);
+          const strokes = erase(lines, path, change.radius, change.part, halfOf(annot));
+          if (strokes) left(annot, strokes.length, () => setLines(opened(), annot, strokes, lines));
         }
       }
       return;
@@ -1742,7 +1745,7 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
       if (picture) paint(page, annot, picture.image, { ...picture.at, angle: change.angle });
       else if (editable(annot) && annot.hasInkList()) turnLines(annot, change.angle);
       else throw new Error(`annotation ${change.ref} is not a picture or a drawing the viewer turns`);
-      redraw(annot);
+      redraw(page, annot);
       return;
     }
     case 'field':
@@ -1784,6 +1787,7 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
         );
       } else if (change.op === 'color') {
         annot.setColor(change.color);
+        tintPictures(annot, change.color);
       }
       if (to) {
         const picture = pictureOf(page, annot);
@@ -1791,11 +1795,12 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
         else fit(annot, to);
       } else if (change.op === 'width') {
         annot.setBorderWidth(change.width);
+        forgetPictures(annot, true);
       } else if (change.op === 'contents') {
         annot.setContents(change.contents);
         if (change.rect) annot.setRect(fitText(annot, absoluteRect(index, change.rect), true));
       }
-      redraw(annot);
+      redraw(page, annot);
     }
   }
 }
@@ -1879,9 +1884,11 @@ const mix = ([ax, ay]: Point, [bx, by]: Point, t: number): Point => [ax + (bx - 
 const middle = (q: mupdf.Quad): Point => [(q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4];
 
 /** Dates and draws again an annotation that changed. */
-function redraw(annot: mupdf.PDFAnnotation): void {
+function redraw(page: mupdf.PDFPage, annot: mupdf.PDFAnnotation): void {
   annot.setModificationDate(new Date());
+  forgetPictures(annot, false);
   draw(annot);
+  if (annot.hasInkList()) paintPen(opened(), page, annot, rgb(annot.getColor()) ?? [0, 0, 0]);
 }
 
 /**
@@ -1985,7 +1992,7 @@ function fit(annot: mupdf.PDFAnnotation, [x0, y0, x1, y1]: mupdf.Rect): void {
   const sy = b1 > b0 ? (y1 - y0) / (b1 - b0) : 1;
   const map = ([x, y]: mupdf.Point): mupdf.Point => [x0 + (x - a0) * sx, y0 + (y - b0) * sy];
   if (annot.hasInkList()) {
-    annot.setInkList(annot.getInkList().map((stroke) => stroke.map(map)));
+    setLines(opened(), annot, moved(linesOf(annot), map));
   } else if (annot.hasLine()) {
     const [a, b] = annot.getLine();
     annot.setLine(map(a), map(b));
@@ -2013,7 +2020,7 @@ function turnLines(annot: mupdf.PDFAnnotation, angle: number): void {
   const [x0, y0, x1, y1] = annot.getBounds();
   const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
   const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
-  annot.setInkList(annot.getInkList().map((stroke) => stroke.map(([x, y]): mupdf.Point => [cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos])));
+  setLines(opened(), annot, moved(linesOf(annot), ([x, y]) => [cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos]));
 }
 
 /**

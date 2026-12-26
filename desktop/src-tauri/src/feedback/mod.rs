@@ -13,6 +13,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -92,6 +93,8 @@ struct Inner {
     job: Option<Arc<Job>>,
     login_page: String,
     issue_page: String,
+    /// `draft` is written since its file was.
+    unkept: bool,
 }
 
 impl Inner {
@@ -182,6 +185,16 @@ impl Feedback {
             eprintln!("cannot keep the text of 불편한 점 보내기: {error}");
         }
         inner.draft = draft;
+        inner.unkept = false;
+    }
+
+    /// Keeps the text written since it was kept last.
+    fn settle(&self) {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.unkept {
+            let draft = inner.draft.clone();
+            self.keep(&mut inner, draft);
+        }
     }
 
     fn write(&self, draft: &Draft) -> std::io::Result<()> {
@@ -193,19 +206,15 @@ impl Feedback {
     }
 
     /// Takes the text as the user writes it; not while it is being sent.
-    fn written(&self, title: String, body: String) {
+    /// True when `settle` is to follow, and does not yet.
+    fn written(&self, title: String, body: String) -> bool {
         let mut inner = self.inner.lock().unwrap();
-        if inner.job.is_none() {
-            let uncertain = inner.draft.uncertain;
-            self.keep(
-                &mut inner,
-                Draft {
-                    title,
-                    body,
-                    uncertain,
-                },
-            );
+        if inner.job.is_some() {
+            return false;
         }
+        inner.draft.title = title;
+        inner.draft.body = body;
+        !std::mem::replace(&mut inner.unkept, true)
     }
 
     /// Registered already, the user says: the text goes.
@@ -398,7 +407,9 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
         let WindowEvent::CloseRequested { api, .. } = event else {
             return;
         };
-        let closes = app.state::<Feedback>().change(|inner| {
+        let feedback = app.state::<Feedback>();
+        feedback.settle();
+        let closes = feedback.change(|inner| {
             // said again when the window opens again
             let note = if inner.draft.uncertain {
                 Note::maybe("앞서 보낸 글의 결과를 받지 못했습니다.")
@@ -475,15 +486,32 @@ fn watch(app: AppHandle, page: Channel<Now>) -> Start {
     })
 }
 
-#[tauri::command(async)]
+/// Keeps the text written last as the app ends with the window open.
+pub fn settle_on_exit(app: &AppHandle) {
+    if let Some(feedback) = app.try_state::<Feedback>() {
+        feedback.settle();
+    }
+}
+
+/// Takes the text at each letter, in their order as the commands of the main
+/// thread are, and so before the key that closes the window. The file, written
+/// whole, follows no more often than this.
+#[tauri::command]
 fn save(app: AppHandle, title: String, body: String) {
-    app.state::<Feedback>().written(title, body);
+    const APART: Duration = Duration::from_millis(300);
+    if app.state::<Feedback>().written(title, body) {
+        std::thread::spawn(move || {
+            std::thread::sleep(APART);
+            app.state::<Feedback>().settle();
+        });
+    }
 }
 
 #[tauri::command(async)]
 fn send(app: AppHandle, title: String, body: String, again: bool) {
     let feedback = app.state::<Feedback>();
     feedback.written(title, body);
+    feedback.settle();
     if let Some(job) = feedback.begin(again) {
         let app = app.clone();
         std::thread::spawn(move || {

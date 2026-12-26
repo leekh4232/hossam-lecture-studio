@@ -755,6 +755,8 @@ function applyFilter() {
 }
 filter.addEventListener('input', applyFilter);
 filter.addEventListener('keydown', (event) => {
+  // the key that ends a Korean letter; WebKit tells of it only by the code 229
+  if (event.isComposing || event.keyCode === 229) return;
   if (event.key === 'Escape') {
     filter.value = '';
     applyFilter();
