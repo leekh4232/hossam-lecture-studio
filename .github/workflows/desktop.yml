@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { what: [suite.py menus, suite.py docs, suite.py settings, suite.py keys, suite.py closing, winx.py files, winx.py panels, winx.py record, winx.py install, winx.py probe] }
+      matrix: { what: [suite.py menus, suite.py docs, suite.py settings, suite.py keys, suite.py closing, winx.py files, winx.py panels, winx.py record, winx.py install, winx.py probe, recent.py x] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: inputs.only == '' || contains(inputs.only, matrix.what)
