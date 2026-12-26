@@ -176,22 +176,20 @@ export function askRestore(name: string, { draft, as }: Found, path: string | un
       },
     };
     const cancel: SheetAction = { label: '취소', run: () => resolve(null) };
-    showSheet(
-      {
+    showSheet({
+      icon: 'save',
+      ...{
         own: {
-          icon: 'save' as const,
           title: '저장하지 않은 변경이 남아 있습니다',
           text: `${kept} 되살릴까요?`,
           actions: [{ label: '되살리기', main: true, run: () => resolve('restore') }, drop, cancel],
         },
         changed: {
-          icon: 'save' as const,
           title: '저장하지 않은 변경이 남아 있습니다',
           text: `${kept} 그 뒤에 파일이 다른 곳에서 바뀌어 이 파일에는 이어 붙일 수 없습니다. 보관된 것을 따로 열면 다른 이름으로 저장할 수 있습니다.`,
           actions: [{ label: '따로 열기', main: true, run: () => resolve('restore') }, { ...drop, apart: true }, { label: '지금 파일 열기', run: () => resolve('leave') }, cancel],
         },
         copy: {
-          icon: 'save' as const,
           title: '내용이 같은 다른 파일의 변경이 남아 있습니다',
           text: `${kept} 지금 찾을 수 없는 「${draft.path}」의 것입니다. 이 파일에 되살릴까요? 어느 쪽을 골라도 보관된 것은 지워지지 않습니다.`,
           actions: [
@@ -207,6 +205,6 @@ export function askRestore(name: string, { draft, as }: Found, path: string | un
           ],
         },
       }[as],
-    );
+    });
   });
 }

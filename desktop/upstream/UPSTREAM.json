@@ -178,11 +178,19 @@
       },
       {
         "file": "src/shared/kept.ts, src/viewer/keeper.ts, src/viewer/main.ts, src/options.ts",
-        "why": "임시 보관을 지문과 파일의 자리로 가리고, 자리 없는 옛 보관본과 옮긴 파일의 보관본도 찾음. 계속 써도 60초마다 보관하고, 보관하지 못하면 알림"
+        "why": "임시 보관을 지문과 파일의 자리로 가리고, 자리 없는 옛 보관본과 원래 파일을 찾을 수 없는 보관본도 찾음(지우지 않음). 파일이 밖에서 바뀌었으면 보관본을 따로 엶. 문서를 닫기 전에 쓰던 것을 기다림(idle). 계속 써도 60초마다 보관하고, 보관하지 못하면 알림"
       },
       {
         "file": "src/viewer/bookmarks.ts, src/shared/kept.ts",
-        "why": "북마크를 저장 전까지 파일의 쪽 번호로 보관하고, 두 창이 바꾼 것을 합침(mergeMarks)"
+        "why": "북마크를 저장 전까지 파일의 쪽 번호로 보관하고, 두 창이 바꾼 것을 합침(mergeMarks). 덮어쓴 파일의 북마크는 같은 내용의 사본을 위해 숨겨 남김(leaveBookmarks)"
+      },
+      {
+        "file": "src/worker/engine.ts, src/shared/protocol.ts, src/viewer/main.ts",
+        "why": "360MB보다 큰 파일은 연 바이트 뒤에 바뀐 것을 붙여 다른 이름으로 저장함(grown). 그것도 안 되는 파일은 열 때 알림(savable)"
+      },
+      {
+        "file": "src/shared/settings.ts",
+        "why": "설정을 읽지 못하면 기본값만 돌려주고, 옛 설정을 고쳐 쓰는 일을 하지 않음"
       }
     ],
     "swapped": "src/shared/db.ts: 빌드가 src/platform/db.ts로 바꿔 끼움(scripts/build.mjs, 앱 데이터 폴더 저장소)",
