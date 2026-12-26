@@ -44,8 +44,10 @@ internal fun PDFDocument.isFilled(
     page: Int,
     ref: Int,
 ): Boolean {
-    val value = fieldHead(page, ref).get("V")
+    val head = fieldHead(page, ref)
+    val value = head.get("V")
     return when {
+        !head.get("RV").isNull -> true
         value.isName -> value.asName() != "Off"
         value.isString -> value.asString().isNotEmpty()
         else -> !value.isNull
@@ -69,14 +71,70 @@ private fun PDFObject.fieldHead(): PDFObject {
     return head
 }
 
+/** 칸 [widget]에 글을 넣거나 고름 */
+internal fun PDFDocument.enter(
+    widget: PDFWidget,
+    value: String,
+) {
+    val head = widget.`object`.fieldHead()
+    if (widget.isChoice) {
+        // MuPDF는 `/V`와 같은 글을 넣으면 이름이 같은 다른 칸을 다시 그리지 않음. `/V`는 내보내기 값이라 다른 항목의 보이는 글과 같을 수 있음
+        head.delete("V")
+        widget.setChoiceValue(value)
+    } else {
+        // 서식 있는 글이 남으면 MuPDF가 그것을 그림
+        walk(head) { item ->
+            item.delete("RV")
+            item.get("Kids").items()
+        }
+        widget.setTextValue(value)
+    }
+}
+
+/**
+ * 쪽을 열 때마다 칸을 새로 그리라고 적힌 양식(`/NeedAppearances`)이면 모든 칸의 외형을 만들고 그 표시를 지움. MuPDF는 쪽마다
+ * `/V`를 그대로 그려 고르기 칸에 내보내기 값을 보이고, 만든 프로그램이 그려 둔 단추를 지움. 바꾼 것은 다음에 저장할 때 함께 적힘
+ */
+internal fun PDFDocument.drawFields() {
+    val form = trailer.get("Root").get("AcroForm")
+    if (!form.get("NeedAppearances").asBoolean()) return
+    // 쪽을 읽기 전에 지워야 MuPDF가 임시 그림을 만들지 않음
+    form.delete("NeedAppearances")
+    for (page in 0 until countPages()) {
+        if (findPage(page).get("Annots").items().none { it.get("Subtype").asName() == "Widget" }) continue
+        loadPage(page).fitzUse { (it as PDFPage).drawFields(this) }
+    }
+}
+
+private fun PDFPage.drawFields(pdf: PDFDocument) {
+    widgets.lend { widgets ->
+        // 내보내기 값 대신 보이는 글로 그리고 되돌림
+        val coded = widgets.filter { it.isChoice && it.shownValue() != it.value }.distinctBy { it.`object`.fieldHead().asIndirect() }
+        val kept = coded.map { it.`object`.fieldHead() to it.`object`.fieldHead().get("V") }
+        coded.forEach { it.setChoiceValue(it.shownValue()) }
+        widgets.filter { it.needsLook }.forEach(PDFWidget::requestResynthesis)
+        updateFields(pdf)
+        kept.forEach { (head, value) -> head.put("V", value) }
+    }
+}
+
+/** 값에서 외형을 만드는 칸이거나, 외형이 없는 단추. 만든 프로그램이 그려 둔 단추는 그대로 둠 */
+private val PDFWidget.needsLook
+    get() =
+        when (fieldType) {
+            PDFWidget.TYPE_TEXT, PDFWidget.TYPE_COMBOBOX, PDFWidget.TYPE_LISTBOX -> true
+            PDFWidget.TYPE_SIGNATURE -> false
+            else -> `object`.get("AP").get("N").isNull
+        }
+
 /** 고르기 칸의 [내보내기 값, 보이는 글]. 하나만 적힌 항목은 둘이 같으므로 뺌 */
-private val PDFWidget.exports: List<Pair<String, String>>
+private val PDFWidget.exports: List<Pair<PDFObject, String>>
     get() =
         `object`
             .getInheritable("Opt")
             .items()
             .filter { it.isArray && it.size() == 2 }
-            .map { it.get(0).asString() to it.get(1).asString() }
+            .map { it.get(0) to it.get(1).asString() }
 
 /**
  * 고르기 칸에 보이는 글을 넣은 뒤 `/V`를 그 내보내기 값으로 바꿈. MuPDF는 `/V`에 적힌 것을 그대로 그리므로 보이는 글로
@@ -119,7 +177,7 @@ private fun formField(widget: PDFWidget): FormField? {
 private fun PDFWidget.shownValue(): String {
     val value = value.orEmpty()
     if (!isChoice) return value
-    return exports.firstOrNull { (export, _) -> export == value }?.second ?: value
+    return exports.firstOrNull { (export, _) -> export.asString() == value }?.second ?: value
 }
 
 /** 양식 칸이 묶이는 깊이의 상한 */

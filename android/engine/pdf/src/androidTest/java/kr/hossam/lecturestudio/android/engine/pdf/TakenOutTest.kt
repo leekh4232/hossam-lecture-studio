@@ -70,6 +70,35 @@ class TakenOutTest {
         check(filled, appends = false) { it.fill("") }
     }
 
+    /** 답글이 가리켜 저장할 때 정리되지 않는 메모, 서식 있는 글이 함께 적힌 칸 */
+    @Test
+    fun whatOthersPointToLeavesNothing() {
+        val answered =
+            pdfOf(
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 600] >>",
+                "<< /Type /Page /Parent 2 0 R /Annots [4 0 R 5 0 R] >>",
+                "<< /Type /Annot /Subtype /Text /Rect [50 500 66 516] /Contents (Secret) /RC (<body>Secret</body>) >>",
+                "<< /Type /Annot /Subtype /Text /Rect [80 500 96 516] /Contents (Answer) /IRT 4 0 R >>",
+            )
+        check(answered, appends = false) { it.run(AnnotCommand.Delete(0, it.first())) }
+        edit(answered) {
+            it.run(AnnotCommand.Delete(0, it.first()))
+            it.run(AnnotCommand.Undo)
+            assertEquals("Secret", it.annotator.annots(0)[0].text)
+        }
+        val rich =
+            pdfOf(
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /DR << /Font << /Helv 5 0 R >> >> /DA (/Helv 12 Tf 0 g) >> >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 600] >>",
+                "<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>",
+                "<< /Type /Annot /Subtype /Widget /T (name) /FT /Tx /Ff 33554432 /Rect [50 500 200 520] /V (Secret) " +
+                    "/RV (<body xmlns=\"http://www.w3.org/1999/xhtml\"><p>Secret</p></body>) >>",
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            )
+        check(rich, appends = false) { it.fill("Open") }
+    }
+
     @Test
     fun whatOnlyAddsIsAppended() {
         val added =

@@ -152,6 +152,11 @@ class PdfEngine(
             if (!(document as PDFDocument).unlock(password)) return OpenResult.Failed(AppError.WrongPassword)
             document.repairNow()
             if (document.countPages() == 0) return OpenResult.Failed(AppError.Broken)
+            try {
+                document.drawFields()
+            } catch (_: RuntimeException) {
+                // 양식이 깨졌어도 글은 읽을 수 있음
+            }
             // 첫 쪽의 크기만 읽고 돌아감. 나머지는 PdfDocument가 뒤에서 읽음
             val first = document.readSheet(0)
             // 적힌 쪽 수가 틀린 파일은 쪽을 처음 읽을 때 MuPDF가 바로잡음. 저장한 뒤의 쪽 수와 견주므로 그 뒤에 셈

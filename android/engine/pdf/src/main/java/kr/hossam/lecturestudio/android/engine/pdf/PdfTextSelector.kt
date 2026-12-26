@@ -80,14 +80,17 @@ internal class PdfTextSelector(
         return text
     }
 
-    /** 한 꼴로만 찾아졌으면 MuPDF의 글 차례를 그대로 두고, 섞여 있으면 위에서 아래로 맞춤 */
+    /** 한 꼴로만 찾아졌으면 MuPDF의 글 차례를 그대로 두고, 섞여 있으면 위에서 아래로 맞춤. 악센트 글자는 두 꼴로 같은 자리가 찾아짐 */
     private fun inOrder(
         some: List<List<FloatRect>>,
         others: List<List<FloatRect>>,
-    ) = when {
-        others.isEmpty() -> some
-        some.isEmpty() -> others
-        else -> (some + others).sortedWith(compareBy({ it.first().top }, { it.first().left }))
+    ): List<List<FloatRect>> {
+        val more = others - some.toSet()
+        return when {
+            more.isEmpty() -> some
+            some.isEmpty() -> more
+            else -> (some + more).sortedWith(compareBy({ it.first().top }, { it.first().left }))
+        }
     }
 
     fun close() {

@@ -98,7 +98,7 @@ internal class PdfAnnotator(
                             editAnnot("contents", command.page, command.ref, cuts = true) { page, it -> rewrite(page, it, command) }
                         is AnnotCommand.Shape -> edit("shape", command.page) { shape(it, command) }
                         is AnnotCommand.Picture -> edit("picture", command.page) { picture(it, command) }
-                        is AnnotCommand.Fill -> fill("field", command.page, command.ref) { it.enter(command.value) }
+                        is AnnotCommand.Fill -> fill("field", command.page, command.ref) { pdf.enter(it, command.value) }
                         is AnnotCommand.Toggle -> fill("toggle", command.page, command.ref) { it.toggle() }
                         is AnnotCommand.Move ->
                             editAnnot("move", command.page, command.ref) { page, it -> move(page, it, command.to) }
@@ -114,7 +114,7 @@ internal class PdfAnnotator(
                             }
                         is AnnotCommand.Delete ->
                             edit("delete", command.page, cuts = true) { page ->
-                                page.withAnnot(command.ref) { page.deleteAnnotation(it) }
+                                page.withAnnot(command.ref, page::remove)
                                 null
                             }
                     }
@@ -237,8 +237,8 @@ internal class PdfAnnotator(
             it.contents = command.text
             it.setDefaultAppearance(TEXT_BOX_FONT, command.size, command.color.toPdfColor())
             val rect = it.fitText(page, command.rect, command.wrap).toRect()
-            // 글을 재는 법이 화면과 달라 더 넓어질 수 있음
-            val over = (rect.x1 - page.bounds.x1).coerceAtMost(rect.x0 - page.bounds.x0).coerceAtLeast(0f)
+            // 화면보다 넓게 재므로 줄을 바꿀 때 쪽을 넘을 수 있음. 한 줄은 실제로는 넘지 않으므로 누른 자리에 둠
+            val over = if (command.wrap) (rect.x1 - page.bounds.x1).coerceIn(0f, maxOf(0f, rect.x0 - page.bounds.x0)) else 0f
             it.rect = rect.movedBy(-over, 0f)
         }
 
@@ -331,16 +331,16 @@ internal class PdfAnnotator(
     private fun highlight(
         page: PDFPage,
         command: AnnotCommand.Highlight,
-    ): Int? {
+    ): Int {
         val text = page.toStructuredText()
         val quads =
             try {
-                if (text.asText().isBlank()) return ink(page, command.orElse)
-                text.highlight(command.from.toPoint(), command.to.toPoint()).orEmpty()
+                if (text.asText().isBlank()) emptyArray() else text.highlight(command.from.toPoint(), command.to.toPoint()).orEmpty()
             } finally {
                 text.destroy()
             }
-        if (quads.isEmpty()) return null
+        // 글자가 없는 쪽이거나 줄과 줄 사이를 그음
+        if (quads.isEmpty()) return ink(page, command.orElse)
         val style = command.orElse.style
         return page.create(PDFAnnotation.TYPE_HIGHLIGHT) {
             it.color = style.color.toPdfColor()
@@ -360,7 +360,7 @@ internal class PdfAnnotator(
             val left =
                 InkMath.erase(lines, command.path, command.radius, command.part) { look.half(width, it) } ?: return@eachInk
             if (left.isEmpty()) {
-                page.deleteAnnotation(annot)
+                page.remove(annot)
             } else {
                 pdf.setLines(annot, left, lines)
                 redraw(page, annot)
@@ -381,7 +381,7 @@ internal class PdfAnnotator(
             var left = MarkMath.erase(lines, emptyList(), command.path, command.radius, part = false) ?: return@eachEditable
             if (command.part) left = MarkMath.erase(lines, letters, command.path, command.radius, part = true) ?: return@eachEditable
             if (left.isEmpty()) {
-                page.deleteAnnotation(annot)
+                page.remove(annot)
             } else {
                 annot.quadPoints = left.map(MarkLine::toQuad).toTypedArray()
                 redraw(page, annot)
@@ -390,7 +390,7 @@ internal class PdfAnnotator(
     }
 
     private fun clearInk(page: PDFPage): Int? {
-        page.eachInk(page::deleteAnnotation)
+        page.eachInk(page::remove)
         return null
     }
 
@@ -501,6 +501,16 @@ internal class PdfAnnotator(
     ): R = pdf.loadPage(page).fitzUse { block(it as PDFPage) }
 }
 
+/**
+ * [annot]을 쪽에서 떼고 속도 비움. 답글(`/IRT`)이 가리키는 주석은 저장할 때 정리되지 않아, 떼기만 하면 지운 글과 판서가
+ * 파일에 남음
+ */
+private fun PDFPage.remove(annot: PDFAnnotation) {
+    val left = annot.`object`
+    deleteAnnotation(annot)
+    (left.names() - BARE_KEYS).forEach { left.delete(it) }
+}
+
 private fun PDFPage.withAnnot(
     ref: Int,
     block: (PDFAnnotation) -> Unit,
@@ -544,11 +554,6 @@ private fun MarkLine.toQuad() = Quad(start.x, start.y, end.x, end.y, below.x, be
 
 internal val PDFAnnotation.ref get() = `object`.asIndirect()
 
-/** 양식 칸에 글을 넣거나 고름 */
-private fun PDFWidget.enter(value: String) {
-    if (isChoice) setChoiceValue(value) else setTextValue(value)
-}
-
 /** 글 상자의 글자 크기와 색을 바꿈. 다른 프로그램이 적은 꾸밈(`/DS`, `/RC`)은 MuPDF가 함께 지워 여기 적은 모양으로 그려짐 */
 private fun PDFAnnotation.restyle(
     size: Float? = null,
@@ -580,6 +585,9 @@ private val PDFAnnotation.kind: AnnotKind?
             PDFAnnotation.TYPE_STAMP -> AnnotKind.PICTURE.takeIf { `object`.get(PICTURE_KEY)?.isDictionary == true }
             else -> null
         }
+
+/** 속을 비운 주석에 남기는 것 */
+private val BARE_KEYS = setOf("Type", "Subtype", "Rect")
 
 private const val NOTE_SIZE = 16f
 private const val NOTE_COLOR = 0xFFD60A

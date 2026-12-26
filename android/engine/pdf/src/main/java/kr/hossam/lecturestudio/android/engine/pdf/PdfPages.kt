@@ -202,7 +202,7 @@ internal fun PDFObject.items(): List<PDFObject> = if (isArray) List(size()) { ge
 internal fun PDFObject.append(item: PDFObject) = put(size(), item)
 
 /** 사전의 이름들 */
-private fun PDFObject.names(): List<String> = if (isDictionary) toList().map { it.asName() } else emptyList()
+internal fun PDFObject.names(): List<String> = if (isDictionary) toList().map { it.asName() } else emptyList()
 
 private fun PDFDocument.insert(command: PageCommand.Insert) {
     val source = Document.openDocument(command.path) as PDFDocument

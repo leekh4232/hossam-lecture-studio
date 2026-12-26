@@ -100,11 +100,17 @@ class TurnedPageTest {
 
     @Test
     fun newTextBoxStaysOnThePage() {
+        val seen = FloatRect(360f, 100f, 398f, 120f)
         edit(blankPdf()) {
-            it.run(AnnotCommand.Write(0, FloatRect(360f, 100f, 398f, 120f), "가나다라마", 12f, 0))
+            it.run(AnnotCommand.Write(0, seen, "가나다라마", 12f, 0, wrap = true))
             val rect = it.only().rect
             assertEquals(400f, rect.right, 0.01f)
             assertEquals(true, rect.width > 5 * 12f)
+        }
+        // 화면에서 한 줄에 들어간 글은 누른 자리에 그대로 둠
+        edit(blankPdf()) {
+            it.run(AnnotCommand.Write(0, seen, "가나다라마", 12f, 0))
+            assertEquals(seen.left, it.only().rect.left, 0.01f)
         }
     }
 }

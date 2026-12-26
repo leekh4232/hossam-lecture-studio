@@ -14,6 +14,8 @@
   const FORMULA = '.hv-math';
   /** The smallest drawing (svg) taken as a picture, not an icon, in the page's own pixels. */
   const PICTURE = [60, 20];
+  /** The first letter that can be one with the letter before it. */
+  const FIRST_JOINING = '\u0300';
   /** Letters given before and after a text, to tell its places apart. */
   const AROUND = 20;
   /** How soon what is not there is looked for again, in milliseconds. */
@@ -26,7 +28,11 @@
     return el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : el.getClientRects().length > 0;
   };
 
-  /** The text `root` shows with each run of spaces as one, a space between blocks, and where each letter is. */
+  /**
+   * The text `root` shows with each run of spaces as one, a space between
+   * blocks, and where each letter is. A letter written apart, as its jamo or
+   * with its accent after it, is the one letter it shows as.
+   */
   const flatten = (root) => {
     const letters = [];
     const at = [];
@@ -34,6 +40,19 @@
       if (letters.length && letters.at(-1) !== ' ') {
         letters.push(' ');
         at.push(null);
+      }
+    };
+    const letter = (c, node, i) => {
+      const last = at.at(-1);
+      const joined = c >= FIRST_JOINING && last?.[0] === node ? (letters.at(-1) + c).normalize() : '';
+      if (joined.length === 1) {
+        letters[letters.length - 1] = joined;
+        last[2] = i + 1;
+      } else {
+        for (const part of c.normalize()) {
+          letters.push(part);
+          at.push([node, i, i + 1]);
+        }
       }
     };
     const blocks = new Map();
@@ -60,10 +79,7 @@
       for (let i = 0; i < data.length; i++) {
         const c = data[i];
         if (/\s/.test(c)) space();
-        else if (!/[\u200b\u00ad]/.test(c)) {
-          letters.push(c);
-          at.push([node, i]);
-        }
+        else if (!/[\u200b\u00ad]/.test(c)) letter(c, node, i);
       }
     }
     return { text: letters.join(''), at };
@@ -79,35 +95,41 @@
     return flat;
   };
 
+  /** A range for each text node the letters at `places` run over. */
+  const rangesOf = (places) => {
+    const ranges = [];
+    for (const place of places) {
+      if (!place) continue;
+      const [node, start, end] = place;
+      let range = ranges.at(-1);
+      if (node.nodeType !== Node.TEXT_NODE) {
+        // a formula is one whole, whichever of its letters is sought
+        if (range?.formula === node) continue;
+        range = document.createRange();
+        range.selectNode(node);
+        range.formula = node;
+        ranges.push(range);
+        continue;
+      }
+      if (range?.startContainer !== node) {
+        range = document.createRange();
+        range.setStart(node, start);
+        ranges.push(range);
+      }
+      range.setEnd(node, end);
+    }
+    return ranges;
+  };
+
   /** Every place of `text` in `root`, in order, each as a range for each text node it runs over. */
   const texts = (root, text) => {
-    const wanted = text.replace(/[\u200b\u00ad]/g, '').replace(/\s+/g, ' ').trim();
+    const wanted = text.normalize().replace(/[\u200b\u00ad]/g, '').replace(/\s+/g, ' ').trim();
     if (!wanted) return [];
     const all = textOf(root);
     const found = [];
     for (let i = all.text.indexOf(wanted); i >= 0; i = all.text.indexOf(wanted, i + wanted.length)) {
       const end = i + wanted.length;
-      const ranges = [];
-      for (const place of all.at.slice(i, end)) {
-        if (!place) continue;
-        const [node, offset] = place;
-        let range = ranges.at(-1);
-        if (node.nodeType !== Node.TEXT_NODE) {
-          // a formula is one whole, whichever of its letters is sought
-          if (range?.formula === node) continue;
-          range = document.createRange();
-          range.selectNode(node);
-          range.formula = node;
-          ranges.push(range);
-          continue;
-        }
-        if (range?.startContainer !== node) {
-          range = document.createRange();
-          range.setStart(node, offset);
-          ranges.push(range);
-        }
-        range.setEnd(node, offset + 1);
-      }
+      const ranges = rangesOf(all.at.slice(i, end));
       found.push({ around: `${all.text.slice(Math.max(0, i - AROUND), i)}[${wanted}]${all.text.slice(end, end + AROUND)}`, ranges });
     }
     return found;
@@ -157,6 +179,22 @@
     return width ? [[left, top, right, bottom]] : [];
   };
 
+  /** The words of `root`, each with where its letters are: a formula is one word, spaces and all. */
+  const wordsOf = (root) => {
+    const { text, at } = flatten(root);
+    const found = [];
+    for (const { 0: word, index } of text.matchAll(/\S+/g)) {
+      const places = at.slice(index, index + word.length);
+      const last = found.at(-1);
+      const [node] = places[0];
+      if (node.nodeType !== Node.TEXT_NODE && last?.places.at(-1)[0] === node) {
+        last.word += ` ${word}`;
+        last.places.push(...places);
+      } else found.push({ word, places });
+    }
+    return found;
+  };
+
   /** The places of the text `sought.text` in `root`; with none, `root` itself when it is sought whole, else its pictures. */
   const find = (root, sought, scale) => {
     if (sought.text !== undefined) return texts(root, sought.text);
@@ -175,6 +213,48 @@
     boxes: (root, sought, scale) => {
       flat = null;
       return find(root, sought, scale).map((place) => ({ around: place.around, rects: rectsOf(place), element: place.el ?? elementOf(place.ranges[0]) }));
+    },
+
+    /** The words `root` shows of its text within `view`, in the order they are read, with their boxes. */
+    words: (root, view) =>
+      wordsOf(root).flatMap(({ word, places }) => {
+        const rects = lines(rangesOf(places));
+        return rects.some(([left, top, right, bottom]) => right > view[0] && bottom > view[1] && left < view[2] && top < view[3]) ? [[word, rects]] : [];
+      }),
+
+    /**
+     * The words of `root` a part of which does not show, past `view` or past a
+     * box they are in that hides it; only past the sides when `flows`, as what
+     * is above and below is scrolled to.
+     */
+    cut: (root, view, flows) => {
+      const boxes = new Map();
+      /** What the text of `el` shows within; null where all is hidden on purpose, as what only a screen reader reads is. */
+      const boxOf = (el) => {
+        if (!el || el === document.body) return view;
+        if (boxes.has(el)) return boxes.get(el);
+        const { position, overflowX, overflowY } = getComputedStyle(el);
+        const outer = position === 'fixed' ? view : boxOf(position === 'absolute' && el.offsetParent ? el.offsetParent : el.parentElement);
+        let box = outer;
+        if (outer && overflowX !== 'visible' && !INLINE.test(getComputedStyle(el).display)) {
+          const { left, top, right, bottom, width, height } = el.getBoundingClientRect();
+          box = width <= 2 || height <= 2 ? null : [Math.max(outer[0], left), overflowY === 'visible' ? outer[1] : Math.max(outer[1], top), Math.min(outer[2], right), overflowY === 'visible' ? outer[3] : Math.min(outer[3], bottom)];
+        }
+        boxes.set(el, box);
+        return box;
+      };
+      const part = (from, to, least, most) => Math.max(0, Math.min(to, most) - Math.max(from, least)) / (to - from);
+      return wordsOf(root).flatMap(({ word, places }) => {
+        const box = boxOf(places[0][0].parentElement);
+        if (!box) return [];
+        // its boxes are only of what it shows
+        const wide = places.some(([node]) => node.nodeType !== Node.TEXT_NODE && node.matches('.hv-wide'));
+        const hidden = lines(rangesOf(places)).some(([left, top, right, bottom]) => {
+          if (flows && (bottom <= view[1] || top >= view[3])) return false;
+          return wide || part(left, right, box[0], box[2]) < 0.8 || (!flows && part(top, bottom, box[1], box[3]) < 0.6);
+        });
+        return hidden ? [word] : [];
+      });
     },
 
     /** Follows the `sought.nth` of those places, found again when the page made its text anew. */
