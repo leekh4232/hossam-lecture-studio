@@ -19,6 +19,10 @@ const TAG = /<\/?[a-z][\w-]*(?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"
 const ADDRESS = /https?:\/\/[^\s<]+/y;
 // 글자마다가 아니라 묶음으로 셈: 수십 MB인 data 그림에서 정규식의 자리가 모자람
 const DESTINATION = /\]\((?:<[^<>\n]*>|(?:[^\s()\\]+|\\.|\([^\s()]*\))*)/y;
+/** 표의 둘째 줄 */
+const DIVIDER = /[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t\r]*(?=\n|$)/y;
+/** 표를 끝내는 줄 */
+const AFTER_TABLE = /[ \t\r]*(?:\n|$)|#{1,6}[ \t]|`{3}|~{3}|<|([-*_])[ \t]*(?:\1[ \t]*){2,}\r?(?=\n|$)/y;
 const BLANK = /\n[ \t\r>]*(?=\n|$)/g;
 
 /** 한 문서의 수식. [hide]는 셀마다 부르고 [draw]는 다 붙인 뒤에 부름 */
@@ -94,6 +98,7 @@ export function formulasIn(text) {
   const found = [];
   let quotes = 0; // 지금 줄이 든 인용의 깊이
   let begins = 0; // 지금 줄에서 앞머리를 뺀 글이 시작하는 곳
+  let table = false; // 지금 줄이 표의 줄인지. 빈 줄 없이 이은 줄은 모두 표의 줄이 됨
   let at = 0;
   const match = (pattern) => {
     pattern.lastIndex = at;
@@ -102,7 +107,9 @@ export function formulasIn(text) {
   const startLine = () => {
     const [lead] = match(LEAD);
     quotes = lead.split('>').length - 1;
+    const last = begins;
     begins = at += lead.length;
+    table = !match(AFTER_TABLE) && !/[^\s>]/.test(lead) && (table || (!!match(DIVIDER) && text.slice(last, at).includes('|')));
     const fence = match(FENCE);
     if (fence) at = fenceEnd(text, at + fence[0].length, fence[1] ?? fence[2], quotes);
     else at += match(DEFINITION)?.[0].length ?? 0;
@@ -115,7 +122,7 @@ export function formulasIn(text) {
       startLine();
       continue;
     }
-    const formula = c === '$' || c === '\\' ? formulaAt(text, at, at === begins) : null;
+    const formula = c === '$' || c === '\\' ? formulaAt(text, at, at === begins, table) : null;
     if (formula) {
       found.push({ start: at, quotes, ...formula });
       at = formula.end;
@@ -159,16 +166,16 @@ function blankAfter(text, at) {
 
 const PAIRS = { $: '$', $$: '$$', '\\(': '\\)', '\\[': '\\]' };
 
-/** [at]에서 여는 수식. 수식이 아니면 null. [first]는 줄의 첫 글인지 */
-function formulaAt(text, at, first) {
+/** [at]에서 여는 수식. 수식이 아니면 null. [first]는 줄의 첫 글인지, [table]은 표의 줄인지 */
+function formulaAt(text, at, first, table) {
   const [open] = /^(?:\$+|\\[([]|)/.exec(text.slice(at, at + 3));
   const close = PAIRS[open];
   if (!close) return null;
   const display = open === '$$' || open === '\\[';
   if (open === '\\[' && !first) return null;
-  // 줄의 첫 글인 따로 선 수식만 여러 줄. 빈 줄은 넘지 않음
+  // 줄의 첫 글인 따로 선 수식만 여러 줄. 빈 줄은 넘지 않음. 표의 줄은 한 줄이 한 행이라 넘지 않음
   const line = text.indexOf('\n', at);
-  const limit = display && first ? blankAfter(text, at) : line < 0 ? text.length : line;
+  const limit = display && first && !table ? blankAfter(text, at) : line < 0 ? text.length : line;
   let end = at + open.length;
   while (end < limit && !text.startsWith(close, end)) end += text[end] === '\\' ? 2 : 1;
   if (end + close.length > limit) return null;

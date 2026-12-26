@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { follow } from '../src/md/blocks.ts';
-import { Browser, notebook, PICTURES, skip, SVG, type Page } from './browser.ts';
+import { Browser, notebook, PICTURES, skip, SVG, until, type Page } from './browser.ts';
 
 let chrome: Browser;
 if (!skip) {
@@ -34,9 +34,10 @@ test('a block is followed through a change by its place among those alike', () =
 function helpers() {
   const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!;
   const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-  /** The box of the `nth` place of the document with `find`, a text or a picture (`#1` the first). */
+  /** The box of the `nth` place of the document with `find`, a text, a picture (`#1` the first) or what a selector after `>` gives. */
   const box = (find: string, nth = 0): DOMRect => {
     if (find[0] === '#') return document.querySelectorAll('#v-doc img')[Number(find.slice(1)) - 1].getBoundingClientRect();
+    if (find[0] === '>') return document.querySelectorAll(`#v-doc ${find.slice(1)}`)[nth].getBoundingClientRect();
     const walker = document.createTreeWalker($('#v-doc'), NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const at = (walker.currentNode as Text).data.indexOf(find);
@@ -162,4 +163,93 @@ test('the lines of a closed <details> are away with its text, and come back with
   await page.until('ink.lines().length === 3');
   await near(page, places, 'open again');
   await page.close();
+});
+
+/** A tab with a line under each place, whose file is then written anew as each of `changes`: the lines stay under them. */
+async function stays(name: string, was: string, places: Place[], changes: [string, string][]): Promise<void> {
+  const path = await chrome.file(name, was);
+  const page = await chrome.tab(path);
+  await page.run(helpers);
+  await page.run(`ink.under(...${JSON.stringify(places)})`);
+  await near(page, places, 'drawn');
+  for (const [now, shown] of changes) {
+    await writeFile(path, now);
+    await page.until(`document.getElementById('v-doc').textContent.includes(${JSON.stringify(shown)})`);
+    await near(page, places, shown);
+  }
+  await page.close();
+}
+
+test('a line stays as what is in its block, or beside it, is changed', { skip }, async () => {
+  chrome.settings.set('pollSeconds', 0.5);
+  const items = (...all: string[]) => `- 준비물\n${all.map((each) => `  - ${each}\n`).join('')}- 과제\n`;
+  await stays('a.md', items('연필', '지우개'), [['준비물'], ['연필']], [
+    [items('연필', '색종이'), '색종이'],
+    [items('연필', '색종이', '가위'), '가위'],
+    [items('붓', '연필', '색종이', '가위'), '붓'],
+  ]);
+  // the line of an empty cell, where the reader is to write
+  const [first, empty, last] = [cell('code', 'a = 1', []), cell('code', '', []), cell('code', 'b = 2', [])];
+  await stays('a.ipynb', notebook(first, empty, last), [['>pre.hljs', 1]], [
+    [notebook(first, empty, cell('code', 'added = 3', []), last), 'added'],
+    [notebook(cell('code', 'changed = 1', []), empty, cell('code', 'again = 3', []), last), 'again'],
+  ]);
+  // a text with no block of its own beside one that has
+  const shown = cell('code', 'show()', [data('text/html', '<h4>제목</h4><div>여러 줄<br>끝 줄</div>')]);
+  await stays('a.ipynb', notebook(shown, cell('markdown', '다음 셀')), [['끝 줄']], [
+    [notebook(shown, cell('markdown', '고친 셀')), '고친 셀'],
+    [notebook(cell('markdown', '앞의 셀'), shown), '앞의 셀'],
+  ]);
+  chrome.settings.clear();
+});
+
+test('a line stays in its own of two columns', { skip }, async () => {
+  chrome.settings.set('pollSeconds', 0.5);
+  const columns = (right: string) => `<table><tr valign="top"><td><p style="width:300px;white-space:normal">왼쪽 글 ${filler}왼쪽 끝</p></td><td><p>오른쪽 ${right}</p><p>둘째 ${filler}</p></td></tr></table>\n`;
+  const places: Place[] = [['왼쪽 글'], ['둘째']];
+  const path = await chrome.file('a.md', columns('원래 글'));
+  const page = await chrome.tab(path);
+  await page.run(helpers);
+  await page.run(`ink.under(...${JSON.stringify([...places, ['왼쪽 끝']])})`);
+  await page.run(pressing('#v-width [data-width=full]'));
+  await near(page, places, 'full');
+  await page.run(pressing('#v-width [data-width=normal]'));
+  await near(page, [...places, ['왼쪽 끝']], 'normal');
+  await writeFile(path, columns('고친 글'));
+  await page.until(`document.getElementById('v-doc').textContent.includes('고친 글')`);
+  await near(page, [...places, ['왼쪽 끝']], 'changed');
+  await page.close();
+  chrome.settings.clear();
+});
+
+test('a line on a text straight in a <div> or a <details> stays with that', { skip }, async () => {
+  const page = await chrome.tab(await chrome.file('a.md', `<div><div>겉의 글 ${filler}<p>속 문단 ${filler}</p></div></div>\n\n- 항목\n  <details open><summary>여닫기</summary>접히는 글<p>접히는 문단</p></details>\n`));
+  const places: Place[] = [['겉의 글'], ['속 문단'], ['접히는 글']];
+  await page.run(helpers);
+  await page.run(`ink.under(...${JSON.stringify(places)})`);
+  for (const step of ['zoom-in', 'zoom-in', 'zoom-in']) await page.run(`hvMenu('${step}')`);
+  await near(page, places, 'enlarged');
+  await page.run(`document.querySelector('#v-doc summary').click()`);
+  await page.until('ink.lines().length === 2');
+  await page.close();
+});
+
+test('a line goes into the PDF with the text of an opened <details>, and whatever letter its text is cut at', { skip }, async () => {
+  const inside = Array.from({ length: 40 }, (_, i) => `접힌 문단 ${i}번 ${filler}`).join('\n\n');
+  const cut = `${'가'.repeat(59)}😀 이모지 문단`;
+  const path = await chrome.file('a.md', `<details><summary>첫째</summary>\n\n닫힌 글\n\n</details>\n\n<details><summary>여닫기</summary>\n\n${inside}\n\n</details>\n\n${cut}\n`);
+  const page = await chrome.tab(path);
+  await page.run(helpers);
+  await page.run(`document.querySelectorAll('#v-doc summary')[1].click()`);
+  await page.run(`ink.under(['접힌 문단 39번'], ['이모지 문단'])`);
+  chrome.exported = null;
+  await page.run(pressing('#save-as-btn'));
+  const { job } = (await until('what is handed over', async () => chrome.exported))!;
+  await page.close();
+  // half an emoji is no text the app can read
+  for (const { at } of job.strokes) assert.doesNotMatch(at.text, /\p{Cs}/u);
+  const { page: printed } = await chrome.laidOut(path, job);
+  assert.deepEqual(await printed.run(`[...document.querySelectorAll('details')].map((el) => el.open)`), [false, true]);
+  assert.deepEqual(await printed.run(`[...document.querySelectorAll('.hv-ink-print')].map((el) => [el.checkVisibility(), el.parentElement.textContent.trim().slice(0, 9)])`), [[true, '접힌 문단 39번'], [true, '가'.repeat(9)]]);
+  await printed.close();
 });

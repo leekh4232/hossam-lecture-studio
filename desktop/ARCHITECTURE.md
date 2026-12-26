@@ -294,7 +294,7 @@ object-src 'none';
 - 덱의 코드 실행 허락: `slidev_start`가 덱의 실제 폴더를 앱 설정 `slidevFolders`와 견주어, 없으면 Node를 켜지 않고 `asks:run`을 돌려줌. 허락은 탭의 「허락하고 보기」만 `allowed`로 넘김. 폴더 문자열이 똑같을 때만 맞으므로 하위 폴더와 옮긴 폴더는 다시 물음
 - md 원본: Slidev 개발 서버 주소 `http://localhost:<포트>`를 탭 화면(`html.html?slidev=<경로>`)의 틀에 엶. 출처가 달라 앱 IPC에 닿지 않음. 앱 CSP `frame-src`에 `http://localhost:*`를 더함
 - 다리 스크립트 넣기: Slidev를 `node --require <앱 자료>/slidev-hook.cjs`로 띄움. 훅이 Node `http.ServerResponse.prototype.end`를 감싸 `text/html` 응답의 `<head>` 뒤에 `window.__hvSlides=true`와 다리 스크립트를 넣고 `content-length`·`etag`를 뺌. Slidev 소스는 고치지 않음
-- 훅은 Open with Slidev(MIT)의 두 고침도 함께 함: 대괄호 든 경로를 피하는 `unplugin-vue-components` 정규식 고침, 포트마다 다른 Vite 캐시 폴더(`HV_SLIDEV_PORT`)
+- 훅은 Open with Slidev(MIT)의 두 고침도 함께 함: 대괄호, 중괄호, `!(`, `+(`, `@(`가 든 경로를 피하는 `unplugin-vue-components` 정규식 고침, 포트마다 다른 Vite 캐시 폴더(`HV_SLIDEV_PORT`)
 - 훅은 덱이 Slidev와 다른 드라이브에 있을 때(Windows)도 고침: Slidev 53은 그 경로가 `..`로 시작하지 않아 자기가 덱 폴더에 설치된 줄 알고, Vite가 Slidev의 꾸러미를 묶지 않아 슬라이드가 비어 보임. `v-click` 같은 Slidev의 부품도 덱의 드라이브에서만 찾아 나오지 않으므로 부품이 있는 드라이브에서 찾게 함. 한 드라이브의 것은 Slidev처럼 한 번에 찾음
 - 훅은 덱의 `components` 폴더에서 찾은 부품을 맨 앞에 둠. 같은 이름은 먼저 찾은 것이 보이는데 Slidev의 차례는 폴더 이름순이라, 덱과 Slidev의 자리에 따라 덱의 부품이 밀림. 기본, 테마, 덧붙임끼리의 차례는 Slidev의 것 그대로임
 - 다리 스크립트는 postMessage로만 말함: 스크롤, 쪽 번호(`{kind:'slide', n}`), 글쇠, 우클릭 자리, 파일 끌기. 탭 화면은 휠과 쪽 넘김(`{hv:'go', next}`)만 보냄
@@ -903,7 +903,7 @@ object-src 'none';
 
 - `src/ink/ink.ts`: 도구 띠와 SVG 판. 획 매끄럽게·지우기는 upstream `shared/ink.ts`. 「단축키」 설정을 PDF와 같이 씀
 - md·ipynb 자리: 블록(문단·제목·목록 항목·표 줄·코드·셀, `src/md/blocks.ts`) 기준. 가로는 블록 폭 비율, 세로는 블록 위에서 확대를 뺀 픽셀
-- md·ipynb 자리 찾기: 안에 다른 블록이 든 블록(안쪽 목록이 있는 항목 따위)은 제 글이 있을 때만 후보. 문서를 다시 그리면 바뀐 곳의 앞뒤 블록을 맞대어 몇째 블록이 되었는지 찾고, 글이 같은 블록이 늘거나 줄어 가릴 수 없으면 숨기고 알림. 글이 없는 블록은 그림의 주소로 앎. 접은 `<details>` 안의 판서는 알리지 않고 숨기며 펴면 다시 보임
+- md·ipynb 자리 찾기: 안에 다른 블록이 든 요소(안쪽 목록이 있는 항목, 문단과 글이 섞인 `div` 따위)는 제 글이 있을 때만 후보이고 제 글로만 알아봄. 펜에서 위아래로 가장 가까운 것을, 같은 높이면(두 단) 가로로 가까운 것을 고름. 문서를 다시 그리면 바뀐 곳의 앞뒤 블록을 맞대어 몇째 블록이 되었는지 찾고, 글이 같은 블록이 늘거나 줄어 가릴 수 없으면 숨기고 알림. 글이 없는 블록은 그림의 주소로 앎. 접은 `<details>` 안의 판서는 알리지 않고 숨기며 펴면 다시 보임
 - html 자리: 페이지의 문서 좌표(스크롤 더함, 확대를 뺌)
 - 판서 지우기: md·ipynb·html은 `Ink.clear()`가 모든 획을 한 단계로 지움. PDF는 `markup.clearPage(page)`가 쪽 전체를 덮는 지우개 한 번(`op: 'erase'`, 획 전체, `drawn: true`)을 보냄. `drawn`은 글자 강조(Highlight)를 남기므로 편집할 수 있고 숨기지 않은 Ink만 지우고 실행 취소 한 번으로 돌아옴
 - PDF 지우개와 글자 강조: 작업자의 `op: 'erase'`가 Highlight의 QuadPoints도 다룸(`engine.ts` `eraseMark`). 「지나간 부분」은 쪽의 글자 상자로 줄을 나눠 닿은 글자를 빼고 남은 구간을 새 quad로 씀. 글자가 없으면 2pt 조각으로 나눔. 세로쓰기와 돌린 쪽은 글자가 놓인 방향으로 가름(실제 문서로는 확인하지 않음). 자동 시험 `test/erase.test.ts`
