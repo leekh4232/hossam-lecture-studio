@@ -35,11 +35,18 @@ function open({ height, box, held = false, frames = [], outer }: { height: numbe
     document: { scrollingElement: root, documentElement: root, body, querySelector: () => null, getElementById: () => null, elementFromPoint: () => ({ parentElement: inner ?? body, style: {} }) },
   };
   page.window = page;
+  page.URL = URL;
   Object.assign(page, { length: frames.length }, frames.map((name) => ({ name, length: 0 })));
   vm.runInNewContext(source, page);
   return {
     root, inner, went,
     wheel: (y: number) => heard.message.forEach((listener) => listener({ source: parent, data: { hv: 'wheel', x: 0, y } })),
+    /** What a frame in the page posts to it, and what the page tells the tab's of it. */
+    from(source: El, data: El) {
+      const before = said.length;
+      heard.message.forEach((listener) => listener({ source, data }));
+      return said.slice(before);
+    },
     /** How far the pen's lines are to go up. */
     y() {
       heard.scroll.forEach((listener) => listener({}));
@@ -112,6 +119,25 @@ test('a link of one frame of a document opens in another by the page that has bo
   for (const target of ['본문', '_top', '_parent']) assert.equal(press({ ...own, target }).stopped, true);
   assert.deepEqual(asked.filter(({ hv }) => hv === 'open').map(({ name }) => name), ['본문', '_top', undefined]);
   assert.deepEqual(went, []);
+});
+
+test('a page speaks for the frames of its document, not for those of another site', () => {
+  const { from, went } = open({ height: 800 });
+  const ours = { document: {} };
+  const another = { get document() { throw new Error('SecurityError'); } };
+  const link = { hv: true, kind: 'link', href: 'https://hossam.kr/' };
+  const page = { hv: 'open', href: 'hvdoc://localhost/a/c.html' };
+  assert.deepEqual(from(another, link), []);
+  from(another, page);
+  from(ours, { hv: 'open', href: 'javascript:void 0' });
+  assert.deepEqual(went, []);
+  from(ours, page);
+  assert.deepEqual(went, [page.href]);
+  assert.equal(from(ours, link)[0].href, link.href);
+  assert.equal(from(ours, { hv: true, kind: 'key', code: 'KeyP' })[0].code, 'KeyP');
+  assert.equal(from(ours, { hv: true, kind: 'drag' }).length, 1);
+  // its places are not the page's
+  assert.deepEqual(from(ours, { hv: true, kind: 'menu', x: 1, y: 1 }), []);
 });
 
 test('a deck whose server starts again goes on at its slide', () => {

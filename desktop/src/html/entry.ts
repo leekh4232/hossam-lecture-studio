@@ -209,18 +209,13 @@ addEventListener('message', (event: MessageEvent) => {
   }
 });
 
-/** Whether the press that opened a link still counts as one. */
-let opened = false;
-/** A press in the page counts here too, for a few seconds: a page may post links without one, or many for one. */
+/** When a link was last opened. */
+let openedAt = -Infinity;
+/** A press in the page counts here too, for a few seconds: a page may post links without one, or many for one, of which one a second opens. */
 function openWeb(url: string): void {
-  if (opened || !navigator.userActivation?.isActive) return;
-  opened = true;
+  if (performance.now() - openedAt < 1000 || !navigator.userActivation?.isActive) return;
+  openedAt = performance.now();
   void invoke('open_web', { url });
-  const over = setInterval(() => {
-    if (navigator.userActivation.isActive) return;
-    clearInterval(over);
-    opened = false;
-  }, 100);
 }
 
 /** A key the page passed on, as a key pressed in this page. */

@@ -198,12 +198,18 @@
   // open no window, and has the document's page to keep. One to a page beside
   // it opens in the frame of the document it names (a table of contents with
   // an iframe, a frameset), and one that asks for a window opens in place.
-  /** The document's outermost page: the tab's, over it, is of another origin. */
+  /** Whether a page is one of the document's own: the tab's, over it, and a frame of another site are of another origin. */
+  const isOurs = (page) => {
+    try {
+      return !!page.document;
+    } catch {
+      return false;
+    }
+  };
+  const isOwn = (url) => url.protocol === location.protocol && url.host === location.host;
   const outermost = () => {
     let page = window;
-    try {
-      while (page.parent !== page && page.parent.document) page = page.parent;
-    } catch {}
+    while (page.parent !== page && isOurs(page.parent)) page = page.parent;
     return page;
   };
   /** The frame `name` in `page` or in one of its frames. */
@@ -219,7 +225,7 @@
   addEventListener('click', (e) => {
     const a = e.target.closest?.('a[href]');
     if (!a || e.defaultPrevented) return;
-    const own = a.protocol === location.protocol && a.host === location.host;
+    const own = isOwn(a);
     if (own ? !a.target || a.target === '_self' || frameIn(window, a.target) : !/^(https?|mailto):$/.test(a.protocol)) return;
     e.preventDefault();
     const top = own && outermost();
@@ -309,7 +315,10 @@
     // a turn asked by another page than the tab's is not taken; the check reads that it came
     if (e.source !== parent && e.data?.hv === 'go') up({ kind: 'went', how: 'refused', href: e.source === top ? 'from the window' : 'from another page' });
     if (e.source !== parent) {
-      if (e.data?.hv === 'open') (frameIn(window, e.data.name) ?? window).location.assign(e.data.href);
+      if (!isOurs(e.source)) return;
+      // what a frame in this page asks of the page, or of the tab's page, which hears this one only; its places are not this page's
+      if (e.data?.hv === 'open' && isOwn(new URL(e.data.href))) (frameIn(window, e.data.name) ?? window).location.assign(e.data.href);
+      else if (e.data?.hv === true && ['link', 'key', 'drag'].includes(e.data.kind)) up(e.data);
       return;
     }
     if (e.data?.hv === 'wheel') scroller().scrollBy({ left: e.data.x, top: e.data.y, behavior: 'instant' });
