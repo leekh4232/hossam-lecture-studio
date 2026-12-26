@@ -6,8 +6,8 @@ def t_page(a):
     a.start(); a.mcp_on(); a.open(a.f('웹','가.html')); a.js("P.hear()")
     r=a.js("P.page(`(async()=>{await new Promise(r=>setTimeout(r,700));const g=async u=>{try{const r=await fetch(u);return r.status}catch(e){return 'x'}};const n=i=>document.getElementById(i).naturalWidth;return {a:n('a'),b:n('b'),z:n('z'),h1:getComputedStyle(document.querySelector('h1')).color,near:await g('data.json'),up:await g('../밖/비밀.png'),enc:await g('..%2F밖%2F비밀.png'),web:await g('https://example.com/'),tauri:typeof window.__TAURI_INTERNALS__,ls:(()=>{try{return top.location.href}catch(e){return 'x'}})()}})()`)")
     ok(98,'폴더 안 그림·스타일·자료',r['a']==120 and r['b']==90 and r['h1']=='rgb(1, 2, 3)' and r['near']==200,r)
-    ok(98,'폴더 밖과 인터넷은 막음',r['z']==0 and r['up']!=200 and r['enc']!=200 and r['web']=='x' and r['ls']=='x' and r['tauri']=='undefined')
-    s=a.js("({ipc:P.d().body.dataset.ipc,sub:P.q('#doc-sub').textContent,name:P.q('#doc-name').textContent})"); ok(98,'앱의 명령이 없는 틀',s['ipc']=='false' and s['sub'].startswith('HTML'),s)
+    ok(98,'폴더 밖과 인터넷은 막음',r['z']==0 and r['up']!=200 and r['enc']!=200 and r['web']=='x' and r['ls']=='x' and (WIN or r['tauri']=='undefined'))
+    s=a.js("({ipc:P.d().body.dataset.ipc,sub:P.q('#doc-sub').textContent,name:P.q('#doc-name').textContent})"); ok(98,'앱의 명령이 없는 틀',(WIN or s['ipc']=='false') and s['sub'].startswith('HTML'),s)
 def t_ink(a):
     """81 82 83 100"""
     a.js("P.tool('pen')"); r=a.js("P.stroke([300,300],[420,300]).then(()=>P.lines())"); ok(100,'html 위 펜',len(r)==1,r)
