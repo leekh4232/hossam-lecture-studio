@@ -33,7 +33,7 @@ use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWi
 
 use super::{file_beside, is_packed, unpack, LESSON};
 use crate::awake::Awake;
-use crate::files::Picked;
+use crate::files::{self, Picked};
 use crate::store::Store;
 use crate::{docs, html, mcp, slidev};
 
@@ -294,11 +294,8 @@ fn fence(_: &WebviewWindow) -> Result<(), String> {
 fn md_page(app: &AppHandle, file: &Path) -> Result<String, String> {
     let path = file.to_string_lossy();
     // a file URL has no \\?\ of Windows (src/md/paths.ts)
-    let plain = match path.strip_prefix(r"\\?\UNC\") {
-        Some(share) => format!(r"\\{share}"),
-        None => path.strip_prefix(r"\\?\").unwrap_or(&path).to_string(),
-    };
-    let url = Url::from_file_path(plain).map_err(|()| "문서의 경로를 읽지 못했습니다")?;
+    let url =
+        Url::from_file_path(files::plain(file)).map_err(|()| "문서의 경로를 읽지 못했습니다")?;
     let encoded = |text: &str| {
         percent_encoding::utf8_percent_encode(text, percent_encoding::NON_ALPHANUMERIC).to_string()
     };

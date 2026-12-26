@@ -188,6 +188,8 @@ macro_rules! commands {
             fonts::list_fonts,
             fonts::read_font,
             docs::open_document,
+            docs::open_linked,
+            menu::open_web,
             docs::take_openings,
             docs::remember_opening,
             docs::tabs_changed,
@@ -326,7 +328,7 @@ pub fn run() {
         .manage(speech::tool::Tool::default())
         .manage(broadcast::Broadcaster::default())
         .manage(youtube::Youtube::default())
-        .register_uri_scheme_protocol(html::SCHEME, html::serve)
+        .register_asynchronous_uri_scheme_protocol(html::SCHEME, html::serve)
         .setup(|app| {
             #[cfg(all(feature = "test-driver", target_os = "macos"))]
             if test_driver::hidden() {

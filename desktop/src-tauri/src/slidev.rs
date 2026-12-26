@@ -7,7 +7,7 @@
 //! they take the app's bridge first (slidev-hook.cjs). A server the app
 //! started ends with its tab, or with the app; no other process is touched.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -20,7 +20,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::files::Picked;
+use crate::files::{plain, Picked};
 use crate::store::Store;
 
 /// The Node Slidev 53 needs (its `engines`, DESIGN 「찾기 규칙」).
@@ -38,7 +38,11 @@ const START_WAIT: Duration = Duration::from_secs(180);
 
 /// The servers the app started, by the ids their tabs gave them.
 #[derive(Default)]
-pub struct Servers(Mutex<HashMap<String, Server>>);
+pub struct Servers {
+    running: Mutex<HashMap<String, Server>>,
+    /// The ids of the tabs gone, for which none starts any more.
+    closed: Mutex<HashSet<String>>,
+}
 
 struct Server {
     child: Child,
@@ -217,16 +221,28 @@ fn find_cli(folder: &Path, node: Option<&Path>, store: &Store) -> Option<PathBuf
         .or_else(|| cli_ok(&own).then_some(own))
 }
 
-/// npm's own script beside a Node: its `npm` in the search path needs `node` there too.
+/// npm's own script, run by `node` itself, as its `npm` in the search path
+/// needs `node` there too: beside the Node, where its links lead or where they
+/// are (Homebrew keeps npm out of the folder of the Node itself), else the one
+/// of the search path.
 fn npm_of(node: &Path) -> Option<PathBuf> {
-    let real = node.canonicalize().ok()?;
-    let dir = real.parent()?;
-    [
-        dir.join("../lib/node_modules/npm/bin/npm-cli.js"),
-        dir.join("node_modules/npm/bin/npm-cli.js"),
-    ]
-    .into_iter()
-    .find(|file| file.is_file())
+    npm_beside(node).or_else(|| {
+        in_path("npm")
+            .iter()
+            .filter_map(|npm| npm.canonicalize().ok())
+            .find(|npm| npm.ends_with("npm-cli.js"))
+            .map(|npm| plain(&npm))
+    })
+}
+
+fn npm_beside(node: &Path) -> Option<PathBuf> {
+    let real = plain(&node.canonicalize().ok()?);
+    let folders = [real.parent()?, node.parent()?];
+    let mut npm = folders.iter().flat_map(|dir| {
+        ["../lib", "../libexec/lib", ""]
+            .map(|lib| dir.join(lib).join("node_modules/npm/bin/npm-cli.js"))
+    });
+    npm.find(|file| file.is_file())
 }
 
 fn find(store: &Store, folder: &Path) -> Found {
@@ -395,10 +411,10 @@ pub fn start(app: &AppHandle, path: &Path, id: String, lecture: bool) -> Result<
         command
             .arg("--require")
             .arg(&hook)
-            .arg(cli.join("bin").join("slidev.mjs"))
+            .arg(plain(&cli).join("bin").join("slidev.mjs"))
             .arg(name)
             .args(["--port", &port.to_string()])
-            .current_dir(folder)
+            .current_dir(plain(folder))
             .env("PATH", search_path())
             .env("HV_SLIDEV_PORT", port.to_string())
             .env("HV_SLIDEV_ID", &id)
@@ -422,8 +438,11 @@ pub fn start(app: &AppHandle, path: &Path, id: String, lecture: bool) -> Result<
         let (port, said) = {
             // held until the server is there with its port, which the decks
             // opened with this one then leave to it
-            let mut servers = app.state::<Servers>().inner().0.lock().unwrap();
-            if from > FIRST_PORT && !servers.contains_key(&id) {
+            let state = app.state::<Servers>().inner();
+            let mut servers = state.running.lock().unwrap();
+            // its tab went while the app looked for what runs it, or while it started
+            let gone = state.closed.lock().unwrap().contains(&id);
+            if gone || from > FIRST_PORT && !servers.contains_key(&id) {
                 return Err("closed".into());
             }
             let taken: Vec<u16> = servers.values().map(|server| server.port).collect();
@@ -438,11 +457,43 @@ pub fn start(app: &AppHandle, path: &Path, id: String, lecture: bool) -> Result<
             (port, said)
         };
         if let Some(url) = answered(app, &id, port, &said)? {
+            if !lecture {
+                watch(app.clone(), id, port, said);
+            }
             return Ok(url);
         }
         // another program took the port first
         from = port + 1;
     }
+}
+
+/// A server that ended by itself, told to its tab (src/html/entry.ts).
+#[derive(Clone, Serialize)]
+struct Ended {
+    id: String,
+    said: String,
+}
+
+/// Tells the tab of the server `id` on `port` when it ends by itself, as
+/// Slidev does at a theme it does not find once the deck changed.
+fn watch(app: AppHandle, id: String, port: u16, lines: Arc<Mutex<Vec<String>>>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(1));
+        {
+            let mut servers = app.state::<Servers>().inner().running.lock().unwrap();
+            // stopped by its tab, or another in its place
+            let Some(server) = servers.get_mut(&id).filter(|server| server.port == port) else {
+                return;
+            };
+            if !matches!(server.child.try_wait(), Ok(Some(_))) {
+                continue;
+            }
+            servers.remove(&id);
+        }
+        let said = tail(&lines);
+        let _ = app.emit("slidev-ended", Ended { id, said });
+        return;
+    });
 }
 
 /// The last lines `child` writes, as they come.
@@ -485,7 +536,7 @@ fn answered(
     let servers = app.state::<Servers>();
     let started = Instant::now();
     loop {
-        let ended = match servers.0.lock().unwrap().get_mut(id) {
+        let ended = match servers.running.lock().unwrap().get_mut(id) {
             // stopped while it started, as its tab closed
             None => return Err("closed".into()),
             Some(server) => server.child.try_wait().ok().flatten(),
@@ -497,7 +548,7 @@ fn answered(
             if said.contains("already in use") {
                 return Ok(None);
             }
-            servers.0.lock().unwrap().remove(id);
+            servers.running.lock().unwrap().remove(id);
             return Err(format!("Slidev가 끝났습니다({status}).\n{said}"));
         }
         if answers(port, id) {
@@ -517,7 +568,8 @@ fn answered(
 
 /// Ends the server `id` the app started, with what it started.
 pub fn stop(app: &AppHandle, id: &str) {
-    let Some(Server { mut child, .. }) = app.state::<Servers>().0.lock().unwrap().remove(id) else {
+    let servers = app.state::<Servers>();
+    let Some(Server { mut child, .. }) = servers.running.lock().unwrap().remove(id) else {
         return;
     };
     #[cfg(unix)]
@@ -536,9 +588,11 @@ pub fn stop(app: &AppHandle, id: &str) {
     let _ = child.wait();
 }
 
-/// Ends the server of a tab closing or showing another document.
+/// Ends the server of a tab closing or showing another document, also one that starts yet.
 #[tauri::command]
 pub fn slidev_stop(app: AppHandle, id: String) {
+    let servers = app.state::<Servers>();
+    servers.closed.lock().unwrap().insert(id.clone());
     stop(&app, &id);
 }
 
@@ -546,7 +600,7 @@ pub fn slidev_stop(app: AppHandle, id: String) {
 pub fn stop_all(app: &AppHandle) {
     let ids: Vec<String> = app
         .state::<Servers>()
-        .0
+        .running
         .lock()
         .unwrap()
         .keys()
@@ -684,7 +738,12 @@ pub async fn slidev_install(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?
 }
 
+/// One install at a time, as they share a folder: another tab's waits, and
+/// then finds what the first one put there.
+static INSTALLING: Mutex<()> = Mutex::new(());
+
 fn install(app: &AppHandle) -> Result<(), String> {
+    let _one = INSTALLING.lock().unwrap_or_else(|gone| gone.into_inner());
     let data = app.state::<Store>().root().to_path_buf();
     let work = data.join("slidev-install");
     let _ = std::fs::remove_dir_all(&work);
@@ -777,7 +836,7 @@ fn install_node(app: &AppHandle, data: &Path, work: &Path) -> Result<PathBuf, St
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{find_cli, free_port, left_of, let_run, lets};
+    use super::{find_cli, free_port, left_of, let_run, lets, npm_beside};
     use crate::store::Store;
 
     #[test]
@@ -803,6 +862,41 @@ mod tests {
         kept.put_app("slidevCli", shown.into()).unwrap();
         assert_eq!(find_cli(&one, None, &kept).as_ref(), Some(&cli));
         assert_ne!(find_cli(&other, None, &kept).as_ref(), Some(&cli));
+        std::fs::remove_dir_all(top).unwrap();
+    }
+
+    #[test]
+    fn finds_npm_beside_a_node() {
+        let top = std::env::temp_dir().join(format!("hv-npm-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let npm = "node_modules/npm/bin/npm-cli.js";
+        let put = |file: &std::path::Path| {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "x").unwrap();
+        };
+        // node's own folders on macOS and on Windows
+        for (node, npm) in [
+            ("mac/bin/node", format!("mac/lib/{npm}")),
+            ("win/node.exe", format!("win/{npm}")),
+            ("cellar/node/26/bin/node", format!("brew/lib/{npm}")),
+        ] {
+            put(&top.join(node));
+            assert_eq!(npm_beside(&top.join(node)), None);
+            put(&top.join(npm));
+        }
+        let found = |node: &str| npm_beside(&top.join(node)).is_some_and(|npm| npm.is_file());
+        assert!(found("mac/bin/node") && found("win/node.exe"));
+        // Homebrew's node is a link, and npm is by the link
+        #[cfg(unix)]
+        {
+            std::fs::create_dir_all(top.join("brew/bin")).unwrap();
+            std::os::unix::fs::symlink(
+                top.join("cellar/node/26/bin/node"),
+                top.join("brew/bin/node"),
+            )
+            .unwrap();
+            assert!(found("brew/bin/node"));
+        }
         std::fs::remove_dir_all(top).unwrap();
     }
 
