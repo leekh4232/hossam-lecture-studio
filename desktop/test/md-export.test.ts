@@ -2,11 +2,9 @@
 // in a browser (browser.ts): where its pages cut the document, and the PDF the
 // app has WebView2 print of it.
 import assert from 'node:assert/strict';
-import { basename } from 'node:path';
 import { after, before, test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 import * as mupdf from 'mupdf';
-import { Browser, notebook, skip, until } from './browser.ts';
+import { Browser, notebook, skip } from './browser.ts';
 
 let chrome: Browser;
 if (!skip) {
@@ -18,15 +16,7 @@ const code = (source: string) => ({ cell_type: 'code', metadata: {}, execution_c
 const markdown = (source: string) => ({ cell_type: 'markdown', metadata: {}, source });
 
 /** `path` laid out as 「PDF로 내보내기」 does, on a column 736 wide with `strokes`; tells where its pages are. */
-async function laidOut(path: string, strokes: unknown[] = [], windows = false) {
-  const page = await chrome.open(`md/export.html?file=${encodeURIComponent(pathToFileURL(path).href)}`, { windows });
-  await page.until(`document.title === ${JSON.stringify(basename(path))}`);
-  chrome.told = null;
-  await page.run((job: unknown) => void Object.assign(window, { __hvExport: job }), { column: 736, zoom: 1, strokes });
-  const told = await until('the layout', async () => chrome.told);
-  assert.equal(told!.error, undefined);
-  return { page, told: told! };
-}
+const laidOut = (path: string, strokes: unknown[] = [], windows = false) => chrome.laidOut(path, { column: 736, zoom: 1, open: [], strokes }, windows);
 
 const WORDS = '표본 평균과 표준편차를 차례로 살펴봅니다. ';
 const many = (count: number, line: (i: number) => string, between = '\n') => Array.from({ length: count }, (_, i) => line(i)).join(between);

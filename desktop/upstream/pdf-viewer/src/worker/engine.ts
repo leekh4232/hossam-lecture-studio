@@ -796,12 +796,13 @@ export function select(index: number, from: Point, to: Point, mode: SelectMode):
 
 /**
  * A line of text as mupdf takes a point to be on it: within `half` its largest
- * letter of its `middle`, that of its first letter, however tall the boxes of
- * its letters are.
+ * letter of its `middle`, that of its first letter, which begins at `first`,
+ * however tall the boxes of its letters are. A line that leans a little, as
+ * those of a scanned page, goes down by `lean` for each point to the right.
  */
-type Row = { middle: number; half: number; left: number; right: number };
-/** The box around a line that is not level, and the size of its largest letter. */
-type Turned = { box: mupdf.Rect; size: number };
+type Row = { middle: number; half: number; left: number; right: number; first: number; lean: number };
+/** The box around a line that is not level, the size of its largest letter, and which way it goes. */
+type Turned = { box: mupdf.Rect; size: number; dir: mupdf.Point };
 type Rows = { level: Row[]; turned: Turned[] };
 /** The lines of each page's text, read when text is first selected there. */
 const rows = new WeakMap<mupdf.StructuredText, Rows>();
@@ -811,12 +812,12 @@ function rowsOf(page: mupdf.StructuredText): Rows {
   if (known) return known;
   const found: Rows = { level: [], turned: [] };
   rows.set(page, found);
-  let level = true;
+  let dir: mupdf.Point = [1, 0];
   let quads: mupdf.Quad[] = [];
   let largest = 0;
   page.walk({
-    beginLine: (_bbox, _wmode, [, down]) => {
-      level = Math.abs(down) <= 0.01;
+    beginLine: (_bbox, _wmode, way) => {
+      dir = way;
       quads = [];
       largest = 0;
     },
@@ -828,8 +829,9 @@ function rowsOf(page: mupdf.StructuredText): Rows {
     endLine: () => {
       if (!quads.length) return;
       const box = bounds(quads);
-      if (level) found.level.push({ middle: (quads[0][1] + quads[0][5]) / 2, half: largest / 2, left: box[0], right: box[2] });
-      else found.turned.push({ box, size: largest });
+      const [first] = quads;
+      if (Math.abs(dir[1]) < 0.1) found.level.push({ middle: (first[1] + first[5]) / 2, half: largest / 2, left: box[0], right: box[2], first: first[0], lean: dir[1] / dir[0] });
+      else found.turned.push({ box, size: largest, dir });
     },
   });
   return found;
@@ -841,38 +843,45 @@ function rowsOf(page: mupdf.StructuredText): Rows {
  * drag did not go over, from there. An end on a line stays where it is, and
  * both do in a drag on text that is not level, or along it from just beside
  * it. Only the lines the drag reaches sideways count, so those of the next
- * column do not. A drag with an end in the space that goes up or down by less
- * than half a line stays on the line it began on.
+ * column do not. A drag that goes up or down by less than half a line, and
+ * not from one line well onto another, stays on the line it began on.
  */
 function onRows(page: mupdf.StructuredText, a: mupdf.Point, b: mupdf.Point): [mupdf.Point, mupdf.Point] {
   const { level, turned } = rowsOf(page);
-  const upDown = Math.abs(b[1] - a[1]) > Math.abs(b[0] - a[0]);
-  const isTurned = ([x, y]: mupdf.Point) => turned.some(({ box: [x0, y0, x1, y1], size }) => {
-    const beside = upDown ? size : 0;
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const isTurned = ([x, y]: mupdf.Point) => turned.some(({ box: [x0, y0, x1, y1], size, dir }) => {
+    const along = Math.abs(dx * dir[0] + dy * dir[1]) > Math.hypot(dx, dy) * 0.87;
+    // the box of a slanting line reaches far beyond its letters
+    if (!along && Math.abs(dir[0]) > 0.1) return false;
+    const beside = along ? size : 0;
     return x > x0 - beside && x < x1 + beside && y > y0 - beside && y < y1 + beside;
   });
   if (isTurned(a) || isTurned(b)) return [a, b];
   const [x0, x1] = a[0] < b[0] ? [a[0], b[0]] : [b[0], a[0]];
   const reached = level.filter(({ left, right }) => left <= x1 && right >= x0);
-  const isOn = (y: number) => reached.some(({ middle, half }) => Math.abs(y - middle) <= half);
-  /** The line nearest to height `y`, none when that is further off than a line is high. */
-  const nearest = (y: number): Row | null => {
+  /** How far below the middle of `row` a place is. */
+  const below = (row: Row, [x, y]: mupdf.Point) => y - row.middle - (x - row.first) * row.lean;
+  /** The line nearest to `at`, none further off than `most` times half its height, or with `beside` one that ends before it. */
+  const nearest = (at: mupdf.Point, most: number, beside: boolean): Row | null => {
     let row: Row | null = null;
     let best = Infinity;
     for (const each of reached) {
-      const away = Math.abs(y - each.middle);
-      if (away >= best || away > each.half * 3) continue;
+      if (beside && (at[0] < each.left - each.half || at[0] > each.right + each.half)) continue;
+      const away = Math.abs(below(each, at));
+      if (away >= best || away > each.half * most) continue;
       best = away;
       row = each;
     }
     return row;
   };
-  const [aOn, bOn] = [isOn(a[1]), isOn(b[1])];
-  if (aOn && bOn) return [a, b];
-  const start = nearest(a[1]);
-  const slips = start !== null && Math.abs(b[1] - a[1]) < start.half;
-  const end = slips ? start : nearest(b[1]);
-  return [aOn ? a : [a[0], start?.middle ?? a[1]], bOn && !slips ? b : [b[0], end?.middle ?? b[1]]];
+  const [aOn, bOn] = [nearest(a, 1, true), nearest(b, 1, true)];
+  const start = aOn ?? nearest(a, 3, false);
+  const other = bOn ?? nearest(b, 3, false);
+  const slip = start ? Math.abs(below(start, b) - below(start, a)) : Infinity;
+  const slips = start !== null && other !== start && slip < (aOn && bOn ? Math.abs(below(start, b) - below(bOn, b)) / 3 : start.half);
+  const end = slips ? start : other;
+  const placed = (at: mupdf.Point, on: Row | null, row: Row | null): mupdf.Point => (row && row !== on ? [at[0], at[1] - below(row, at)] : at);
+  return [placed(a, aOn, start), placed(b, bOn, end)];
 }
 
 /** The smallest upright rectangle around some quads. */
@@ -2090,6 +2099,14 @@ function rgb(color: mupdf.AnnotColor): Color | null {
   return null;
 }
 
+/** Whether the last step made is that of mark `ref` on page `index`. A mark goes in as the last annotation of its page. */
+function isLastMark(index: number, ref: number): boolean {
+  const { position, steps } = opened().getJournal();
+  if (position !== steps.length || steps[position - 1] !== `mark ${index}`) return false;
+  const annots = opened().findPage(index).get('Annots');
+  return annots.get(annots.length - 1).asIndirect() === ref;
+}
+
 /**
  * Makes `change` as one step of the undo history. A change the document's
  * permissions do not allow, or one to an annotation the viewer does not edit,
@@ -2100,10 +2117,9 @@ export function change(change: Change): Edited {
   notice = undefined;
   const filling = change.op === 'field' || change.op === 'toggle';
   const pages = filling ? pagesOfField(change.page, change.ref) : [change.page];
-  if (change.op === 'mark' && change.instead) {
-    const { position, steps } = opened().getJournal();
-    if (steps[position - 1] === `mark ${change.page}`) opened().undo();
-  }
+  // a mark taken back for the one in its place is nothing taken out, though its step is dropped
+  const kept = change.op === 'mark' && change.instead && isLastMark(change.page, change.instead) ? cuts : null;
+  if (kept) opened().undo();
   // the step is named with its pages, which an undo or a redo draws again: "mark 3";
   // a change that changes nothing leaves no step, and one after an undo drops the steps it undid
   const ref = journaled(`${change.op} ${pages.join(' ')}`, () => {
@@ -2114,6 +2130,7 @@ export function change(change: Change): Edited {
       return result;
     });
   });
+  if (kept) cuts = kept;
   const result = edited(pages, ref);
   if (notice) result.notice = notice;
   return result;

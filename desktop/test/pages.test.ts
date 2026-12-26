@@ -99,6 +99,38 @@ test('lines set close together are selected as mupdf has them', () => {
   for (const [from, to] of [[96, 105], [98, 104], [94, 108]]) assert.equal(dragged([70, from], [200, to]), 'firstlineofwordssecondlineofwords', `${from} ${to}`);
 });
 
+test('a drag beside the words of a line with a small sign selects the line, not the sign', () => {
+  const line = (y: number) => `BT /F1 10 Tf 72 ${y} Td (The value of all x) Tj ET BT /F1 6 Tf 154 ${y - 2} Td (i) Tj ET BT /F1 10 Tf 160 ${y} Td (is given) Tj ET`;
+  assert.ok(engine.open(drawn(`${line(742)} ${line(726)}`)).ok);
+  for (let y = 90; y <= 120; y++) assert.equal(dragged([70, y], [230, y]), 'Thevalueofallxiisgiven', String(y));
+});
+
+test('a slanting watermark leaves the lines over it to a drag between them', () => {
+  const words = ['first line of words', 'second line of words', 'third line of words'];
+  const lines = words.map((line, i) => `BT /F1 10 Tf 72 ${742 - 16 * i} Td (${line}) Tj ET`).join(' ');
+  assert.ok(engine.open(drawn(`BT /F1 60 Tf .707 .707 -.707 .707 200 560 Tm (DRAFT) Tj ET ${lines}`)).ok);
+  for (const [i, line] of words.entries())
+    for (let y = 93; y <= 104; y++) assert.equal(dragged([70, y + 16 * i], [200, y + 16 * i]), line.replace(/\s/g, ''), `${line} ${y}`);
+});
+
+test('a drag along a line of a scanned page that leans a little selects that line', () => {
+  const words = 'a page of a book has many lines and each of them is read in turn, from the first to the last';
+  const lean = Math.tan((0.45 * Math.PI) / 180);
+  const lines = [0, 1, 2].map((i) => `BT /F1 11 Tf 1 ${lean} ${-lean} 1 72 ${700 - 15 * i} Tm (${i} ${words}) Tj ET`).join(' ');
+  assert.ok(engine.open(drawn(lines)).ok);
+  // from within the first words, at every height over the lines and between them
+  const piece = (y: number) => dragged([124, y], [428, y - 304 * lean]);
+  const pieces = [0, 1, 2].map((i) => piece(138 + 15 * i));
+  for (const each of pieces) assert.ok(each.length > 40 && words.replace(/\s/g, '').includes(each), each);
+  for (let y = 132; y <= 174; y += 0.5) assert.ok(pieces.includes(piece(y)), `${y} ${piece(y)}`);
+});
+
+test('a hand that slips a little along lines close together stays on one', () => {
+  const words = ['first line of words', 'second line of words', 'third line of words'];
+  assert.ok(engine.open(drawn(`BT /F1 11 Tf 12 TL 72 742 Td (${words[0]}) Tj (${words[1]}) ' (${words[2]}) ' ET`)).ok);
+  for (let y = 105; y <= 113; y++) for (const slip of [-3, 3]) assert.match(dragged([70, y], [200, y + slip]), /^(first|second|third)lineofwords$/, `${y} ${slip}`);
+});
+
 test('a field on several pages shows one value on all, in one step', () => {
   const file = remade(bookletPdf(3), (doc) => {
     const name = doc.addObject({ FT: 'Tx', T: '(name)', DA: '(/Helv 12 Tf 0 g)' });
@@ -263,6 +295,10 @@ test('a save that would break the signature of a signed file is told of before',
   };
   // over another's change the whole is written; after the file, what is signed stays as it was
   assert.equal(asked(false), 'signed');
+  assert.equal(asked(), 'appended');
+  // the line of a triple click takes nothing out, though the mark of its word goes
+  const mark = (instead?: number) => engine.change({ op: 'mark', page: 0, kind: 'Highlight', rects: [[20, 60, 90, 72]], color: BLACK, instead }).ref!;
+  mark(mark());
   assert.equal(asked(), 'appended');
   engine.change({ op: 'delete', page: 0, ref });
   assert.equal(asked(), 'signed');
@@ -627,14 +663,23 @@ test('an empty place in the list of annotations stops neither a form from openin
 
 test('the line of a triple click takes the place of the word its double click marked', () => {
   assert.ok(engine.open(bookletPdf(1)).ok);
-  const mark = (rect: [number, number, number, number], instead = false) => engine.change({ op: 'mark', page: 0, kind: 'Highlight', rects: [rect], color: BLACK, instead });
+  const mark = (rect: [number, number, number, number], instead?: number) => engine.change({ op: 'mark', page: 0, kind: 'Highlight', rects: [rect], color: BLACK, instead }).ref!;
   const rects = () => engine.overlay(0).annots.filter(({ kind }) => kind === 'Highlight').length;
   mark([72, 400, 200, 412]);
-  mark([80, 140, 110, 152]);
-  mark([72, 140, 400, 152], true);
+  const word = mark([80, 140, 110, 152]);
+  mark([72, 140, 400, 152], word);
   assert.equal(rects(), 2);
   engine.undo(false);
   assert.equal(rects(), 1);
+  // of no other mark: neither once the word's was taken back, nor when another came after it
+  const again = mark([80, 140, 110, 152]);
+  engine.undo(false);
+  mark([72, 140, 400, 152], again);
+  assert.equal(rects(), 2);
+  const third = mark([80, 160, 110, 172]);
+  mark([72, 500, 200, 512]);
+  mark([72, 160, 400, 172], third);
+  assert.equal(rects(), 5);
 });
 
 /** The words of every stream `bytes` keeps, for telling the pages by what is on them. */
