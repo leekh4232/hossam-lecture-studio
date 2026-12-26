@@ -27,9 +27,10 @@ type Now = {
   lecture: Lecture | null;
   step: { text: string; part: number | null } | null;
   note: Note;
-  asks: boolean;
+  /** The upload that the note asks about: whether to go on all the same. */
+  asks: string | null;
 };
-type Wish = { files: string; channel: string; privacy: Privacy; anew: boolean; without: boolean };
+type Wish = { files: string; channel: string; privacy: Privacy; anew: string[]; without: boolean };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const call = <T = void>(command: string, args?: Record<string, unknown>) => invoke<T>(`plugin:youtube|${command}`, args);
@@ -79,7 +80,7 @@ function standingOf(all: Now): string {
 
 function show(all: Now): void {
   const { phase, stage, channel, lecture, step, note } = all;
-  const asks = all.asks && !now?.asks;
+  const asks = now?.asks ? null : all.asks;
   now = all;
   busy = phase !== 'idle';
   $('setup').hidden = stage !== 'none';
@@ -108,12 +109,12 @@ function show(all: Now): void {
   bar.value = part ?? 0;
   const waits = step ? step.text + (part === null ? '' : ` ${Math.floor(part * 100)}%`) : WAITS[phase];
   $('note').replaceChildren(waits || note.text, ...(note.link && !busy ? [' ', linkTo(...note.link)] : []));
-  if (asks && wish) void again(wish, note.text);
+  if (asks && wish) void again(wish, asks, note.text);
 }
 
-/** Has the upload begin anew, once the user has read why it may be there already. */
-async function again(last: Wish, why: string): Promise<void> {
-  if (await agreed('확인이 필요합니다', why, '확인했습니다, 올리기')) send({ ...last, anew: true });
+/** Goes on with the upload, once the user has read why it asks about the one `about`. */
+async function again(last: Wish, about: string, why: string): Promise<void> {
+  if (await agreed('확인이 필요합니다', why, '확인했습니다, 올리기')) send({ ...last, anew: [...last.anew, about] });
 }
 
 function send(what: Wish): void {
@@ -128,7 +129,7 @@ async function go(without: boolean): Promise<void> {
   const { lecture, channel } = now!;
   const upload = begun(now!);
   const privacy = upload?.there ? upload.privacy : ([...privacies].find((each) => each.checked)!.value as Privacy);
-  const what = { files: lecture!.files!, channel: channel!.id, privacy, anew: false, without };
+  const what = { files: lecture!.files!, channel: channel!.id, privacy, anew: [], without };
   if (privacy !== 'private' && !upload?.shown) {
     const missing = without ? '올리지 못한 표지나 자막은 빠진 채로 바뀝니다. ' : '';
     const text = `채널 「${channel!.title}」, 제목 「${lecture!.title}」. ${missing}${WHO[privacy]}`;
