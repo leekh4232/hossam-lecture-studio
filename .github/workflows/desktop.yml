@@ -18,6 +18,7 @@ jobs:
       - shell: bash
         env: { GH_TOKEN: "${{ github.token }}", PYTHONUTF8: "1" }
         run: |
+          if [ "${{ matrix.what }}" = drive ]; then python desktop/measure/p2/drive.py; exit; fi
           gh run download ${{ inputs.run }} -n hossam-lecture-studio-windows-x64 -D got
           mkdir app && cd app && 7z x -y "$(find ../got -name '*portable.zip')" > /dev/null && cd ..
           powershell -c "New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' | New-ItemProperty -Name 'hossam-lecture-studio.exe' -Value '--remote-debugging-port=9333 --mute-audio'" > /dev/null

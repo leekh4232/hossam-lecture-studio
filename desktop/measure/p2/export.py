@@ -1,7 +1,7 @@
 from lib import *
 import glob
 def slides(a,path):
-    a.open(path); a.js("([...P.d().querySelectorAll('#tools button')].find(b=>b.textContent.includes('Slidev로 보기')).click(),1)"); time.sleep(1)
+    a.open(path); a.js("P.answer('message.*설치할까요','설치')"); a.js("([...P.d().querySelectorAll('#tools button')].find(b=>b.textContent.includes('Slidev로 보기')).click(),1)"); time.sleep(1)
     a.js("P.wait(()=>P.q('#asks'),8000).then(()=>P.wait(()=>!P.q('#asks').hidden,2500)).then(x=>{if(x)P.click('#asks button');return 1})")
     g=until(lambda: a.js("P.d().body.dataset.slide")=='1',120); a.js("P.sleep(600)"); return g
 def pdf(path):

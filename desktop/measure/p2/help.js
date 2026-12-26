@@ -13,9 +13,9 @@ const said=[],answers=[];
 const real=window.fetch;
 window.fetch=async(url,init)=>{
   const u=decodeURIComponent(String(url));
-  const m=/(plugin:dialog\|\w+|pick_save|pick_open\w*|pick_folder\w*)$/.exec(u.split('?')[0]);
+  const m=/(plugin:dialog\|\w+|pick_save|pick_open\w*|pick_folder\w*|open_web)$/.exec(u.split('?')[0]);
   if(m){ let b=init&&init.body; try{b=JSON.parse(typeof b==='string'?b:new TextDecoder().decode(b))}catch{}
-    const text=(b&&(b.message||b.name))||''; const a=answers.find(a=>new RegExp(a[0],'s').test(m[1]+' '+text));
+    const text=(b&&(b.message||b.name||b.url))||''; const a=answers.find(a=>new RegExp(a[0],'s').test(m[1]+' '+text));
     said.push([m[1],text,b&&b.buttons]);
     if(a){ const val=typeof a[1]==='function'?a[1](b):a[1]; return new Response(JSON.stringify(val===undefined?null:val),{status:200,headers:{'Tauri-Response':'ok','Content-Type':'application/json'}}) }
   }
