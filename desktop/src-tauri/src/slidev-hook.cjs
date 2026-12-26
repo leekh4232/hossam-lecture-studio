@@ -17,8 +17,9 @@
 //   of the same name: which came first went by the names of their folders;
 // - one Vite cache per server, named after its port (HV_SLIDEV_PORT), so two
 //   decks open at once do not overwrite each other's pre-bundled files;
-// - folders with square brackets, braces or "!(" ("[01] course") still find the
-//   deck's components; the braces of the glob's own extensions stay as they are.
+// - folders with square brackets, braces, "!(", "+(" or "@(" ("[01] course")
+//   still find the deck's components; the braces of the glob's own extensions
+//   stay as they are.
 // The last two are Open with Slidev's vite-cache.js and glob-fix.js
 // (leekh4232/open-with-slidev e14f646, plugin/server/, MIT, the same author).
 const http = require('http');
@@ -65,7 +66,7 @@ const search = String((globs, how) => {
 export async function load(url, context, nextLoad) {
   const result = await nextLoad(url, context)
   if (!result.source) return result
-  if (url.includes('/unplugin-vue-components/dist/')) result.source = String(result.source).replace('/[()]/g', '/[()[\\]]|!(?=\\()|[{}](?=.*\\/)/g')
+  if (url.includes('/unplugin-vue-components/dist/')) result.source = String(result.source).replace('/[()]/g', '/[()[\\]]|[!+@](?=\\()|[{}](?=.*\\/)/g')
     .replace('= globSync(ctx.options.globs, {', '= (' + search + ')(ctx.options.globs, {')
   if (url.includes('/@slidev/cli/dist/') && process.env.HV_SLIDEV_PORT) result.source = String(result.source).replace(/cacheDir: isInstalledGlobally\.value \?[^\n]*/, 'cacheDir: join(options.cliRoot, "node_modules/.vite/hv-port-" + process.env.HV_SLIDEV_PORT)')
   if (url.includes('/@slidev/cli/dist/')) result.source = String(result.source).replace(/(slash\(relative\(userRoot, \w*nvocationNodeModules\)\))\.startsWith\("\.\."\)/, '/^([.][.]|[a-z]:)/i.test($1)')

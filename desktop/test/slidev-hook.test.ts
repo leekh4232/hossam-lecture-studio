@@ -76,6 +76,9 @@ console.log(JSON.stringify(escapeSpecialChars(${JSON.stringify(`${folder}/*.{vue
     assert.equal(escaped(`${top}/[01] 덱 (봄)`), String.raw`${top}/\[01\] 덱 \(봄\)/*.{vue,ts}`);
     assert.equal(escaped(`${top}/{가,나}/a}b{`), String.raw`${top}/\{가,나\}/a\}b\{/*.{vue,ts}`);
     assert.equal(escaped(`${top}/!(가)`), String.raw`${top}/\!\(가\)/*.{vue,ts}`);
+    assert.equal(escaped(`${top}/C++(기초)`), String.raw`${top}/C+\+\(기초\)/*.{vue,ts}`);
+    assert.equal(escaped(`${top}/강의+(보충)`), String.raw`${top}/강의\+\(보충\)/*.{vue,ts}`);
+    assert.equal(escaped(`${top}/@(1)`), String.raw`${top}/\@\(1\)/*.{vue,ts}`);
     // one with no parenthesis after it is no sign, and escaped it is not found
     assert.equal(escaped(`${top}/중요!`), `${top}/중요!/*.{vue,ts}`);
   }
