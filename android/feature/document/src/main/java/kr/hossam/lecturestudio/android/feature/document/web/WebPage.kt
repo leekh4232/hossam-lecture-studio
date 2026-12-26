@@ -289,7 +289,8 @@ internal class WebPage(
                 withContext(Dispatchers.IO) {
                     ParcelFileDescriptor.open(target, ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_READ_WRITE)
                 }
-            return file.use { view.createPrintDocumentAdapter(name).printTo(it, attributes) && it.statSize > 0 }
+            // 웹뷰 162는 다 쓴 파일을 스스로 닫으므로 크기를 파일에서 읽음
+            return file.use { view.createPrintDocumentAdapter(name).printTo(it, attributes) } && target.length() > 0
         } catch (_: FileNotFoundException) {
             return false
         } finally {
@@ -319,6 +320,7 @@ internal class WebPage(
             webViewClient = Client()
             setFindListener { current, count, done -> if (done) listener.onFound(current, count) }
             if (site == null) {
+                allowSmallText()
                 addJavascriptInterface(Bridge(), "native")
             } else {
                 // 다리를 붙이면 틀 안의 문서도 부를 수 있으므로 메시지 통로(connect)를 씀

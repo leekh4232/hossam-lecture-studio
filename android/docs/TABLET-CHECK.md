@@ -52,6 +52,7 @@
 ### md, ipynb, html
 
 - 실제로 쓰는 md와 노트북의 보기, 판서, PDF로 내보내기
+- 수식이 든 md와 노트북: 저장소의 `docs/math/sample.md`. 긴 수식을 손가락으로 옆으로 넘기기, TalkBack이 읽는 소리
 - 실제 강의 덱(Slidev로 빌드한 html)의 폴더 고르기와 쪽 넘기기
 
 ### 파일과 탭

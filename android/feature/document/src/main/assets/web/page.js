@@ -1,9 +1,11 @@
 // 문서 화면. 앱(WebPage.kt)이 window.page의 함수를 부르고, 화면은 window.native로 알림.
 // 글자 크기, 표 맞춤, 제목 id, 지금 제목은 hossam-md-viewer 478f9b2의 extension/viewer.js에서 옮김(MIT, Copyright (c) 2026 이광호)
 
+import './katex/katex.min.js';
 import { renderMarkdown } from './md-viewer/render.js';
 import { fragment } from './fragment.js';
 import { notebookOf } from './notebook.js';
+import { MathText, copyMath, fitMath, mathFonts, textOf } from './math.js';
 import * as ink from './ink.js';
 
 // Hossam MD Viewer의 처음 값(px)
@@ -13,7 +15,7 @@ const WIDTHS = { NORMAL: 860, WIDE: 1200 };
 
 // 앱의 DocumentKind마다 글을 화면에 넣을 요소로 만드는 함수. 열 수 없으면 까닭(글)을 돌려줌
 const RENDERERS = {
-  MARKDOWN: (text) => fragment(renderMarkdown(text)),
+  MARKDOWN: (text, math) => fragment(renderMarkdown(math.hide(text))),
   NOTEBOOK: notebookOf,
 };
 
@@ -34,20 +36,28 @@ let settling = false; // 문서에 든 그림을 기다리는 중
 
 // 다 그렸으면 true, 열 수 없으면 까닭을 돌려줌. 그리다 실패하면 앱은 null을 받음
 function show(kind, text, at) {
-  const content = RENDERERS[kind](text);
+  const math = new MathText();
+  const content = RENDERERS[kind](text, math);
   if (typeof content === 'string') return content;
+  math.draw(content, katex);
+  // 안드로이드 웹뷰는 role="math"의 aria-label을 화면 낭독에 넘기지 않음(웹뷰 162에서 확인)
+  content.querySelectorAll('.hv-math').forEach((el) => {
+    el.setAttribute('role', 'img');
+    el.setAttribute('aria-roledescription', '수식');
+  });
   const images = [...content.querySelectorAll('img')].map(window.hvLost ? readImage : holdImage);
   doc.replaceChildren(content);
   blocks = doc.querySelectorAll(`.jp-MarkdownCell .markdown-body > *, ${ink.CELL_BLOCKS}`);
   ink.swap();
   const all = [...doc.querySelectorAll('h1, h2, h3, h4, h5, h6')];
   nameHeadings(all);
-  headings = all.filter((h) => h.textContent.trim());
+  headings = all.filter((h) => textOf(h).trim());
   const top = Math.min(...headings.map(level));
-  native.headings(JSON.stringify(headings.map((h) => ({ title: h.textContent.trim(), depth: level(h) - top }))));
+  native.headings(JSON.stringify(headings.map((h) => ({ title: textOf(h).trim(), depth: level(h) - top }))));
   place = at;
   relayout();
   Promise.all(images).then(settle);
+  if (math.formulas.length) mathFonts().then(relayout);
   return true;
 }
 
@@ -94,7 +104,7 @@ function nameHeadings(all) {
   all.forEach((h) => {
     if (h.id) return;
     const base =
-      h.textContent
+      textOf(h)
         .trim()
         .toLowerCase()
         .replace(/[^\p{L}\p{N}\s_-]/gu, '')
@@ -163,6 +173,7 @@ function relayout() {
   if (!innerWidth || !block) return;
   shownWidth = innerWidth;
   fitTables();
+  fitMath(doc);
   const box = block.getBoundingClientRect();
   // 맨 앞이면 첫 블록 위의 여백까지 보이게 함
   scrollTo(0, place.block || place.offset ? scrollY + box.top + place.offset * box.height - cover : 0);
@@ -175,6 +186,9 @@ addEventListener('resize', () => {
 });
 // 접은 글을 펴거나 글꼴이 늦게 와서 글이 밀리면 판서도 따라감
 new ResizeObserver(ink.draw).observe(doc);
+// 접혀 있던 수식은 펴야 폭을 잴 수 있음
+doc.addEventListener('toggle', () => fitMath(doc), true);
+doc.addEventListener('copy', copyMath);
 
 // ---------- 자리 ----------
 
@@ -238,11 +252,13 @@ window.page = {
     const width = Math.ceil(document.getElementById('capture-root').getBoundingClientRect().width);
     root.style.setProperty('--v-print-w', `${width}px`);
     setTheme('LIGHT');
+    fitMath(doc, true);
     ink.putInBlocks();
     return width;
   },
   afterPrint() {
     ink.takeOutOfBlocks();
+    fitMath(doc);
     setTheme(theme);
   },
   ...ink.COMMANDS,
