@@ -87,7 +87,8 @@ export function follow(root: HTMLElement, { frame = false }: Options = {}): void
 
   function drawTabs(): void {
     const list = shell.tabs();
-    const focused = (document.activeElement?.closest('.tab') as HTMLElement | null)?.dataset.tab;
+    // not of a frame out of sight, which would take the focus
+    const focused = document.hasFocus() && (document.activeElement?.closest('.tab') as HTMLElement | null)?.dataset.tab;
     root.toggleAttribute('data-single', list.length < 2);
     tabs.replaceChildren(
       ...(list.length < 2 ? [] : list).map(({ id, name, path, dirty, shown }) => {
