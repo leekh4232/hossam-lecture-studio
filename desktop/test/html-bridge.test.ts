@@ -27,7 +27,7 @@ function open({ height, box, held = false, frames = [], outer }: { height: numbe
   const went: string[] = [];
   const clock = { now: 0, waits: [] as (() => void)[] };
   const page: El = {
-    parent, top: parent, innerWidth: 1000, innerHeight: 800,
+    parent, top: parent, innerWidth: 1000, innerHeight: 800, scrollX: 0, scrollY: 0,
     location: { pathname: '/a/b.html', hash: '', protocol: 'hvdoc:', host: 'localhost', assign: (url: string) => went.push(url) },
     history: { pushState() {}, replaceState() {} }, navigator: { userAgent: '' }, clearInterval() {},
     performance: { now: () => clock.now }, setTimeout: (run: (...args: number[]) => void, _: number, ...args: number[]) => clock.waits.push(() => run(...args)),
@@ -364,4 +364,24 @@ test('a link to a file the page cannot show goes to the app', () => {
 test('a page passes on what its frames ask the app to open', () => {
   const { from } = open({ height: 800 });
   assert.equal(from({ document: {} }, { hv: true, kind: 'file', href: 'hvdoc://localhost/a/x.pdf' }).length, 1);
+});
+
+test('a deck is read once its slide has text, not its buttons alone', () => {
+  const { ask, pass, write, texts, window, document } = open({ height: 800 });
+  window.__hvSlides = true;
+  const slide = { innerText: '', offsetWidth: 980, offsetHeight: 552, getBoundingClientRect: () => ({ left: 0, top: 0, width: 980, height: 552 }) };
+  document.getElementById = (id: string) => (id === 'slide-content' ? slide : null);
+  write('Go to next slide');
+  ask(1);
+  pass(100);
+  assert.deepEqual(texts(), []);
+  slide.innerText = '첫 쪽';
+  write('첫 쪽\nGo to next slide');
+  pass(100);
+  assert.deepEqual(texts(), ['첫 쪽\nGo to next slide']);
+  // a slide of pictures alone is not waited for again
+  slide.innerText = '';
+  pass(2000);
+  ask(2);
+  assert.equal(texts().length, 2);
 });
