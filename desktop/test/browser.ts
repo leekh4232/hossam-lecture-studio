@@ -29,6 +29,13 @@ export async function until<T>(what: string, check: () => Promise<T>, seconds = 
 
 const bodyOf = async (request: IncomingMessage) => Buffer.concat(await request.toArray());
 
+/** A picture 300 wide. */
+export const SVG = (height: number, fill = 'black') => `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="${height}"><rect width="300" height="${height}" fill="${fill}"/></svg>`;
+/** The bytes of a notebook of `cells`. */
+export const notebook = (...cells: object[]) => JSON.stringify({ cells, metadata: {}, nbformat: 4, nbformat_minor: 5 });
+/** Whether the pictures of the document are all in, each an SVG of the above. */
+export const PICTURES = `[...document.querySelectorAll('#v-doc img')].every((img) => img.naturalWidth === 300)`;
+
 export type Page = Awaited<ReturnType<Browser['open']>>;
 
 export class Browser {
@@ -39,6 +46,9 @@ export class Browser {
   answer = 'Cancel';
   /** What the page of 「PDF로 내보내기」 told the app last. */
   told: { error?: string; rects?: unknown[]; paper?: unknown[] } | null = null;
+  /** A command held back until `release`, as a file that is slow to come. */
+  private held: { command: string; until: Promise<void> } | null = null;
+  release = () => {};
   private calls = 0;
   private waiting = new Map<number, { done(result: any): void; fail(error: Error): void }>();
 
@@ -97,6 +107,7 @@ export class Browser {
 
   /** The app's commands (src-tauri/src/), as far as the md viewer needs them. */
   private async invoke(command: string, args: any, body: Buffer): Promise<Buffer | string> {
+    if (command === this.held?.command) await this.held.until;
     switch (command) {
       case 'store_all':
         return JSON.stringify([...this.settings].map(([id, value]) => ({ id, value })));
@@ -123,6 +134,10 @@ export class Browser {
     throw new Error(`no command ${command}`);
   }
 
+  hold(command: string): void {
+    this.held = { command, until: new Promise((done) => (this.release = done)) };
+  }
+
   private send(method: string, params: object = {}, sessionId?: string): Promise<any> {
     return new Promise((done, fail) => {
       this.waiting.set(++this.calls, { done, fail });
@@ -137,8 +152,8 @@ export class Browser {
     return path;
   }
 
-  /** A page of dist/. `run` takes an expression, or a function and its arguments. */
-  async open(address: string, { width = 1400, height = 800 } = {}) {
+  /** A page of dist/, `first` run in it ahead of its own. `run` takes an expression, or a function and its arguments. */
+  async open(address: string, { width = 1400, height = 800 } = {}, first = '') {
     const { targetId } = await this.send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await this.send('Target.attachToTarget', { targetId, flatten: true });
     const run = async (code: string | ((...args: any[]) => unknown), ...args: unknown[]): Promise<any> => {
@@ -152,7 +167,8 @@ export class Browser {
     const app = () => {
       const raw = ['read_file', 'read_near'];
       Object.assign(window, {
-        hvShell: { closeSettings() {} },
+        // what the window's page answers a viewer; it hears the rest and does nothing
+        hvShell: new Proxy({ tabs: () => [], recordState: () => ({ phase: 'off' }), castState: () => ({ stage: 'off', viewers: [] }) }, { get: (known, name) => Reflect.get(known, name) ?? (() => {}) }),
         __TAURI_INTERNALS__: {
           invoke: async (command: string, args: any, options?: { headers?: Record<string, string> }) => {
             const bytes = ArrayBuffer.isView(args);
@@ -164,7 +180,7 @@ export class Browser {
         },
       });
     };
-    await this.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${app})()` }, sessionId);
+    await this.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${app})(); ${first}` }, sessionId);
     await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
     await this.send('Page.navigate', { url: `http://127.0.0.1:${(this.server.address() as AddressInfo).port}/${address}` }, sessionId);
     return {
@@ -178,6 +194,13 @@ export class Browser {
   async view(path: string, size?: { width?: number; height?: number }): Promise<Page> {
     const page = await this.open(`md/lesson.html?file=${encodeURIComponent(pathToFileURL(path).href)}`, size);
     await page.until(`document.title === ${JSON.stringify(basename(path))} && !document.body.classList.contains('v-no-doc')`);
+    return page;
+  }
+
+  /** The md viewer of a tab, with the app's toolbar and pen, once the document at `path` is drawn. */
+  async tab(path: string, first?: string): Promise<Page> {
+    const page = await this.open(`md/viewer.html?file=${encodeURIComponent(pathToFileURL(path).href)}`, {}, first);
+    await page.until(`document.title === ${JSON.stringify(basename(path))} && !!window.viewerMenu && document.getElementById('v-empty').hidden`);
     return page;
   }
 

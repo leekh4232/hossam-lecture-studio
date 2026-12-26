@@ -38,7 +38,7 @@ document.head.append(
 
 // ---------- where a line is: the block it was drawn on ----------
 
-const { space, blocks } = mdSpace(viewer, doc, () => zoom.level);
+const { space, blocks, find } = mdSpace(viewer, doc, () => zoom.level);
 
 // 확대·축소 of the document alone, apart from the viewer's 글자 크기 (DESIGN
 // 「확대·축소」): pictures, tables and code grow with the text; the place read
@@ -78,7 +78,9 @@ function placesOf(sought: { text?: string }): Place[] {
         unit: () => zoom.level,
         reveal([, y0, , y1]) {
           const { scrollTop, clientHeight } = viewer;
-          if (y0 < scrollTop || y1 > scrollTop + clientHeight) viewer.scrollTop = (y0 + y1 - clientHeight) / 2;
+          if (y0 >= scrollTop && y1 <= scrollTop + clientHeight) return;
+          viewer.scrollTop = (y0 + y1 - clientHeight) / 2;
+          viewer.dispatchEvent(new Event('hv-moved')); // the viewer does not go back to where it was
         },
       };
     },
@@ -133,7 +135,8 @@ function exportDoc(pick: boolean): void {
   const job = {
     column: $('v-paper').offsetWidth,
     zoom: zoom.level,
-    strokes: ink.strokes.map(({ at, ...line }) => {
+    // one hidden as its text is gone stays so
+    strokes: ink.strokes.filter((s) => find(s.at as Block)).map(({ at, ...line }) => {
       const { index, text } = at as Block;
       return { ...line, at: { index, text } };
     }),
@@ -161,7 +164,8 @@ function redraw(): void {
   cancelAnimationFrame(drawing);
   drawing = requestAnimationFrame(() => {
     ink.draw();
-    const now = ink.strokes.filter((s) => !space.place(s.at)).length;
+    // one whose text is only folded away comes back with it
+    const now = ink.strokes.filter((s) => !find(s.at as Block)).length;
     if (now > lost) toast(`판서 ${now}개는 그린 자리의 글이 바뀌어 숨겼습니다`);
     lost = now;
   });

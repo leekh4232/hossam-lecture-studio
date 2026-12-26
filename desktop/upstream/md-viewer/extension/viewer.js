@@ -460,19 +460,23 @@ function show(next, restoreScroll) {
   refreshMinimap();
   // The images and formulas push the text down as they come in.
   const before = gestures;
+  // PC판: the app enlarges the document alone (src/md/entry.ts)
+  const zoom = () => Number(doc.style.zoom) || 1;
+  const was = zoom();
   void Promise.all([resolveImages(), fittedMath(doc)])
     .then(() => {
       refreshMinimap();
       return imagesLoaded(10_000);
     })
     .then(() => {
-      if (scroll && source === next && gestures === before) viewer.scrollTop = scroll;
+      if (scroll && source === next && gestures === before) viewer.scrollTop = (scroll * zoom()) / was;
     });
 }
 
 // Counts what the reader does, to leave the position alone once they move.
+// PC판: hv-moved, once the app has gone to what the AI drew (src/md/entry.ts)
 let gestures = 0;
-for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown']) {
+for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown', 'hv-moved']) {
   window.addEventListener(type, () => gestures++, { capture: true, passive: true });
 }
 
@@ -566,7 +570,12 @@ doc.addEventListener('click', (event) => {
 // style sheets (pandas tables have them) reach only the document.
 function confine(content) {
   content.querySelectorAll('meta, base, link, iframe, frame, object, embed').forEach((el) => el.remove());
-  content.querySelectorAll('form').forEach((form) => form.replaceWith(...form.childNodes));
+  content.querySelectorAll('form').forEach((form) => {
+    // Not by the form's own properties: a field named "childNodes" stands there.
+    const inside = document.createRange();
+    inside.selectNodeContents(form);
+    Element.prototype.replaceWith.call(form, inside.extractContents());
+  });
   content.querySelectorAll('style').forEach((style) => {
     // Written out again from the parsed rules, so a stray "}" cannot end the scope.
     const sheet = new CSSStyleSheet();
@@ -575,12 +584,27 @@ function confine(content) {
   });
 }
 
+// The page's HTML read cell by cell, as Jupyter does: a tag left open in one
+// cell of a notebook ends with it.
+function parseCells(html) {
+  const read = (text) => {
+    const template = document.createElement('template');
+    template.innerHTML = text;
+    return template;
+  };
+  const [head, ...cells] = html.split(/^(?=<div class="jp-Cell jp-(?:Markdown|Code|Raw)Cell(?: jp-PageBreakBefore)?"[ >])/m);
+  const template = read(head);
+  const root = template.content.querySelector('.jp-Notebook');
+  if (cells.length < 2 || !root) return read(html);
+  root.append(...cells.map((cell) => read(cell).content));
+  return template;
+}
+
 // Parsed in a <template> so relative image paths are not requested from the
 // extension's own folder; they wait in data-src until resolveImages. Every
 // render passes here, so a web document is cleaned here too.
 function holdImages(html) {
-  const template = document.createElement('template');
-  template.innerHTML = isRemote(source?.url) ? sanitizeHtml(html) : html;
+  const template = parseCells(isRemote(source?.url) ? sanitizeHtml(html) : html);
   confine(template.content);
   template.content.querySelectorAll('img[src]').forEach((img) => {
     const raw = img.getAttribute('src');
@@ -1360,8 +1384,11 @@ let saving = false;
 
 // The Markdown a node was rendered from: the file (cell -1), or its notebook cell.
 function markdownOf(node) {
-  const cell = source.kind === 'md' ? -1 : Number(node.parentElement.closest('[data-cell]')?.dataset.cell ?? -1);
+  const cell = cellOf(node);
   return { cell, text: cellText(cell) };
+}
+function cellOf(node) {
+  return source.kind === 'md' ? -1 : Number(node.parentElement.closest('[data-cell]')?.dataset.cell ?? -1);
 }
 function cellText(cell) {
   if (source.kind === 'md') return source.text;
@@ -1376,11 +1403,19 @@ const entity = document.createElement('textarea');
 function sourceSpots(line, text, at) {
   const spots = [];
   while (spots.length < line.length) {
-    const written = /^(?:\\\||&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);)/i.exec(text.slice(at, at + 40))?.[0];
+    let written = /^(?:\\\||&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);)/i.exec(text.slice(at, at + 40))?.[0];
     let shown = text[at];
-    if (written) {
+    if (written === '\\|') {
+      shown = '|';
+    } else if (written) {
       entity.innerHTML = written;
-      shown = written === '\\|' ? '|' : entity.value;
+      shown = entity.value;
+      // "&A;" is no entity and "&copyleft;" is one up to its "&copy": what
+      // follows stands for itself.
+      while (shown.length > 1 && written.at(-1) === shown.at(-1)) {
+        written = written.slice(0, -1);
+        shown = shown.slice(0, -1);
+      }
     }
     const same = line.startsWith(shown, spots.length);
     const length = same ? shown.length : 1;
@@ -1424,7 +1459,7 @@ function pick(range) {
     if (start >= end) continue;
     // A line's end stands for its line break, so the places are the node's own.
     const spots = node.data.split('\n').flatMap((line, i) => sourceSpots(line, text, at[i]));
-    if (spots.slice(start, end).every((spot) => spot.same)) add(node, node, cell, spots[start].at, spots[end].at);
+    if (spots.slice(start, end).every((spot) => spot.same) && spots[start].at < spots[end].at) add(node, node, cell, spots[start].at, spots[end].at);
   }
   return { range, units, covered };
 }
@@ -1444,12 +1479,13 @@ function pieces(units) {
 }
 
 // The source range of an element with everything that writes it: emphasis or a
-// link, or a mark. Null for any other element.
+// link, or a mark. Null for any other element, and for a mark that goes on past
+// its paragraph: its source is more than what the element shows.
 function rangeOf(el) {
   const note = (child, key) => (child?.nodeType === Node.COMMENT_NODE && child.data.startsWith(key) ? child.data.slice(2).split(',').map(Number) : null);
   if (!el.matches(MARK_TAGS)) return note(el.firstChild, 'w:');
-  const close = note(el.lastChild, 'x:');
-  return close && [Number(el.dataset.o.split(',')[0]), close[1]];
+  const close = piecesOf(el).length === 1 && note(el.lastChild, 'x:');
+  return close ? [Number(el.dataset.o.split(',')[0]), close[1]] : null;
 }
 
 // Whether an element has text and all of it is selected.
@@ -1503,8 +1539,9 @@ function emphasisAsTags(units, pieces) {
 
 // Whether the document still reads the same with the edits: the same text and
 // structure once the marks are taken out. Taking a mark off may also mend
-// emphasis that the mark had broken, so signs may go from the text.
-function keepsShape(edits, erasing) {
+// emphasis that the mark had broken, so its signs, and nothing else, may go
+// from the text. `shapes` keeps the cells as they are now, for the next try.
+function keepsShape(edits, erasing, shapes) {
   const draw = (text) => {
     const template = document.createElement('template');
     template.innerHTML = aside(() =>
@@ -1520,9 +1557,13 @@ function keepsShape(edits, erasing) {
   };
   return [...new Set(edits.map((edit) => edit.cell))].every((cell) => {
     const text = cellText(cell);
-    const was = draw(text);
+    if (!shapes.has(cell)) shapes.set(cell, draw(text));
+    const was = shapes.get(cell);
     const now = draw(edited(text, edits.filter((edit) => edit.cell === cell)));
-    return now.innerHTML === was.innerHTML || (erasing && now.content.textContent.length < was.content.textContent.length);
+    if (now.innerHTML === was.innerHTML) return true;
+    const [before, after] = [was, now].map((template) => template.content.textContent);
+    const letters = (shown) => shown.replace(/[*_~]/g, '');
+    return erasing && after.length < before.length && letters(after) === letters(before);
   });
 }
 
@@ -1534,6 +1575,37 @@ function holder(node, tag) {
 function colorOf(el) {
   const hex = /background(?:-color)?\s*:\s*(#[0-9a-f]+)/i.exec(el.getAttribute('style') ?? '')?.[1].toLowerCase() ?? '';
   return Object.keys(HL).find((name) => HL[name] === hex) ?? 'other';
+}
+
+// The browser draws a mark that goes on past its paragraph as one element in
+// each, all of the same tag in the source; only the last has its closing tag.
+function piecesOf(el) {
+  const cell = cellOf(el);
+  return [...doc.querySelectorAll(`${el.tagName}[data-o="${el.dataset.o}"]`)].filter((other) => cellOf(other) === cell);
+}
+
+// The edits with each stretch of the source cut once.
+function once(edits) {
+  const cut = new Set();
+  return edits.filter((edit) => {
+    const key = `${edit.cell},${edit.at}`;
+    return !edit.cut || (!cut.has(key) && cut.add(key));
+  });
+}
+
+// Cuts for the closing tags inside the pieces that close nothing there: the
+// tag put around a piece would end at one.
+function strays(list, tag) {
+  const cuts = [];
+  for (const { cell, a, b } of list) {
+    let open = 0;
+    for (const { 0: written, 1: closing, index } of cellText(cell).slice(a, b).matchAll(new RegExp(`<(/?)${tag}(?:\\s[^>]*)?>`, 'gi'))) {
+      if (!closing) open++;
+      else if (open) open--;
+      else cuts.push({ cell, at: a + index, cut: written.length });
+    }
+  }
+  return cuts;
 }
 
 // Whether all of the selection already has the mark.
@@ -1572,10 +1644,14 @@ function marked(tag, color) {
     const wrap = (list) => list.flatMap(({ cell, a, b }) => [{ cell, at: a, add: open }, { cell, at: b, add: `</${tag}>` }]);
     const tight = pieces(todo);
     const wide = widened(tight, covered);
-    ways = [wrap(tight), wrap(wide), [...wrap(wide), ...emphasisAsTags(todo, wide)]];
+    ways = [tight, wide].flatMap((list) => {
+      const loose = strays(list, tag);
+      return loose.length ? [[...wrap(list), ...loose], wrap(list)] : [wrap(list)];
+    });
+    ways.push([...wrap(wide), ...emphasisAsTags(todo, wide)]);
   }
   const cuts = [];
-  for (const el of new Set(gone)) {
+  for (const el of new Set([...new Set(gone)].flatMap(piecesOf))) {
     const { cell, text } = markdownOf(el);
     const [a, b] = el.dataset.o.split(',').map(Number);
     if (!new RegExp(`^<${el.tagName}[\\s>]`, 'i').test(text.slice(a, b))) continue;
@@ -1586,7 +1662,8 @@ function marked(tag, color) {
     }
   }
   if (!cuts.length && !ways[0].length) return null;
-  const edits = ways.map((way) => [...way, ...cuts]).find((way) => keepsShape(way, erasing));
+  const shapes = new Map();
+  const edits = ways.map((way) => once([...way, ...cuts])).find((way) => keepsShape(way, erasing, shapes));
   if (!edits) {
     toast('이 부분만 바꾸면 문서의 굵은 글씨나 링크가 깨져 저장하지 않았습니다. 앞뒤 글자나 링크 전체를 함께 골라 주세요', true);
     return null;

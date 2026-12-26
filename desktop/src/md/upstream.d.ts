@@ -12,9 +12,12 @@ declare module '*/md-viewer/extension/vendor/render.js' {
 }
 /** The formulas of Markdown, one file for both editions (docs/MATH.md). */
 declare module '*/docs/math/math.js' {
+  /** A formula covered in a text (MathText.hide), its two letters in groups. */
+  export const HIDDEN: RegExp;
   export class MathText {
     readonly formulas: { written: string; open: string; display: boolean }[];
     hide(text: string): string;
+    of(high: string, low: string): { start: number; end: number };
     draw(root: HTMLElement, katex: unknown): void;
   }
   export function formulasIn(text: string): { start: number; end: number }[];
