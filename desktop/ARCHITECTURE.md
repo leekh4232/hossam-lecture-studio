@@ -295,6 +295,7 @@ object-src 'none';
 - md 원본: Slidev 개발 서버 주소 `http://localhost:<포트>`를 탭 화면(`html.html?slidev=<경로>`)의 틀에 엶. 출처가 달라 앱 IPC에 닿지 않음. 앱 CSP `frame-src`에 `http://localhost:*`를 더함
 - 다리 스크립트 넣기: Slidev를 `node --require <앱 자료>/slidev-hook.cjs`로 띄움. 훅이 Node `http.ServerResponse.prototype.end`를 감싸 `text/html` 응답의 `<head>` 뒤에 `window.__hvSlides=true`와 다리 스크립트를 넣고 `content-length`·`etag`를 뺌. Slidev 소스는 고치지 않음
 - 훅은 Open with Slidev(MIT)의 두 고침도 함께 함: 대괄호 든 경로를 피하는 `unplugin-vue-components` 정규식 고침, 포트마다 다른 Vite 캐시 폴더(`HV_SLIDEV_PORT`)
+- 훅은 윈도우에서 덱과 앱이 설치한 Slidev의 드라이브가 다를 때도 고침. Slidev는 덱에서 자기까지의 상대 경로가 `..`로 시작해야 덱 밖의 것으로 보는데, 드라이브가 다르면 상대 경로가 없어 의존성을 묶지 못하고 빈 화면이 됨(Slidev 53.5.1에서 확인)
 - 다리 스크립트는 postMessage로만 말함: 스크롤, 쪽 번호(`{kind:'slide', n}`), 글쇠, 우클릭 자리, 파일 끌기. 탭 화면은 휠과 쪽 넘김(`{hv:'go', next}`)만 보냄
 
 - 한 파일 HTML은 인라인 스크립트가 가득해 앱 CSP 안에서 돌릴 수 없음(추정, 앞선 분석)
@@ -322,7 +323,7 @@ object-src 'none';
 ### 띄우기
 
 - `node <@slidev/cli>/bin/slidev.mjs <md 상대 경로> --port <빈 포트>`를 프로젝트 루트에서 띄움. `--open`은 넘기지 않음
-- 포트는 고르고 서버를 띄워 목록에 넣을 때까지 잠그고 고름. 띄운 덱의 포트는 건너뜀. 그 사이 다른 프로그램이 가져가 Slidev가 `already in use`로 끝나면 다음 포트로 다시 띄움. 답한 서버가 이 덱의 것인지는 훅이 붙인 `HV-Server` 머리말로 확인해, 다른 프로그램의 페이지를 열지 않음
+- 포트는 고르고 서버를 띄워 목록에 넣을 때까지 잠그고 고름. 띄운 덱의 포트는 건너뜀. 서버가 끝나도 탭이 닫힐 때까지는 그 탭의 포트로 두어, 남은 페이지에 다른 덱이 뜨지 않게 함. 그 사이 다른 프로그램이 가져가 Slidev가 `already in use`로 끝나면 다음 포트로 다시 띄움. 답한 서버가 이 덱의 것인지는 훅이 붙인 `HV-Server` 머리말로 확인해, 다른 프로그램의 페이지를 열지 않음
 - 빈 포트는 3030부터 1씩 올려 찾음(Open with Slidev `openWithSlidev.port` 기본값 3030과 같음, 확인 `open-with-slidev/README.md`)
 - 주소가 응답할 때까지 기다린 뒤 Slidev 창에 그 주소를 엶. 기다리는 동안 「준비 중」을 보여 줌
 - 대괄호가 든 경로(`[01] 아이티윌` 같은 폴더)는 Open with Slidev가 `glob-fix.js`를 미리 불러 피함(확인, `launch.js`). PC판도 같은 처리가 필요함
