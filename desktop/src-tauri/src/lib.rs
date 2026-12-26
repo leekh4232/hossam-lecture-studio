@@ -163,6 +163,10 @@ macro_rules! commands {
             lesson::voice::voice_level,
             lesson::voice::voice_close,
             lesson::voice::voice_make,
+            speech::models::voice_models,
+            speech::models::voice_models_get,
+            speech::models::voice_models_stop,
+            speech::models::voice_models_delete,
             lesson::lesson_folder,
             lesson::lesson_make_begin,
             lesson::lesson_make_sound,
@@ -235,6 +239,7 @@ pub fn run() {
         .manage(lesson::Maker::default())
         .manage(class::Classes::default())
         .manage(lesson::voice::Readings::default())
+        .manage(speech::models::Models::default())
         .manage(broadcast::Broadcaster::default())
         .register_uri_scheme_protocol(html::SCHEME, html::serve)
         .setup(|app| {

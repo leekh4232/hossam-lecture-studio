@@ -957,6 +957,9 @@ object-src 'none';
 
 - `src-tauri/src/speech/engine.rs`: C API(`qwen.h`)를 부르는 곳. 구조체를 손으로 옮겨 적었으므로, 서브모듈의 커밋을 바꾸면 헤더와 다시 견줌. 시험이 도구의 기본값으로 자리가 맞는지 확인함
 - `src-tauri/src/speech/mod.rs`: `--voice`의 한 줄씩 주고받기
+- `src-tauri/src/speech/models.rs`: 모델의 주소, 크기, SHA-256을 적어 두고 받고 지움. 받는 일은 앱의 스레드가 하므로 설정을 닫아도 이어짐. `voice-models/parts/`에 받고, 다 되면 `voice-models/`의 `own.gguf`, `preset.gguf`, `codec.gguf`, `hear.bin`이 됨. 자리는 `app_local_data_dir`(포터블판은 `data`)
+- `src-tauri/src/speech/convert.rs`: 공식 가중치(safetensors)를 도구의 GGUF Q8_0으로 바꿈. 도구의 `convert.py`와 `quantize.cpp`를 옮긴 것이라, 서브모듈의 커밋을 바꾸면 그 둘과 다시 견줌. 무시해 둔 시험 `whole_models`가 실제 가중치를 바꿔 줌
+- `src/platform/voice-models.ts`: 설정 「음성」
 - `src-tauri/build.rs`의 `voice`: CMake로 `qwen-core`와 ggml을 정적 라이브러리로 만들어 붙임
 
 ### 빌드

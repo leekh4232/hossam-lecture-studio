@@ -3,7 +3,9 @@
 //! gigabytes that are back when it ends, a stop is its end, and a fault in it
 //! does not take the app's unsaved work along. Nothing goes off the computer.
 
+mod convert;
 mod engine;
+pub mod models;
 
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
