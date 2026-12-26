@@ -161,7 +161,10 @@ tr.hv-gap{display:table-row}td.hv-gap{display:table-cell}
   const breaksBefore = (el: Element | null): boolean => !!el && (el.matches(BREAK) || breaksBefore(el.firstElementChild));
   /** What is never cut: the lines of text in it are not the document's. */
   const isWhole = (el: Element) => el.matches('img, svg, video, canvas, iframe, object, .hv-math') || /^inline-/.test(getComputedStyle(el).display);
-  const isShown = (el: Element) => !/^(absolute|fixed)$/.test(getComputedStyle(el).position) && getComputedStyle(el).display !== 'none';
+  const isShown = (el: Element) => {
+    const { position, display } = getComputedStyle(el);
+    return !/^(absolute|fixed)$/.test(position) && display !== 'none';
+  };
 
   type Row = { node: Node; at: number; top: number; bottom: number };
   /** The lines of text in `nodes`, down the document: where each starts, and its top and bottom. */
@@ -236,11 +239,13 @@ tr.hv-gap{display:table-row}td.hv-gap{display:table-cell}
     if (el instanceof HTMLTableElement) lay([...el.rows]);
     else if (el instanceof HTMLTableRowElement) {
       // what is cut in one cell does not move the text of another, nor make its column another width
-      const widths = [...el.cells].map((cell) => boxOf(cell).width / job.zoom);
-      [...el.cells].forEach((cell, i) => Object.assign(cell.style, { verticalAlign: 'top', boxSizing: 'border-box', width: `${widths[i]}px` }));
-      [...el.cells].forEach(cut);
+      const cells = [...el.cells];
+      const widths = cells.map((cell) => boxOf(cell).width / job.zoom);
+      cells.forEach((cell, i) => Object.assign(cell.style, { verticalAlign: 'top', boxSizing: 'border-box', width: `${widths[i]}px` }));
+      cells.forEach(cut);
     } else if (/grid/.test(display) || (/flex/.test(display) && !flexDirection.startsWith('column'))) [...el.children].forEach(cut);
     else {
+      // one of the two has something at a time, so they are laid in order
       let blocks: Element[] = [];
       let words: Node[] = [];
       const layBoth = () => {
@@ -272,7 +277,7 @@ tr.hv-gap{display:table-row}td.hv-gap{display:table-cell}
       // one that is cut has its first line at least on the page it starts on
       const by = push(top, long ? (rowsOf([el])[0]?.bottom ?? bottom) : bottom, page.height, m);
       if (by) {
-        // a heading goes with what follows it, when both fit on a page
+        // a heading goes with what follows it, when both fit on a page or that is cut anyway
         let first = i;
         while (first > 0 && heading(list[first - 1])) first--;
         const lead = extent(list[first])[0];
@@ -355,11 +360,11 @@ tr.hv-gap{display:table-row}td.hv-gap{display:table-cell}
       // one more, all of it on a page that a gap started
       if (box.top >= edge && started.has(edge)) continue;
       started.add(edge);
-      const row = made.closest('tr.hv-gap');
+      const row = made.closest<HTMLElement>('tr.hv-gap');
       // Chromium leaves pages empty at a break beside a cell that goes on
       if (row && cellsOver(row).length) continue;
       made.style.height = `${Math.max(0, box.top + box.height - edge) / job.zoom}px`;
-      ((row as HTMLElement | null) ?? made).style.setProperty('break-before', 'page', 'important');
+      (row ?? made).style.setProperty('break-before', 'page', 'important');
     }
     tell({ paper: [paper.width / 25.4, paper.height / 25.4], scale: (paper.width * PX_PER_MM) / page.width, screen: true });
   }
