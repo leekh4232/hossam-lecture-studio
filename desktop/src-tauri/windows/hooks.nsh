@@ -29,6 +29,51 @@
 ; instead of a box, as Tauri's installer does when it refuses a downgrade.
 !define HV_WIN11_ONLY "Hossam Lecture Studio는 Windows 11 이상에서만 설치할 수 있습니다."
 
+; The installer and the uninstaller stop at a process they may not close that
+; has the program open. Services of Windows do, for a while after the app
+; ends: that of Windows on ARM that translates x64 programs (XtaCache), over
+; 40 seconds. A program still open 2 seconds on goes to the temporary folder,
+; as an open file can be renamed, and the work goes on. In an update the app
+; has ended by itself; what may still run is the AI's bridge (mcp.rs
+; `bridge`), which works on with the new version. Otherwise a program that
+; runs is left there, for the installer to ask about.
+; The restart manager cannot tell when the file is free: once asked, it counts
+; the installer itself among those that have it open.
+; As hossam-idea-board has it (src-tauri/installer.nsh).
+!macro HV_FREE_PROGRAM
+  !define /redef HV_ASIDE "$TEMP\${MAINBINARYNAME}-old"
+  ; those of the times before, let go by now
+  Delete "${HV_ASIDE}\*.*"
+  RMDir "${HV_ASIDE}"
+  ${For} $R8 1 50
+    ${If} $UpdateMode <> 1
+      nsis_tauri_utils::FindProcess "${MAINBINARYNAME}.exe"
+      Pop $R9
+      ${If} $R9 = 0
+        ${ExitFor}
+      ${EndIf}
+    ${EndIf}
+    ; GENERIC_WRITE, shared with none, OPEN_EXISTING; 32 is ERROR_SHARING_VIOLATION
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\${MAINBINARYNAME}.exe", i 0x40000000, i 0, p 0, i 3, i 0, p 0) p .r0 ?e'
+    Pop $R9
+    ${If} $R9 <> 32
+      System::Call 'kernel32::CloseHandle(p r0)'
+      ${ExitFor}
+    ${EndIf}
+    ${If} $R8 > 10
+      CreateDirectory "${HV_ASIDE}"
+      GetTempFileName $R7 "${HV_ASIDE}"
+      Delete $R7
+      ; not to another drive (0), where it would be copied and stay here too
+      System::Call 'kernel32::MoveFileExW(w "$INSTDIR\${MAINBINARYNAME}.exe", w "$R7", i 0) i .R9'
+      ${If} $R9 <> 0
+        ${ExitFor}
+      ${EndIf}
+    ${EndIf}
+    Sleep 200
+  ${Next}
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   ${IfNot} ${AtLeastBuild} 22000
     ${If} ${Silent}
@@ -38,6 +83,12 @@
     ${EndIf}
     Abort
   ${EndIf}
+  ; only now: a computer it does not install on keeps its files
+  !insertmacro HV_FREE_PROGRAM
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro HV_FREE_PROGRAM
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL

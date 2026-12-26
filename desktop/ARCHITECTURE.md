@@ -468,6 +468,7 @@ object-src 'none';
 - macOS는 Apple 실리콘만 지원함. Intel 맥은 지원하지 않음(주인 결정 2026-12-19)
 - Windows: Windows 11 x64 이상만 지원함(주인 결정 2026-12-20, 앞서는 Windows 10 1803 이후였음). WebView2가 들어 있음(위 문서)
   - 설치 파일: `src-tauri/windows/hooks.nsh`의 `NSIS_HOOK_PREINSTALL`이 `${AtLeastBuild} 22000`(NSIS `WinVer.nsh`)이 아니면 알림(조용한 설치 `/S`는 콘솔에 씀) 뒤 `Abort`. Tauri 설치 훅(https://v2.tauri.app/distribute/windows-installer/#extending-the-installer)의 이 훅은 「파일 복사, 레지스트리 값, 바로 가기 전」에 불림. 멈추는 방법은 Tauri 문서에 없어, `tauri-cli-v2.13.1`의 `installer.nsi`가 내려받기 거부 때 쓰는 방식(`${Silent}`이면 `WriteErrorToConsole`, 아니면 `MessageBox`, 그 뒤 `Abort`)을 따름
+  - 붙들린 실행 파일(2026-12-27): 설치기와 제거 프로그램은 실행 파일을 연 프로세스를 닫을 권한이 없으면 멈춤. ARM 윈도우의 XtaCache 서비스가 방금 끈 x64 앱을 40초 넘게 열어 두므로, 2초가 지나도 열려 있으면 `%TEMP%\hossam-lecture-studio-old`로 옮기고 이어서 함(`HV_FREE_PROGRAM`, 윈도우 11 검사 다음). 치운 파일은 다음 설치나 제거 때 지움. 업데이트 때는 앱 이름의 프로세스를 기다리지 않음. AI가 띄운 `--mcp-stdio`가 앱이 끝난 뒤에도 남기 때문이며, 옮겨진 채로 새 판과 계속 이어짐. 자동 빌드의 `check-held.ps1`이 다시 설치, 업데이트, 제거를 봄
   - 자동 업데이트: 업데이터는 새 setup.exe를 `/P`(passive, 기본)나 `/S`와 `/UPDATE`로 부름(`tauri-plugin-updater` 2.14.1 `config.rs`·`updater.rs`). Windows 11에서는 검사를 그냥 지나감
   - 한계: 검사는 설치 섹션 맨 앞이라 설치 화면(라이선스, 폴더 등)을 다 지난 뒤에 멈춤. 그 앞의 WebView2 설치 섹션(`webview2.nsh`)과 재설치 화면의 「지우고 설치」가 먼저 돌 수 있음(코드 읽기). 첫 화면 전에 막는 방법(`.onGUIInit`)은 Tauri 문서에 없어 쓰지 않음. Windows 10 기기가 없어 막는 동작은 실행으로 확인하지 못함
   - 포터블판과 앱 시작은 버전을 막지 않음(주인 결정)

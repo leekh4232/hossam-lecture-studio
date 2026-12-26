@@ -129,6 +129,12 @@ jobs:
             exit 1
           fi
 
+      # the installer works while a service of Windows has the program open
+      - name: Installer over a held program
+        if: matrix.bundle == 'nsis'
+        shell: pwsh
+        run: ./src-tauri/windows/check-held.ps1 (Get-Item src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe).FullName
+
       # Windows also as a portable zip: the program, the data folder that makes
       # it keep its data beside itself (store.rs `portable`), and the licences;
       # and, with the key, the program alone, signed, which the portable app
