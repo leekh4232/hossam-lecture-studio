@@ -343,7 +343,7 @@
       },
    {
     "file": "extension/viewer.js marked, piecesOf, once, keepsShape",
-    "why": "원본에도 있는 결함: 여러 문단에 걸친 <b> 따위를 지울 때 문단마다 복제된 태그의 같은 자리를 거듭 잘라 글이 지워짐. 같은 자리는 한 번만 자르고, 글이 짧아지는 저장은 *, _, ~만 빠질 때 받음"
+    "why": "원본에도 있는 결함: 여러 문단에 걸친 <b> 따위를 지울 때 문단마다 복제된 태그의 같은 자리를 거듭 잘라 글이 지워짐. 같은 자리는 한 번만 자르고, 글이 짧아지는 저장은 *, _, ~와 빈칸만 빠질 때 받음"
    },
    {
     "file": "extension/viewer.js rangeOf",
@@ -355,7 +355,7 @@
    },
    {
     "file": "extension/viewer.js strays",
-    "why": "고른 글에 짝 없는 </u> 따위가 있으면 새로 그은 밑줄이 거기서 끊기던 결함: 그 태그를 함께 지움"
+    "why": "고른 글에 짝 없는 </u> 따위가 있으면 새로 그은 밑줄이 거기서 끊기던 결함: 그 태그를 함께 지움(주석 안의 것은 둠)"
    },
    {
     "file": "extension/viewer.js parseCells",
@@ -368,6 +368,14 @@
    {
     "file": "extension/viewer.js show",
     "why": "그림이 다 오면 읽던 자리로 되돌릴 때, 그사이 바뀐 앱의 확대(문서의 zoom)를 곱하고, AI가 그린 곳으로 옮긴 뒤(hv-moved, src/md/entry.ts)에는 되돌리지 않음"
+   },
+   {
+    "file": "extension/viewer.js moves",
+    "why": "그림이 오는 동안 앱의 툴바(.hpv), 핀치 확대, 스크롤하지 않는 글쇠(확대, 펜)를 눌러도 읽던 자리로 되돌림"
+   },
+   {
+    "file": "extension/viewer.js marked",
+    "why": "원본에도 있는 결함: 여러 문단에 걸친 태그의 일부 문단을 골라 같은 강조를 넣으면 나머지 문단의 강조가 사라짐. 모든 문단이 골라졌을 때만 옛 태그를 지움"
    }
     ],
     "taken in part": "v0.1.12 (980d19e): only what fixes a fault in the app was taken from b37cf91..980d19e, the rest of the files stays as in b37cf91. src/, extension/vendor/render.js and extension/settings.js decodePath are as in v0.1.12"
