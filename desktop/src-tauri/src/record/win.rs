@@ -96,7 +96,7 @@ pub fn source_size(window: &WebviewWindow, scope: &str) -> Result<(u32, u32), St
     std::thread::spawn(move || {
         com();
         let size = item(hwnd, &scope)
-            .and_then(|item| item.Size())
+            .and_then(|it| it.item.Size())
             .map_err(|e| e.message())?;
         Ok((size.Width.max(2) as u32, size.Height.max(2) as u32))
     })

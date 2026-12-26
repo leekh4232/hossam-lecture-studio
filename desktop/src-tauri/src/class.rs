@@ -529,10 +529,30 @@ fn forget(root: &Path, folder: &Path) {
     let _ = change_left(root, |left| left.retain(|one| one != folder));
 }
 
-/// Whether nothing of a class was heard into `folder`: it was cut off while it was being made.
+/// Whether `file` surely has nothing: one that is there but cannot be looked at may have a class.
+fn is_empty(file: &Path) -> bool {
+    match std::fs::metadata(file) {
+        Ok(meta) => meta.len() == 0,
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+/// Whether nothing of a class was heard into `folder`.
 fn is_unheard(folder: &Path) -> bool {
-    let sound = std::fs::metadata(folder.join(PARTS).join(SOUND));
-    sound.map_or(true, |sound| sound.len() == 0)
+    is_empty(&folder.join(PARTS).join(SOUND))
+}
+
+/// Whether the class in `folder` never began: it was cut off while it was being made.
+fn is_unbegun(folder: &Path) -> bool {
+    is_unheard(folder) && is_empty(&folder.join(PARTS).join(NOTES))
+}
+
+/// Whether something was written in the class in `folder`, or may have been, as its notes cannot be read.
+fn is_written(folder: &Path) -> bool {
+    match std::fs::read_to_string(folder.join(PARTS).join(NOTES)) {
+        Ok(notes) => notes.contains("\"ink\""),
+        Err(e) => e.kind() != io::ErrorKind::NotFound,
+    }
 }
 
 /// The folders of the classes ended and not yet made into their lectures, also
@@ -554,7 +574,7 @@ fn is_to_finish(root: &Path, folder: &Path) -> bool {
         }
         return false;
     }
-    if !is_unheard(folder) {
+    if !is_unbegun(folder) {
         return true;
     }
     if [LESSON, DRAFT]
@@ -637,15 +657,20 @@ fn finish(folder: &Path, lesson: &str, cuts: &[Cut]) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-/// Lets go of the folder of a class that did not start: one with no sound at all.
+/// Lets go of a class with no sound at all, which makes no lecture. Its folder
+/// is removed, but for one something was written in: whether it stays.
 #[tauri::command(async)]
-pub fn class_drop(folder: PathBuf, app: AppHandle, store: State<Store>) -> Result<(), String> {
+pub fn class_drop(folder: PathBuf, app: AppHandle, store: State<Store>) -> Result<bool, String> {
     let made = !folder.join(PARTS).is_dir() || folder.join(LESSON).exists();
     if is_going(&app, &folder) || made || !is_unheard(&folder) {
-        return Err("not a class that did not start".into());
+        return Err("소리 파일을 확인하지 못해 수업 폴더를 그대로 두었습니다".into());
     }
     forget(store.root(), &folder);
-    remove(&folder).map_err(|e| e.to_string())
+    let stays = is_written(&folder);
+    if !stays {
+        remove(&folder).map_err(|e| e.to_string())?;
+    }
+    Ok(stays)
 }
 
 /// Removes a folder made here, one file after another: `remove_dir_all` fails
@@ -720,6 +745,28 @@ mod tests {
     }
 
     #[test]
+    fn tells_whether_something_was_written() {
+        let folder = empty("written");
+        let notes = folder.join(PARTS).join(NOTES);
+        std::fs::create_dir(folder.join(PARTS)).unwrap();
+        assert!(!is_written(&folder));
+        std::fs::write(&notes, "{\"title\":\"a\"}\n{\"t\":0,\"page\":1}\n").unwrap();
+        assert!(!is_written(&folder));
+        std::fs::write(&notes, "{}\n{\"ink\":\"pen\",\"t\":5}\n").unwrap();
+        assert!(is_written(&folder));
+        // one that cannot be read may have it
+        std::fs::remove_file(&notes).unwrap();
+        std::fs::create_dir(&notes).unwrap();
+        assert!(is_written(&folder));
+        // nor is a file that cannot be looked at one with nothing
+        std::fs::write(folder.join("a"), "x").unwrap();
+        assert!(is_empty(&folder.join("b")));
+        #[cfg(unix)]
+        assert!(!is_empty(&folder.join("a").join("b")));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn a_folder_cut_off_while_it_was_made_is_removed() {
         let root = empty("cut-off");
         let made = |title: &str| make_folder(&root, &root, title, None, false).unwrap();
@@ -731,6 +778,11 @@ mod tests {
         std::fs::write(drafted.join(DRAFT), "{}").unwrap();
         assert!(!is_to_finish(&root, &copying) && !copying.exists());
         assert!(is_to_finish(&root, &heard));
+        // one whose notes began may have a class
+        let begun = made("시작");
+        std::fs::write(begun.join(PARTS).join(NOTES), "{}\n").unwrap();
+        assert!(is_to_finish(&root, &begun) && begun.exists());
+        forget(&root, &begun);
         // whole but for the last step: what the user has of it stays
         assert!(!is_to_finish(&root, &drafted));
         assert!(drafted.join(DRAFT).exists() && !drafted.join(PARTS).exists());

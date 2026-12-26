@@ -85,6 +85,24 @@ test('no recording starts while the file of the one before is closed (48)', asyn
   assert.equal(state().phase, 'idle');
 });
 
+test('a press in the count cancels it, and the next one asks anew', async () => {
+  const { flow, did, opened, stopped, state } = app();
+  void flow.toggle();
+  opened.answer([]);
+  await settle();
+  assert.equal(state().phase, 'counting');
+  void flow.toggle();
+  await settle();
+  assert.deepEqual(did, ['open', 'count', 'stop']);
+  stopped.answer({ path: null, error: null });
+  await settle();
+  // nothing was recorded, so nothing is told
+  assert.deepEqual(did, ['open', 'count', 'stop']);
+  assert.equal(state().phase, 'idle');
+  void flow.toggle();
+  assert.equal(did.at(-1), 'open');
+});
+
 test('a capture that ends in the count does not show as recording (49)', async () => {
   const { flow, did, opened, counted, state } = app();
   void flow.toggle();

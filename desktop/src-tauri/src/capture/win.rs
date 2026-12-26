@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use windows::core::{IInspectable, Interface, GUID, PCWSTR};
+use windows::core::{IInspectable, Interface, BOOL, GUID, PCWSTR};
 use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{
     Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
@@ -17,11 +17,14 @@ use windows::Graphics::Capture::{
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Graphics::SizeInt32;
-use windows::Win32::Foundation::{HMODULE, HWND, PROPERTYKEY};
+use windows::Win32::Foundation::{HMODULE, HWND, LPARAM, PROPERTYKEY, RECT};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
-use windows::Win32::Graphics::Gdi::{MonitorFromWindow, HMONITOR, MONITOR_DEFAULTTONEAREST};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFO,
+    MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
+};
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::MediaFoundation::{
     IMFActivate, IMFMediaType, IMFSample, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample,
@@ -39,6 +42,8 @@ use windows::Win32::System::WinRT::Direct3D11::{
     CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
 };
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+
+use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
 
 use crate::record::{Device, Source};
 
@@ -105,21 +110,66 @@ pub fn microphones() -> windows::core::Result<(Vec<Device>, String)> {
     }
 }
 
+/// How long no picture comes before a monitor captured is looked for: one
+/// whose picture stays the same gives none either.
+const STILL: Duration = Duration::from_secs(2);
+
+pub fn all_monitors() -> Vec<HMONITOR> {
+    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> BOOL {
+        unsafe { (*(list.0 as *mut Vec<HMONITOR>)).push(monitor) };
+        true.into()
+    }
+    let mut list: Vec<HMONITOR> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&mut list as *mut _ as isize));
+    }
+    list
+}
+
+/// A monitor's device name (its id here), its size in pixels and whether it is the main one.
+pub fn monitor_info(monitor: HMONITOR) -> Option<(String, i32, i32, bool)> {
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    let got = unsafe { GetMonitorInfoW(monitor, &mut info as *mut _ as *mut MONITORINFO) };
+    got.as_bool().then(|| {
+        let name = String::from_utf16_lossy(&info.szDevice);
+        let r = info.monitorInfo.rcMonitor;
+        (
+            name.trim_end_matches('\0').to_string(),
+            r.right - r.left,
+            r.bottom - r.top,
+            info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
+        )
+    })
+}
+
+/// What is captured, with the name of the monitor when it is one.
+pub struct Item {
+    pub item: GraphicsCaptureItem,
+    monitor: Option<String>,
+}
+
 /// What `scope` captures of window `hwnd`: the window, or the monitor it is on.
-pub fn item(hwnd: isize, scope: &str) -> windows::core::Result<GraphicsCaptureItem> {
+pub fn item(hwnd: isize, scope: &str) -> windows::core::Result<Item> {
     let window = HWND(hwnd as *mut c_void);
     if scope == "display" {
         item_of_monitor(unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) })
     } else {
         let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
-        unsafe { interop.CreateForWindow(window) }
+        Ok(Item {
+            item: unsafe { interop.CreateForWindow(window) }?,
+            monitor: None,
+        })
     }
 }
 
 /// The capture of monitor `monitor`.
-pub fn item_of_monitor(monitor: HMONITOR) -> windows::core::Result<GraphicsCaptureItem> {
+pub fn item_of_monitor(monitor: HMONITOR) -> windows::core::Result<Item> {
     let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
-    unsafe { interop.CreateForMonitor(monitor) }
+    Ok(Item {
+        item: unsafe { interop.CreateForMonitor(monitor) }?,
+        monitor: monitor_info(monitor).map(|(name, ..)| name),
+    })
 }
 
 /// A sound device open (the default output's loopback, or a microphone),
@@ -340,6 +390,9 @@ pub struct Picture {
     /// Of the item's `Closed`, which sets `closed`.
     token: i64,
     closed: Arc<AtomicBool>,
+    /// The name of the monitor captured, and when a picture last came of it.
+    monitor: Option<String>,
+    heard: Instant,
     size: SizeInt32,
     staging: [Option<Staging>; 2],
     /// the staging texture the next frame goes to
@@ -367,7 +420,8 @@ impl Picture {
     ///
     /// # Safety
     /// On a thread that called `com`.
-    pub unsafe fn new(item: GraphicsCaptureItem, border: bool) -> windows::core::Result<Self> {
+    pub unsafe fn new(item: Item, border: bool) -> windows::core::Result<Self> {
+        let Item { item, monitor } = item;
         unsafe {
             let mut device = None;
             let mut context = None;
@@ -417,6 +471,8 @@ impl Picture {
                 item,
                 token,
                 closed,
+                monitor,
+                heard: Instant::now(),
                 size,
                 staging: [None, None],
                 turn: 0,
@@ -425,9 +481,19 @@ impl Picture {
         }
     }
 
-    /// Whether the window or the monitor captured went away: no picture comes any more.
+    /// Whether the window or the monitor captured went away: no picture comes
+    /// any more. The system may not tell of a monitor (`Closed`) on a thread
+    /// without a message loop (unconfirmed), so one that gives no picture is
+    /// also looked for among those there are.
     pub fn is_closed(&self) -> bool {
+        let gone = |name: &String| {
+            !all_monitors()
+                .into_iter()
+                .filter_map(monitor_info)
+                .any(|(there, ..)| there == *name)
+        };
         self.closed.load(Ordering::Relaxed)
+            || self.heard.elapsed() > STILL && self.monitor.as_ref().is_some_and(gone)
     }
 
     /// The frame copied the time before, as `convert` makes it of the BGRA
@@ -449,7 +515,10 @@ impl Picture {
                 last = Some(frame);
             }
             match last {
-                Some(frame) => self.copy(&frame)?,
+                Some(frame) => {
+                    self.heard = Instant::now();
+                    self.copy(&frame)?
+                }
                 None => self.device.GetDeviceRemovedReason()?,
             }
             let Some(Copied {

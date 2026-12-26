@@ -186,7 +186,8 @@ async function finish(folder: string): Promise<string | null> {
   const { head, notes } = notesOf(kept.notes);
   const { lesson, cuts } = lessonOf(head, notes, kept.ms);
   if (!kept.ms || !cuts.length) {
-    await invoke('class_drop', { folder });
+    const stays = await invoke<boolean>('class_drop', { folder });
+    if (stays) await message(`녹음된 소리가 없어 강의로 만들지 못했습니다. 판서는 수업 폴더에 남겨 두었습니다.\n\n${folder}`, { title: APP, kind: 'warning' });
     return null;
   }
   // a point of a stroke on one line, as a long class has hundreds of thousands

@@ -141,6 +141,12 @@ pub struct State {
 }
 
 impl State {
+    /// What is broadcast went away; false once the broadcast is over.
+    fn lose(&mut self) -> bool {
+        self.lost = matches!(self.stage, Stage::Starting | Stage::On);
+        self.lost
+    }
+
     /// The browser of viewer `id` connected.
     fn joined(&mut self, id: u32) {
         self.came = true;
@@ -741,16 +747,24 @@ pub fn happened(app: &AppHandle, what: Happened) {
     std::thread::spawn(move || told(&app, what));
 }
 
+/// What is broadcast is gone: the viewers get a black picture and no sound,
+/// and the user hears of it.
+fn show_lost(app: &AppHandle) {
+    let Some(engine) = engine_now(app) else {
+        return;
+    };
+    engine.black(true);
+    set_sound(app);
+    show_what_happened(app);
+}
+
 fn told(app: &AppHandle, what: Happened) {
     match what {
         Happened::Lost => {
-            let Some(engine) = engine_now(app) else {
-                return;
-            };
-            engine.black(true);
-            update(app, |s| s.lost = true);
-            set_sound(app);
-            show_what_happened(app);
+            // kept also while the broadcast still starts, whose end looks at it (`start`)
+            if update_if(app, State::lose) {
+                show_lost(app);
+            }
         }
         Happened::Minimized(minimized) => update(app, |s| s.minimized = minimized),
         Happened::Failed(why) => stop(
@@ -1009,6 +1023,9 @@ fn begin(
         true
     });
     set_sound(app);
+    if state(app).lost {
+        show_lost(app);
+    }
     Ok(())
 }
 
@@ -1269,6 +1286,18 @@ pub fn broadcast_dismiss(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_gone_while_the_broadcast_starts_is_kept() {
+        let mut state = State {
+            stage: Stage::Starting,
+            ..Default::default()
+        };
+        assert!(state.lose() && state.lost);
+        // one told late, once the broadcast is over
+        let mut off = State::default();
+        assert!(!off.lose() && !off.lost);
+    }
 
     #[test]
     fn nobody_came_is_not_said_once_someone_did() {

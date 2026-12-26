@@ -26,7 +26,7 @@ export type Doing = {
 };
 
 export function recordFlow(doing: Doing) {
-  /** From the press until the count, while the state says idle still. */
+  /** From the press until it records, while the state says idle at first. */
   let opening = false;
   /** Whether the recording being opened has ended by itself. */
   let over = false;
@@ -66,8 +66,9 @@ export function recordFlow(doing: Doing) {
   return {
     /** Starts a recording, cancels its count or ends it, by where it is; nothing while one is asked for or its file is closed. */
     async toggle(): Promise<void> {
-      if (opening || phase() === 'ending') return;
+      // first, as the count is still of the press that opened it
       if (phase() === 'counting') return cancelCount?.();
+      if (opening || phase() === 'ending') return;
       if (phase() !== 'idle') return end(true);
       opening = true;
       await start().finally(() => (opening = false));

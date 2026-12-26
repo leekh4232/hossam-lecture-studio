@@ -18,13 +18,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use tauri::WebviewWindow;
-use windows::core::BOOL;
-use windows::Graphics::Capture::GraphicsCaptureItem;
-use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, HWND, LPARAM, RECT};
-use windows::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFO,
-    MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
-};
+use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, HWND};
+use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::Media::MediaFoundation::{MFShutdown, MFStartup, MFSTARTUP_LITE, MF_VERSION};
 use windows::Win32::NetworkManagement::IpHelper::{
     GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
@@ -36,9 +31,12 @@ use windows::Win32::Networking::NetworkListManager::{
 };
 use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
-use windows::Win32::UI::WindowsAndMessaging::{IsIconic, MONITORINFOF_PRIMARY};
+use windows::Win32::UI::WindowsAndMessaging::IsIconic;
 
-use crate::capture::win::{com, hwnd, item, item_of_monitor, Opened, Picture, ACCESS_DENIED};
+use crate::capture::win::{
+    all_monitors, com, hwnd, item, item_of_monitor, monitor_info, Item, Opened, Picture,
+    ACCESS_DENIED,
+};
 use crate::record::{convert, Source};
 
 use super::audio::Sound;
@@ -61,35 +59,6 @@ fn window_of(hwnd: isize) -> HWND {
 }
 
 // ---------- the monitors ----------
-
-fn all_monitors() -> Vec<HMONITOR> {
-    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> BOOL {
-        unsafe { (*(list.0 as *mut Vec<HMONITOR>)).push(monitor) };
-        true.into()
-    }
-    let mut list: Vec<HMONITOR> = Vec::new();
-    unsafe {
-        let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&mut list as *mut _ as isize));
-    }
-    list
-}
-
-/// A monitor's device name (its id here), its size in pixels and whether it is the main one.
-fn monitor_info(monitor: HMONITOR) -> Option<(String, i32, i32, bool)> {
-    let mut info = MONITORINFOEXW::default();
-    info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
-    let got = unsafe { GetMonitorInfoW(monitor, &mut info as *mut _ as *mut MONITORINFO) };
-    got.as_bool().then(|| {
-        let name = String::from_utf16_lossy(&info.szDevice);
-        let r = info.monitorInfo.rcMonitor;
-        (
-            name.trim_end_matches('\0').to_string(),
-            r.right - r.left,
-            r.bottom - r.top,
-            info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
-        )
-    })
-}
 
 pub fn monitors() -> Vec<Monitor> {
     all_monitors()
@@ -277,7 +246,7 @@ pub fn mic_start(sound: Arc<Sound>) -> Result<Stop, String> {
 // ---------- the picture ----------
 
 /// The item of `target`: monitor `target.monitor`, else the window `hwnd` or its monitor.
-fn target_item(hwnd: Option<isize>, target: &Target) -> Result<GraphicsCaptureItem, String> {
+fn target_item(hwnd: Option<isize>, target: &Target) -> Result<Item, String> {
     if target.display() && !target.monitor.is_empty() {
         let monitor = all_monitors()
             .into_iter()
