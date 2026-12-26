@@ -246,7 +246,11 @@
       },
       {
         "file": "src/worker/engine.ts",
-        "why": "그림이나 양식의 글을 실행 취소한 뒤 다시 넣으면, mupdf가 없어진 색 공간과 글꼴을 가리켜 그림이 보이지 않고 한글이 빠지던 결함(imageFor, mendFonts)"
+        "why": "그림이나 양식의 글을 실행 취소한 뒤 다시 넣으면, mupdf가 없어진 색 공간과 글꼴을 가리켜 그림이 보이지 않고 한글이 빠지던 결함(imageFor, mendFonts). 같은 그림을 여러 번 넣어도 파일에는 한 번만 넣음(images)"
+      },
+      {
+        "file": "src/worker/engine.ts",
+        "why": "규격에 어긋난 PDF: 쪽에 Kids가 있으면 저장에서 쪽을 잃던 결함(leavesOf, holdings가 mupdf가 찾는 쪽도 적음), 칸의 목록에 빠진 상자가 있으면 쪽을 지운 뒤 저장이 실패하던 결함(holdersOf), 쪽에 바로 적힌 모양 없는 메모가 새로 그은 획으로 바뀌던 결함(partAnnots), 쪽 수(Count)를 크게 적은 PDF가 열리지 않던 결함(recount). 리치 텍스트 칸을 채워도 옛 글이 보이던 결함(RV를 지움)"
       },
       {
         "file": "src/viewer/select.ts, src/viewer/markup.ts, src/shared/protocol.ts, src/worker/engine.ts",
