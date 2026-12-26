@@ -229,7 +229,7 @@
 - 「두 개 이상이면 묻기」 해석: 서비스 단위로 셈(같은 회사의 앱과 CLI는 하나). 하나면 묻지 않음
 - 찾는 곳: 데스크톱 앱은 macOS `/Applications`·`~/Applications`의 `<이름>.app`, Windows 시작 메뉴 앱 목록(`Get-StartApps`, Microsoft Store판 포함). CLI는 앱의 PATH, 로그인 셸 PATH(Slidev 찾기와 같음), `~/.local/bin`, `~/.npm-global/bin`, `~/.claude/local`, `~/.bun/bin`, `~/.volta/bin`, Windows는 `%APPDATA%\npm`, `%USERPROFILE%\.local\bin`, WinGet Links
 - 설정 쓰기: 고른 AI의 열 형태에 맞는 사용자 범위 설정에 `hossam-lecture-studio`(stdio, 앱 실행 파일 `--mcp-stdio <포트>`, `env.LECTURE_STUDIO_MCP_KEY`). JSON은 키 순서를 지키고(`serde_json` preserve_order), Codex TOML은 주석과 모양을 지킴(`toml_edit`). 이미 있는 항목은 `command`, `args`, 접속 키, `type`만 고치고 나머지 값은 둠(Copilot의 `tools`는 새로 넣을 때만). 주소로 연결한 항목은 두 방식이 섞이지 않게 새로 만듦. 같은 값이면 안 씀. 쓸 때는 링크를 따라 실제 파일 옆의 임시 파일에 쓴 뒤 바꿔 끼움(`files::replace`). 바꿔 끼우기 직전에 다시 읽어, 그 사이 AI가 쓴 내용이 있으면 새 내용으로 다시 고침(5번까지). 읽을 수 없거나 형식이 깨지면 고치지 않고 열지 않음
-- 설정 폴더: CLI는 `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`을 따름. macOS에서 앱의 환경 변수에 없으면 로그인·대화형 셸(`-l -i -c`)에 물음. 셸이 찍는 글과 섞이지 않게 답은 파일로 받음
+- 설정 폴더: CLI는 `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`을 따름. macOS에서 앱의 환경 변수에 없으면 로그인·대화형 셸(`-l -i -c`)에 물음. 셸이 찍는 글과 섞이지 않게 답은 파일로 받음. 내보낸(`export`) 변수만 받음. 내보내지 않은 것은 CLI도 받지 못함
 - 한 번에 하나: 찾거나 여는 동안에는 다시 눌러도 새로 시작하지 않음(`src/platform/single.ts`). 0.2초가 넘게 걸리면 「찾는 중입니다…」, 「연결하는 중입니다…」 창을 보임
 - 접속 키: 앱 설정에 한 번 만들어 두고 바뀌지 않음(`mcp.rs` `key`). 앱 위치와 포트는 바뀔 수 있어 누를 때마다 다시 맞춤
 - 열기: 데스크톱 앱은 macOS `open <앱>`, Windows `explorer.exe shell:AppsFolder\<앱 ID>`. 켜져 있는지는 보지 않고, 설정을 새로 넣은 때만 「이미 켜져 있었다면 다시 시작해야 연결됨」을 알림. CLI는 macOS에서 스스로 지워지는 `.command` 파일을 터미널로 열어(자동화 권한을 묻지 않음) 문서 폴더에서 실행, Windows는 `wt.exe -d <폴더> powershell`이 있으면 그것, 없으면 새 PowerShell 창

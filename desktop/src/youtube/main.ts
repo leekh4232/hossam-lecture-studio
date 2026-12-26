@@ -92,6 +92,8 @@ function show(all: Now): void {
   $('channel').textContent = channel?.title ?? (busy ? '채널을 확인하는 중입니다…' : '채널을 확인하지 못했습니다');
   $('check').hidden = channel !== null;
 
+  // none while the window turns to another lecture: who may see that one is picked anew
+  if (!lecture) $('privacy').querySelector<HTMLInputElement>('[value=private]')!.checked = true;
   const upload = begun(all);
   $('upload').hidden = !channel || !lecture;
   $('title').textContent = lecture?.title ?? '';

@@ -14,7 +14,7 @@ import type { Finished } from '../lesson/finish.ts';
 import { captionsOf, chapterLines, faultLine, sceneAt, srtOf } from '../lesson/lesson.ts';
 import { Opened, RATE, runsText } from '../lesson/load.ts';
 import { Picture, pictureAt } from '../lesson/picture.ts';
-import { plainPath } from '../md/paths.ts';
+import { plainPath, plainPaths } from '../md/paths.ts';
 import { fitting } from '../platform/fitting.ts';
 
 const APP = 'Hossam Lecture Studio';
@@ -267,7 +267,7 @@ async function videoOf(path: string): Promise<Record<string, unknown> | undefine
   const { at, made, about, same, wrong, redo, approved, approved_at } = finished;
   return {
     made_at: new Date(at).toISOString(),
-    ...made,
+    ...plainPaths(made),
     missing: wrong ?? undefined,
     // null where that cannot be told
     of_this_lecture: same,

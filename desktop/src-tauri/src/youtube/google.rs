@@ -467,13 +467,15 @@ impl Google {
     }
 
     /// Takes the sign-in back at Google and forgets it and the client;
-    /// whether Google was told, or an error when the store kept them.
-    pub fn disconnect(&self, job: &Job) -> Result<bool, Fail> {
+    /// whether Google was told, or an error when the store kept them. Not
+    /// stopped half way: the sign-in would go on at Google with none to end it.
+    pub fn disconnect(&self) -> Result<bool, Fail> {
         *self.access.lock().unwrap() = None;
         let told = match kept().map(|kept| kept.and_then(|kept| kept.refresh)) {
             Ok(None) => true,
             Ok(Some(token)) => {
-                let answer = ask(REVOKE, &[("token", &token)], job).and_then(Answer::done);
+                let answer =
+                    ask(REVOKE, &[("token", &token)], &Job::default()).and_then(Answer::done);
                 // one that does not work any more is as good
                 matches!(answer, Ok(_) | Err(Fail::Refused { status: 400, .. }))
             }
