@@ -4,14 +4,6 @@ on: { workflow_dispatch: }
 permissions: { contents: read }
 jobs:
   hear:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: as-it-is, flags: "" }
-          - { name: llamafile, flags: "-DGGML_LLAMAFILE=ON" }
-          - { name: llamafile-openmp, flags: "-DGGML_LLAMAFILE=ON -DGGML_OPENMP=ON" }
-    name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 25
     defaults: { run: { shell: bash } }
@@ -23,9 +15,10 @@ jobs:
           curl -sSL -o m.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin
           ls -l m.bin
       - run: |
-          cmake -S w -B b -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF ${{ matrix.flags }} | grep -iE "avx|llama|openmp|x86"
-          cmake --build b --config Release -j 4 --target whisper-bench whisper-cli > build.txt || { tail -40 build.txt; exit 1; }
+          for v in OFF ON; do
+            cmake -S w -B b$v -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF -DGGML_LLAMAFILE=$v | grep "Adding CPU"
+            cmake --build b$v --config Release -j 4 --target whisper-cli > build.txt || { tail -40 build.txt; exit 1; }
+          done
       - run: |
           powershell -c '(Get-CimInstance Win32_Processor).Name'
-          for t in 2 4; do echo "== threads $t"; b/bin/Release/whisper-bench.exe -m m.bin -t $t 2>&1 | grep -E "system_info|encode|decode|batch|prompt|total"; done
-          b/bin/Release/whisper-cli.exe -m m.bin -t 4 -nt -f w/samples/jfk.wav 2>&1 | grep -E "ask|encode|decode|total"
+          for v in OFF ON OFF ON; do echo "== llamafile $v"; b$v/bin/Release/whisper-cli.exe -m m.bin -t 4 -nt -f w/samples/jfk.wav 2>&1 | grep -E "ask|encode|total"; done
