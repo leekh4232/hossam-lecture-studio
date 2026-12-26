@@ -211,15 +211,19 @@ fn in_utf8(page: Vec<u8>) -> (Vec<u8>, &'static str) {
 
 /// The file at `url`, when it is in the folder of its document or below.
 fn file_of(opened: &Opened, url: &Uri) -> Option<PathBuf> {
-    // on Windows a host ends with .localhost
+    // on Windows a host ends with .localhost, and in a link's address starts with the scheme (html_open)
     let host = url.host()?;
     let id = host.strip_suffix(".localhost").unwrap_or(host);
+    let id = id.strip_prefix("hvdoc.").unwrap_or(id);
     let Document { folder, deck } = opened.0.lock().unwrap().get(id).cloned()?;
     if let Some(deck) = deck {
         return asked(&folder, &deck, url.path());
     }
     let name = url.path().trim_start_matches('/');
-    let name = percent_decode_str(name).decode_utf8().ok()?;
+    let mut name = percent_decode_str(name).decode_utf8().ok()?.into_owned();
+    if name.is_empty() || name.ends_with('/') {
+        name += "index.html";
+    }
     file_in(&folder, &folder, &name)
 }
 
@@ -311,7 +315,10 @@ pub fn kind_of(file: &Path) -> &'static str {
         "wav" => "audio/wav",
         "ogg" => "audio/ogg",
         "wasm" => "application/wasm",
-        "txt" | "md" => "text/plain; charset=utf-8",
+        "txt" | "md" | "csv" | "tsv" | "log" | "xml" | "xhtml" | "yaml" | "yml" | "toml"
+        | "ini" | "py" | "java" | "kt" | "c" | "h" | "cpp" | "hpp" | "cs" | "go" | "rs" | "rb"
+        | "php" | "swift" | "r" | "ts" | "tsx" | "jsx" | "vue" | "scss" | "sql" | "sh" | "bat"
+        | "ps1" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
 }
@@ -404,11 +411,47 @@ mod tests {
 
     #[test]
     fn knows_the_files_the_bridge_leaves_in_place() {
+        // those of `kind_of`, by its text: a match has no list of its arms
+        let (_, table) = include_str!("html.rs")
+            .split_once("match ext.as_str() {")
+            .unwrap();
+        let table = table.split_once("_ =>").unwrap().0;
+        let elsewhere = ["md", "woff", "woff2", "ttf", "otf", "wasm"];
+        let mut known: Vec<&str> = table.split('"').skip(1).step_by(2).collect();
+        known.retain(|name| !name.contains('/') && !elsewhere.contains(name));
         let (_, shown) = BRIDGE.split_once(r"const SHOWN = /\.(").unwrap();
-        for ext in shown.split_once(')').unwrap().0.split('|') {
-            let kind = kind_of(Path::new(&format!("a.{ext}")));
-            assert_ne!(kind, "application/octet-stream", "{ext}");
+        let mut shown: Vec<&str> = shown.split_once(')').unwrap().0.split('|').collect();
+        known.sort();
+        shown.sort();
+        assert_eq!(known, shown);
+        for name in ["a.csv", "a.LOG", "a.xml", "a.xhtml", "a.py"] {
+            assert_eq!(
+                kind_of(Path::new(name)),
+                "text/plain; charset=utf-8",
+                "{name}"
+            );
         }
+    }
+
+    #[test]
+    fn gives_the_page_of_a_folder() {
+        let folder = std::env::temp_dir().join(format!("hv-folder-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("1.2절")).unwrap();
+        std::fs::create_dir_all(folder.join("빈 곳")).unwrap();
+        let folder = folder.canonicalize().unwrap();
+        let page = folder.join("1.2절/index.html");
+        std::fs::write(&page, "x").unwrap();
+        let opened = Opened::default();
+        let document = Document {
+            folder: folder.clone(),
+            deck: None,
+        };
+        opened.0.lock().unwrap().insert("aa".into(), document);
+        let at = |path: &str| file_of(&opened, &format!("hvdoc://aa/{path}").parse().unwrap());
+        assert_eq!(at("1.2%EC%A0%88/").as_ref(), Some(&page));
+        assert_eq!(at("%EB%B9%88%20%EA%B3%B3/"), None);
+        assert_eq!(at("%2e%2e/"), None);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
@@ -432,6 +475,12 @@ mod tests {
             assert_eq!(at(format!("hvdoc://{host}/{name}")).as_ref(), Some(&file));
             assert_eq!(at(format!("hvdoc://{host}/3")), None);
         }
+        // as a link has it on Windows
+        for id in ["aa", "bb"] {
+            let url = format!("http://hvdoc.{id}.localhost/{name}");
+            assert_eq!(at(url).as_ref(), Some(&file));
+        }
+        assert_eq!(at(format!("http://hvdoc.cc.localhost/{name}")), None);
         // a link's address: with its part, and never out of the folder
         assert_eq!(
             at(format!("hvdoc://bb/{name}?a#page=2")).as_ref(),

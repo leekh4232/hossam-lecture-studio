@@ -294,7 +294,7 @@ object-src 'none';
 - 덱의 코드 실행 허락: `slidev_start`가 덱의 실제 폴더를 앱 설정 `slidevFolders`와 견주어, 없으면 Node를 켜지 않고 `asks:run`을 돌려줌. 허락은 탭의 「허락하고 보기」만 `allowed`로 넘김. 폴더 문자열이 똑같을 때만 맞으므로 하위 폴더와 옮긴 폴더는 다시 물음
 - md 원본: Slidev 개발 서버 주소 `http://localhost:<포트>`를 탭 화면(`html.html?slidev=<경로>`)의 틀에 엶. 출처가 달라 앱 IPC에 닿지 않음. 앱 CSP `frame-src`에 `http://localhost:*`를 더함
 - 다리 스크립트 넣기: Slidev를 `node --require <앱 자료>/slidev-hook.cjs`로 띄움. 훅이 Node `http.ServerResponse.prototype.end`를 감싸 `text/html` 응답의 `<head>` 뒤에 `window.__hvSlides=true`와 다리 스크립트를 넣고 `content-length`·`etag`를 뺌. Slidev 소스는 고치지 않음
-- 훅은 Open with Slidev(MIT)의 두 고침도 함께 함: 대괄호 든 경로를 피하는 `unplugin-vue-components` 정규식 고침, 포트마다 다른 Vite 캐시 폴더(`HV_SLIDEV_PORT`)
+- 훅은 Open with Slidev(MIT)의 두 고침도 함께 함: 대괄호, 중괄호, `!(`, `+(`, `@(`가 든 경로를 피하는 `unplugin-vue-components` 정규식 고침, 포트마다 다른 Vite 캐시 폴더(`HV_SLIDEV_PORT`)
 - 훅은 덱이 Slidev와 다른 드라이브에 있을 때(Windows)도 고침: Slidev 53은 그 경로가 `..`로 시작하지 않아 자기가 덱 폴더에 설치된 줄 알고, Vite가 Slidev의 꾸러미를 묶지 않아 슬라이드가 비어 보임. `v-click` 같은 Slidev의 부품도 덱의 드라이브에서만 찾아 나오지 않으므로 부품이 있는 드라이브에서 찾게 함. 한 드라이브의 것은 Slidev처럼 한 번에 찾음
 - 훅은 덱의 `components` 폴더에서 찾은 부품을 맨 앞에 둠. 같은 이름은 먼저 찾은 것이 보이는데 Slidev의 차례는 폴더 이름순이라, 덱과 Slidev의 자리에 따라 덱의 부품이 밀림. 기본, 테마, 덧붙임끼리의 차례는 Slidev의 것 그대로임
 - 다리 스크립트는 postMessage로만 말함: 스크롤, 쪽 번호(`{kind:'slide', n}`), 글쇠, 우클릭 자리, 파일 끌기. 탭 화면은 휠과 쪽 넘김(`{hv:'go', next}`)만 보냄
@@ -892,9 +892,9 @@ object-src 'none';
 - 한계: 한 폴더의 html은 문서가 달라도 그 폴더의 파일을 읽음(「읽는 범위」)
 - 다리(`html-bridge.js`): 페이지 스크롤과 크기를 탭 화면에 `postMessage`로 알리고, Alt+1~9·⌘/Ctrl + = - 0·Windows Ctrl+O/W/,를 먼저 받아 넘기고, 페이지가 쓰지 않은 글쇠를 판서 글쇠로 넘김. 펜이 켜진 동안 탭 화면이 보낸 휠만 받아 스크롤함
 - 틀(2026-12-27): 같은 문서의 틀(frameset, iframe)마다 다리가 들어가고, 탭 화면은 맨 바깥 다리의 말만 들으므로 안쪽 다리의 링크·글쇠·끌기·오른쪽 클릭을 바깥 다리가 넘김. 자리는 틀의 자리와 배율을 더함. 앱이 내주지 않는 `srcdoc` 틀에는 그것을 가진 페이지의 다리가 자기 스크립트를 넣음. AI의 글 읽기는 틀 안까지 모으고, AI의 그리기는 바깥 페이지의 글만 찾음
-- 틀의 예외(2026-12-27): 주소가 빈 틀(`src=""`, `#`)과 앱이 못 보이는 파일(PDF 등)의 틀은 바깥 페이지가 다 오면 더 기다리지 않고, 날 바이트로 보인 틀은 AI가 읽지 않음. 다리끼리의 메시지(`hv`)는 문서 자신의 `message` 처리기에 가지 않게 멈춤. 글 편집기(`designMode`, shadow DOM의 입력 칸 포함)의 글쇠·오른쪽 클릭·링크는 앱이 받지 않음. `document.body`는 `name="body"`인 틀에 가려질 수 있어 `Document.prototype`의 것으로 읽음
+- 틀의 예외(2026-12-27): 주소가 빈 틀(`src=""`, `#`)과 앱이 못 보이는 파일(PDF 등)의 틀은 바깥 페이지가 다 오면 더 기다리지 않고, 날 바이트로 보인 틀은 AI가 읽지 않음. 다리끼리의 메시지(`hv`가 `true`이거나 다리의 명령 이름)는 문서 자신의 `message` 처리기에 가지 않게 멈춤. 글 편집기(`designMode`, shadow DOM의 입력 칸 포함)의 글쇠·오른쪽 클릭·링크는 앱이 받지 않음. `document.body`는 `name="body"`인 틀에 가려질 수 있어 `Document.prototype`의 것으로 읽음
 - 링크(2026-12-27): `a`, `area`, SVG의 `a`(`xlink:href`)를 속성에서 읽어 `document.baseURI`로 풂. 창 이름이 없으면 `<base target>`을 따르고, `_top` 같은 예약어는 대소문자를 가리지 않음
-- 옆 파일 링크(2026-12-27): 그 자리에 보이지 않는 파일(다리의 `SHOWN` 밖)은 탭 화면이 `open_beside`로 넘김. Rust가 문서 출처의 주소로 폴더 안의 파일만 찾아, 앱이 여는 형식(PDF, md, ipynb)은 새 탭으로 열고 나머지는 md의 링크처럼 까닭을 알림. `download` 링크는 웹뷰에 맡김
+- 옆 파일 링크(2026-12-27): 그 자리에 보이지 않는 파일(다리의 `SHOWN` 밖. `html.rs`의 `kind_of`와 같은 목록인지 Rust 시험이 봄)은 탭 화면이 `open_beside`로 넘김. Rust가 문서 출처의 주소로 폴더 안의 파일만 찾아, 앱이 여는 형식(PDF, md, ipynb)은 새 탭으로 열고 나머지는 md의 링크처럼 까닭을 알림. `download` 링크는 웹뷰에 맡김
 - AI가 그릴 자리를 처음 물을 때는 화면 프레임을 기다리지 않고 바로 답함. 다른 창에 가려진 창에는 프레임이 오지 않아, 기다리면 두 번째 판서부터 「문서 페이지가 답하지 않았습니다」가 됨
 - 문서 전체가 멈춰 있고 안쪽 상자가 스크롤되는 페이지는 화면 가운데의, 화면을 절반 넘게 채우는 상자를 따라감. 팝업이 뒤의 긴 문서를 멈춰 둔 동안은 뒤 문서의 자리를 그대로 둠(Android판 `html-bridge.js`와 같은 규칙)
 - 두 가지 모두 페이지가 누름 없이 보낸 것은 받지 않고(`navigator.userActivation`), 1초에 하나만 엶. 웹 링크는 `open_web`으로 넘김
@@ -903,7 +903,7 @@ object-src 'none';
 
 - `src/ink/ink.ts`: 도구 띠와 SVG 판. 획 매끄럽게·지우기는 upstream `shared/ink.ts`. 「단축키」 설정을 PDF와 같이 씀
 - md·ipynb 자리: 블록(문단·제목·목록 항목·표 줄·코드·셀, `src/md/blocks.ts`) 기준. 가로는 블록 폭 비율, 세로는 블록 위에서 확대를 뺀 픽셀
-- md·ipynb 자리 찾기: 안에 다른 블록이 든 블록(안쪽 목록이 있는 항목 따위)은 제 글이 있을 때만 후보. 문서를 다시 그리면 바뀐 곳의 앞뒤 블록을 맞대어 몇째 블록이 되었는지 찾고, 글이 같은 블록이 늘거나 줄어 가릴 수 없으면 숨기고 알림. 글이 없는 블록은 그림의 주소로 앎. 접은 `<details>` 안의 판서는 알리지 않고 숨기며 펴면 다시 보임
+- md·ipynb 자리 찾기: 안에 다른 블록이 든 요소(안쪽 목록이 있는 항목, 문단과 글이 섞인 `div` 따위)는 제 글이 있을 때만 후보이고 제 글로만 알아봄. 펜에서 위아래로 가장 가까운 것을, 같은 높이면(두 단) 가로로 가까운 것을 고름. 문서를 다시 그리면 바뀐 곳의 앞뒤 블록을 맞대어 몇째 블록이 되었는지 찾고, 글이 같은 블록이 늘거나 줄어 가릴 수 없으면 숨기고 알림. 글이 없는 블록은 그림의 주소로 앎. 접은 `<details>` 안의 판서는 알리지 않고 숨기며 펴면 다시 보임
 - html 자리: 페이지의 문서 좌표(스크롤 더함, 확대를 뺌)
 - 판서 지우기: md·ipynb·html은 `Ink.clear()`가 모든 획을 한 단계로 지움. PDF는 `markup.clearPage(page)`가 쪽 전체를 덮는 지우개 한 번(`op: 'erase'`, 획 전체, `drawn: true`)을 보냄. `drawn`은 글자 강조(Highlight)를 남기므로 편집할 수 있고 숨기지 않은 Ink만 지우고 실행 취소 한 번으로 돌아옴
 - PDF 지우개와 글자 강조: 작업자의 `op: 'erase'`가 Highlight의 QuadPoints도 다룸(`engine.ts` `eraseMark`). 「지나간 부분」은 쪽의 글자 상자로 줄을 나눠 닿은 글자를 빼고 남은 구간을 새 quad로 씀. 글자가 없으면 2pt 조각으로 나눔. 세로쓰기와 돌린 쪽은 글자가 놓인 방향으로 가름(실제 문서로는 확인하지 않음). 자동 시험 `test/erase.test.ts`
