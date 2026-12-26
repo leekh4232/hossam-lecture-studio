@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { lettersOf, minutesOf, overlapsOf, readDraft, stageOf } from '../src/draft/draft.ts';
+import { minutesOf, readDraft, stageOf } from '../src/draft/draft.ts';
+import { lettersOf, overlapsOf } from '../src/lesson/looks.ts';
 import { faultLine, timesOf, type Kind } from '../src/lesson/lesson.ts';
 import type { Rect } from '../upstream/pdf-viewer/src/shared/protocol.ts';
 

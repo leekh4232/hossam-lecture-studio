@@ -123,11 +123,11 @@ onward.addEventListener('click', goOn);
 
 /** Lists the scenes, and what the check warns of. */
 function list(): void {
-  const { times, total, warnings } = opened!;
+  const { times, total, warnings, hints } = opened!;
   scenes.replaceChildren(...times.map(({ scene }, i) => new Option(`${i + 1}. ${scene.id}`)));
   slider.max = String(total);
-  $('warnings').hidden = !warnings.length;
-  $('warnings').textContent = `경고 ${warnings.length}건`;
+  $('warnings').textContent = [warnings.length && `경고 ${warnings.length}건`, hints.length && `살펴볼 것 ${hints.length}건`].filter(Boolean).join(' · ');
+  $('warnings').hidden = !$('warnings').textContent;
 }
 
 function start(): void {
@@ -181,7 +181,12 @@ edit.addEventListener('click', () => {
   editor!.show(!editor!.on);
   edit.setAttribute('aria-pressed', String(editor!.on));
 });
-$('warnings').addEventListener('click', () => void message(opened!.warnings.map(faultLine).join('\n'), { title: '강의 파일의 경고', kind: 'warning' }));
+$('warnings').addEventListener('click', () => {
+  const { warnings, hints } = opened!;
+  const parts = [['경고', warnings], ['살펴볼 것(그대로도 괜찮을 수 있음)', hints]] as const;
+  const text = parts.flatMap(([name, faults]) => (faults.length ? [`${name}\n${faults.map(faultLine).join('\n')}`] : [])).join('\n\n');
+  void message(text, { title: '강의 점검', kind: warnings.length ? 'warning' : 'info' });
+});
 $('failed').querySelector('button')!.addEventListener('click', () => location.reload());
 
 document.addEventListener('keydown', (event) => {
