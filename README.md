@@ -1,9 +1,7 @@
-# 소개 페이지
+# 옛 주소의 넘김 페이지
 
-https://lecture-studio.hossam.kr 의 원본. 이 가지에 push하면 GitHub Pages가 그대로 공개함
+이 가지는 `lecture-studio.hossam.kr`로 들어온 사람을 https://hossam.kr/apps/hossam-lecture-studio/ 로 보냄. 소개 페이지와 사용법의 원본은 [hossam-main](https://github.com/leekh4232/hossam-main) 저장소의 `apps/hossam-lecture-studio/`에 있음
 
-- 앱의 소스는 `main` 가지
-- `manual.html`은 사용법. 모양은 `style.css`와 `manual.css`, 그림은 `img/manual/`, 예제 파일은 `examples/`에 둠. PC판과 Android판의 도움말 메뉴가 이 주소를 여므로 파일 이름을 바꾸지 않음
-- `index.html`이나 `manual.html`의 글을 고치면 `tools/fonts.py`로 글꼴을 다시 만듦. 새 글자가 글꼴에 없으면 그 글자만 다른 글꼴로 보임
-- `img/`의 화면과 영상은 직접 만든 시험 교안을 앱에서 열어 찍은 것
-- `llms.txt`의 내용도 페이지와 함께 고침
+- HTML: 물음표와 # 뒤까지 유지하며 새 주소의 같은 페이지로 이동
+- 그림과 예제 파일: 옛 주소를 바로 여는 곳을 위한 사본
+- 이미 배포된 앱이 옛 주소를 열므로 이 가지와 도메인을 지우지 않음
