@@ -64,7 +64,7 @@ export async function load(url, context, nextLoad) {
   const result = await nextLoad(url, context)
   if (!result.source) return result
   if (url.includes('/unplugin-vue-components/dist/')) result.source = String(result.source).replace('/[()]/g', '/[()[\\]]/g')
-  if (url.includes('/unplugin-vue-components/dist/')) result.source = String(result.source).replace('= globSync(ctx.options.globs, {', '= (' + byDrive + ')(ctx.options.globs, {')
+    .replace('= globSync(ctx.options.globs, {', '= (' + byDrive + ')(ctx.options.globs, {')
   if (url.includes('/@slidev/cli/dist/') && process.env.HV_SLIDEV_PORT) result.source = String(result.source).replace(/cacheDir: isInstalledGlobally\.value \?[^\n]*/, 'cacheDir: join(options.cliRoot, "node_modules/.vite/hv-port-" + process.env.HV_SLIDEV_PORT)')
   if (url.includes('/@slidev/cli/dist/')) result.source = String(result.source).replace(/(slash\(relative\(userRoot, \w*nvocationNodeModules\)\))\.startsWith\("\.\."\)/, '/^([.][.]|[a-z]:)/i.test($1)')
   return result

@@ -169,9 +169,7 @@ impl Store {
         if let Some(Value::String(secret)) = self.app(id) {
             return Ok(secret);
         }
-        let mut bytes = [0u8; 32];
-        getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
-        let secret: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let secret = crate::credential::random_hex(32);
         self.put_app(id, secret.clone().into())?;
         Ok(secret)
     }
