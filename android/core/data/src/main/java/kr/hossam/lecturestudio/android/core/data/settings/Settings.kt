@@ -48,9 +48,9 @@ data class Settings(
     /** 녹화에 마이크와 기기 소리를 넣을지. 녹화 시작 창에서 바꿈 */
     val recordMic: Boolean = true,
     val recordDevice: Boolean = true,
-    /** 녹화에 쓰는 권한을 물은 적이 있는지 */
+    /** 이 설치에서 녹화에 쓰는 권한을 물은 적이 있는지 */
     val recordAsked: Boolean = false,
-    /** 쓸 수 없는 파일을 저장할 때 「모든 파일에 대한 접근」을 물은 적이 있는지 */
+    /** 이 설치에서, 쓸 수 없는 파일을 저장할 때 「모든 파일에 대한 접근」을 물은 적이 있는지 */
     val storageAsked: Boolean = false,
     /** 폴더 트리에서 마지막으로 본 폴더의 경로. 연 적이 없으면 빈 글 */
     val lastFolder: String = "",
@@ -102,8 +102,10 @@ private class BarKeys(
 private val BARS = Look.entries.associateWith { BarKeys("toolbar.${it.name.lowercase()}") }
 private val RECORD_MIC = booleanPreferencesKey("record.mic")
 private val RECORD_DEVICE = booleanPreferencesKey("record.device")
-private val RECORD_ASKED = booleanPreferencesKey("record.asked")
-private val STORAGE_ASKED = booleanPreferencesKey("storage.asked")
+
+// 권한은 백업되지 않으므로 물은 설치의 때를 적음. 백업에서 되살린 값은 지금 설치와 달라 다시 물음
+private val RECORD_ASKED = longPreferencesKey("record.askedIn")
+private val STORAGE_ASKED = longPreferencesKey("storage.askedIn")
 private val LAST_FOLDER = stringPreferencesKey("files.folder")
 private val FILES_BY_DATE = booleanPreferencesKey("files.byDate")
 private val UPDATE_CHECK = booleanPreferencesKey("update.check")
@@ -120,7 +122,8 @@ private val ERASER_WIDTHS = stringPreferencesKey("widths.eraser")
 private val FADING_WIDTHS = stringPreferencesKey("widths.fading")
 private val ShortcutAction.preference get() = stringPreferencesKey("shortcuts.$key")
 
-internal fun Preferences.toSettings(): Settings {
+/** [installedAt]은 지금 설치의 때(epoch ms) */
+internal fun Preferences.toSettings(installedAt: Long): Settings {
     val first = Settings()
     return Settings(
         look = Look.entries.firstOrNull { it.name == this[LOOK] } ?: first.look,
@@ -140,8 +143,8 @@ internal fun Preferences.toSettings(): Settings {
         maxTabs = this[MAX_TABS]?.coerceIn(Settings.MAX_TABS) ?: first.maxTabs,
         recordMic = this[RECORD_MIC] ?: first.recordMic,
         recordDevice = this[RECORD_DEVICE] ?: first.recordDevice,
-        recordAsked = this[RECORD_ASKED] ?: first.recordAsked,
-        storageAsked = this[STORAGE_ASKED] ?: first.storageAsked,
+        recordAsked = this[RECORD_ASKED] == installedAt,
+        storageAsked = this[STORAGE_ASKED] == installedAt,
         lastFolder = this[LAST_FOLDER] ?: first.lastFolder,
         filesByDate = this[FILES_BY_DATE] ?: first.filesByDate,
         updateCheck = this[UPDATE_CHECK] ?: first.updateCheck,
@@ -197,6 +200,7 @@ private fun Preferences.toShortcuts(): Shortcuts {
 internal fun MutablePreferences.put(
     old: Settings,
     new: Settings,
+    installedAt: Long,
 ) {
     fun <T, S> put(
         key: Preferences.Key<S>,
@@ -224,8 +228,8 @@ internal fun MutablePreferences.put(
     put(MAX_TABS, { maxTabs }) { it }
     put(RECORD_MIC, { recordMic }) { it }
     put(RECORD_DEVICE, { recordDevice }) { it }
-    put(RECORD_ASKED, { recordAsked }) { it }
-    put(STORAGE_ASKED, { storageAsked }) { it }
+    put(RECORD_ASKED, { recordAsked }) { if (it) installedAt else NOT_ASKED }
+    put(STORAGE_ASKED, { storageAsked }) { if (it) installedAt else NOT_ASKED }
     put(LAST_FOLDER, { lastFolder }) { it }
     put(FILES_BY_DATE, { filesByDate }) { it }
     put(UPDATE_CHECK, { updateCheck }) { it }
@@ -244,6 +248,8 @@ internal fun MutablePreferences.put(
 }
 
 private fun colorText(colors: List<Int>) = colors.joinToString(",") { "%06X".format(it) }
+
+private const val NOT_ASKED = -1L
 
 /** 굵기 프리셋의 수 */
 private const val WIDTH_COUNT = 4

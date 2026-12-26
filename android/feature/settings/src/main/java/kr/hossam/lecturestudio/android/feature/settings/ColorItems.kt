@@ -74,7 +74,7 @@ private fun ColorList(
                         .semantics { contentDescription = name }
                         .padding(8.dp)
                         .background(opaque(color), CircleShape)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
                 )
             }
             if (colors.size < ToolPresets.MAX_COLORS) {
@@ -117,7 +117,14 @@ private fun ColorDialog(
         title = { Text(stringResource(R.string.set_color_title)) },
         text = {
             Column {
-                Box(Modifier.fillMaxWidth().height(48.dp).background(opaque(color), RoundedCornerShape(8.dp)))
+                val shape = RoundedCornerShape(8.dp)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .background(opaque(color), shape)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, shape),
+                )
                 Note(if (taken) stringResource(R.string.set_color_taken) else "#%06X".format(color))
                 for ((shift, label) in CHANNELS) {
                     Text(stringResource(label), Modifier.padding(top = 8.dp))

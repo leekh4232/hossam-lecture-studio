@@ -3,7 +3,6 @@ package kr.hossam.lecturestudio.android.feature.settings
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
@@ -17,7 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -34,6 +32,7 @@ import kr.hossam.lecturestudio.android.core.data.settings.shortcutName
 import kr.hossam.lecturestudio.android.core.ui.DangerButton
 import kr.hossam.lecturestudio.android.core.ui.Note
 import kr.hossam.lecturestudio.android.core.ui.R
+import kr.hossam.lecturestudio.android.core.ui.SplitRow
 import kr.hossam.lecturestudio.android.core.ui.hasModifier
 
 @Composable
@@ -45,17 +44,19 @@ internal fun ShortcutItems(
     var editing by remember { mutableStateOf<Pair<ShortcutAction, Int>?>(null) }
     Note(stringResource(R.string.set_keys_note))
     for (action in ShortcutAction.entries) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(action.title(), Modifier.weight(1f))
-            ChipRow {
-                shortcuts.of(action).forEachIndexed { i, code ->
-                    AssistChip(onClick = { editing = action to i }, label = { Text(shortcutName(code).orEmpty()) })
+        SplitRow(
+            start = { Text(action.title()) },
+            end = {
+                ChipRow {
+                    shortcuts.of(action).forEachIndexed { i, code ->
+                        AssistChip(onClick = { editing = action to i }, label = { Text(shortcutName(code).orEmpty()) })
+                    }
+                    IconButton(onClick = { editing = action to shortcuts.of(action).size }) {
+                        Icon(painterResource(R.drawable.ic_add), stringResource(R.string.set_add_key, action.title()))
+                    }
                 }
-                IconButton(onClick = { editing = action to shortcuts.of(action).size }) {
-                    Icon(painterResource(R.drawable.ic_add), stringResource(R.string.set_add_key, action.title()))
-                }
-            }
-        }
+            },
+        )
     }
     TextButton(onClick = { update { it.copy(shortcuts = Shortcuts()) } }) { Text(stringResource(R.string.set_reset_keys)) }
     editing?.let { (action, at) ->
