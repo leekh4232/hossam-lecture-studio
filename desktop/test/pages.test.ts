@@ -879,3 +879,132 @@ test('a PDF that tells of more pages than it has opens with those it has', () =>
   const put = engine.insert(1, told(5), '');
   assert.ok(put.ok && put.count === 3);
 });
+
+test('a page whose content is lost does not stop the file from being made smaller', () => {
+  const file = remade(bookletPdf(3), (doc) => {
+    const lost = doc.addObject({});
+    doc.findPage(1).put('Contents', lost);
+    doc.deleteObject(lost);
+  });
+  for (const make of [() => engine.compress(), whole]) {
+    assert.ok(engine.open(file).ok);
+    noted('new');
+    assert.ok(engine.open(make()).ok);
+    assert.equal(engine.pageRefs().length, 3);
+  }
+});
+
+test('a PDF of many pages with a note written straight into each opens without delay', () => {
+  const file = remade(squaresPdf(), (doc) => {
+    const pages = doc.getTrailer().get('Root', 'Pages');
+    const note = { Type: 'Annot', Subtype: 'Text', Rect: [20, 20, 40, 40], Contents: '(a note)' };
+    const kids = Array.from({ length: 5000 }, () => doc.addObject({ Type: 'Page', Parent: pages, MediaBox: [0, 0, 300, 300], Annots: [note] }));
+    pages.put('Kids', kids);
+    pages.put('Count', kids.length);
+  });
+  const from = performance.now();
+  assert.ok(engine.open(file).ok);
+  const took = performance.now() - from;
+  assert.ok(took < 1200, `${took}`); // over 2 s when the pages are gone through again for each note
+});
+
+test('filling in a field whose rich text is empty cuts nothing from the file', () => {
+  const body = (words: string) => `<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml"><p>${words}</p></body>`;
+  for (const [words, cuts] of [['', false], ['old words', true]] as const) {
+    for (const asStream of [false, true]) {
+      const file = remade(formPdf(), (doc) => {
+        const field = doc.addObject(widget([72, 400, 300, 420], { FT: 'Tx', T: '(rich)', Ff: 1 << 25, RV: asStream ? doc.addStream(body(words), {}) : `(${body(words)})` }));
+        doc.findPage(0).get('Annots').push(field);
+        doc.getTrailer().get('Root', 'AcroForm', 'Fields').push(field);
+      });
+      assert.ok(engine.open(file).ok);
+      const { ref } = engine.overlay(0).fields.at(-1)!;
+      engine.change({ op: 'field', page: 0, ref, value: 'new words' });
+      assert.equal(savedOver(file).whole, cuts, `${words} ${asStream}`);
+    }
+  }
+});
+
+test('a box that has other boxes under it stays when the page of these is deleted', () => {
+  const file = (straight: boolean) =>
+    remade(bookletPdf(3), (doc) => {
+      const field = doc.addObject({ FT: 'Tx', T: '(name)', V: '(kept value)', ...widget([72, 100, 200, 120], {}) });
+      const form = { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 128, 20] };
+      const other = widget([72, 200, 200, 220], { Parent: field, AP: { N: doc.addStream('', form) } });
+      // the page kept has the field itself, or a box written straight into it whose field is on the page deleted
+      const [gone, kept] = straight ? [field, other] : [doc.addObject(other), field];
+      field.put('Kids', straight ? [doc.addObject(widget([72, 300, 200, 320], { Parent: field }))] : [gone]);
+      doc.findPage(0).put('Annots', straight ? [gone, field.get('Kids', 0)] : [gone]);
+      doc.findPage(1).put('Annots', [kept]);
+      doc.getTrailer().get('Root').put('AcroForm', { Fields: [field], DR: { Font: { Helv: doc.addSimpleFont(new mupdf.Font('Helvetica')) } } });
+    });
+  for (const straight of [false, true]) {
+    for (const make of [whole, () => engine.snapshot(), () => engine.extract([0, 1])]) {
+      assert.ok(engine.open(file(straight)).ok);
+      engine.assemble({ op: 'delete', pages: [0] });
+      assert.ok(engine.open(make()).ok);
+      assert.deepEqual(engine.overlay(0).fields.map(({ kind, value }) => [kind, value]), [['text', 'kept value']], String(straight));
+      assert.equal(engine.pageRefs().length, 2);
+    }
+  }
+});
+
+test('a PDF whose tree of pages is damaged is made a lecture', () => {
+  const root = (doc: mupdf.PDFDocument) => doc.getTrailer().get('Root', 'Pages');
+  const odd: Record<string, (doc: mupdf.PDFDocument) => void> = {
+    'an empty place': (doc) => root(doc).put('Kids', [doc.newNull(), ...[0, 1, 2].map((i) => doc.findPage(i))]),
+    'a loop': (doc) => root(doc).put('Kids', [root(doc), ...[0, 1, 2].map((i) => doc.findPage(i))]),
+    'a count below none': (doc) => root(doc).put('Count', -3),
+  };
+  for (const [name, change] of Object.entries(odd)) {
+    assert.ok(engine.open(remade(bookletPdf(3), change)).ok, name);
+    engine.change({ op: 'ink', page: 0, strokes: [[[40, 40], [90, 60], [120, 40]]], color: BLACK, width: 3, opacity: 1 });
+    const { bytes, unsaved } = engine.lecture();
+    assert.deepEqual(unsaved.map(({ length }) => length), engine.pageRefs().map((_, i) => (i ? 0 : 1)), name);
+    assert.ok(engine.open(bytes as Uint8Array<ArrayBuffer>).ok);
+  }
+});
+
+test('a note written straight into the page with an empty look keeps it when more is drawn', () => {
+  const file = (straight: boolean, lost: boolean) =>
+    remade(bookletPdf(2), (doc) => {
+      const none = doc.addObject({});
+      const annot = { Type: 'Annot', Subtype: 'FreeText', Rect: [300, 600, 450, 640], Contents: '(a text box)', DA: '(/Helv 14 Tf 1 0 0 rg)', F: 4, AP: lost ? { N: none } : {} };
+      for (const i of [0, 1]) doc.findPage(i).put('Annots', [straight ? annot : doc.addObject(annot)]);
+      doc.deleteObject(none);
+    });
+  for (const lost of [false, true]) {
+    const [wanted, seen] = [false, true].map((straight) => {
+      assert.ok(engine.open(file(straight, lost)).ok);
+      assert.equal(engine.history().dirty, false);
+      const looks = () => [0, 1].map((page) => Buffer.from(engine.render(page, 1).pixels).toString('base64'));
+      const before = looks();
+      for (const y of [40, 60]) engine.change({ op: 'ink', page: 0, strokes: [[[40, y], [90, y + 20], [120, y]]], color: BLACK, width: 3, opacity: 1 });
+      return [...before, ...looks()];
+    });
+    seen.forEach((one, i) => assert.ok(one === wanted[i], `${lost} ${i}`));
+  }
+});
+
+test('a field shows what is filled in on every page when each box has a rich text of its own', () => {
+  const RV = '(<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml"><p>old words</p></body>)';
+  const filled = (more: object) => {
+    const file = remade(bookletPdf(3), (doc) => {
+      const field = doc.addObject({ FT: 'Tx', T: '(rich)', V: '(old words)', Ff: 1 << 25, DA: '(/Helv 12 Tf 0 g)' });
+      const boxes = [0, 1, 2].map((i) => doc.addObject(widget([72, 400, 300, 420], { Parent: field, P: doc.findPage(i), ...more })));
+      field.put('Kids', boxes);
+      boxes.forEach((box, i) => doc.findPage(i).put('Annots', [box]));
+      doc.getTrailer().get('Root').put('AcroForm', { Fields: [field], DR: { Font: { Helv: doc.addSimpleFont(new mupdf.Font('Helvetica')) } } });
+    });
+    assert.ok(engine.open(file).ok);
+    engine.change({ op: 'field', page: 0, ref: engine.overlay(0).fields[0].ref, value: 'new words' });
+    const looks = () => [0, 1, 2].map((page) => Buffer.from(engine.render(page, 1).pixels).toString('base64'));
+    const seen = looks();
+    const bytes = whole();
+    assert.ok(!new TextDecoder('latin1').decode(bytes).includes('<p>old words'));
+    assert.ok(engine.open(bytes).ok);
+    return [...seen, ...looks()];
+  };
+  const plain = filled({});
+  filled({ RV }).forEach((seen, i) => assert.ok(seen === plain[i], String(i)));
+});
