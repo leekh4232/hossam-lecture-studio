@@ -90,12 +90,12 @@ internal class PdfAnnotator(
                         is AnnotCommand.AddNote -> edit("note", command.page) { addNote(it, command) }
                         is AnnotCommand.Ink -> edit("ink", command.page) { ink(it, command) }
                         is AnnotCommand.Highlight -> edit("mark", command.page) { highlight(it, command) }
-                        is AnnotCommand.Erase -> edit("erase", command.page) { erase(it, command) }
-                        is AnnotCommand.ClearInk -> edit("erase", command.page, change = ::clearInk)
+                        is AnnotCommand.Erase -> edit("erase", command.page, cuts = true) { erase(it, command) }
+                        is AnnotCommand.ClearInk -> edit("erase", command.page, cuts = true, change = ::clearInk)
                         is AnnotCommand.Mark -> edit("mark", command.page) { mark(it, command) }
                         is AnnotCommand.Write -> edit("text", command.page) { write(it, command) }
                         is AnnotCommand.Contents ->
-                            editAnnot("contents", command.page, command.ref) { page, it -> rewrite(page, it, command) }
+                            editAnnot("contents", command.page, command.ref, cuts = true) { page, it -> rewrite(page, it, command) }
                         is AnnotCommand.Shape -> edit("shape", command.page) { shape(it, command) }
                         is AnnotCommand.Picture -> edit("picture", command.page) { picture(it, command) }
                         is AnnotCommand.Fill -> fill("field", command.page, command.ref) { it.enter(command.value) }
@@ -113,7 +113,7 @@ internal class PdfAnnotator(
                                 redraw(page, it)
                             }
                         is AnnotCommand.Delete ->
-                            edit("delete", command.page) { page ->
+                            edit("delete", command.page, cuts = true) { page ->
                                 page.withAnnot(command.ref) { page.deleteAnnotation(it) }
                                 null
                             }
@@ -134,16 +134,19 @@ internal class PdfAnnotator(
 
     /**
      * [change]를 저널 한 단계로 함. 단계 이름은 「동작 쪽」이고 실행 취소 때 다시 그릴 쪽을 여기서 읽음.
-     * [spreads]면 다른 쪽도 바꾸는 것이라 쪽을 적지 않음. [change]는 주석 번호를 돌려줌
+     * [spreads]면 다른 쪽도 바꾸는 것이라 쪽을 적지 않고, [cuts]면 있던 것을 없애거나 바꾸는 것이라 [CUT_STEP]을 붙임.
+     * [change]는 주석 번호를 돌려줌
      */
     private fun edit(
         name: String,
         page: Int,
         spreads: Boolean = false,
+        cuts: Boolean = false,
         change: (PDFPage) -> Int?,
     ): Edited {
         val before = pdf.undoRedoPosition()
-        pdf.beginOperation(if (spreads) name else "$name $page")
+        val step = if (cuts) CUT_STEP + name else name
+        pdf.beginOperation(if (spreads) step else "$step $page")
         val ref =
             try {
                 onPage(page, change)
@@ -160,8 +163,9 @@ internal class PdfAnnotator(
         name: String,
         page: Int,
         ref: Int,
+        cuts: Boolean = false,
         change: (PDFPage, PDFAnnotation) -> Unit,
-    ) = edit(name, page) {
+    ) = edit(name, page, cuts = cuts) {
         it.withAnnot(ref) { annot -> change(it, annot) }
         ref
     }
@@ -173,7 +177,7 @@ internal class PdfAnnotator(
         change: (PDFWidget) -> Unit,
     ): Edited {
         val others = pdf.pagesSharing(page, ref)
-        return edit(name, page, spreads = others.isNotEmpty()) {
+        return edit(name, page, spreads = others.isNotEmpty(), cuts = pdf.isFilled(page, ref)) {
             it.withField(ref, change)
             it.updateFields(pdf)
             others.forEach { other -> onPage(other) { sheet -> sheet.updateFields(pdf) } }

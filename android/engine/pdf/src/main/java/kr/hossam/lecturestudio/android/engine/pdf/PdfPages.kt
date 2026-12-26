@@ -20,6 +20,12 @@ internal fun isPageStep(name: String?) = name?.startsWith(PAGE_STEP) == true
 /** 실행 취소하지 않은 쪽 바꾸기가 있는지 */
 internal fun PDFDocument.hasPageSteps() = (0 until undoRedoPosition()).any { isPageStep(undoRedoStep(it)) }
 
+/** 있던 글이나 판서를 없애거나 바꾼 저널 단계의 이름은 이것으로 시작함 */
+internal const val CUT_STEP = "cut "
+
+/** 실행 취소하지 않은, 있던 것을 없애거나 바꾼 단계가 있는지 */
+internal fun PDFDocument.hasCutSteps() = (0 until undoRedoPosition()).any { undoRedoStep(it).startsWith(CUT_STEP) }
+
 /** [command]를 저널 한 단계로 함 */
 internal fun PDFDocument.changePages(command: PageCommand) =
     when (command) {

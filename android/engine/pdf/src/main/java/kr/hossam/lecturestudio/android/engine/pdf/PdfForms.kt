@@ -26,9 +26,8 @@ internal fun PDFDocument.pagesSharing(
     page: Int,
     ref: Int,
 ): List<Int> {
-    val field = findPage(page).get("Annots").items().first { it.asIndirect() == ref }
     val shared = HashSet<Int>()
-    walk(field.fieldHead()) { item ->
+    walk(fieldHead(page, ref)) { item ->
         shared += item.asIndirect()
         // 이름이 따로 있으면 다른 양식 칸
         item.get("Kids").items().filter { it.get("T").isNull }
@@ -39,6 +38,28 @@ internal fun PDFDocument.pagesSharing(
         other != page && findPage(other).get("Annots").items().any { it.asIndirect() in shared }
     }
 }
+
+/** [page]의 칸 [ref]에 채웠거나 고른 것이 있는지 */
+internal fun PDFDocument.isFilled(
+    page: Int,
+    ref: Int,
+): Boolean {
+    val value = fieldHead(page, ref).get("V")
+    return when {
+        value.isName -> value.asName() != "Off"
+        value.isString -> value.asString().isNotEmpty()
+        else -> !value.isNull
+    }
+}
+
+private fun PDFDocument.fieldHead(
+    page: Int,
+    ref: Int,
+) = findPage(page)
+    .get("Annots")
+    .items()
+    .first { it.asIndirect() == ref }
+    .fieldHead()
 
 /** 이름과 값이 적히는 객체. 이름이 같은 칸이 여럿이면 그 묶음의 머리(MuPDF의 `find_head_of_field_group`) */
 private fun PDFObject.fieldHead(): PDFObject {

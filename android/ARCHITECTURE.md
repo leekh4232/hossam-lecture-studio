@@ -970,6 +970,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 ### 저장 길
 
 - 쓸 수 없는 파일이면 다른 이름으로 저장(S19). 쓸 수 있고 `canBeSavedIncrementally()`가 참이면 증분 저장, 거짓이면(고쳐서 연 파일, 가린 내용이 있는 파일) 전체 저장. 쪽 구조와 암호 바꾸기는 전체 저장에 더함
+- 있던 글이나 판서를 지우거나 바꿨으면 전체 저장. 덧붙이면 옛 내용이 파일 앞부분에 남고, MuPDF는 쪽에서 뺀 주석의 객체도 덧붙이므로 저장한 적이 없는 것을 지웠어도 남음. 지우개, 삭제, 메모와 글 상자의 글 고치기, 이미 채운 양식 칸 바꾸기가 해당함. 저널 단계 이름이 `cut `으로 시작하고(`hasCutSteps`), 실행 취소하면 다시 증분 저장
 - 확인함(`pdf-write.c` 2159~2166, 2976~2985행): `canBeSavedIncrementally()`는 고쳐서 연 파일과 가린(redact) 파일에서 거짓. 증분 저장은 암호를 바꾸면 거부함. 암호를 그대로 두면(`encrypt=keep`이 기본) 암호 걸린 파일도 증분 저장됨
 - 두 길 모두 앱 안 임시 파일(`noBackupFilesDir/saving/`)에 다 쓴 뒤에만 원래 파일을 건드림. 임시 파일로 원래 파일을 바꾸는 일은 `PendingSaves.commit` 하나가 함
 - 저장한 뒤에는 되든 안 되든 문서를 다시 엶
@@ -993,7 +994,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 
 ### 전체 저장(S21)
 
-- 증분 저장을 할 수 없을 때. 원래 파일 내용을 통째로 새 내용으로 바꿈. 고쳐서 연 파일과 쪽을 바꾼 문서가 여기 해당함. 쪽 바꾸기를 모두 실행 취소하면 다시 증분 저장
+- 증분 저장을 할 수 없을 때. 원래 파일 내용을 통째로 새 내용으로 바꿈. 고쳐서 연 파일, 쪽을 바꾼 문서, 글이나 판서를 지우거나 바꾼 문서가 여기 해당함. 쪽 바꾸기와 지우기를 모두 실행 취소하면 다시 증분 저장
 - 1단계 임시 파일 쓰기: `pdf.save(stream, "garbage")`. 지운 쪽의 객체를 버려 파일을 줄임. 쪽을 바꿨으면 원본 `dropDeadDests`(지운 쪽으로 가는 이름 붙은 목적지 지우기)를 먼저 함
 - 2단계 확인: 임시 파일을 암호와 함께 열어 고치지 않고 열리는지와 쪽 수, 주석과 양식 칸의 수가 같은지 봄. 다르면 실패
 - 3단계 원래 파일 바꾸기: 열린 문서를 먼저 닫고(옛 바이트를 읽으면 안 됨) `PendingSaves.commit`을 L = 0으로 부름
@@ -1256,7 +1257,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 
 ## 시험 계획
 
-- 자동 빌드에서는 JVM 단위 시험만 돌림. 기기 시험은 `:engine:pdf`의 `androidTest`(돌린 쪽, 양식, 찾기)만 있고 손으로 돌림(`:engine:pdf:connectedDebugAndroidTest`). 아래 표의 나머지는 계획임
+- 자동 빌드에서는 JVM 단위 시험만 돌림. 기기 시험은 `:engine:pdf`의 `androidTest`(돌린 쪽, 양식, 찾기, 지운 글이 파일에 남지 않는지)만 있고 손으로 돌림(`:engine:pdf:connectedDebugAndroidTest`). 아래 표의 나머지는 계획임
 - 시험 파일: 개인 정보 없는 작은 PDF만 저장소에 둠. 큰 파일(500MB급)은 저장소에 넣지 않고 기기에 따로 둠
 - 쪽이 많은 시험 PDF는 `python3 tools/make_test_pdf.py <쪽 수> <출력 파일>`로 만듦(파이썬 표준 라이브러리만 씀). 쪽마다 글자만 든 합성 파일이라 개인 정보와 저작권 문제가 없음(주인 결정 2026-12-19). 1000쪽이 약 2.9MB. 만든 파일은 저장소에 올리지 않음
 
