@@ -18,7 +18,7 @@ import { boxesOf, namesOf } from './quiz.ts';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('picture');
 const [play, scenes, slider, captions] = [$<HTMLButtonElement>('play'), $<HTMLSelectElement>('scenes'), $<HTMLInputElement>('at'), $('captions')];
-const path = new URLSearchParams(location.search).get('path')!;
+let path = new URLSearchParams(location.search).get('path')!;
 
 let opened: Opened | null = null;
 let picture: Picture | null = null;
@@ -299,6 +299,8 @@ if (opened.errors.length) {
       },
       changed: (dirty) => shell.report(window, { name, failed: false, dirty }),
       goTo(to) {
+        // what waited for the save, as making the video, is of the new file
+        path = to;
         shell.moved(window, to);
         location.replace(`?path=${encodeURIComponent(to)}`);
       },
