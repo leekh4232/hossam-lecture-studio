@@ -328,6 +328,7 @@
 ### 운영체제 PDF
 
 - macOS: WKWebView `createPDF`로 쪽마다 그 영역을 PDF 한 쪽으로 그리고 PDFKit으로 한 파일로 합침. 인쇄 작업(NSPrintOperation)은 화면에 띄운 창과 끝을 알리는 대리자가 필요하고, 보이지 않는 웹뷰에서 빈 쪽을 내는 사례가 있어 쓰지 않음
+  - 글꼴이 한국어 글에서 바꿔 쓰는 글리프(`locl`, Noto Sans KR·Noto Serif KR·Noto Sans CJK KR의 빈칸과 문장 부호)는 글자를 알 수 없어 PDF에 다른 글자로 적힘. md·ipynb는 그 글리프를 글자에 바로 이은 글꼴 사본으로 그림(`src/export/spelled.ts`). 여러 글꼴을 묶은 파일(ttc)은 못 함
 - Windows: WebView2 개발자 도구 `Page.printToPDF`(여백 0, 배경 켬, 배율로 쪽 폭 맞춤). md는 `Emulation.setEmulatedMedia`로 화면 CSS를 씀. Slidev는 Slidev의 인쇄 CSS(쪽 크기 `@page`)를 씀
 - 두 운영체제 모두 실행해 확인하지 않음(2026-12-21 기준). Windows에서 한 쪽보다 긴 블록 뒤는 엔진이 줄을 다음 쪽으로 미뤄 쪽 나눔이 한 줄쯤 어긋날 수 있음(추정)
 
