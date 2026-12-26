@@ -11,6 +11,7 @@ import { followMcp, setMcp, type McpState } from './mcp-switch.ts';
 import { keepApp, LOOKS, readApp, type Look } from './app-settings.ts';
 import { dbfs, meterWidth, type Levels, type RecInfo, type Unheard } from './record-state.ts';
 import { shell } from './shell.ts';
+import { showVoiceModels } from './voice-models.ts';
 import { plainPath } from '../md/paths.ts';
 
 declare const HV_VERSION: string;
@@ -24,7 +25,7 @@ const listening = { addListener: () => {} };
 
 const hide = (element: Element | null) => element && ((element as HTMLElement).hidden = true);
 // the notes under the rows of 「녹화」 have the rows' padding, not the card's edge
-document.head.append(Object.assign(document.createElement('style'), { textContent: '.tb,.about-meta{display:none!important}#sec-record .group>p{margin:0;padding:8px 12px}' }));
+document.head.append(Object.assign(document.createElement('style'), { textContent: '.tb,.about-meta{display:none!important}#sec-record .group>p{margin:0;padding:8px 12px}#sec-voice .l small{display:block}' }));
 
 // ---------- 처음 열 때 ----------
 
@@ -404,6 +405,17 @@ recGroup('운영체제 소리', systemOnRow, systemRow, Object.assign(document.c
 const recTab = navTab('sec-record', '<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/></svg>녹화');
 section.after(recSection);
 windowTab.after(recTab);
+
+// ---------- 음성 ----------
+
+const voiceSection = Object.assign(document.createElement('section'), { id: 'sec-voice', hidden: true });
+voiceSection.setAttribute('role', 'tabpanel');
+const voiceTab = navTab('sec-voice', '<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg>음성');
+recSection.after(voiceSection);
+recTab.after(voiceTab);
+const showVoice = showVoiceModels(voiceSection);
+void showVoice();
+voiceTab.addEventListener('click', () => void showVoice());
 
 // ---------- 정보 ----------
 
