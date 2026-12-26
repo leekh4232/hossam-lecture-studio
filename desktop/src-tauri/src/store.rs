@@ -164,6 +164,16 @@ impl Store {
         })
     }
 
+    /// The random value kept as the app's setting `id`, made at the first need.
+    pub fn secret(&self, id: &str) -> Result<String, String> {
+        if let Some(Value::String(secret)) = self.app(id) {
+            return Ok(secret);
+        }
+        let secret = crate::credential::random_hex(32);
+        self.put_app(id, secret.clone().into())?;
+        Ok(secret)
+    }
+
     /// 최근 문서 개수: how many recent documents are shown and kept.
     fn recent_count(&self) -> usize {
         self.app("recentCount")
