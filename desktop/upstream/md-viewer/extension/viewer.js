@@ -1,6 +1,7 @@
 // The viewer page: renders a .ipynb / .md file with NotePDF's renderer and
 // sheets, and adds the outline sidebar, the minimap, theme and font controls
 // and PDF export (plain or with a password).
+import { idOf, indexOfId } from './anchor.js';
 import { sanitizeHtml } from './vendor/sanitize.js';
 import { drawMath, fittedMath, renderMarkdown, renderNotebook, textOf } from '../../../src/md/math.ts';
 import { DEFAULTS, PAPER_SIZES, loadSettings, saveSettings, splitTags } from './settings.js';
@@ -453,12 +454,7 @@ function fixLinks() {
   const used = new Map();
   doc.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((h) => {
     if (h.id) return;
-    const base =
-      textOf(h)
-        .trim()
-        .toLowerCase()
-        .replace(/[^\p{L}\p{N}\s_-]/gu, '')
-        .replace(/\s+/g, '-') || 'section';
+    const base = idOf(textOf(h));
     const n = used.get(base) ?? 0;
     used.set(base, n + 1);
     h.id = n ? `${base}-${n}` : base;
@@ -489,9 +485,15 @@ doc.addEventListener('click', (event) => {
   const a = event.target.closest?.('a[href^="#"]');
   if (!a) return;
   event.preventDefault();
-  const id = decodeURIComponent(a.getAttribute('href').slice(1));
-  const target = document.getElementById(id) ?? document.getElementById(id.toLowerCase());
-  if (target && doc.contains(target)) scrollToElement(target);
+  let id = a.getAttribute('href').slice(1);
+  try {
+    id = decodeURIComponent(id);
+  } catch {
+    // a % that is no code: as it is written
+  }
+  const named = [...doc.querySelectorAll('[id]')];
+  const target = named[indexOfId(named.map((el) => el.id), id)];
+  if (target) scrollToElement(target);
 });
 
 // Parsed in a <template> so relative image paths are not requested from the
@@ -548,9 +550,11 @@ async function resolveImages() {
         imageSigs.set(url.href, await blobSignature(blob));
       }
       img.src = imageCache.get(url.href);
+      delete img.dataset.lost;
       await img.decode().catch(() => {});
     } catch {
       img.alt = img.alt || raw;
+      img.dataset.lost = '';
     }
   });
   await Promise.all(jobs);

@@ -8,6 +8,7 @@ import './chrome.ts';
 import { started } from './start.ts';
 import '../../upstream/md-viewer/extension/viewer.js';
 import '../../src-tauri/src/places.js';
+import { invoke } from '@tauri-apps/api/core';
 import { Drawing, type Place } from '../ink/drawing.ts';
 import { Ink } from '../ink/ink.ts';
 import { serveMenu } from '../ink/page.ts';
@@ -17,6 +18,7 @@ import { takeDrops } from '../platform/drop.ts';
 import { shell } from '../platform/shell.ts';
 import { looksSlidev } from '../slidev/kind.ts';
 import { mdSpace, type Block } from './blocks.ts';
+import { linkOf, pathOf } from './paths.ts';
 import { selectedText, shownOf } from './math.ts';
 import type { Rect } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
 import { exportButton, exportPdf } from '../platform/export.ts';
@@ -187,6 +189,18 @@ viewer.addEventListener('contextmenu', (event) => {
   if ((event.target as Element).closest('a, input, textarea, select')) return;
   event.preventDefault();
   bar.panelAt(event.clientX, event.clientY, event.buttons !== 0);
+});
+
+// A link opens as the app opens documents, in a tab of its own, or in the
+// browser: the page of the tab goes nowhere else (viewer.js gives the links).
+const docPath = new URLSearchParams(location.search).get('path') ?? (file && pathOf(file));
+doc.addEventListener('click', (event) => {
+  const href = (event.target as Element).closest('a[href]')?.getAttribute('href');
+  if (!href || href.startsWith('#')) return;
+  event.preventDefault();
+  const { web, path } = linkOf(href);
+  const opened = web ? invoke('open_web', { url: web }) : path ? invoke('open_linked', { doc: docPath, path }) : Promise.reject('파일이나 웹의 주소가 아닙니다');
+  opened.catch((why) => toast(`링크를 열지 못했습니다. ${why}`));
 });
 
 // ---------- Slidev ----------

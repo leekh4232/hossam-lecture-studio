@@ -629,6 +629,26 @@ pub fn open_page(page: String) {
     }
 }
 
+/// Opens the web page or writes the mail of a link the user pressed in a document.
+#[tauri::command]
+pub fn open_web(url: String) {
+    browse_web(&url);
+}
+
+/// Opens `url` in the default browser when it is one for it: a document's
+/// link may name a file or a program too, which are not opened.
+pub fn browse_web(url: &str) {
+    match web_url(url) {
+        Some(url) => browse(url.as_str()),
+        None => eprintln!("not a web address, so not opened"),
+    }
+}
+
+fn web_url(url: &str) -> Option<tauri::Url> {
+    let url: tauri::Url = url.parse().ok()?;
+    matches!(url.scheme(), "http" | "https" | "mailto").then_some(url)
+}
+
 /// Opens `url` in the default browser.
 #[cfg(windows)]
 pub fn browse(url: &str) {
@@ -656,5 +676,31 @@ pub fn browse(url: &str) {
     };
     if let Err(error) = std::process::Command::new(opener).arg(url).spawn() {
         eprintln!("cannot open {url}: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::web_url;
+
+    #[test]
+    fn sends_only_web_links_to_the_browser() {
+        for url in [
+            "https://hossam.kr/?a=1,2",
+            "http://localhost:3000/",
+            "mailto:a@example.com",
+        ] {
+            assert_eq!(web_url(url).unwrap().as_str(), url);
+        }
+        for url in [
+            "file:///Applications/Calculator.app",
+            "javascript:alert(1)",
+            "ms-settings:",
+            r"C:\Windows\System32\calc.exe",
+            "a.md",
+            "",
+        ] {
+            assert!(web_url(url).is_none(), "{url}");
+        }
     }
 }

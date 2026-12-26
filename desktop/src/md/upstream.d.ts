@@ -24,3 +24,7 @@ declare module '*/docs/math/math.js' {
   export function textOf(el: Element): string;
   export function copyMath(event: ClipboardEvent): void;
 }
+declare module '*/md-viewer/extension/anchor.js' {
+  export function idOf(title: string): string;
+  export function indexOfId(ids: string[], id: string): number;
+}
