@@ -24,15 +24,17 @@ async function putRecent(entry: Value) {
 }
 
 /** What is kept of changes beside their bytes. */
-type KeptInfo = { id: string; name: string; keptAt: number; size: number };
+type KeptInfo = { id: string; name: string; keptAt: number; size: number; pages?: unknown; path?: string; passed?: string[] };
 
 async function draftOf(id: string) {
   const info = await invoke<KeptInfo | null>('kept_info', { id });
   return info ? { ...info, id, data: await invoke<ArrayBuffer>('kept_get', { id }) } : undefined;
 }
 
-function keepDraft({ id, name, keptAt, size, data }: Value) {
-  return invoke<void>('kept_put', new Uint8Array(data as ArrayBuffer), headers({ id, record: JSON.stringify({ name, keptAt, size }) }));
+/** What is known of the changes goes after their bytes, as a header has no room for the pages of a long document; without bytes those kept stay. */
+async function keepDraft({ id, data, ...record }: Value) {
+  if (data) await invoke<void>('kept_put', new Uint8Array(data as ArrayBuffer), headers({ id }));
+  await invoke<void>('kept_record', { id, record });
 }
 
 /** The four requests of a store, each a command. */

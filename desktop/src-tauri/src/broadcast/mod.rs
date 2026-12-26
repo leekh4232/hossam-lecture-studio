@@ -512,7 +512,6 @@ fn reset(app: &AppHandle, error: String) {
 }
 
 /// Whether the broadcast is anything but off, as quitting asks.
-#[cfg(target_os = "macos")]
 pub fn going(app: &AppHandle) -> bool {
     state(app).stage != Stage::Off
 }

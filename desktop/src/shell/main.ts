@@ -89,6 +89,13 @@ async function readSettings(): Promise<void> {
   await readRecordKeys();
 }
 
+/** Keeps in `slidevDocs` whether the Markdown at `path` is seen as slides; the others as they are kept, which may be more than were read at the start. */
+async function keepSlidev(path: string, slides: boolean): Promise<void> {
+  slidevDocs = [...slidevDocs.filter((each) => each !== path), ...(slides ? [path] : [])];
+  const kept = (await readApp()).slidevDocs.filter((each) => each !== path);
+  await keepApp('slidevDocs', slides ? [...kept, path] : kept);
+}
+
 /** The kinds of document the app opens, by their names (DESIGN 「범위」, docs.rs KINDS). */
 const DOCUMENT = /\.(pdf|md|markdown|ipynb|html?|lecture)$|^(lesson|draft)\.json$/i;
 
@@ -122,8 +129,36 @@ function changed(): void {
   queueMicrotask(() => {
     telling = false;
     tellViewers();
+    keepTabs();
     void invoke('tabs_changed', { tabs: tabs.map(({ id, name, view }) => ({ id, name, view })), shown: shown?.id ?? null, dirty: tabs.some((tab) => tab.dirty) });
   });
+}
+
+// The page is read anew when its process dies, or the web view is told to
+// reload: the documents of its tabs open again then (OPEN_KEY lives as long
+// as the window), as the app itself goes on with what they had.
+const OPEN_KEY = 'hv-open';
+/** A page that dies again this soon after, in milliseconds, dies of one of its documents: they stay closed. */
+const AGAIN = 60_000;
+/** `at` is when documents were last opened again so, 0 for never. */
+type Open = { paths: string[]; shown: string | null; dirty: boolean; at: number };
+function keepTabs(): void {
+  const paths = tabs.flatMap(({ path }) => path ?? []);
+  sessionStorage.setItem(OPEN_KEY, JSON.stringify({ paths, shown: shown?.path ?? null, dirty: tabs.some((tab) => tab.dirty), at: openedAgain } satisfies Open));
+}
+/** What was open before this page was read anew; none as the window opens. */
+const before: Open | null = JSON.parse(sessionStorage.getItem(OPEN_KEY) ?? 'null');
+let openedAgain = before?.at ?? 0;
+/** Tells that the page was read anew, and gives the documents to open again. */
+function openAgain(): Opening[] {
+  if (!before?.paths.length) return [];
+  const stays = Date.now() - before.at < AGAIN;
+  const unsaved = before.dirty ? ' 저장하지 않은 변경이 있던 PDF를 열 때는 임시로 보관된 것이 있으면 되살릴지 묻습니다. 다른 문서는 마지막에 저장한 내용입니다.' : '';
+  const names = before.paths.map(baseName).join(', ');
+  void message(stays ? `앱 화면이 거듭 멈춰 열려 있던 문서를 다시 열지 않았습니다.${unsaved}\n\n열려 있던 문서: ${names}` : `앱 화면이 멈추거나 새로 읽혀 열려 있던 문서 ${before.paths.length}개를 다시 열었습니다.${unsaved}`, { title: APP, kind: 'warning' });
+  if (stays) return [];
+  openedAgain = Date.now();
+  return before.paths.map((path) => ({ path }));
 }
 
 /** What a tab showing no document has. */
@@ -517,8 +552,7 @@ const shell: Shell = {
     const tab = tabOf(frame);
     if (!tab?.path) return;
     const path = tab.path;
-    slidevDocs = view === 'slidev' ? [...new Set([...slidevDocs, path])] : slidevDocs.filter((each) => each !== path);
-    void keepApp('slidevDocs', slidevDocs);
+    void keepSlidev(path, view === 'slidev').catch(() => {});
     load(tab, { path });
   },
   recordKey: (event) => settingsPanel.hidden && recordKey(event),
@@ -542,7 +576,12 @@ const shell: Shell = {
   closeMicrophone: (path) => void invoke('voice_close', { path }),
   stopSpeaking: () => void invoke('voice_say_stop'),
   openFile: openPicked,
-  reopen: (path) => tabs.filter((tab) => tab.path === path).forEach((tab) => load(tab, { path })),
+  reopen(path) {
+    const tab = tabs.find((each) => each.path === path);
+    if (tab?.dirty) return false;
+    if (tab) load(tab, { path });
+    return true;
+  },
   talkToAi: () => void talkToAi(shown?.path ?? null, () => shell.openSettings()),
   async inOtherTab(frame, path) {
     const other = tabs.find((tab) => tab.path === path && viewOf(tab) !== frame);
@@ -572,7 +611,7 @@ const shell: Shell = {
       const view = viewOf(tab);
       view?.document.dispatchEvent(new view.Event('visibilitychange'));
     }
-    void readSettings();
+    void readSettings().catch(() => {});
     focusShown();
   },
 };
@@ -686,9 +725,20 @@ document.addEventListener('drop', (event) => {
 
 // the documents the app was given to start with: the first in the first tab,
 // the others as any opened after (DESIGN 「창과 탭」)
-const [, first] = await Promise.all([readSettings(), invoke<Opening[]>('take_openings')]);
+const [, handed] = await Promise.all([
+  // one that cannot be read, as while another program holds it, is not to keep the documents from opening
+  readSettings().catch((error) => {
+    console.error('cannot read the settings', error);
+    void message('설정을 읽지 못해 기본값으로 열었습니다. 저장된 설정은 그대로 있습니다. 앱을 다시 켜면 다시 읽습니다.', { title: APP, kind: 'warning' });
+  }),
+  invoke<Opening[]>('take_openings'),
+]);
+const first = [...openAgain(), ...handed];
 show(add(first[0]));
-void takeAll(first.slice(1));
+void takeAll(first.slice(1)).then(() => {
+  const tab = before && !handed.length && tabs.find(({ path }) => path && path === before.shown);
+  if (tab) show(tab);
+});
 // the items of the menu bar for the document go to the tab shown (platform/menu.ts), 설정 to this page
 await Promise.all([
   // while 설정 shows, an item for the document closes it first, rather than acting on a document out of sight

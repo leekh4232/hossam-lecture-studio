@@ -364,6 +364,8 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(feature = "test-driver")]
     let builder = builder.visible(!crate::test_driver::hidden());
     let window = builder.build()?;
+    #[cfg(windows)]
+    crate::guard_win::no_browser_keys(&window);
     let app = app.clone();
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {

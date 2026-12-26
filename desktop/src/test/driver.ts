@@ -922,7 +922,7 @@ async function run(step: Step): Promise<Entry> {
     case 'md-edit': {
       // the file changed by another program: the viewer draws it again and the lines keep to their blocks
       const before = await mdNow();
-      await invoke('write_file', new TextEncoder().encode(step.text), { headers: { path: encodeURIComponent(step.path) } });
+      await invoke('write_file', new TextEncoder().encode(step.text), { headers: { path: encodeURIComponent(step.path), was: '' } });
       await sleep(3000);
       return { before, after: await mdNow() };
     }

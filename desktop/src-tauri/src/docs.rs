@@ -224,7 +224,8 @@ pub fn windows_webview<R: tauri::Runtime, M: Manager<R>>(
 pub fn new_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let mut builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .title(APP)
-        .inner_size(SIZE.0, SIZE.1);
+        .inner_size(SIZE.0, SIZE.1)
+        .initialization_script_for_all_frames(include_str!("no-reload.js"));
     #[cfg(feature = "test-driver")]
     if crate::test_driver::hidden() {
         builder = builder.visible(false).focused(false);
@@ -252,7 +253,12 @@ pub fn new_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     };
     let window = builder.build()?;
     #[cfg(windows)]
-    crate::drop_win::listen(&window);
+    {
+        crate::drop_win::listen(&window);
+        crate::guard_win::no_browser_keys(&window);
+        crate::guard_win::revive(&window);
+        crate::guard_win::answer_shutdown(&window);
+    }
     // The size above is the client area before the menu bar comes, which then
     // takes its height from it, so a window kept shrank by the menu bar at each
     // start: the kept size once more, now that the bar is there. Windows also

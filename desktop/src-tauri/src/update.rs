@@ -8,6 +8,7 @@
 //! updater's own install; the Windows portable program writes the new program
 //! over itself. No copy of the version before is kept.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -371,19 +372,39 @@ pub fn put_in(app: &AppHandle) {
     }
 }
 
-/// Writes the program downloaded over the portable one. A running program
-/// can be renamed but not written over, so it goes aside as `.old`, which the
-/// next start removes.
+/// Puts the program downloaded in the place of the portable one.
 fn overwrite(bytes: &[u8]) -> std::io::Result<PathBuf> {
     let program = std::env::current_exe()?;
-    let old = aside(&program);
-    let _ = std::fs::remove_file(&old);
-    std::fs::rename(&program, &old)?;
-    if let Err(error) = std::fs::write(&program, bytes) {
-        let _ = std::fs::rename(&old, &program);
-        return Err(error);
-    }
+    swap(&program, bytes)?;
     Ok(program)
+}
+
+/// Puts `bytes` in the place of `program`: first written whole under another
+/// name, so that one cut short, as when the USB drive is taken out, leaves the
+/// program as it was. A running program can be renamed but not written over,
+/// so it goes aside as `.old`, which the next start removes. Between the two
+/// renames no program is in its place: Windows has no one step for it, as
+/// ReplaceFileW too renames twice and documents ending between the two. Both
+/// files are whole and beside it then, and only their names differ.
+fn swap(program: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let new = program.with_extension("new");
+    let written = std::fs::File::create(&new).and_then(|mut file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
+    let old = aside(program);
+    let _ = std::fs::remove_file(&old);
+    let put = written
+        .and_then(|()| crate::files::rename(program, &old))
+        .and_then(|()| {
+            crate::files::rename(&new, program).inspect_err(|_| {
+                let _ = crate::files::rename(&old, program);
+            })
+        });
+    if put.is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
+    put
 }
 
 /// Where an update of the portable program puts the program before it.
@@ -480,5 +501,32 @@ mod tests {
         // the system's own volume, which macOS mounts read only
         assert!(is_read_only(Path::new("/")));
         assert!(!is_read_only(&std::env::temp_dir()));
+    }
+
+    #[test]
+    fn a_program_that_cannot_be_put_in_leaves_the_one_there() {
+        let folder = std::env::temp_dir().join(format!("hv-update-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let program = folder.join("app.exe");
+        std::fs::write(&program, "one").unwrap();
+        swap(&program, b"two").unwrap();
+        let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
+        assert_eq!(
+            (read("app.exe"), read("app.old")),
+            ("two".into(), "one".into())
+        );
+        assert!(!folder.join("app.new").exists());
+
+        // nowhere to write the new one, or to put the one there aside
+        std::fs::create_dir(folder.join("app.new")).unwrap();
+        assert!(swap(&program, b"three").is_err());
+        assert_eq!(read("app.exe"), "two");
+        std::fs::remove_dir(folder.join("app.new")).unwrap();
+        std::fs::create_dir_all(folder.join("app.old/in")).unwrap();
+        assert!(swap(&program, b"three").is_err());
+        assert_eq!(read("app.exe"), "two");
+        assert!(!folder.join("app.new").exists());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

@@ -53,7 +53,12 @@ test('a change leaves all else as it was, and one taken back is the file again',
   past.set(putStep(past.value, 0, 0, { color: undefined, target: box.target }));
   assert.equal(written(past.value), file);
   assert.equal(past.dirty, true);
-  past.keep();
+  // written while the file was changed once more
+  const writing = past.value;
+  past.set(putScene(past.value, 0, { chapter: '저장하는 동안' }));
+  past.keep(writing);
+  assert.equal(past.dirty, true);
+  past.undo(false);
   assert.equal(past.dirty, false);
   while (past.undo(false));
   assert.equal(past.value, first);

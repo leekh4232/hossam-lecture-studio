@@ -24,8 +24,8 @@ export type VoicingHost = {
   close(): void;
   /** Whether a tab has the file at `path` with changes not saved. */
   unsaved(path: string): boolean;
-  /** Has the tab of the file at `path`, just made, read it anew. */
-  made(path: string): void;
+  /** Has the tab of the file at `path`, just made, read it anew; false when it was left, as it has changes not saved. */
+  made(path: string): boolean;
   /** Opens the file at `path` in a tab. */
   open(path: string): void;
   /** Has the user read the sentence at `place`, and those after it. */
@@ -216,13 +216,13 @@ export abstract class Voicing {
     const what = { value: opened.value, parts: this.parts as Part[][], files, lesson: fieldsOf(there?.text ?? null), made: makingOf(made) };
     let kept = new Set<string>();
     if (what.lesson && what.made) {
-      const nameOf = (id: string) => {
-        const { scenes } = opened.lesson!;
+      const nameOf = (id: string, gone: boolean) => {
+        const scenes = gone ? (what.lesson!.scenes as { id: string; chapter?: string }[]) : opened.lesson!.scenes;
         const at = scenes.findIndex((scene) => scene.id === id);
         return `${at + 1}. ${scenes[at].chapter ?? id}`;
       };
       const clashes = clashesOf(what);
-      const answer = clashes.length ? await askClashes(clashes.map((id) => ({ id, name: nameOf(id) }))) : kept;
+      const answer = clashes.length ? await askClashes(clashes.map(({ id, gone }) => ({ id, name: nameOf(id, gone), gone }))) : kept;
       if (!answer) return null;
       kept = answer;
     } else if (there && (await choose('이미 있는 강의를 새로 만들까요?', '이 폴더의 lesson.json은 앱이 이 초안으로 만든 기록이 없습니다. 만들면 모든 장면을 초안대로 새로 만들어 바꾸며, 지금 강의에서 고친 것은 새 강의에 들어가지 않습니다. 이미 있는 음성 파일은 그대로 둡니다.', ['새로 만들기', '취소']))) return null;
@@ -234,6 +234,7 @@ export abstract class Voicing {
     const { opened } = this.host;
     const { heard } = this.counts(this.parts.flat());
     if (heard && (await choose('이대로 강의를 만들까요?', `「${HEARD}」로 표시한 문장이 ${heard}개 있습니다. 소리가 작거나 찢어졌거나, 받아쓴 글이 대본과 다른 문장입니다.`, ['만들기', '취소']))) return;
+    let left = false;
     let done = null as { path: string; quiet: boolean; ids: string[]; length: number } | null;
     await this.doing(async () => {
       this.stopPlaying();
@@ -253,16 +254,16 @@ export abstract class Voicing {
         between: BETWEEN,
         made: written(made),
       });
-      this.host.made(result.path);
+      left = !this.host.made(result.path);
       this.notice = '';
       const ids = (lesson.scenes as { id: string }[]).map(({ id }) => id);
       const spans = ids.flatMap((id) => (made.scenes[id] ? [spansOf(made.scenes[id].parts).at(-1)!] : []));
       done = { ...result, ids, length: spans.reduce((sum, { from, length }) => sum + from + length, 0) };
     });
     if (!done) return;
-    if (alone) return this.host.close();
+    if (alone && !left) return this.host.close();
     const { path, quiet, ids, length } = done;
-    const open = await choose('강의를 만들었습니다', `장면 ${ids.length}개, 음성 ${minutesOf(length)}입니다. 강의를 열면 재생해 보고 「영상 만들기」로 영상을 만들 수 있습니다.${quiet ? ' 녹음이 너무 작아 알맞은 크기까지 키우지 못했습니다. 마이크 음량을 높여 다시 녹음하는 것이 좋습니다.' : ''}`, ['강의 열기', '닫기']);
+    const open = await choose('강의를 만들었습니다', `장면 ${ids.length}개, 음성 ${minutesOf(length)}입니다. 강의를 열면 재생해 보고 「영상 만들기」로 영상을 만들 수 있습니다.${quiet ? ' 녹음이 너무 작아 알맞은 크기까지 키우지 못했습니다. 마이크 음량을 높여 다시 녹음하는 것이 좋습니다.' : ''}${left ? ' 만드는 동안 강의 탭에서 고친 것이 있어 그 탭은 다시 읽지 않았습니다. 그 탭에서 저장하면 새 강의와 고친 것 가운데 무엇을 남길지 묻습니다.' : ''}`, ['강의 열기', '닫기']);
     this.host.close();
     if (!open) this.host.open(path);
   }

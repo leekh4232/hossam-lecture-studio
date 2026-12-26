@@ -135,7 +135,8 @@ export const DEFAULTS: Settings = {
 };
 
 export async function loadSettings(): Promise<Settings> {
-  const saved: { id: string; value: unknown }[] = await read('settings', (store) => store.getAll()).catch(() => []);
+  const saved: { id: string; value: unknown }[] | null = await read('settings', (store) => store.getAll()).catch(() => null);
+  if (!saved) return DEFAULTS; // PC판: nothing is written over settings that cannot be read now
   const kept: Partial<Settings> = Object.fromEntries(saved.map(({ id, value }) => [id, value]));
   if (kept.palette !== DEFAULTS.palette) keep(kept, turnLists(kept));
   if (!kept.keySet) keep(kept, giveF4(kept));
