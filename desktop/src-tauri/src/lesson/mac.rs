@@ -71,3 +71,37 @@ impl Drop for File {
         unsafe { hv_lesson_close(self.0) }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{lesson::tests::empty, record::mp4};
+
+    #[test]
+    fn leaves_only_the_video_in_its_folder() {
+        let folder = empty("writer");
+        let path = folder.join("a.mp4");
+        let format = Format {
+            path: path.clone(),
+            width: 320,
+            height: 240,
+            fps: 30,
+        };
+        let mut file = File::open(&format).unwrap();
+        file.picture(vec![128; 320 * 240 * 3 / 2]).unwrap();
+        for _ in 1..30 {
+            file.again().unwrap();
+        }
+        file.sound(vec![0.0; 48_000 * 2]).unwrap();
+        file.finish().unwrap();
+
+        // the index is moved here, not by the system
+        assert!(mp4::fast_start(&path).unwrap());
+        let names: Vec<_> = std::fs::read_dir(&folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["a.mp4"]);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+}
