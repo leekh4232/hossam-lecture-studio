@@ -88,11 +88,16 @@ def keys():
         time.sleep(.6); return a.js(f"(p=>p?.matches(':popover-open')?[...p.querySelectorAll('button')].map(b=>b.textContent.trim()).filter(Boolean).join('|'):'')({FR}.querySelector('.hv-panel'))")
     hit=lambda n: a.js(f"([...{FR}.querySelectorAll('.hv-panel button')].find(b=>b.textContent.trim()=='{n}').click(),1)")
     log('판',panel()); check('163','판에서 녹화 시작',begin(a,'window',lambda: hit('녹화 시작'))); st,_=go(a); missing(a); t0=time.time(); time.sleep(2); panel(); hit('녹화 일시 정지'); p0=time.time(); check('163','판에서 일시 정지',until(lambda: phase(a)=='paused',4)); time.sleep(.5); panel(); hit('녹화 다시 시작'); until(lambda: phase(a)=='recording',4); off=time.time()-p0; time.sleep(1.5); panel(); hit('녹화 끝'); ended(a,'163','판 녹화',time.time()-t0-off)
+    if WIN:
+        import uiautomation as A
+        want=os.path.join(HERE,'골라 둔 폴더'); os.makedirs(want,exist_ok=True); a.js(f"(window.__pick=0,{INV}('rec_pick_folder',{{now:{json.dumps(OUT)}}}).then(p=>window.__pick=p,e=>window.__pick='예외 '+e),1)")
+        h=until(lambda: next((h for h,c,_ in windows(a.p.pid) if c=='#32770'),None),10); time.sleep(1.5); shot('folder'); d=A.ControlFromHandle(h); U.SetForegroundWindow(vp(h)); d.EditControl(AutomationId='1152').GetValuePattern().SetValue(want); time.sleep(.5); d.ButtonControl(AutomationId='1').GetInvokePattern().Invoke()
+        got=until(lambda: a.js("window.__pick"),10); check('171','저장 폴더 고르기',got==want,(got,want))
     a.kill()
 def leaves():
     """closing the app while it records, and right after its end"""
     for name,secs in (('녹화 중 끝내기',6),('끝내기 직후 끝내기',6)):
-        a=start(DOC); keep(a); before=set(os.listdir(OUT)); begin(a); st,_=go(a); missing(a); t0=time.time(); time.sleep(secs)
+        a=start(DOC); keep(a,denoiseOn=name[0]=='끝',denoise=1,micVolume=1.5); before=set(os.listdir(OUT)); begin(a); st,_=go(a); missing(a); t0=time.time(); time.sleep(secs)
         if name[0]=='끝': press(a,'rec-btn')
         s=time.time()-t0; a.answer(False) if WIN else 0
         t=time.time(); a.close(); g=a.gone(3)
