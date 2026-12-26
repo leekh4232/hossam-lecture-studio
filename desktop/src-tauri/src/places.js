@@ -13,6 +13,8 @@
   const FORMULA = '.hv-math';
   /** The smallest drawing (svg) taken as a picture, not an icon, in the page's own pixels. */
   const PICTURE = [60, 20];
+  /** The first letter that can be one with the letter before it. */
+  const FIRST_JOINING = '\u0300';
   /** Letters given before and after a text, to tell its places apart. */
   const AROUND = 20;
   /** How soon what is not there is looked for again, in milliseconds. */
@@ -25,7 +27,11 @@
     return el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : el.getClientRects().length > 0;
   };
 
-  /** The text `root` shows with each run of spaces as one, a space between blocks, and where each letter is. */
+  /**
+   * The text `root` shows with each run of spaces as one, a space between
+   * blocks, and where each letter is. A letter written apart, as its jamo or
+   * with its accent after it, is the one letter it shows as.
+   */
   const flatten = (root) => {
     const letters = [];
     const at = [];
@@ -33,6 +39,19 @@
       if (letters.length && letters.at(-1) !== ' ') {
         letters.push(' ');
         at.push(null);
+      }
+    };
+    const letter = (c, node, i) => {
+      const last = at.at(-1);
+      const joined = c >= FIRST_JOINING && last?.[0] === node ? (letters.at(-1) + c).normalize() : '';
+      if (joined.length === 1) {
+        letters[letters.length - 1] = joined;
+        last[2] = i + 1;
+      } else {
+        for (const part of c.normalize()) {
+          letters.push(part);
+          at.push([node, i, i + 1]);
+        }
       }
     };
     const blocks = new Map();
@@ -59,10 +78,7 @@
       for (let i = 0; i < data.length; i++) {
         const c = data[i];
         if (/\s/.test(c)) space();
-        else if (!/[\u200b\u00ad]/.test(c)) {
-          letters.push(c);
-          at.push([node, i]);
-        }
+        else if (!/[\u200b\u00ad]/.test(c)) letter(c, node, i);
       }
     }
     return { text: letters.join(''), at };
@@ -83,7 +99,7 @@
     const ranges = [];
     for (const place of places) {
       if (!place) continue;
-      const [node, offset] = place;
+      const [node, start, end] = place;
       let range = ranges.at(-1);
       if (node.nodeType !== Node.TEXT_NODE) {
         // a formula is one whole, whichever of its letters is sought
@@ -96,17 +112,17 @@
       }
       if (range?.startContainer !== node) {
         range = document.createRange();
-        range.setStart(node, offset);
+        range.setStart(node, start);
         ranges.push(range);
       }
-      range.setEnd(node, offset + 1);
+      range.setEnd(node, end);
     }
     return ranges;
   };
 
   /** Every place of `text` in `root`, in order, each as a range for each text node it runs over. */
   const texts = (root, text) => {
-    const wanted = text.replace(/[\u200b\u00ad]/g, '').replace(/\s+/g, ' ').trim();
+    const wanted = text.normalize().replace(/[\u200b\u00ad]/g, '').replace(/\s+/g, ' ').trim();
     if (!wanted) return [];
     const all = textOf(root);
     const found = [];
