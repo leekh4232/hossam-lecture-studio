@@ -2,27 +2,34 @@
 // the bookmarks two windows changed.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { draftFor, mergeMarks } from '../upstream/pdf-viewer/src/shared/kept.ts';
+import { draftsFor, mergeMarks } from '../upstream/pdf-viewer/src/shared/kept.ts';
 
 const FILE = 'a'.repeat(64);
+
+const found = (drafts: Parameters<typeof draftsFor>[0], path?: string, file = FILE) => draftsFor(drafts, file, path).map(({ draft, as }) => [drafts.indexOf(draft), as]);
 
 test('copies of a file each have the changes made in their own place', () => {
   const here = { id: `${FILE} 1`, keptAt: 1, path: '/a/book.pdf' };
   const there = { id: `${FILE} 2`, keptAt: 2, path: '/b/book.pdf' };
-  assert.equal(draftFor([here, there], FILE, '/a/book.pdf'), here);
-  assert.equal(draftFor([here, there], FILE, '/b/book.pdf'), there);
-  assert.equal(draftFor([here, there], FILE, '/c/book.pdf'), undefined, 'a copy nothing was changed in');
-  assert.equal(draftFor([here], 'b'.repeat(64), '/a/book.pdf'), undefined, 'another file in its place');
+  assert.deepEqual(found([here, there], '/a/book.pdf'), [[0, 'own'], [1, 'copy']], 'its own first, though older');
+  // a copy nothing was changed in: those of the others, the last kept first, which draftOf takes only while their file is away
+  assert.deepEqual(found([here, there], '/c/book.pdf'), [[1, 'copy'], [0, 'copy']]);
+  assert.deepEqual(found([{ ...here, passed: ['/c/book.pdf'] }], '/c/book.pdf'), [], 'opened without them before');
 });
 
-test('changes kept by an earlier version, and those of a file moved since, are still found', () => {
+test('changes whose file changed since are told apart from those it takes', () => {
+  const here = { id: `${FILE} 1`, keptAt: 9, path: '/a/book.pdf' };
+  const now = 'b'.repeat(64);
+  assert.deepEqual(found([here], '/a/book.pdf', now), [[0, 'changed']]);
+  assert.deepEqual(found([here], '/b/book.pdf', now), [], 'another file in another place');
+  assert.deepEqual(found([here, { id: `${now} 1`, keptAt: 1, path: '/a/book.pdf' }], '/a/book.pdf', now), [[1, 'own'], [0, 'changed']]);
+});
+
+test('changes kept by an earlier version, without a place, are the file’s own', () => {
   const old = { id: FILE, keptAt: 5 };
-  const moved = { id: `${FILE} 1`, keptAt: 3, path: '/a/book.pdf', gone: true };
-  const here = { id: `${FILE} 2`, keptAt: 1, path: '/b/book.pdf' };
-  assert.equal(draftFor([old], FILE, '/b/book.pdf'), old);
-  assert.equal(draftFor([moved], FILE, '/b/book.pdf'), moved);
-  assert.equal(draftFor([old, moved, here], FILE, '/b/book.pdf'), here, 'the file’s own come first, though older');
-  assert.equal(draftFor([old, moved], FILE), old, 'the last kept, for a file whose place is not known');
+  assert.deepEqual(found([old], '/b/book.pdf'), [[0, 'own']]);
+  assert.deepEqual(found([old, { id: `${FILE} 2`, keptAt: 1, path: '/b/book.pdf' }], '/b/book.pdf'), [[1, 'own'], [0, 'own']]);
+  assert.deepEqual(found([old]), [[0, 'own']], 'a file whose place is not known');
 });
 
 test('bookmarks two windows changed are put together', () => {

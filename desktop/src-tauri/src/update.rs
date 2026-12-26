@@ -139,7 +139,10 @@ fn overwrite(bytes: &[u8]) -> std::io::Result<PathBuf> {
 /// Puts `bytes` in the place of `program`: first written whole under another
 /// name, so that one cut short, as when the USB drive is taken out, leaves the
 /// program as it was. A running program can be renamed but not written over,
-/// so it goes aside as `.old`, which the next start removes.
+/// so it goes aside as `.old`, which the next start removes. Between the two
+/// renames no program is in its place: Windows has no one step for it, as
+/// ReplaceFileW too renames twice and documents ending between the two. Both
+/// files are whole and beside it then, and only their names differ.
 fn swap(program: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let new = program.with_extension("new");
     let written = std::fs::File::create(&new).and_then(|mut file| {

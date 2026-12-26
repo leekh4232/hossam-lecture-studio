@@ -87,6 +87,13 @@ async function readSettings(): Promise<void> {
   await readRecordKeys();
 }
 
+/** Keeps in `slidevDocs` whether the Markdown at `path` is seen as slides; the others as they are kept, which may be more than were read at the start. */
+async function keepSlidev(path: string, slides: boolean): Promise<void> {
+  slidevDocs = [...slidevDocs.filter((each) => each !== path), ...(slides ? [path] : [])];
+  const kept = (await readApp()).slidevDocs.filter((each) => each !== path);
+  await keepApp('slidevDocs', slides ? [...kept, path] : kept);
+}
+
 /** The kinds of document the app opens, by their names (DESIGN 「범위」, docs.rs KINDS). */
 const DOCUMENT = /\.(pdf|md|markdown|ipynb|html?|lecture)$|^(lesson|draft)\.json$/i;
 
@@ -541,8 +548,7 @@ const shell: Shell = {
     const tab = tabOf(frame);
     if (!tab?.path) return;
     const path = tab.path;
-    slidevDocs = view === 'slidev' ? [...new Set([...slidevDocs, path])] : slidevDocs.filter((each) => each !== path);
-    void keepApp('slidevDocs', slidevDocs);
+    void keepSlidev(path, view === 'slidev').catch(() => {});
     load(tab, { path });
   },
   recordKey: (event) => settingsPanel.hidden && recordKey(event),
@@ -601,7 +607,7 @@ const shell: Shell = {
       const view = viewOf(tab);
       view?.document.dispatchEvent(new view.Event('visibilitychange'));
     }
-    void readSettings();
+    void readSettings().catch(() => {});
     focusShown();
   },
 };
@@ -694,7 +700,14 @@ document.addEventListener('drop', (event) => {
 
 // the documents the app was given to start with: the first in the first tab,
 // the others as any opened after (DESIGN 「창과 탭」)
-const [, handed] = await Promise.all([readSettings(), invoke<Opening[]>('take_openings')]);
+const [, handed] = await Promise.all([
+  // one that cannot be read, as while another program holds it, is not to keep the documents from opening
+  readSettings().catch((error) => {
+    console.error('cannot read the settings', error);
+    void message('설정을 읽지 못해 기본값으로 열었습니다. 저장된 설정은 그대로 있습니다. 앱을 다시 켜면 다시 읽습니다.', { title: APP, kind: 'warning' });
+  }),
+  invoke<Opening[]>('take_openings'),
+]);
 const first = [...openAgain(), ...handed];
 show(add(first[0]));
 void takeAll(first.slice(1)).then(() => {

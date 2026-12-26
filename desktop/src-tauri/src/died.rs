@@ -28,6 +28,20 @@ pub fn keep_in(folder: &Path) {
     }));
 }
 
+/// Pages that died this many times within AGAIN are not read anew.
+#[cfg(any(windows, test))]
+const OFTEN: usize = 4;
+#[cfg(any(windows, test))]
+const AGAIN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Notes in `died` that the page died `now`, and whether it did too often to be read anew.
+#[cfg(any(windows, test))]
+pub fn too_often(died: &mut Vec<std::time::Instant>, now: std::time::Instant) -> bool {
+    died.retain(|then| now.duration_since(*then) < AGAIN);
+    died.push(now);
+    died.len() >= OFTEN
+}
+
 /// Adds `text` to the file, with the time (seconds since 1970, UTC) and the version of the app.
 pub fn log(text: &str) {
     if let Some(folder) = FOLDER.get() {
@@ -54,6 +68,16 @@ fn add(folder: &Path, text: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_that_keeps_dying_is_let_go_of() {
+        let start = std::time::Instant::now();
+        let after = |seconds| start + std::time::Duration::from_secs(seconds);
+        let mut died = vec![];
+        for (seconds, often) in [(0, false), (5, false), (10, false), (62, false), (63, true)] {
+            assert_eq!(too_often(&mut died, after(seconds)), often, "{seconds}");
+        }
+    }
 
     #[test]
     fn the_file_starts_anew_once_it_is_large() {

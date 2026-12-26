@@ -131,6 +131,7 @@ macro_rules! commands {
             store::kept_get,
             store::kept_list,
             store::kept_delete,
+            store::file_gone,
             fonts::list_fonts,
             fonts::read_font,
             docs::open_document,

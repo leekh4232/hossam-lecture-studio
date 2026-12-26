@@ -165,6 +165,8 @@ declare global {
     viewerLeave?(asking: () => void): Promise<(() => Promise<void>) | null>;
     /** PC판: writes a file into the downloads folder; fails when it could not (platform/window.ts). */
     saveDownload?(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<unknown>;
+    /** PC판: whether no file is at `path` now (platform/window.ts). */
+    fileGone?(path: string): Promise<boolean>;
     /** Does the menu bar's item `id` in this viewer (platform/menu.ts). */
     hvMenu?(id: string): void;
     /** Shows the look, the fold and the tabs as the window's page has them now (platform/look.ts). */

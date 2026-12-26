@@ -319,7 +319,7 @@ fn kept_files(store: &Store, id: &str) -> Result<(PathBuf, PathBuf), String> {
 }
 
 /// Keeps the raw request body as the changes `id` (a header); `kept_record` tells of them then.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn kept_put(store: State<Store>, request: Request<'_>) -> Result<(), String> {
     let (data, _) = kept_files(&store, &header(&request, "id")?)?;
     std::fs::create_dir_all(store.kept_folder()).map_err(|e| e.to_string())?;
@@ -329,7 +329,7 @@ pub fn kept_put(store: State<Store>, request: Request<'_>) -> Result<(), String>
 
 /// Keeps what is known of the changes `id` just put: name, path, keptAt, size
 /// and how their pages go with those of the file.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn kept_record(store: State<Store>, id: String, record: Value) -> Result<(), String> {
     let (_, info) = kept_files(&store, &id)?;
     let bytes = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
@@ -337,7 +337,7 @@ pub fn kept_record(store: State<Store>, id: String, record: Value) -> Result<(),
 }
 
 /// What is known of the changes kept for file `id`, without their bytes; None when there are none.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn kept_info(store: State<Store>, id: String) -> Result<Option<Value>, String> {
     let (_, info) = kept_files(&store, &id)?;
     Ok(std::fs::read(info)
@@ -346,7 +346,7 @@ pub fn kept_info(store: State<Store>, id: String) -> Result<Option<Value>, Strin
 }
 
 /// The bytes of the changes kept for file `id`, sent raw.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn kept_get(store: State<Store>, id: String) -> Result<Response, String> {
     let (data, _) = kept_files(&store, &id)?;
     std::fs::read(data)
@@ -354,9 +354,8 @@ pub fn kept_get(store: State<Store>, id: String) -> Result<Response, String> {
         .map_err(|e| e.to_string())
 }
 
-/// What is known of every file's kept changes, with their `id`, and whether
-/// their file is `gone` from where it was.
-#[tauri::command]
+/// What is known of every file's kept changes, with their `id`.
+#[tauri::command(async)]
 pub fn kept_list(store: State<Store>) -> Vec<Value> {
     let Ok(entries) = std::fs::read_dir(store.kept_folder()) else {
         return vec![];
@@ -371,14 +370,19 @@ pub fn kept_list(store: State<Store>) -> Vec<Value> {
             let id = path.file_stem()?.to_str()?.to_string();
             let mut record: Value = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
             record["id"] = json!(id);
-            let path = record.get("path").and_then(Value::as_str);
-            record["gone"] = json!(path.is_some_and(|path| !Path::new(path).exists()));
             Some(record)
         })
         .collect()
 }
 
-#[tauri::command]
+/// Whether no file is at `path`, the place of a file whose changes are kept.
+/// Off the main thread, as a network drive cut off takes long to answer.
+#[tauri::command(async)]
+pub fn file_gone(path: PathBuf) -> bool {
+    !path.exists()
+}
+
+#[tauri::command(async)]
 pub fn kept_delete(store: State<Store>, id: String) -> Result<(), String> {
     let (data, info) = kept_files(&store, &id)?;
     for file in [data, info] {

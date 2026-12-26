@@ -14,10 +14,16 @@ export async function fingerprint(data: ArrayBuffer | Uint8Array<ArrayBuffer>): 
  * (DESIGN 「저장 전 변경의 임시 보관」). `id` starts with the fingerprint of the
  * file it was opened from, and ends with what tells its place, as copies of a
  * file each have changes of their own (PC판). `path` is that place, none when
- * the app does not know it or an earlier version kept it; `gone`, that no
- * file is there now.
+ * the app does not know it or an earlier version kept it; `passed`, the places
+ * of copies of the file opened without them.
  */
-export type Draft = { id: string; name: string; keptAt: number; size: number; data: ArrayBuffer; pages?: DraftPages; path?: string; gone?: boolean };
+export type Draft = { id: string; name: string; keptAt: number; size: number; data: ArrayBuffer; pages?: DraftPages; path?: string; passed?: string[] };
+/**
+ * Changes kept, and how they go with the file being opened (PC판): its `own`;
+ * those of its place whose file `changed` since, which it does not take; or
+ * those of a `copy` of it that is not where it was, as on a drive taken out.
+ */
+export type Found<T = Draft> = { draft: T; as: 'own' | 'changed' | 'copy' };
 
 /**
  * How the pages of a kept document go with those of its file, whose numbers
@@ -26,19 +32,33 @@ export type Draft = { id: string; name: string; keptAt: number; size: number; da
  */
 export type DraftPages = { from: number[]; count: number; added: Bookmark[] };
 
-/** What was kept last of the file with fingerprint `file` at `path`, or of one moved from its place since. */
-export async function draftOf(file: string, path?: string): Promise<Draft | undefined> {
+/** What was kept that goes with the file with fingerprint `file` at `path`; `gone` tells whether no file is at a place. */
+export async function draftOf(file: string, path: string | undefined, gone: (path: string) => Promise<boolean>): Promise<Found | undefined> {
   // PC판: the list comes without the bytes, which are read for the one alone
-  const last = draftFor(await draftList(), file, path);
-  return last && read('drafts', (store) => store.get(last.id));
+  for (const { draft, as } of draftsFor(await draftList(), file, path)) {
+    // asked only of a copy's place, as a drive taken out may take long to answer
+    if (as === 'copy' && !(await gone(draft.path!))) continue;
+    const whole: Draft | undefined = await read('drafts', (store) => store.get(draft.id));
+    if (whole) return { draft: whole, as };
+  }
 }
 
-export function draftFor<T extends Pick<Draft, 'id' | 'keptAt' | 'path' | 'gone'>>(drafts: T[], file: string, path?: string): T | undefined {
-  const here = (draft: T) => Number(draft.path !== undefined && draft.path === path);
-  return drafts.filter((draft) => draft.id.startsWith(file) && (!draft.path || here(draft) || draft.gone)).sort((a, b) => here(b) - here(a) || b.keptAt - a.keptAt)[0];
+/** The changes of `drafts` that may go with the file `file` at `path`, those to ask about first in front. */
+export function draftsFor<T extends Pick<Draft, 'id' | 'keptAt' | 'path' | 'passed'>>(drafts: T[], file: string, path?: string): Found<T>[] {
+  const found = drafts.flatMap((draft): (Found<T> & { rank: number })[] => {
+    const here = draft.path !== undefined && draft.path === path;
+    if (!draft.id.startsWith(file)) return here ? [{ draft, as: 'changed', rank: 2 }] : [];
+    if (here || !draft.path) return [{ draft, as: 'own', rank: here ? 0 : 1 }];
+    return path && draft.passed?.includes(path) ? [] : [{ draft, as: 'copy', rank: 3 }];
+  });
+  return found.sort((a, b) => a.rank - b.rank || b.draft.keptAt - a.draft.keptAt).map(({ draft, as }) => ({ draft, as }));
 }
 export const draftList = (): Promise<Draft[]> => read('drafts', (store) => store.getAll());
 export const keepDraft = (draft: Draft): Promise<void> => write('drafts', (store) => store.put(draft));
+/** Keeps the changes of a file somewhere else, and does not ask about them again for its copy at `path` (PC판). */
+export const passDraft = ({ data: _, ...draft }: Draft, path: string): Promise<void> =>
+  // without the bytes, which stay as they are
+  write('drafts', (store) => store.put({ ...draft, passed: [...(draft.passed ?? []), path] }));
 /** Deletes what was kept at `keptAt`, not what its window kept since. */
 export const dropDraft = (id: string, keptAt: number): Promise<void> =>
   write('drafts', (store) => {
@@ -50,18 +70,35 @@ export const dropDraft = (id: string, keptAt: number): Promise<void> =>
 
 /** A bookmark: a page, counted from 0, and its name. */
 export type Bookmark = { page: number; title: string };
-export type Bookmarks = { id: string; name: string; marks: Bookmark[] };
+/** `left`: when the file was written over, in whose copies they may still be wanted (PC판). */
+export type Bookmarks = { id: string; name: string; marks: Bookmark[]; left?: number };
+/** How many files written over keep their bookmarks. */
+const LEFT = 100;
 
 export async function bookmarksOf(id: string): Promise<Bookmark[]> {
   const kept: Bookmarks | undefined = await read('bookmarks', (store) => store.get(id));
   return kept?.marks ?? [];
 }
 
-export const bookmarkList = (): Promise<Bookmarks[]> => read('bookmarks', (store) => store.getAll());
+/** The bookmarks of every file, but those written over. */
+export const bookmarkList = async (): Promise<Bookmarks[]> => (await read<Bookmarks[]>('bookmarks', (store) => store.getAll())).filter(({ left }) => !left);
 
 /** Keeps the bookmarks of a document; none deletes its entry. */
 export const keepBookmarks = (id: string, name: string, marks: Bookmark[]): Promise<void> =>
   write('bookmarks', (store) => (marks.length ? store.put({ id, name, marks } satisfies Bookmarks) : store.delete(id)));
+
+/** After the file `id` was written over: another copy of it goes by its bookmarks all the same, so the last LEFT of such files keep them (PC판). */
+export const leaveBookmarks = (id: string): Promise<void> =>
+  write('bookmarks', (store) => {
+    const kept: IDBRequest<Bookmarks[]> = store.getAll();
+    kept.onsuccess = () => {
+      const own = kept.result.find((entry) => entry.id === id);
+      if (!own) return;
+      store.put({ ...own, left: Date.now() } satisfies Bookmarks);
+      const others = kept.result.filter((entry) => entry.left && entry !== own).sort((a, b) => b.left! - a.left!);
+      for (const old of others.slice(LEFT - 1)) store.delete(old.id);
+    };
+  });
 
 /**
  * Keeps `marks` as the bookmarks of the file `id` in place of `was`, which

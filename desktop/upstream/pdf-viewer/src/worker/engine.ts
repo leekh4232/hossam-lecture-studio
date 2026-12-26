@@ -244,7 +244,7 @@ function unlocked(password: string, level: number): OpenResult {
     opened().enableJournal();
     boxes = readBoxes();
     lock = readLock();
-    if (boxes.length) return { ok: true, pages: sizes(), access: access() };
+    if (boxes.length) return { ok: true, pages: sizes(), access: access(), savable: original!.byteLength <= COPIED || opened().canBeSavedIncrementally() };
   } catch {
     // a page tree that mupdf cannot read counts as broken
   }
@@ -314,6 +314,18 @@ export function close(): void {
  * stays within the 2GB of mupdf's memory for a large file (PC판, DESIGN 「큰
  * 파일」). Null when the document cannot be saved so: its bytes are not its
  * file on disk, mupdf repaired it, or new passwords wait for the save.
+ */
+function appended(): Appended | null {
+  if (onDisk < 0) return null;
+  const keep = onDisk;
+  const bytes = grown();
+  if (!bytes) onDisk = -1;
+  return bytes && { keep, tail: bytes.slice(keep) };
+}
+
+/**
+ * The bytes the document was opened from with what changed after them, null
+ * when it cannot be saved so.
  *
  * mupdf's incremental save changes the document it saves from (its trailer
  * and where its last cross-reference table starts), which a second one would
@@ -321,17 +333,15 @@ export function close(): void {
  * document makes one only. Its history starts again from the save. When they
  * do not open or lack changes, the document stays, to be saved whole.
  */
-function appended(): Appended | null {
+function grown(): Uint8Array<ArrayBuffer> | null {
   const pdf = opened();
-  if (onDisk < 0 || pending || !pdf.canBeSavedIncrementally()) return null;
-  const keep = onDisk;
+  if (pending || !pdf.canBeSavedIncrementally()) return null;
   try {
     const held = holdings(pdf, true);
     const bytes = written(pdf, 'incremental');
     reopen(bytes, held);
-    return { keep, tail: bytes.slice(keep) };
+    return bytes;
   } catch {
-    onDisk = -1;
     return null;
   }
 }
@@ -1156,7 +1166,12 @@ export function save(security: Security | null, flatten: boolean, inPlace = fals
   mayLock(chosen);
   if (flatten && !allows(access().denied, 'annotate')) throw new Error('flattening is not allowed');
   // over the document's own file, only what changed is written after it (PC판)
-  const incremental = inPlace && !flatten && chosen === 'keep' ? appended() : null;
+  let incremental: Uint8Array<ArrayBuffer> | Appended | null = null;
+  if (!flatten && chosen === 'keep') {
+    if (inPlace) incremental = appended();
+    // one too large to be written anew goes whole with what changed after it, as to another file; a copy, as the document stays open from it
+    if (!incremental && original!.byteLength > COPIED) incremental = grown()?.slice() ?? null;
+  }
   const bytes = incremental ?? saveAs(chosen, flatten);
   saving = flatten ? null : { position: opened().getJournal().position, security: chosen, waited: pending, incremental: incremental !== null };
   return bytes;

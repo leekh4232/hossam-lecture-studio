@@ -3,7 +3,8 @@
 //! 「창과 탭」): the browser's own keys (F5 reads the page anew), a page whose
 //! process died, and a log off or shut down.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
@@ -19,6 +20,8 @@ use windows::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockR
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{WM_ENDSESSION, WM_QUERYENDSESSION};
 use windows_core::Interface;
+
+use crate::died::too_often;
 
 /// Turns off the keys WebView2 has as a browser: F5 and Ctrl+R read the page
 /// anew, Ctrl+F and Ctrl+P open the browser's own. The page still gets them,
@@ -41,10 +44,12 @@ pub fn no_browser_keys<R: Runtime>(window: &WebviewWindow<R>) {
 
 /// Reads the window's page anew once its process died, which opens its
 /// documents again (src/shell/main.ts `openAgain`), as Tauri does on macOS.
-/// With the browser's own process gone there is no web view left: the app
-/// says so and ends, a recording going on ending whole.
+/// With the browser's own process gone there is no web view left, and one
+/// that dies time after time shows nothing either, as with a broken graphics
+/// driver: the app says so and ends, a recording going on ending whole.
 pub fn revive(window: &WebviewWindow) {
     let app = window.app_handle().clone();
+    let died = Mutex::new(Vec::new());
     let _ = window.with_webview(move |webview| unsafe {
         let Ok(core) = webview.controller().CoreWebView2() else {
             return;
@@ -56,12 +61,15 @@ pub fn revive(window: &WebviewWindow) {
             }
             crate::died::log(&format!("a WebView2 process failed (kind {})", kind.0));
             match kind {
-                COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => {
+                COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                    if !too_often(&mut died.lock().unwrap(), Instant::now()) =>
+                {
                     if let Some(core) = core {
                         core.Reload()?;
                     }
                 }
-                COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => {
+                COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                | COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => {
                     let end = app.clone();
                     app.dialog()
                         .message("화면을 그리는 WebView2가 끝나 앱을 계속 쓸 수 없습니다. 앱을 닫습니다. 다시 실행해 주세요.\n\n저장하지 않은 PDF 변경은 임시로 보관된 것이 있으면 다시 열 때 되살릴지 묻습니다.")

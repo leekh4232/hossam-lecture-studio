@@ -3,7 +3,7 @@
 // object number, so it follows the page when pages move, and hides while its
 // page is deleted; it is kept by the page number of the file under the file's
 // fingerprint, so a change of the pages counts once it is saved. A double click renames one, and dragging puts the list in order.
-import { bookmarksOf, keepBookmarks, mergeBookmarks, type Bookmark, type DraftPages } from '../shared/kept.ts';
+import { bookmarksOf, keepBookmarks, leaveBookmarks, mergeBookmarks, type Bookmark, type DraftPages } from '../shared/kept.ts';
 import { icon } from './dom.ts';
 import type { PdfWorker } from './worker-client.ts';
 
@@ -11,9 +11,10 @@ type Mark = { ref: number; title: string };
 /**
  * A file the bookmarks are kept for: its fingerprint and name, the object
  * number of each of its pages as it was opened or last saved, a negative
- * number for one the document has no more, and what the browser holds for it.
+ * number for one the document has no more, what the browser holds for it, and
+ * whether this window saved it, so that no copy of it is anywhere (PC판).
  */
-type Filed = { id: string; name: string; refs: number[]; stored: Bookmark[] };
+type Filed = { id: string; name: string; refs: number[]; stored: Bookmark[]; saved?: boolean };
 const NO_FILE: Filed = { id: '', name: '', refs: [], stored: [] };
 
 export class Bookmarks {
@@ -124,11 +125,11 @@ export class Bookmarks {
   moved(id: string, name: string, inPlace: boolean, refs: number[]): void {
     const before = this.file;
     const kept = this.filed();
-    this.file = { id, name, refs, stored: [] };
+    this.file = { id, name, refs, stored: [], saved: true };
     this.later(async () => {
       // another window may have added some to the file before
       before.stored = await mergeBookmarks(before.id, before.name, before.stored, kept);
-      if (inPlace && id !== before.id) await keepBookmarks(before.id, before.name, []);
+      if (inPlace && id !== before.id) await (before.saved ? keepBookmarks(before.id, before.name, []) : leaveBookmarks(before.id));
       const known = new Set(kept.map(({ page }) => page));
       return marksOf({ ...before, stored: before.stored.filter(({ page }) => !known.has(page)) });
     });
@@ -233,6 +234,11 @@ export class Bookmarks {
       this.paint();
       return [];
     });
+  }
+
+  /** Settles once what was asked to be kept is (PC판). */
+  async idle(): Promise<void> {
+    for (let last; last !== this.keeping; ) await (last = this.keeping);
   }
 
   /** Runs `write` after the writes before it, and adds the bookmarks it gives. */

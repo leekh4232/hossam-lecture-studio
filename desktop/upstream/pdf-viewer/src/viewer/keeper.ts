@@ -5,8 +5,8 @@
 // and its place, as copies of a file each have changes of their own.
 // Opening that file again offers to bring the changes back. A document with
 // nothing to save has nothing kept.
-import { dropDraft, fingerprint, keepDraft, type Draft, type DraftPages } from '../shared/kept.ts';
-import { showSheet, showToast } from './dom.ts';
+import { dropDraft, fingerprint, keepDraft, passDraft, type Draft, type DraftPages, type Found } from '../shared/kept.ts';
+import { showSheet, showToast, type SheetAction } from './dom.ts';
 import { ago } from './save.ts';
 import type { PdfWorker } from './worker-client.ts';
 
@@ -38,6 +38,8 @@ export class Keeper {
   private since = 0;
   /** What was kept of the document, by this window or by the one it was brought back from; null for nothing since it was last saved. */
   private kept: Pick<Draft, 'id' | 'keptAt'> | null = null;
+  /** What is being kept or let go of (PC판). */
+  private readonly working = new Set<Promise<void>>();
   /** Whether keeping it failed, which is said once. */
   private failed = false;
 
@@ -90,12 +92,30 @@ export class Keeper {
   }
 
   /** Lets go of what was kept, as when the changes are thrown away. */
-  drop(): Promise<void> {
+  async drop(): Promise<void> {
     this.stop();
-    return this.forget();
+    this.dirty = false; // what is being kept now goes too, once it is
+    await this.forget();
+    await this.idle();
   }
 
-  private async keep(): Promise<void> {
+  /** Settles once nothing is being kept or let go of: a tab closed before leaves it half done (PC판). */
+  async idle(): Promise<void> {
+    while (this.working.size) await Promise.all(this.working);
+  }
+
+  /** Counts `work` as being done until it is. */
+  private track(work: Promise<void>): Promise<void> {
+    const done: Promise<void> = work.catch(() => {}).finally(() => this.working.delete(done));
+    this.working.add(done);
+    return done;
+  }
+
+  private keep(): Promise<void> {
+    return this.track(this.keepNow());
+  }
+
+  private async keepNow(): Promise<void> {
     this.stop();
     this.since = 0;
     const { doc, id, name, path } = this;
@@ -111,12 +131,12 @@ export class Keeper {
       return;
     }
     // saved, or let go of, while it was written
-    if (doc !== this.doc || id !== this.id || path !== this.path) return void dropDraft(kept.id, kept.keptAt).catch(() => {});
+    if (doc !== this.doc || id !== this.id || path !== this.path) return dropDraft(kept.id, kept.keptAt);
     // what the document was brought back from is in what was just kept
     if (this.kept && this.kept.id !== kept.id) void this.forget();
     this.kept = kept;
     // saved or undone meanwhile: what was just kept is not wanted
-    if (!this.dirty) void this.drop();
+    if (!this.dirty) void this.forget();
   }
 
   private cannotKeep(): void {
@@ -133,33 +153,60 @@ export class Keeper {
   private async forget(): Promise<void> {
     const { kept } = this;
     this.kept = null;
-    if (kept) await dropDraft(kept.id, kept.keptAt).catch(() => {});
+    if (kept) await this.track(dropDraft(kept.id, kept.keptAt));
   }
 }
 
 /**
  * Asks whether to bring back the changes kept for a file being opened, a
- * sheet the mockup leaves out, in the look of S18. Settles 'restore', 'drop'
- * once they are thrown away, or null for opening nothing, which keeps them.
+ * sheet the mockup leaves out, in the look of S18. Settles 'restore', 'leave'
+ * for the file as it is, or null for opening nothing, which keeps them. Only
+ * the file's own are thrown away here (PC판); those of another copy, whose
+ * place is `path`, stay for it.
  */
-export function askRestore(name: string, draft: Draft): Promise<'restore' | 'drop' | null> {
-  return new Promise((resolve) =>
-    showSheet({
-      icon: 'save',
-      title: '저장하지 않은 변경이 남아 있습니다',
-      text: `「${name}」를 고친 내용이 이 브라우저에 임시로 보관돼 있습니다(${ago(draft.keptAt, Date.now())}). 되살릴까요?`,
-      actions: [
-        { label: '되살리기', main: true, run: () => resolve('restore') },
-        {
-          label: '버리기',
-          look: 'danger',
-          run: () => {
-            void dropDraft(draft.id, draft.keptAt).catch(() => {});
-            resolve('drop');
-          },
+export function askRestore(name: string, { draft, as }: Found, path: string | undefined): Promise<'restore' | 'leave' | null> {
+  const kept = `「${name}」를 고친 내용이 이 컴퓨터에 임시로 보관돼 있습니다(${ago(draft.keptAt, Date.now())}).`;
+  return new Promise((resolve) => {
+    const drop: SheetAction = {
+      label: '버리기',
+      look: 'danger',
+      run: async () => {
+        await dropDraft(draft.id, draft.keptAt).catch(() => {});
+        resolve('leave');
+      },
+    };
+    const cancel: SheetAction = { label: '취소', run: () => resolve(null) };
+    showSheet(
+      {
+        own: {
+          icon: 'save' as const,
+          title: '저장하지 않은 변경이 남아 있습니다',
+          text: `${kept} 되살릴까요?`,
+          actions: [{ label: '되살리기', main: true, run: () => resolve('restore') }, drop, cancel],
         },
-        { label: '취소', run: () => resolve(null) },
-      ],
-    }),
-  );
+        changed: {
+          icon: 'save' as const,
+          title: '저장하지 않은 변경이 남아 있습니다',
+          text: `${kept} 그 뒤에 파일이 다른 곳에서 바뀌어 이 파일에는 이어 붙일 수 없습니다. 보관된 것을 따로 열면 다른 이름으로 저장할 수 있습니다.`,
+          actions: [{ label: '따로 열기', main: true, run: () => resolve('restore') }, { ...drop, apart: true }, { label: '지금 파일 열기', run: () => resolve('leave') }, cancel],
+        },
+        copy: {
+          icon: 'save' as const,
+          title: '내용이 같은 다른 파일의 변경이 남아 있습니다',
+          text: `${kept} 지금 찾을 수 없는 「${draft.path}」의 것입니다. 이 파일에 되살릴까요? 어느 쪽을 골라도 보관된 것은 지워지지 않습니다.`,
+          actions: [
+            { label: '되살리기', main: true, run: () => resolve('restore') },
+            {
+              label: '되살리지 않기',
+              run: async () => {
+                if (path) await passDraft(draft, path).catch(() => {});
+                resolve('leave');
+              },
+            },
+            cancel,
+          ],
+        },
+      }[as],
+    );
+  });
 }

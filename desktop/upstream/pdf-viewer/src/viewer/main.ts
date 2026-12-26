@@ -11,7 +11,7 @@
 // shows one page at a time on the whole screen. A document opens again where
 // it was being read (읽던 쪽), and the text selected can be translated on this
 // device (고른 글 번역).
-import { draftOf, fingerprint, type Draft } from '../shared/kept.ts';
+import { draftOf, fingerprint, type Draft, type Found } from '../shared/kept.ts';
 import type { Opened, PageSize } from '../shared/protocol.ts';
 import { keepPlace, recentById, recentList, recentOf, remember, type Place, type Recent, type Source } from '../shared/recent.ts';
 import { DEFAULTS, KEY_ACTIONS, keyName, loadSettings, saveSetting, type Settings } from '../shared/settings.ts';
@@ -68,10 +68,11 @@ let sideBefore = true;
 /** Whether the sidebar was open before the 「쪽」 mode, whose grid shows the pages in its place (S10). */
 let sideBeforePages = true;
 /**
- * The document's file: what was kept of the changes it is brought back with, and
+ * The document's file: what was kept of the changes it is brought back with,
+ * with their place when they are shown apart from the file there now, and
  * where it was being read when it was last shown (읽던 쪽).
  */
-type Shown = Target & { draft?: Pick<Draft, 'id' | 'keptAt' | 'pages'>; place?: Place };
+type Shown = Target & { draft?: Pick<Draft, 'id' | 'keptAt' | 'pages' | 'path'> & Pick<Found, 'as'>; place?: Place };
 /** The file of the document shown, null for none. */
 let current: Target | null = null;
 /** 환경 설정 (S31), read at the start and whenever this tab shows again. */
@@ -231,7 +232,7 @@ function setTitle(name: string, sub: string, locked = false): void {
 }
 
 /** Shows an opened document with its small pages, outline, bookmarks and permissions. */
-function showDocument(doc: number, { pages, access }: Opened, file: Shown): void {
+function showDocument(doc: number, { pages, access, savable }: Opened, file: Shown): void {
   settlePlace();
   stopPresenting();
   find.close();
@@ -241,7 +242,8 @@ function showDocument(doc: number, { pages, access }: Opened, file: Shown): void
   current = file;
   markup.show(doc); // before the pages, which ask it for their annotations as they are drawn
   edits.show(doc, !!file.draft);
-  keeper.show(doc, file.id, file.name, pathOf(file.handle), file.draft);
+  // changes of another copy stay kept for it (PC판)
+  keeper.show(doc, file.id, file.name, file.draft?.path ?? pathOf(file.handle), file.draft?.as === 'copy' ? null : file.draft);
   saver.show(doc);
   printer.show(doc);
   setMode('view');
@@ -266,6 +268,14 @@ function showDocument(doc: number, { pages, access }: Opened, file: Shown): void
   }
   loadOutline(doc);
   main.focus();
+  // PC판: told before anything is written on it
+  if (!savable) {
+    showSheet({
+      title: '이 문서에 쓴 것은 저장할 수 없습니다',
+      text: '파일이 360MB보다 크고 구조가 손상돼 있어, 고친 내용을 파일에 덧붙일 수도 새로 만들 수도 없습니다. 읽기와 인쇄는 할 수 있습니다.',
+      actions: [{ label: '확인', main: true }],
+    });
+  }
 }
 
 /** Shows every page again after a change of the pages themselves; the view keeps its zoom and, as far as it can, its page. */
@@ -461,18 +471,24 @@ async function open(name: string, read: () => Promise<ArrayBuffer>, source: Sour
   if (!data) return cannotOpen(name, `「${name}」를 읽지 못했습니다`, unreadable);
   // read before the bytes go to the worker, which takes them
   const id = await fingerprint(data);
-  const [draft, entry] = await Promise.all([draftOf(id, pathOf(source.handle)).catch(() => undefined), recentOf(source).catch(() => undefined)]);
+  const path = pathOf(source.handle);
+  const gone = window.fileGone ?? (async () => false);
+  const [found, entry] = await Promise.all([draftOf(id, path, gone).catch(() => undefined), recentOf(source).catch(() => undefined)]);
   if (ticket !== openCount) return;
   let kept: Draft | undefined;
-  if (draft) {
+  if (found) {
     showEmpty(name, '임시 보관된 변경 있음');
-    const choice = await askRestore(name, draft);
+    const choice = await askRestore(name, found, path);
     if (ticket !== openCount) return;
     if (!choice) return showEmpty();
-    if (choice === 'restore') kept = draft;
+    if (choice === 'restore') kept = found.draft;
   }
-  const file: Shown = { name, handle: source.handle ?? null, url: source.url ?? null, size: data.byteLength, id, draft: kept && { id: kept.id, keptAt: kept.keptAt, pages: kept.pages }, place: entry?.place };
-  const opened = await (kept ? worker.open(kept.data, data) : worker.open(data)).catch(() => null);
+  const file: Shown = { name, handle: source.handle ?? null, url: source.url ?? null, size: data.byteLength, id, place: entry?.place };
+  if (kept) file.draft = { id: kept.id, keptAt: kept.keptAt, pages: kept.pages, as: found!.as };
+  // PC판: changes the file there now does not take are a document of their own, which a save asks a place for
+  const apart = kept && found!.as === 'changed';
+  if (apart) Object.assign(file, { handle: null, url: null, size: kept!.size, id: kept!.id.split(' ')[0] }, { draft: { ...file.draft, path } });
+  const opened = await (kept ? worker.open(kept.data, apart ? kept.data.slice(0) : data) : worker.open(data)).catch(() => null);
   if (ticket !== openCount) return;
   if (!opened) return engineFailed();
   const { doc, result } = opened;
@@ -482,10 +498,15 @@ async function open(name: string, read: () => Promise<ArrayBuffer>, source: Sour
 }
 
 /** Before another document takes the place of this one: true when it may, its changes saved or let go (S18). */
-function leave(then: '닫기' | '열기' = '닫기', drop: () => void = () => void keeper.drop(), asking?: () => void): Promise<boolean> {
+async function leave(then: '닫기' | '열기' = '닫기', drop: () => void = () => void keeper.drop(), asking?: () => void): Promise<boolean> {
   // a note or a text box being typed in keeps what it holds as it closes
   if (isTyping(document.activeElement)) (document.activeElement as HTMLElement).blur();
-  return saver.leave(keeper.keptAt, drop, then, asking);
+  if (!(await saver.leave(keeper.keptAt, drop, then, asking))) return false;
+  // PC판: the tab goes with this page once the document closed, and what is still being written with it
+  await Promise.all([keeper.idle(), bookmarks.idle(), listed]);
+  keepPlaceNow();
+  await listed;
+  return true;
 }
 
 function shown(doc: number, result: Opened, file: Shown, locked: boolean): void {
@@ -507,7 +528,7 @@ function rememberFile(file: Target, locked: boolean): void {
   const source: Source = {};
   if (url) source.url = url;
   if (handle) source.handle = handle;
-  void remember({ name, ...source, locked })
+  listed = remember({ name, ...source, locked })
     .then((id) => {
       if (current !== file) return; // another document took its place meanwhile
       placeId = id;
@@ -714,6 +735,8 @@ async function openRecent({ name, url, handle }: Recent): Promise<void> {
 // its place; opened again, the document shows there.
 /** The entry of the document shown; null when it has none, or until it is found. */
 let placeId: string | null = null;
+/** Settles once the recent list has what was put in it last (PC판). */
+let listed: Promise<unknown> = Promise.resolve();
 /** Runs out half a second after the place last changed; 0 when nothing waits to be kept. */
 let placeTimer: ReturnType<typeof setTimeout> | 0 = 0;
 
@@ -727,7 +750,7 @@ function keepPlaceNow(): void {
   clearTimeout(placeTimer);
   if (placeTimer && placeId) {
     const { fit, zoom } = presenting ?? view;
-    void keepPlace(placeId, { ...view.spot, at: 0, fit, zoom }).catch(() => {});
+    listed = keepPlace(placeId, { ...view.spot, at: 0, fit, zoom }).catch(() => {});
   }
   placeTimer = 0;
 }
