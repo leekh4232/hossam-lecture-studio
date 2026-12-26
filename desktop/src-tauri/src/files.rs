@@ -55,6 +55,16 @@ pub fn header<'a>(
         .map_err(|e| e.to_string())
 }
 
+/// The fingerprint the file written must still have, in the `was` header;
+/// empty without one, as the page sends no empty header.
+fn was<'a>(request: &'a Request<'_>) -> Result<std::borrow::Cow<'a, str>, String> {
+    if request.headers().contains_key("was") {
+        header(request, "was")
+    } else {
+        Ok("".into())
+    }
+}
+
 /// The path of a file as the app keeps it, its links followed, so that one
 /// file has one path whichever way it was opened; a file not made yet keeps
 /// its name in its folder's path.
@@ -247,7 +257,7 @@ pub fn read_near(
 /// Writes the raw request body over the picked file whose path is in the
 /// `path` header, percent-encoded, as header values are ASCII only. One that
 /// is there and has not the fingerprint in the `was` header is left alone
-/// (`CHANGED`); an empty `was` writes over any.
+/// (`CHANGED`); without a `was` it is written over.
 #[tauri::command(async)]
 pub fn write_file(
     request: Request<'_>,
@@ -256,7 +266,7 @@ pub fn write_file(
 ) -> Result<Written, String> {
     let path = PathBuf::from(&*header(&request, "path")?);
     picked.check(&store, &path)?;
-    write_over(&path, &header(&request, "was")?, body(&request)?)
+    write_over(&path, &was(&request)?, body(&request)?)
 }
 
 /// What a write fails with when another program changed the file since the page read or wrote it.
@@ -351,7 +361,7 @@ pub fn write_after(
     let keep = header(&request, "keep")?
         .parse()
         .map_err(|e: std::num::ParseIntError| e.to_string())?;
-    write_tail(&path, keep, &header(&request, "was")?, body(&request)?)
+    write_tail(&path, keep, &was(&request)?, body(&request)?)
 }
 
 fn write_tail(path: &Path, keep: u64, was: &str, tail: &[u8]) -> Result<Written, String> {
