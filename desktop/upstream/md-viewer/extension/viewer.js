@@ -1,8 +1,8 @@
 // The viewer page: renders a .ipynb / .md file with NotePDF's renderer and
 // sheets, and adds the outline sidebar, the minimap, theme and font controls
 // and PDF export (plain or with a password).
-import { renderMarkdown, renderNotebook } from './vendor/render.js';
 import { sanitizeHtml } from './vendor/sanitize.js';
+import { drawMath, fittedMath, renderMarkdown, renderNotebook, textOf } from '../../../src/md/math.ts';
 import { DEFAULTS, PAPER_SIZES, loadSettings, saveSettings, splitTags } from './settings.js';
 import { THEMES, CODE_VARS, DOC_STYLES, themeById, styleById } from './themes.js';
 
@@ -407,6 +407,7 @@ function show(next, restoreScroll) {
       meta = markdownMeta(next.text);
     }
     doc.replaceChildren(holdImages(html));
+    drawMath(doc);
   } catch (error) {
     doc.innerHTML = `<h2>파일을 그리지 못했습니다</h2><pre>${escapeHtml(String(error?.message ?? error))}</pre>`;
   }
@@ -424,7 +425,7 @@ function show(next, restoreScroll) {
   viewer.scrollTop = scroll;
   onScroll();
   refreshMinimap();
-  void resolveImages().then(refreshMinimap);
+  void Promise.all([resolveImages(), fittedMath(doc)]).then(refreshMinimap);
 }
 
 function notebookMeta(nb) {
@@ -453,7 +454,7 @@ function fixLinks() {
   doc.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((h) => {
     if (h.id) return;
     const base =
-      h.textContent
+      textOf(h)
         .trim()
         .toLowerCase()
         .replace(/[^\p{L}\p{N}\s_-]/gu, '')
@@ -692,7 +693,7 @@ function buildToc() {
     const level = Number(h.tagName[1]);
     const a = document.createElement('a');
     a.className = 'v-node';
-    a.title = h.textContent.trim();
+    a.title = textOf(h).trim();
     a.dataset.level = String(level - minLevel + 1);
     a.dataset.depth = String(level - minLevel);
     a.style.setProperty('--depth', a.dataset.depth);
@@ -903,8 +904,7 @@ function buildBookmarks() {
   bookmarks.textContent = '';
   const items = []; // { first, last, block, color, text }
   for (const mark of source ? doc.querySelectorAll('mark') : []) {
-    const text = mark.textContent.trim();
-    if (!text) continue;
+    if (!mark.textContent.trim()) continue;
     const block = mark.closest(BLOCKS);
     const color = getComputedStyle(mark).backgroundColor;
     const prev = items[items.length - 1];
@@ -913,12 +913,12 @@ function buildBookmarks() {
       gap.setStartAfter(prev.last);
       gap.setEndBefore(mark);
       if (!gap.toString().trim()) {
-        prev.text += gap.toString() + mark.textContent;
+        prev.text += gap.toString() + textOf(mark);
         prev.last = mark;
         continue;
       }
     }
-    items.push({ first: mark, last: mark, block, color, text: mark.textContent });
+    items.push({ first: mark, last: mark, block, color, text: textOf(mark) });
   }
   $('v-bm-count').textContent = String(items.length);
   if (items.length === 0) {
@@ -942,7 +942,7 @@ function buildBookmarks() {
     if (heading && !heading.contains(item.first)) {
       const where = document.createElement('span');
       where.className = 'v-bm-where';
-      where.textContent = heading.textContent.trim();
+      where.textContent = textOf(heading).trim();
       a.appendChild(where);
     }
     a.addEventListener('click', () => scrollToMark(item.first));

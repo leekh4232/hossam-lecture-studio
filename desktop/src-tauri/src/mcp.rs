@@ -322,7 +322,7 @@ fn tools() -> Value {
     // what a step of viewer_draw points at (src/ink/drawing.ts Target)
     let target = |description: &str| {
         json!({ "type": "object", "description": description, "additionalProperties": false, "properties": {
-            "text": { "type": "string", "description": "화면에 보이는 글 그대로. 대소문자를 구분하고, 이어진 공백과 줄바꿈은 공백 하나로 봄" },
+            "text": { "type": "string", "description": "화면에 보이는 글 그대로. md·ipynb의 수식은 문서에 적은 글($…$)이고 일부만 적어도 됨. 대소문자를 구분하고, 이어진 공백과 줄바꿈은 공백 하나로 봄" },
             "nth": { "type": "integer", "minimum": 1, "description": "그 글이 여럿일 때 쪽(쪽이 없으면 문서)에서 몇 번째인지. 여럿인데 없으면 자리 목록을 돌려줌" },
             "picture": { "type": "integer", "minimum": 0, "description": "쪽(쪽이 없으면 문서)에서 몇 번째 그림인지. 모르면 0을 적어 목록을 받음" },
             "area": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 4, "maxItems": 4, "description": "[왼쪽, 위, 너비, 높이]를 0~1 비율로. picture가 있으면 그 그림 안, 없으면 PDF 쪽이나 Slidev 슬라이드 안. md·ipynb·일반 html은 picture와 함께만 씀" }

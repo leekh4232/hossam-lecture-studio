@@ -137,13 +137,16 @@ export function mistimedOf(timed: Timed, said: Caption[]): Fault[] {
 
 /** How high the lines at `rects` are on the video, of its height. */
 const highOf = (rects: Rect[], { scale }: Page, { height }: Video) => (Math.max(...rects.map(([, top, , bottom]) => bottom - top)) * scale) / height;
+/** Whether a word is a formula: how high it is says nothing of how large its letters are, as `$x$` is lower than a line. */
+const isFormula = ({ text }: Word) => /^(\$|\\[([])/.test(text);
 const percent = (part: number) => `${(part * 100).toFixed(1)}%`;
 
 /** The page of `timed` when most of its letters are small on the video. */
 export function smallOf(timed: Timed, page: Page, video: Video): Fault[] {
   const letters = (some: Word[]) => some.reduce((sum, { text }) => sum + text.length, 0);
-  const small = page.words.filter(({ rects }) => highOf(rects, page, video) < SMALL);
-  if (letters(small) <= letters(page.words) * MOSTLY) return [];
+  const words = page.words.filter((word) => !isFormula(word));
+  const small = words.filter(({ rects }) => highOf(rects, page, video) < SMALL);
+  if (letters(small) <= letters(words) * MOSTLY) return [];
   const { text, rects } = small[small.length >> 1];
   return [{ scene: timed.scene.id, message: `글이 작습니다. 절반 넘는 글의 줄 높이가 영상 높이의 ${percent(SMALL)}보다 낮습니다(「${text}」 ${percent(highOf(rects, page, video))})` }];
 }
@@ -152,6 +155,7 @@ export function smallOf(timed: Timed, page: Page, video: Video): Fault[] {
 export function smallTargetsOf(timed: Timed, page: Page, video: Video): Fault[] {
   return ownOf(timed).flatMap(({ step, at, rects }) => {
     if (step.do === 'ink' || step.target?.text === undefined || !rects.length || highOf(rects, page, video) >= SMALL) return [];
+    if (page.words.some((word) => isFormula(word) && shared(word.rects, rects))) return [];
     return [{ scene: timed.scene.id, message: `${at + 1}번째 판서의 대상 글이 작습니다(줄 높이가 영상 높이의 ${percent(highOf(rects, page, video))})` }];
   });
 }

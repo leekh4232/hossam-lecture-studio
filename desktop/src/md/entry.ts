@@ -17,6 +17,7 @@ import { takeDrops } from '../platform/drop.ts';
 import { shell } from '../platform/shell.ts';
 import { looksSlidev } from '../slidev/kind.ts';
 import { mdSpace, type Block } from './blocks.ts';
+import { selectedText, shownOf } from './math.ts';
 import type { Rect } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
 import { exportButton, exportPdf } from '../platform/export.ts';
 
@@ -216,9 +217,9 @@ window.hvRead = {
       return r.bottom > box.top && r.top < box.bottom ? [i] : [];
     });
     if (!seen.length) return '';
-    return all.slice(Math.max(0, seen[0] - 1), seen.at(-1)! + 2).map((el) => (el as HTMLElement).innerText.trim()).filter(Boolean).join('\n\n');
+    return all.slice(Math.max(0, seen[0] - 1), seen.at(-1)! + 2).map((el) => shownOf(el as HTMLElement).trim()).filter(Boolean).join('\n\n');
   },
-  selected: async () => String(getSelection()),
+  selected: async () => selectedText(),
   async pictures() {
     const box = viewer.getBoundingClientRect();
     return [...viewer.querySelectorAll('img')].flatMap((img) => {

@@ -55,15 +55,17 @@ export function handleOf(path: string): FileSystemFileHandle {
      * writes into a file it keeps (save.ts writeAfter).
      */
     createWritable: async ({ keepExistingData = false } = {}) => {
-      const parts: Uint8Array[] = [];
+      const parts: (Uint8Array | string)[] = [];
       let keep = -1;
       return {
         seek: async (position: number) => void (keep = position),
-        write: async (data: Uint8Array) => void parts.push(data),
+        write: async (data: Uint8Array | string) => void parts.push(data),
         truncate: async () => {},
         close: async () => {
           written = null;
-          const bytes = parts.length === 1 ? parts[0] : new Uint8Array(await new Blob(parts as BlobPart[]).arrayBuffer());
+          const [first] = parts;
+          // the md viewer writes text; the bytes of a document are not copied
+          const bytes = parts.length === 1 && typeof first !== 'string' ? first : new Uint8Array(await new Blob(parts as BlobPart[]).arrayBuffer());
           if (!keepExistingData) {
             await invoke<void>('write_file', bytes, headers({ path }));
             size = bytes.byteLength;

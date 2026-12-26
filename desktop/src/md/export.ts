@@ -12,6 +12,7 @@ import '../../upstream/md-viewer/extension/viewer.js';
 import { DEFAULTS, PAPER_SIZES } from '../../upstream/md-viewer/extension/settings.js';
 import { pages, push, sheet, svgOf, type Line } from '../export/layout.ts';
 import { mdSpace, type Block } from './blocks.ts';
+import { wholeMath } from './math.ts';
 
 /** What the tab hands over: its column's width, its 확대, and its lines with their blocks. */
 type MdJob = { column: number; zoom: number; strokes: (Line & { at: Block })[] };
@@ -82,6 +83,8 @@ html,body{height:auto!important;overflow:visible!important;margin:0!important;ba
     }),
   );
   doc.style.setProperty('zoom', String(job.zoom));
+  // nothing scrolls on paper
+  await wholeMath(doc);
 
   // each line's block, found before the gaps go in among the blocks
   const { find, boxOf } = mdSpace(viewer, doc, () => job.zoom);

@@ -59,6 +59,9 @@ test('small text is told of by its share of the video', () => {
   assert.deepEqual(lines(smallOf(times[0], page([tiny, plain]), video)), []);
   assert.match(lines(smallOf(times[0], page([tiny]), video))[0], /「각주」 1\.5%/);
   assert.match(lines(smallTargetsOf(times[0], page([tiny, plain]), video))[0], /1번째 판서의 대상 글이 작습니다/);
+  // a formula may be lower than a line of its size
+  const formula = word('$x$', tiny.rects[0]);
+  assert.deepEqual(lines([...smallOf(times[0], page([formula]), video), ...smallTargetsOf(times[0], page([formula, plain]), video)]), []);
 });
 
 test('what is cut off or under the subtitles is told of once a page', () => {

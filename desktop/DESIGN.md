@@ -473,7 +473,8 @@
 ### 그리는 것
 
 - 렌더러는 md 확장의 것을 그대로 씀: `marked` 12.0.2 → `highlight.js` 11.11.1 → `dompurify` 3.5.1(확인, `hossam-md-viewer/package.json`)
-- 수식(KaTeX·MathJax)과 다이어그램(Mermaid)은 원본에도 없어 1차에 없음(확인, `src/render.ts`에 import 없음)
+- 수식: 원본에 없는 것을 앱이 더함. KaTeX 0.19.2로 그리며 규칙은 저장소 루트의 [`docs/MATH.md`](../docs/MATH.md)
+- 다이어그램(Mermaid): 원본에도 없어 1차에 없음(확인, `src/render.ts`에 import 없음)
 - 상대 경로 그림을 문서 폴더에서 읽음
 
 ### 테마
