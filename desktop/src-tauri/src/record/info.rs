@@ -13,7 +13,7 @@ use tauri::{
 use super::Recorder;
 use crate::store::Store;
 
-const LABEL: &str = "rec-info";
+pub const LABEL: &str = "rec-info";
 /// Its size, and its distance from the right and the top of the screen, in points.
 const SIZE: (f64, f64) = (264.0, 132.0);
 const RIGHT: f64 = 16.0;

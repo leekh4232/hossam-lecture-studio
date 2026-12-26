@@ -186,6 +186,9 @@ jobs:
           find . -mindepth 2 -type f -exec mv {} . \;
           find . -mindepth 1 -type d -empty -delete
           for file in *\ *; do mv "$file" "${file// /.}"; done
+          # the macOS update comes without its version: with it, the new one never
+          # takes the place of the one an app is downloading
+          for file in *.app.tar.gz *.app.tar.gz.sig; do mv "$file" "${file/.app.tar.gz/_${GITHUB_REF_NAME#desktop-v}.app.tar.gz}"; done
 
       # the app's updater reads latest.json of the 「PC판 자동 업데이트용」 pre-release
       # (tag `desktop-updater`, DESIGN 「배포」): the macOS and portable updates are there,
@@ -212,8 +215,9 @@ jobs:
 
       # the version release has the three installers only (macOS .dmg, Windows
       # setup.exe and portable .zip); the pre-release `desktop-updater` has latest.json
-      # and the two update files, the last version's taken away once the new
-      # are up. No .sig (the signatures are in latest.json) and no .sha256.
+      # and the two update files. latest.json goes up after the files it points
+      # at, and the last version's are taken away after it, so an app that looks
+      # meanwhile finds whole files. No .sig (the signatures are in latest.json) and no .sha256.
       - name: Attach to the releases
         env:
           GH_TOKEN: ${{ github.token }}
@@ -226,12 +230,13 @@ jobs:
           gh release view "$GITHUB_REF_NAME" --repo "$repo" > /dev/null 2>&1 \
             || gh release create "$GITHUB_REF_NAME" --repo "$repo" --title "Hossam Lecture Studio PC판 ${GITHUB_REF_NAME#desktop-v}" --generate-notes ${before:+--notes-start-tag "$before"}
           gh release upload "$GITHUB_REF_NAME" *_aarch64.dmg *-setup.exe *-portable.zip --repo "$repo" --clobber
-          updates=(latest.json *.app.tar.gz *-portable.exe)
+          updates=(*.app.tar.gz *-portable.exe)
           gh release view desktop-updater --repo "$repo" > /dev/null 2>&1 \
             || gh release create desktop-updater --repo "$repo" --prerelease --target "$GITHUB_SHA" \
                  --title "PC판 자동 업데이트용 (받지 않아도 됨)" \
                  --notes "받지 않아도 되는 PC판 자동 업데이트용 파일입니다. 앱 안 자동 업데이트가 이 파일들을 씁니다. 설치 파일은 버전 릴리스에서 받으세요."
           gh release upload desktop-updater "${updates[@]}" --repo "$repo" --clobber
+          gh release upload desktop-updater latest.json --repo "$repo" --clobber
           for old in $(gh release view desktop-updater --repo "$repo" --json assets --jq '.assets[].name'); do
-            [[ " ${updates[*]} " == *" $old "* ]] || gh release delete-asset desktop-updater "$old" --repo "$repo" -y
+            [[ " latest.json ${updates[*]} " == *" $old "* ]] || gh release delete-asset desktop-updater "$old" --repo "$repo" -y
           done

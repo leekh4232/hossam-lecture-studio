@@ -8,12 +8,14 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use tauri::ipc::{Request, Response};
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use crate::files::{body, header, replace, Picked};
 
@@ -138,7 +140,8 @@ impl Store {
     }
 
     /// Puts the document at `path` first in the recent list, as the viewer
-    /// does when it shows one, and gives the id of its entry.
+    /// does when it shows one, and gives the id of its entry. A list that
+    /// cannot be written stays for this run: the document opens all the same.
     pub fn remember(&self, path: &Path) -> Result<String, String> {
         let path_text = path.to_string_lossy().into_owned();
         let name = path
@@ -150,7 +153,7 @@ impl Store {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64);
         let mut id = String::new();
-        self.change("recent", |list| {
+        let kept = self.change("recent", |list| {
             let same = list.iter().position(|entry| same_path(entry, &path_text));
             let mut entry = match same {
                 Some(i) => list.remove(i),
@@ -163,7 +166,14 @@ impl Store {
             list.insert(0, entry);
             sort_recent(list);
             list.truncate(RECENT_KEPT);
-        })?;
+        });
+        if let Err(error) = kept {
+            eprintln!("cannot keep the recent documents: {error}");
+            // not even in the list of this run, by which the viewer opens it
+            if id.is_empty() {
+                return Err(error);
+            }
+        }
         Ok(id)
     }
 
@@ -231,18 +241,52 @@ pub fn store_put(
         );
         picked.check(&store, &path)?;
     }
-    store.change(name, |list| {
+    let mut kept = store.change(name, |list| {
         match list.iter_mut().find(|v| id_of(v) == Some(&id)) {
             Some(old) => *old = value,
             None => list.push(value),
         }
-    })?;
+    });
     // the recent list's file keeps no more than 최근 문서 개수 from now
     if name == "app" && id == "recentCount" {
-        store.change("recent", |_| {})?;
+        kept = kept.and(store.change("recent", |_| {}));
     }
     refresh_menu(&app, name);
-    Ok(())
+    told(&app, name, kept)
+}
+
+/// Whether the user heard that a change was not kept, since one last was.
+static TOLD: AtomicBool = AtomicBool::new(false);
+
+/// What to say of a change of store `name` not kept: once, until one is kept
+/// again, as a slider or a disk that is full gives many. Nothing of the recent
+/// documents, which stand in no one's way.
+fn unkept(name: &str, kept: &Result<(), String>, told: &AtomicBool) -> Option<String> {
+    let Err(error) = kept else {
+        told.store(false, Ordering::SeqCst);
+        return None;
+    };
+    let what = match name {
+        "recent" => return None,
+        "signatures" => "서명을",
+        "bookmarks" => "북마크를",
+        _ => "설정을",
+    };
+    (!told.swap(true, Ordering::SeqCst)).then(|| {
+        format!("{what} 저장하지 못했습니다. 지금은 바뀐 대로 쓰지만, 앱을 다시 켜면 돌아갑니다. 디스크에 남은 공간이 있는지 확인한 뒤 다시 바꿔 주세요.\n\n{error}")
+    })
+}
+
+/// `kept`, once the user heard of it when it failed.
+fn told(app: &AppHandle, name: &str, kept: Result<(), String>) -> Result<(), String> {
+    if let Some(text) = unkept(name, &kept, &TOLD) {
+        app.dialog()
+            .message(text)
+            .title(crate::docs::APP)
+            .kind(MessageDialogKind::Warning)
+            .show(|_| {});
+    }
+    kept
 }
 
 /// The menu shows the recent documents, as many as 최근 문서 개수 (an app setting) says.
@@ -260,9 +304,9 @@ pub fn store_delete(
     id: String,
 ) -> Result<(), String> {
     let name = store_name(&name)?;
-    store.change(name, |list| list.retain(|v| id_of(v) != Some(&id)))?;
+    let kept = store.change(name, |list| list.retain(|v| id_of(v) != Some(&id)));
     refresh_menu(&app, name);
-    Ok(())
+    told(&app, name, kept)
 }
 
 /// Whether recent entry `entry` is of the file at `path`.
@@ -386,5 +430,48 @@ pub fn unwritable(dir: &Path) -> Option<String> {
             None
         }
         Err(error) => Some(error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A store that cannot be written, as on a full disk: its folder is a file.
+    fn broken(name: &str) -> (Store, PathBuf) {
+        let file = std::env::temp_dir().join(format!("hv-store-{name}-{}", std::process::id()));
+        std::fs::write(&file, b"").unwrap();
+        (Store::new(file.clone()), file)
+    }
+
+    #[test]
+    fn a_document_opens_when_the_recent_list_cannot_be_written() {
+        let (store, file) = broken("recent");
+        let path = Path::new("/lecture/one.pdf");
+        let id = store.remember(path).unwrap();
+        assert!(!id.is_empty());
+        // the viewer finds it by the id for this run
+        assert!(store.recent_has(path));
+        assert_eq!(store.remember(path).unwrap(), id);
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn tells_once_of_what_is_not_kept() {
+        let (store, file) = broken("app");
+        let failed = store.put_app("tabs", json!(false));
+        assert!(failed.is_err());
+        let told = AtomicBool::new(false);
+        assert_eq!(unkept("recent", &failed, &told), None);
+        assert!(unkept("app", &failed, &told)
+            .unwrap()
+            .starts_with("설정을 저장하지"));
+        assert_eq!(unkept("signatures", &failed, &told), None);
+        // kept again, then not: told anew
+        assert_eq!(unkept("app", &Ok(()), &told), None);
+        assert!(unkept("signatures", &failed, &told)
+            .unwrap()
+            .starts_with("서명을"));
+        std::fs::remove_file(file).unwrap();
     }
 }

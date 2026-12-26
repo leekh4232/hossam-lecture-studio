@@ -131,6 +131,15 @@ fn kept(store: &Store) -> Option<Place> {
     serde_json::from_value(store.app("window")?).ok()
 }
 
+/// Whether the title bar of a window at `at` is on the work area at `[x, y]` of
+/// `[width, height]`, in physical pixels. On Windows a window has a border
+/// nobody sees, some 7 pixels at 100 %, which is off the screen's left when the
+/// window stands at its edge.
+fn holds([x, y]: [f64; 2], [width, height]: [f64; 2], scale: f64, at: (f64, f64)) -> bool {
+    let border = if cfg!(windows) { 8.0 * scale } else { 1.0 };
+    at.0 >= x - border && at.0 < x + width - 40.0 && at.1 >= y - 1.0 && at.1 < y + height - 40.0
+}
+
 /// The kept place to make the window at, when the app remembers it, and the
 /// scale of the screen its title bar is on, made to fit that screen's work
 /// area. A place on no screen now (a screen taken away) keeps its size, made
@@ -145,12 +154,12 @@ fn place_to_make(app: &AppHandle) -> Option<(Place, Option<f64>)> {
     // the title bar's left end on the screen's work area, in physical pixels
     let holding = screens.iter().find(|screen| {
         let area = screen.work_area();
-        let (x, y) = (f64::from(area.position.x), f64::from(area.position.y));
-        let (width, height) = (f64::from(area.size.width), f64::from(area.size.height));
-        place.x >= x - 1.0
-            && place.x < x + width - 40.0
-            && place.y >= y - 1.0
-            && place.y < y + height - 40.0
+        holds(
+            [area.position.x, area.position.y].map(f64::from),
+            [area.size.width, area.size.height].map(f64::from),
+            screen.scale_factor(),
+            (place.x, place.y),
+        )
     });
     if let Some(screen) = holding.or(screens.first()) {
         let area = screen
@@ -262,6 +271,11 @@ pub fn new_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     #[cfg(not(target_os = "macos"))]
     crate::menu::keep(app, MAIN, lists);
     Ok(window)
+}
+
+/// Whether the app's window is there or being made, as for a document opened while the app ends.
+pub fn has_window(app: &AppHandle) -> bool {
+    app.state::<Tabs>().making.load(Ordering::SeqCst) || app.get_webview_window(MAIN).is_some()
 }
 
 pub fn to_front(window: &WebviewWindow) {
@@ -421,4 +435,23 @@ pub fn open_all(app: &AppHandle, paths: Vec<PathBuf>) {
         }
     }
     show(app);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_screen_a_window_was_on() {
+        let on = |scale, x, y| holds([1920.0, 0.0], [1920.0, 1040.0], scale, (x, y));
+        assert!(on(1.0, 1920.0, 0.0));
+        assert!(on(1.0, 2500.0, 300.0));
+        // the title bar out of reach, or on the screen beside it
+        assert!(!on(1.0, 3810.0, 0.0));
+        assert!(!on(1.0, 2500.0, 1010.0));
+        assert!(!on(1.0, 1800.0, 0.0));
+        // at the left edge, with the border Windows does not show
+        assert_eq!(on(1.0, 1913.0, 0.0), cfg!(windows));
+        assert_eq!(on(1.5, 1909.0, 0.0), cfg!(windows));
+    }
 }

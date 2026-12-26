@@ -71,6 +71,7 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
             record::info::close(window.app_handle());
             broadcast::close_windows(window.app_handle());
             lesson::stage::close(window.app_handle());
+            export::close(window.app_handle());
             feedback::close(window.app_handle());
             youtube::close(window.app_handle());
             *window.state::<docs::Tabs>().now.lock().unwrap() = Default::default();
@@ -93,6 +94,49 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         }
         _ => {}
     }
+}
+
+/// What goes on in the app that closing its window would cut off, and that the
+/// window's page does not know of, for it to ask about.
+#[derive(serde::Serialize)]
+struct ClosingWork {
+    uploading: bool,
+    exporting: bool,
+}
+
+#[tauri::command]
+fn closing_work(app: tauri::AppHandle) -> ClosingWork {
+    ClosingWork {
+        uploading: youtube::uploading(&app),
+        exporting: export::busy(),
+    }
+}
+
+/// Ends what goes on as the app does; what is ended already stays so. Those
+/// that may take seconds (the file of a recording made whole) come last.
+fn end_work(app: &tauri::AppHandle) {
+    lesson::cancel_on_exit(app);
+    class::end_on_exit(app);
+    slidev::stop_all(app);
+    app.state::<speech::tool::Tool>().stop();
+    broadcast::end_on_exit(app);
+    record::end_on_exit(app);
+}
+
+/// The last window is gone. What goes on ends on a thread of its own, so that
+/// a document opened meanwhile, which the system or a second run hands to this
+/// one, still gets a window; the app ends only when none came.
+fn end_unless_opened(app: &tauri::AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        end_work(&app);
+        let ended = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if !docs::has_window(&ended) {
+                ended.exit(0);
+            }
+        });
+    });
 }
 
 /// The handler of the app's commands, and of `$extra` too.
@@ -219,6 +263,9 @@ macro_rules! commands {
             broadcast::broadcast_retarget,
             broadcast::broadcast_open_settings,
             broadcast::broadcast_dismiss,
+            update::update_cancel,
+            update::update_restart,
+            closing_work,
             print_window
             $(, $extra)*
         ]
@@ -251,7 +298,7 @@ pub fn run() {
         .plugin(feedback::plugin())
         .plugin(youtube::plugin())
         .manage(files::Picked::default())
-        .manage(update::Ready::default())
+        .manage(update::Updates::default())
         .manage(docs::Tabs::default())
         .manage(html::Opened::default())
         .manage(slidev::Servers::default())
@@ -312,7 +359,7 @@ pub fn run() {
             test_driver::record_alone(app.handle());
             // not in a development build, nor in the automatic run that checks the app
             if !cfg!(any(debug_assertions, feature = "test-driver")) {
-                update::check(app.handle(), false);
+                update::start(app.handle());
             }
             Ok(())
         })
@@ -341,14 +388,16 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
+            // no code: the last window closed, rather than the app told to end
+            if let RunEvent::ExitRequested {
+                code: None, api, ..
+            } = &event
+            {
+                api.prevent_exit();
+                end_unless_opened(app);
+            }
             if let RunEvent::Exit = event {
-                // the viewers told the broadcast ended; a recording going on ends with its file whole
-                broadcast::end_on_exit(app);
-                record::end_on_exit(app);
-                lesson::cancel_on_exit(app);
-                class::end_on_exit(app);
-                slidev::stop_all(app);
-                app.state::<speech::tool::Tool>().stop();
+                end_work(app);
                 update::put_in(app);
             }
             // a document opened from Finder or with 「다음으로 열기」, as the app starts or while it runs

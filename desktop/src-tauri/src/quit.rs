@@ -1,9 +1,9 @@
 //! Quitting from the Dock, at log out or at shut down (macOS). The system asks
 //! the app first (`applicationShouldTerminate:`), which tao's delegate does not
 //! answer, so the app quit then without the question about changes not saved
-//! that 끝내기 asks. The app answers it: with nothing to save it keeps the
-//! window's place and quits at once, so a log out goes on; else (or while
-//! broadcasting) it stays and closes its window as 끝내기 does, which asks about each document first and
+//! that 끝내기 asks. The app answers it: with nothing to lose it keeps the
+//! window's place and quits at once, so a log out goes on; else it stays and
+//! closes its window as 끝내기 does, which asks about each thing first and
 //! quits once the window is gone (DESIGN 「창과 탭」).
 
 use std::ffi::c_char;
@@ -32,13 +32,22 @@ extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: *mut AnyObject) 
     let Some(window) = app.get_webview_window(MAIN) else {
         return TERMINATE_NOW;
     };
-    // a broadcast going on is asked about as the window closes
-    if !app.state::<Tabs>().unsaved() && !crate::broadcast::going(app) {
+    if !asks(app) {
         crate::docs::keep_place(&window.as_ref().window());
         return TERMINATE_NOW;
     }
     let _ = window.close();
     TERMINATE_CANCEL
+}
+
+/// Whether the closing window has something to ask about (src/shell/main.ts).
+fn asks(app: &AppHandle) -> bool {
+    app.state::<Tabs>().unsaved()
+        || crate::broadcast::going(app)
+        || crate::class::on(app)
+        || crate::lesson::making(app)
+        || crate::youtube::uploading(app)
+        || crate::export::busy()
 }
 
 /// Answers the system's question before it quits the app, on tao's delegate.
