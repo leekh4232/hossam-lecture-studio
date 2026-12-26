@@ -15,7 +15,7 @@
 - Windows에서는 단추를 32px 높이로 보임. 한글 글꼴(Malgun Gothic)이 커서 macOS와 같은 28px로는 답답해 보였음. 첫 화면 「파일 열기」와 「녹화 범위」의 「녹화 시작」까지 모든 파란 단추가 32px. macOS도 「녹화 범위」의 「녹화 시작」이 다른 단추와 같은 28px
 - 앱은 한 번만 실행됨. 이미 떠 있으면 문서를 그 창의 탭으로 엶
 - `.pdf`·`.md`·`.ipynb`·`.html`·`.htm`은 「다음으로 열기」 목록에만 올리고 기본 프로그램은 바꾸지 않음
-- 소개 페이지는 https://lecture-studio.hossam.kr 이며 원본은 `gh-pages` 가지에 있음
+- 소개 페이지는 https://hossam.kr/apps/hossam-lecture-studio/ 이며 원본은 hossam-main 저장소의 `apps/hossam-lecture-studio/`에 있음. 이 저장소의 `gh-pages` 가지는 옛 주소를 새 주소로 넘기는 페이지임
 - Apple 공증과 Windows 코드 서명은 하지 않음. 그래서 처음 열 때 운영체제 경고가 나옴(「처음 열 때 운영체제 경고」)
 
 ### 첫 판을 내기 전에 할 일

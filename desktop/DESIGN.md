@@ -832,7 +832,7 @@
 - 이동: 이전 쪽([) · 다음 쪽(]) · 첫 쪽 · 마지막 쪽
 - 도구: 펜(P) · 형광펜(H) · 지우개(D) · 글 상자(T) · 붙임 메모 · 강조 · 밑줄 · 취소선 · 도형 · 판서 지우기(C, 0.2.0 판. 이름은 「여러 형식 보기와 판서」 「판서 지우기」) · 녹화 시작(R) · 녹화 일시 정지(K) · 수업을 강의로 저장…(저장하는 동안 「수업 저장 끝내기」, 단축키 없음)
 - 창(macOS는 「윈도우」): 최소화(macOS ⌘M, Windows는 단축키 없음) · [macOS만] 확대/축소 · 열린 문서 ▸ · [macOS만] 윈도우 닫기(⇧⌘W)
-- 도움말: 사용법(`https://lecture-studio.hossam.kr/manual.html`) · 소개 페이지(`https://lecture-studio.hossam.kr`) · GitHub(이 저장소) · 불편한 점 보내기 · 업데이트 확인… · [Windows만] Hossam Lecture Studio 정보. 주소는 기본 브라우저로 엶
+- 도움말: 사용법(`https://hossam.kr/apps/hossam-lecture-studio/manual.html`) · 소개 페이지(`https://hossam.kr/apps/hossam-lecture-studio/`) · GitHub(이 저장소) · 불편한 점 보내기 · 업데이트 확인… · [Windows만] Hossam Lecture Studio 정보. 주소는 기본 브라우저로 엶
 - 정보 창(Windows 「Hossam Lecture Studio 정보」, macOS 「Hossam Lecture Studio에 관하여」): 운영체제 기본 창. 「Hossam Lecture Studio는 iCanNote를 오마주했습니다.」 한 줄을 글로만 적음(주인 지시 2026-12-20, 그림·로고 없음). 두 운영체제가 함께 보이는 칸은 muda 0.22.3 `AboutMetadata`의 `copyright`뿐이라 그 칸에 둠. macOS는 판 아래, Windows는 글 맨 끝에 보임
 - macOS 글은 macOS 한국어 관례를 따름(「…에 관하여」, 「가리기」, 「종료」, 「윈도우」)
 
@@ -933,7 +933,7 @@
 - 기존 PC 앱 관례(hossam-repo-sync, SoriAmp)를 따름: 공개 저장소, `desktop-v*` 태그로 GitHub Actions가 macOS·Windows를 빌드해 릴리스에 붙임, 앱 안 업데이트(확인하고 묻고 설치), 서명·공증 없음과 처음 열 때 경고 푸는 법 안내(확인, 앞선 분석)
 - 하나 더해짐: Tauri 업데이터는 자체 서명 키(무료)가 꼭 필요함. 이것은 Apple 공증이나 Windows 코드 서명과 다른 것임(확인, https://v2.tauri.app/plugin/updater/)
 - 서명이 없으므로 macOS Gatekeeper와 Windows SmartScreen 경고는 남음. 푸는 법은 `docs/DISTRIBUTION.md`에 적고 README에서 이음
-- 소개 페이지: 주소는 `lecture-studio.hossam.kr`. 페이지는 아직 없음
+- 소개 페이지: https://hossam.kr/apps/hossam-lecture-studio/
 - Windows는 설치 파일(NSIS `setup.exe`)과 함께 포터블판 zip(`Hossam Lecture Studio_<판>_x64-portable.zip`)도 올림(주인 지시 2026-12-20)
   - zip 안: `hossam-lecture-studio.exe`, `data` 폴더(안내 `README.txt`), `LICENSE.txt`, `mupdf-LICENSE.txt`, `voice-LICENSE.txt`. 풀어서 바로 실행함
   - exe 옆에 `data` 폴더가 있으면 설정·최근 문서·임시 보관 자료(`data/store`)와 WebView2 자료(`data/webview`)를 모두 거기에 둠. USB로 옮겨도 따라감(주인 결정 2026-12-20)
@@ -977,7 +977,7 @@
 | 9 | 파일 연결 | `.pdf`·`.md`를 「다음으로 열기」에만. 0.2.0 판에서 `.ipynb`·`.html`·`.htm`도 같게 | 기본 프로그램으로 등록 |
 | 10 | macOS 빌드 | Apple 실리콘만 | 유니버설 |
 | 11 | 묶음 식별자 | `kr.hossam.lecturestudio.desktop`(2026-12-25에 바꿈) | |
-| 12 | 소개 페이지 주소 | `lecture-studio.hossam.kr`(2026-12-25에 바꿈) | |
+| 12 | 소개 페이지 주소 | `hossam.kr/apps/hossam-lecture-studio/`(2026-12-26에 바꿈) | |
 | 13 | Windows 빌드 | x64만 | arm64 빌드 |
 | 14 | 이미 열린 문서를 다시 열 때 | 그 탭으로 감, 창도 앞으로(2026-12-20에 바꿈) | 새 창, 새 탭 |
 
