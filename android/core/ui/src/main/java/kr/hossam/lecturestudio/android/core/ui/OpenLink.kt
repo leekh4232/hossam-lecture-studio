@@ -7,7 +7,7 @@ import android.net.Uri
 import android.widget.Toast
 
 /** 사용법 매뉴얼. PC판의 「도움말 › 사용법」과 같은 주소 */
-private const val MANUAL = "https://lecture-studio.hossam.kr/manual.html"
+private const val MANUAL = "https://hossam.kr/apps/hossam-lecture-studio/manual.html"
 
 /** 웹이나 메일 링크를 다른 앱으로 엶. 웹 주소를 받겠다고 밝힌 화면에만 보냄. 열 앱이 없으면 거짓 */
 fun Context.openLink(uri: String): Boolean =

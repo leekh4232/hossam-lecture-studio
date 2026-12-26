@@ -54,7 +54,7 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
     icons/icon.png, icon.ico  있음. icon.ico는 Windows 빌드에 필요해 `tauri icon`으로 icon.png에서 만듦
     tauri.conf.json           있음. 식별자 kr.hossam.lecturestudio.desktop, 묶음 대상은 app만(dmg·NSIS는 Actions에서 고름)
     slidev-runtime/           있음. 앱이 설치할 Slidev의 package.json, package-lock.json
-  docs/                       개발 문서. 소개 페이지(lecture-studio.hossam.kr)는 아직 없음
+  docs/                       개발 문서. 소개 페이지(hossam.kr/apps/hossam-lecture-studio)의 원본은 hossam-main 저장소에 있음
 ../.github/workflows/desktop.yml 있음. PR·수동 실행·desktop-v* 태그에서 두 운영체제 빌드
   THIRD_PARTY_NOTICES.md      나중
   LICENSE                     있음. AGPL-3.0 전문
