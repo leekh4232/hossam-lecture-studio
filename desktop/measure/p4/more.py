@@ -190,5 +190,4 @@ def decks():
             if q and asked<4: asked+=1; a.js(f"([...{FR}.querySelectorAll('button')].find(b=>b.checkVisibility()&&/Slidev로 보기|허락/.test(b.textContent)).click(),1)")
             a.dialog(1); time.sleep(1)
         p=a.js(f"{FW}.hvRead?.where().page"); check('182',name+'의 덱',p==1,p); shot('decks-'+name[:2]);
-        t=next((t for t in targets(9333) if t['type']=='iframe'),None); c=t and CDP(t['webSocketDebuggerUrl']); time.sleep(2); log('v-click',c and c.js("JSON.stringify([document.querySelectorAll('v-click').length,document.querySelectorAll('.slidev-vclick-target').length,document.querySelector('.slidev-page-1')?.innerHTML.slice(0,700)])")); check('182',name+'의 v-click',c and c.js("document.querySelectorAll('.slidev-vclick-target').length")==2)
-         0 if p else deckwhy(a); a.kill()
+        t=next((t for t in targets(9333) if t['type']=='iframe'),None); c=t and CDP(t['webSocketDebuggerUrl']); time.sleep(2); log('v-click',c and c.js("JSON.stringify([document.querySelectorAll('v-click').length,document.querySelectorAll('.slidev-vclick-target').length,document.querySelector('.slidev-page-1')?.innerHTML.slice(0,700)])")); check('182',name+'의 v-click',c and c.js("document.querySelectorAll('.slidev-vclick-target').length")==2); 0 if p else deckwhy(a); a.kill()
