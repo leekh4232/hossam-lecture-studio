@@ -1,24 +1,28 @@
-# Not for merge: how long whisper takes with ggml built in different ways, on a Windows x64 computer.
+# Not for merge: looks at the built app on a Windows x64 computer.
 name: desktop
 on: { workflow_dispatch: }
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 jobs:
-  hear:
+  plain:
     runs-on: windows-latest
     timeout-minutes: 25
-    defaults: { run: { shell: bash } }
     steps:
-      - run: |
-          git clone -q https://github.com/ggml-org/whisper.cpp.git w && git -C w checkout -q 96ec4d9823e9d0211944172da35f9f29134af990
-          git clone -q --recurse-submodules https://github.com/ServeurpersoCom/qwentts.cpp.git q && git -C q checkout -q f7e9ad57e01b2fb6a3f55785d683e09a19cc0153 && git -C q submodule update --init
-          rm -rf w/ggml && cp -r q/ggml w/ggml
-          curl -sSL -o m.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin
-          ls -l m.bin
-      - run: |
-          for v in OFF ON; do
-            cmake -S w -B b$v -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF -DGGML_LLAMAFILE=$v | grep "Adding CPU"
-            cmake --build b$v --config Release -j 4 --target whisper-cli > build.txt || { tail -40 build.txt; exit 1; }
-          done
-      - run: |
-          powershell -c '(Get-CimInstance Win32_Processor).Name'
-          for v in OFF ON OFF ON; do echo "== llamafile $v"; b$v/bin/Release/whisper-cli.exe -m m.bin -t 4 -nt -f w/samples/jfk.wav 2>&1 | grep -E "ask|encode|total"; done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - shell: bash
+        env: { PYTHONUTF8: "1" }
+        run: cd desktop/measure/audit && python plain.py
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - shell: bash
+        env: { GH_TOKEN: "${{ github.token }}", PYTHONUTF8: "1" }
+        run: |
+          gh run download 51924495229 -n hossam-lecture-studio-windows-x64 -D got
+          mkdir app && cd app && 7z x -y "$(find ../got -name '*portable.zip')" > /dev/null && cd ..
+          powershell -c "New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' | New-ItemProperty -Name 'hossam-lecture-studio.exe' -Value '--remote-debugging-port=9333 --mute-audio'"
+          python desktop/measure/audit/app.py "$(find app -name 'hossam-lecture-studio.exe' | head -1)"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: shots, path: desktop/measure/audit/shot-*.png, retention-days: 1 }
