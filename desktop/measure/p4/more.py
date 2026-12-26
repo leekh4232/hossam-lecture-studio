@@ -183,7 +183,7 @@ def decks():
     """a deck on the drive of the app, and on another"""
     import pathlib
     for name,top in (('같은 드라이브',os.path.join(str(pathlib.Path(EXE).parent.parent),'deck-here')),('다른 드라이브',os.path.join(HERE,'deck'))):
-        os.makedirs(top,exist_ok=True); md=os.path.join(top,'slides.md'); open(md,'w',encoding='utf-8').write("---\ntheme: none\ntitle: 시험 덱\n---\n\n# 하나\n\n<v-click>가</v-click>\n\n<v-click>나</v-click>\n\n---\n\n# 둘\n"); log('####',name,md)
+        os.makedirs(top,exist_ok=True); md=os.path.join(top,'slides.md'); open(md,'w',encoding='utf-8').write("---\ntheme: default\ntitle: 시험 덱\n---\n\n# 하나\n\n<v-click>가</v-click>\n\n<v-click>나</v-click>\n\n---\n\n# 둘\n"); log('####',name,md)
         a=App(EXE,md); asked=0; end=time.time()+100
         while time.time()<end and not a.js(f"{FW}.hvRead?.where().page"):
             q=a.js(f"[...{FR}.querySelectorAll('button')].filter(b=>b.checkVisibility()&&/Slidev로 보기|허락/.test(b.textContent)).map(b=>b.textContent.trim()).join('|')")
