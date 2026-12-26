@@ -89,11 +89,12 @@
   let told = null;
   const route = () => {
     if (!slides()) return;
-    const where = location.hash.startsWith('#/') ? location.hash.slice(1) : location.pathname;
+    const hash = location.hash.startsWith('#/');
+    const where = hash ? location.hash.slice(1) : location.pathname;
     const n = /\/(\d+)\/?$/.exec(where.split('?')[0])?.[1] ?? null;
     if (n === slide) return;
     slide = n;
-    up({ kind: 'slide', n: n === null ? null : Number(n), hash: location.hash.startsWith('#/'), total: window.__slidev__?.nav?.total ?? null, box: slideBox() });
+    up({ kind: 'slide', n: n === null ? null : Number(n), hash, total: window.__slidev__?.nav?.total ?? null, box: slideBox() });
   };
   for (const name of ['pushState', 'replaceState']) {
     const was = history[name];
@@ -228,11 +229,13 @@
     const own = isOwn(a);
     if (own ? !a.target || a.target === '_self' || frameIn(window, a.target) : !/^(https?|mailto):$/.test(a.protocol)) return;
     e.preventDefault();
-    const top = own && outermost();
-    if (!own) up({ kind: 'link', href: a.href });
+    if (!own) return up({ kind: 'link', href: a.href });
+    const page = outermost();
+    if (page === window) return location.assign(a.href);
     // the sandbox lets a frame move those in it alone: the page that has both frames does it
-    else if (top !== window && (a.target === '_top' || frameIn(top, a.target))) top.postMessage({ hv: 'open', name: a.target, href: a.href }, '*');
-    else if (top !== window && a.target === '_parent') parent.postMessage({ hv: 'open', href: a.href }, '*');
+    const open = { hv: 'open', name: a.target, href: a.href };
+    if (a.target === '_top' || frameIn(page, a.target)) page.postMessage(open, '*');
+    else if (a.target === '_parent') parent.postMessage(open, '*');
     else location.assign(a.href);
   });
 

@@ -117,7 +117,7 @@ test('a link of one frame of a document opens in another by the page that has bo
   const { press, went } = open({ height: 800, outer });
   const own = { protocol: 'hvdoc:', host: 'localhost', href: 'hvdoc://localhost/a/c.html' };
   for (const target of ['본문', '_top', '_parent']) assert.equal(press({ ...own, target }).stopped, true);
-  assert.deepEqual(asked.filter(({ hv }) => hv === 'open').map(({ name }) => name), ['본문', '_top', undefined]);
+  assert.deepEqual(asked.filter(({ hv }) => hv === 'open').map(({ name }) => name), ['본문', '_top', '_parent']);
   assert.deepEqual(went, []);
 });
 
