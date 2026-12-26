@@ -288,6 +288,14 @@
       {
         "file": "extension/viewer.js",
         "why": "UTF-8이 아닌 md에는 텍스트 강조를 쓰지 않고 알림(isUtf8). 글자를 잃은 채 원본을 덮는 것을 막음"
+      },
+      {
+        "file": "extension/viewer.js, extension/anchor.js",
+        "why": "제목의 id를 GitHub처럼 빈칸 하나에 - 하나로 만들고(개요 & 목표 → 개요--목표), - 하나로 줄여 적은 링크와 주소 규칙에 맞지 않는 %가 든 링크도 찾음. anchor.js는 새 파일이며 Android판의 것과 같음"
+      },
+      {
+        "file": "extension/viewer.js resolveImages",
+        "why": "읽지 못한 그림에 data-lost를 둠. PDF 내보내기(src/md/export.ts)가 오지 않을 그림을 15초 기다리지 않게 함"
       }
     ]
   }

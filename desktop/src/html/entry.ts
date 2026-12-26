@@ -11,7 +11,7 @@
 // go as its slide changes, either way (DESIGN 「Slidev 쪽 넘김」).
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { ask } from '@tauri-apps/plugin-dialog';
+import { ask, message } from '@tauri-apps/plugin-dialog';
 import { SlideLines, svgOf, type Line, type SlideBox } from '../export/layout.ts';
 import { Drawing, type Held, type Place } from '../ink/drawing.ts';
 import { Ink, type Space, type Stroke } from '../ink/ink.ts';
@@ -117,6 +117,8 @@ function slideShown(n: number | null, box: SlideBox | null): void {
 // A deck's arrow keys turn its slides while this page has the keys, as after drawing.
 document.addEventListener('keydown', (event) => {
   const next = TURN_KEYS[event.key];
+  // a field of the toolbar (굵기, 투명도) has its own use of them
+  if ((event.target as Element).closest?.('input, textarea, select, [contenteditable]')) return;
   if (slide === undefined || next === undefined || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
   event.preventDefault();
   go(next);
@@ -163,6 +165,7 @@ type Said =
   | { kind: 'places'; scale: number; moved: { id: number; rects: Rect[] | null }[] }
   | { kind: 'menu'; x: number; y: number }
   | { kind: 'drag' }
+  | { kind: 'link'; href: string }
   | { kind: 'went'; how: string; href: string }
   | { kind: 'key'; code: string; key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean };
 
@@ -175,6 +178,7 @@ addEventListener('message', (event: MessageEvent) => {
     document.body.dataset.ipc = String(said.ipc);
     // a page loaded again follows nothing of what the AI drew on
     drawing.clear();
+    deckClass.again();
   } else if (said.kind === 'scroll') {
     scroll = { x: said.x, y: said.y };
     ink.draw();
@@ -196,6 +200,9 @@ addEventListener('message', (event: MessageEvent) => {
     document.body.dataset.went = `${said.how} ${said.href}`;
   } else if (said.kind === 'drag') {
     letThrough();
+  } else if (said.kind === 'link') {
+    // a press in the page counts here too; a page may post this without one
+    if (navigator.userActivation?.isActive) void invoke('open_web', { url: said.href });
   } else if (said.kind === 'key') {
     key(said);
   }
@@ -310,6 +317,10 @@ async function follow(sought: object): Promise<Held> {
 // window, each slide's lines put on its page (export.rs, export-slidev.js).
 async function exportDeck(pick: boolean): Promise<void> {
   if (!deck || !name || slide === undefined) return;
+  if (!$('ended').hidden) {
+    await message('Slidev가 끝나 있어 PDF로 내보낼 수 없습니다. 덱의 오류를 바로잡고 「다시 띄우기」를 누른 뒤 내보내 주세요.', { title: 'PDF로 내보내기', kind: 'warning' });
+    return;
+  }
   const at = (await readPage().catch(() => null))?.box ?? slideAt;
   const all = slideLines.all(slide, ink.strokes.map(lineOf), at);
   const size = at?.size ?? slideAt?.size;
@@ -325,23 +336,77 @@ serveMenu(ink, zoom, bar, {
   export: () => void exportDeck(false),
 });
 
+/** What the deck's Slidev server goes by, which ends as this page goes. */
+const id = crypto.randomUUID();
 /**
  * The address of the deck's slides: a Slidev server of its own, started once
  * the user let the decks of its folder run and this computer has what runs
- * it, which the app installs with leave (DESIGN 「Slidev 실행 환경」). The
- * server ends as this page goes.
+ * it, which the app installs with leave (DESIGN 「Slidev 실행 환경」).
  */
 async function slidesOf(file: string): Promise<string> {
-  const id = crypto.randomUUID();
   addEventListener('pagehide', () => void invoke('slidev_stop', { id }));
   const found = await invoke<{ node: string | null; cli: string | null; install_to: string; folder: string; allowed: boolean }>('slidev_find', { path: file });
   if (!found.allowed) await letRun(found.folder);
   if (!found.node || !found.cli) await install(found.install_to, !found.node);
   waiting('Slidev를 띄우는 중입니다…');
   try {
-    return await invoke<string>('slidev_start', { path: file, id, allowed: !found.allowed });
+    return await startServer(file, !found.allowed);
   } finally {
     waiting(null);
+  }
+}
+
+/** When the deck's server last answered; one that ends sooner after it than this is not started again by itself. */
+let answeredAt = 0;
+const SOON = 10_000;
+
+/** Starts the deck's server and gives the address of its slides. */
+async function startServer(file: string, allowed: boolean): Promise<string> {
+  const url = await invoke<string>('slidev_start', { path: file, id, allowed });
+  answeredAt = performance.now();
+  return url;
+}
+
+/**
+ * The deck's server ended by itself, as Slidev does at a theme it does not
+ * find: started again, and while that fails told over the slide, which stays,
+ * and tried once more when the deck changed or by the button.
+ */
+async function serverEnded(file: string, said: string): Promise<void> {
+  const box = $('ended');
+  const [text, why, button] = [box.querySelector('p')!, box.querySelector('pre')!, box.querySelector('button')!];
+  const sign = () => invoke<string>('hash_file', { path: file }).catch(() => null);
+  const changed = (was: string | null) =>
+    new Promise<void>((resolve) => {
+      const looking = setInterval(async () => {
+        const now = await sign();
+        if (now !== null && now !== was) again();
+      }, 2000);
+      const again = () => {
+        clearInterval(looking);
+        resolve();
+      };
+      button.onclick = again;
+    });
+  for (let wait = performance.now() - answeredAt < SOON, was = await sign(); ; wait = true) {
+    why.textContent = said;
+    button.hidden = !wait;
+    text.textContent = wait ? 'Slidev가 끝나 덱의 변경이 보이지 않습니다. 덱을 바로잡아 저장하면 다시 띄웁니다.' : 'Slidev가 끝나 다시 띄우는 중입니다…';
+    box.hidden = false;
+    if (wait) {
+      await changed(was);
+      button.hidden = true;
+      text.textContent = 'Slidev를 다시 띄우는 중입니다…';
+    }
+    // before it starts, as the deck may change meanwhile
+    was = await sign();
+    try {
+      frame.src = (await startServer(file, false)) + (slide ?? '');
+      box.hidden = true;
+      return;
+    } catch (error) {
+      said = String(error);
+    }
   }
 }
 
@@ -388,6 +453,7 @@ sub();
 if (path) {
   try {
     frame.src = deck ? await slidesOf(deck) : await invoke<string>('html_open', { path });
+    if (deck) void listen<{ id: string; said: string }>('slidev-ended', ({ payload }) => payload.id === id && void serverEnded(deck, payload.said));
     document.title = name ?? 'HTML';
     shell.report(window, { name, failed: false, dirty: false });
   } catch (error) {

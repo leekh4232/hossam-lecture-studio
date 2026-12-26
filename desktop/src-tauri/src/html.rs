@@ -9,15 +9,16 @@
 //! keys; the page talks to it by `postMessage` only.
 
 use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 use tauri::http::{header, Request, Response, StatusCode, Uri};
-use tauri::{Manager, Runtime, State, UriSchemeContext};
+use tauri::{Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 
-use crate::files::Picked;
+use crate::files::{self, Picked};
 use crate::store::Store;
 
 /// The scheme of the documents' origin.
@@ -100,32 +101,104 @@ fn is_deck(page: &[u8]) -> bool {
 }
 
 /// Serves `/<id>/<path in the folder>`, or a deck's own origin: the file, or
-/// 404 for one outside the folder or not there.
+/// 404 for one outside the folder or not there. On a thread of its own, as a
+/// video may take long to read and the app's windows wait on this one.
 pub fn serve<R: Runtime>(
     ctx: UriSchemeContext<'_, R>,
     request: Request<Vec<u8>>,
-) -> Response<Vec<u8>> {
-    let found = file_of(&ctx.app_handle().state::<Opened>(), request.uri())
-        .and_then(|file| Some((std::fs::read(&file).ok()?, file)));
-    let Some((bytes, file)) = found else {
-        return Response::builder()
-            .status(StatusCode::NOT_FOUND)
-            .body(Vec::new())
-            .unwrap();
-    };
-    let kind = kind_of(&file);
-    let body = if kind == "text/html" {
-        with_bridge(bytes)
-    } else {
-        bytes
-    };
-    Response::builder()
-        .header(header::CONTENT_TYPE, kind)
+    responder: UriSchemeResponder,
+) {
+    let app = ctx.app_handle().clone();
+    std::thread::spawn(move || {
+        let range = request
+            .headers()
+            .get(header::RANGE)
+            .and_then(|range| range.to_str().ok());
+        let given = file_of(&app.state::<Opened>(), request.uri())
+            .and_then(|file| answer(&file, range).ok());
+        responder.respond(given.unwrap_or_else(|| {
+            Response::builder()
+                .status(StatusCode::NOT_FOUND)
+                .body(Vec::new())
+                .unwrap()
+        }));
+    });
+}
+
+/// The most bytes given at once of a file asked for in parts, as Tauri's own
+/// asset protocol gives: the web view asks on for the rest.
+const PART: u64 = 1000 * 1024;
+
+/// The file, or the part of it the header `range` asks for: a web view moves
+/// in a video only when it can ask for parts (WebView2).
+fn answer(file: &Path, range: Option<&str>) -> std::io::Result<Response<Vec<u8>>> {
+    let kind = kind_of(file);
+    let mut response = Response::builder()
         .header(header::CONTENT_SECURITY_POLICY, CSP)
         .header("X-Content-Type-Options", "nosniff")
-        .header(header::CACHE_CONTROL, "no-store")
-        .body(body)
-        .unwrap()
+        .header(header::CACHE_CONTROL, "no-store");
+    let body = if kind == "text/html" {
+        let (page, kind) = in_utf8(std::fs::read(file)?);
+        response = response.header(header::CONTENT_TYPE, kind);
+        with_bridge(page)
+    } else {
+        response = response
+            .header(header::CONTENT_TYPE, kind)
+            .header(header::ACCEPT_RANGES, "bytes");
+        let mut open = std::fs::File::open(file)?;
+        let size = open.metadata()?.len();
+        match range.and_then(|range| part_of(range, size)) {
+            None => std::fs::read(file)?,
+            Some(None) => {
+                response = response
+                    .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                    .header(header::CONTENT_RANGE, format!("bytes */{size}"));
+                Vec::new()
+            }
+            Some(Some((first, last))) => {
+                response = response.status(StatusCode::PARTIAL_CONTENT).header(
+                    header::CONTENT_RANGE,
+                    format!("bytes {first}-{last}/{size}"),
+                );
+                let mut part = Vec::new();
+                open.seek(SeekFrom::Start(first))?;
+                open.take(last - first + 1).read_to_end(&mut part)?;
+                part
+            }
+        }
+    };
+    Ok(response.body(body).expect("headers of plain text"))
+}
+
+/// The first and last byte `range` asks for of a file of `size`, at most
+/// `PART` of them; `Some(None)` when the file has none of them, and `None` for
+/// a header that is not one plain part, which gets the whole file.
+fn part_of(range: &str, size: u64) -> Option<Option<(u64, u64)>> {
+    let (first, last) = range.strip_prefix("bytes=")?.split_once('-')?;
+    let number = |text: &str| text.trim().parse::<u64>().ok();
+    let (first, last) = match (first.trim(), last.trim()) {
+        ("", last) => (size.saturating_sub(number(last)?), u64::MAX),
+        (first, "") => (number(first)?, u64::MAX),
+        (first, last) => (number(first)?, number(last)?),
+    };
+    if first >= size || last < first {
+        return Some(None);
+    }
+    Some(Some((first, last.min(size - 1).min(first + PART - 1))))
+}
+
+/// The page in UTF-8 and its kind: one in UTF-16, which its first bytes tell
+/// as a browser takes them, is put in UTF-8 for the bridge to go in it.
+fn in_utf8(page: Vec<u8>) -> (Vec<u8>, &'static str) {
+    let unit: fn(&[u8; 2]) -> u16 = match page.get(..2) {
+        Some([0xff, 0xfe]) => |two| u16::from_le_bytes(*two),
+        Some([0xfe, 0xff]) => |two| u16::from_be_bytes(*two),
+        _ => return (page, "text/html"),
+    };
+    let units: Vec<u16> = page[2..].as_chunks().0.iter().map(unit).collect();
+    let text = String::from_utf16_lossy(&units);
+    // said here, as the page's own <meta> may still say UTF-16
+    (text.into_bytes(), "text/html; charset=utf-8")
 }
 
 /// The file at `url`, when it is in the folder of its document or below.
@@ -148,7 +221,7 @@ fn file_of(opened: &Opened, url: &Uri) -> Option<PathBuf> {
 
 /// The file `name` beside `from`, when it is in `folder` or below.
 fn file_in(folder: &Path, from: &Path, name: &str) -> Option<PathBuf> {
-    let file = from.join(name).canonicalize().ok()?;
+    let file = files::spelled(&from.join(name))?.canonicalize().ok()?;
     (file.starts_with(folder) && file.is_file()).then_some(file)
 }
 
@@ -195,7 +268,12 @@ fn with_bridge(page: Vec<u8>) -> Vec<u8> {
     let at = [&b"<head"[..], b"<html", b"<!doctype"]
         .into_iter()
         .find_map(after)
-        .unwrap_or(0);
+        // after the mark that says the page is in UTF-8, which only counts first
+        .unwrap_or(if page.starts_with(b"\xef\xbb\xbf") {
+            3
+        } else {
+            0
+        });
     [&page[..at], script.as_bytes(), &page[at..]].concat()
 }
 
@@ -270,6 +348,52 @@ mod tests {
             assert_eq!(at(url), None, "{url}");
         }
         std::fs::remove_dir_all(top).unwrap();
+    }
+
+    #[test]
+    fn gives_a_file_in_parts() {
+        let file = std::env::temp_dir().join(format!("hv-part-{}.mp4", std::process::id()));
+        let bytes: Vec<u8> = (0..2_500_000u32).map(|n| n as u8).collect();
+        std::fs::write(&file, &bytes).unwrap();
+        let ask = |range: Option<&str>| {
+            let given = answer(&file, range).unwrap();
+            let header = given.headers().get(header::CONTENT_RANGE);
+            let range = header.map(|range| range.to_str().unwrap().to_string());
+            assert_eq!(given.headers()[header::ACCEPT_RANGES], "bytes");
+            (given.status().as_u16(), range, given.into_body())
+        };
+        let part = |range: &str, first: usize, last: usize| {
+            let said = format!("bytes {first}-{last}/2500000");
+            let given = (206, Some(said), bytes[first..=last].to_vec());
+            assert!(ask(Some(range)) == given, "{range}");
+        };
+        part("bytes=0-1", 0, 1);
+        part("bytes=100-", 100, 100 + PART as usize - 1);
+        part("bytes=2000000-", 2_000_000, 2_499_999);
+        part("bytes=-500", 2_499_500, 2_499_999);
+        part("bytes=2499999-9999999", 2_499_999, 2_499_999);
+        let none = (416, Some("bytes */2500000".to_string()), Vec::new());
+        assert!(ask(Some("bytes=2500000-")) == none);
+        for whole in [None, Some("bytes=0-1,5-6"), Some("lines=1-2")] {
+            assert!(ask(whole) == (200, None, bytes.clone()), "{whole:?}");
+        }
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn reads_a_page_in_utf_16() {
+        let text = "<html><head><title>한글 😀</title></head></html>";
+        let units = || std::iter::once(0xfeff).chain(text.encode_utf16());
+        let little: Vec<u8> = units().flat_map(u16::to_le_bytes).collect();
+        let big: Vec<u8> = units().flat_map(u16::to_be_bytes).collect();
+        for page in [little, big] {
+            let (page, kind) = in_utf8(page);
+            assert_eq!(kind, "text/html; charset=utf-8");
+            assert_eq!(page, text.as_bytes());
+        }
+        assert_eq!(in_utf8(text.into()), (text.into(), "text/html"));
+        // the mark of UTF-8 stays in front of the bridge
+        assert!(with_bridge(b"\xef\xbb\xbfhello".to_vec()).starts_with(b"\xef\xbb\xbf<script>"));
     }
 
     #[test]

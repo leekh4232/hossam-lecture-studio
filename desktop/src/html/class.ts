@@ -73,6 +73,11 @@ export class DeckClass implements ClassView {
     tell.place(page, 0, now);
   }
 
+  /** The deck loaded its page anew, which has been asked nothing: it is asked again. */
+  again(): void {
+    if (this.going) this.ask(true);
+  }
+
   /** The deck says where it is. */
   said({ page, click, box }: SlidePlace): void {
     this.heard?.({ page, click, box });

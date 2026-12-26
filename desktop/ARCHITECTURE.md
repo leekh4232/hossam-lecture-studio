@@ -308,6 +308,9 @@ object-src 'none';
 
 - 코드는 `src-tauri/src/slidev.rs`(명령 `slidev_find`·`slidev_start`·`slidev_stop`·`slidev_install`), 화면 쪽은 `src/html/entry.ts`의 `slidesOf`
 - 서버는 탭 화면이 만든 id(`crypto.randomUUID()`)마다 하나. 탭 화면이 닫힐 때(`pagehide`)와 앱이 끝날 때(`RunEvent::Exit`) 끔. 같은 id로 다시 띄우면 먼저 끔
+- `slidev_stop`한 id는 적어 두고(`Servers.closed`) 그 id로는 다시 띄우지 않음. 서버를 목록에 넣기 전에 탭이 닫혀도 서버가 남지 않게 함
+- 탭의 서버는 답한 뒤에도 1초마다 살아 있는지 봄(`watch`). 스스로 끝나면 이벤트 `slidev-ended`로 id와 출력 끝을 알림. 탭 화면은 쪽을 그대로 두고 다시 띄우며, 그것도 실패하면 까닭과 「다시 띄우기」를 쪽 위에 보이고 덱의 지문이 바뀔 때마다(2초 간격) 다시 해 봄. 답한 지 10초 안에 끝난 서버는 곧바로 다시 띄우지 않음
+- Node에 넘기는 경로(작업 폴더, `slidev.mjs`, npm)는 `files::plain`으로 윈도우의 `\\?\`를 뗌. 붙은 채로는 Node가 파일을 찾지 못함
 - 기다림 180초. 서버 프로세스가 먼저 끝나면 출력 마지막 12줄을 오류로 보임
 
 ### 찾기
@@ -332,6 +335,8 @@ object-src 'none';
 - 순서: 임시 폴더에 받기 → SHA-256 맞추기 → 풀기 → 앱 전용 Node로 `npm ci --prefix <앱 데이터>/slidev`(앱에 넣은 `package-lock.json`) → 다 되면 제자리 이름으로 옮김
 - 진행 이벤트: 단계 이름, 받은 바이트, 전체 바이트
 - 실패하면 임시 폴더를 지우고 오류 원문과 수동 설치 명령을 돌려줌
+- 설치는 앱에서 하나씩만 함(`INSTALLING`). 다른 탭의 설치는 기다렸다가 먼저 끝난 것을 씀
+- npm은 찾은 Node의 옆(링크를 따라간 자리와 링크가 있는 자리, `lib`와 Homebrew의 `libexec/lib`)에서 찾고, 없으면 PATH의 `npm`이 가리키는 `npm-cli.js`를 씀
 
 ## 버전 표
 
@@ -859,20 +864,27 @@ object-src 'none';
 - 원본 `viewer.js`에서 고친 곳: 파일 읽기(`window.hvReadFileUrl`), 텍스트 강조의 쓰기 핸들(`window.hvHandleOf`), 수식(`src/md/math.ts`를 거쳐 그리고, 제목과 목차의 글을 적은 글로 읽음)
 - `src/md/chrome.ts`가 `window.chrome`을 대신함: storage.local은 앱 저장소의 `md` 목록(`store_*`), 바뀐 설정은 모든 탭에 알림, 설정 페이지는 앱의 설정 패널에 `md/options.html`로 띄움
 - 파일 읽기: 문서는 `read_file`, 문서가 링크한 그림은 새 명령 `read_near`(고른 문서의 폴더와 그 아래, 그림 확장자만)
+- 링크: `src/md/entry.ts`가 누름을 받아 웹 주소는 `open_web`(http·https·mailto만 기본 브라우저), 파일은 `open_linked(doc, path)`(고른 문서가 링크한, 앱이 여는 형식의 파일)로 새 탭에 엶. 새 창을 여는 링크(PDF의 웹 링크 포함)는 창의 `on_new_window`가 받아 같은 규칙으로 브라우저에 넘기고 창은 열지 않음
+- 읽지 못한 그림에는 `data-lost`를 두어 PDF 내보내기가 기다리지 않음
 - 파일 감시는 원본의 주기 확인을 그대로 씀
 - 빌드: `scripts/build.mjs`가 media·CSS를 `dist/md/`에 복사하고 두 페이지의 스크립트를 앱 번들(`md.js`, `md-options.js`)로 바꿔 씀. PDF 내보내기 모듈(`encrypt.js`)은 묶지 않음
 
 ### html 격리
 
-- 출처: Rust가 스킴 `hvdoc`을 등록함(`register_uri_scheme_protocol`). macOS `hvdoc://localhost/<id>/<파일>`, Windows `http://hvdoc.localhost/<id>/<파일>`. 앱 화면(`tauri://localhost`)과 다른 출처임
+- 출처: Rust가 스킴 `hvdoc`을 등록함(`register_asynchronous_uri_scheme_protocol`, 답은 메인 스레드 밖에서 만듦). macOS `hvdoc://localhost/<id>/<파일>`, Windows `http://hvdoc.localhost/<id>/<파일>`. 앱 화면(`tauri://localhost`)과 다른 출처임
 - `html_open(path)`: 고른 파일인지 확인한 뒤 문서 폴더에 맞을 수 없는 id(SHA-256 앞 12바이트)를 주고 URL을 돌려줌
 - 처리기: `/<id>/` 아래 경로를 문서 폴더에 붙여 실제 경로로 바꾸고, 폴더 밖이거나 없는 파일은 404. HTML 응답에는 `<head>` 첫머리에 `html-bridge.js`를 넣음
+- 파일의 일부를 달라는 요청(`Range`)에는 206으로 한 번에 1,000KB까지 줌. WebView2는 이것이 있어야 동영상의 자리를 옮김
+- UTF-16 html은 첫 두 바이트로 알아보고 UTF-8로 바꿔 줌(다리 스크립트를 넣기 위함)
+- 이름의 한글이 모아쓴 것과 자모로 나뉜 것(NFD) 가운데 어느 쪽으로 적혀도 찾음(`files::spelled`, md의 그림과 링크도 같음)
 - 응답 CSP: `default-src 'self'`, 스크립트 `'self' 'unsafe-inline' 'unsafe-eval' blob: https:`, 스타일·글꼴·그림·영상 `'self'`와 `https:`(data·blob 포함), `connect-src 'self'`, `frame-src 'self'`, `form-action 'self'`, `base-uri 'self'`. `nosniff`, `no-store`
 - 틀: `sandbox="allow-scripts allow-same-origin allow-forms allow-modals"`. 팝업, top 이동, 내려받기는 막음. `allow-same-origin`은 페이지가 자기 출처(hvdoc)의 자원과 저장소를 쓰게 할 뿐 앱 출처에는 닿지 않음
 - 빌드한 Slidev 덱(`slidev:version` meta 태그)은 출처를 따로 줌. id는 경로로만 만들어, 덱이 자기 출처에 남긴 값이 다시 열어도 남음. 맨 위의 경로는 덱의 파일, 그다음 앞쪽 폴더 이름을 하나씩 뗀 파일(`--base /repo/`로 빌드한 덱), 확장자 없는 경로는 덱 자신으로 답함(`html.rs`의 `asked`. 강의 파일의 일회용 서버도 같이 씀)
 - 앱 CSP에 `frame-src 'self' hvdoc: http://*.localhost`를 더함
 - 한계: 덱이 아닌 html 문서끼리는 같은 출처 `hvdoc://localhost`를 씀. 다른 html 탭의 폴더를 읽으려면 그 id를 알아야 하므로 맞힐 수 없는 id로 막음
 - 다리(`html-bridge.js`): 페이지 스크롤과 크기를 탭 화면에 `postMessage`로 알리고, Alt+1~9·⌘/Ctrl + = - 0·Windows Ctrl+O/W/,를 먼저 받아 넘기고, 페이지가 쓰지 않은 글쇠를 판서 글쇠로 넘김. 펜이 켜진 동안 탭 화면이 보낸 휠만 받아 스크롤함
+- 문서 전체가 멈춰 있고 안쪽 상자가 스크롤되는 페이지는 화면 가운데의, 화면을 절반 넘게 채우는 상자를 따라감. 팝업이 뒤의 긴 문서를 멈춰 둔 동안은 뒤 문서의 자리를 그대로 둠(Android판 `html-bridge.js`와 같은 규칙)
+- 웹 링크는 탭 화면이 `open_web`으로 넘김. 페이지가 누름 없이 보낸 것은 받지 않음(`navigator.userActivation`)
 
 ### 판서·지우기·확대
 

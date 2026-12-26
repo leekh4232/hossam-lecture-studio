@@ -15,15 +15,60 @@
   const mac = navigator.userAgent.includes('Macintosh');
   /** A Slidev deck: a page its server sends (slidev-hook.cjs), or one Slidev built (its meta tag). */
   const slides = () => window.__hvSlides === true || !!document.querySelector('meta[property="slidev:version"]');
+  // What scrolls the page's text: the page itself, or where it stands still,
+  // the box in it that all but fills the window (a report with a side of its
+  // own). As the Android app has it (feature/document html-bridge.js).
+  const whole = () => document.scrollingElement || document.documentElement;
+  const isLong = () => whole().scrollHeight > innerHeight * 1.1;
+  const isHeld = () => [document.documentElement, document.body].some((el) => el && /hidden|clip/.test(getComputedStyle(el).overflowY));
+  // the overflow of the body is the window's, unless the html has its own
+  const fills = (el) =>
+    el !== document.documentElement &&
+    (el !== document.body || getComputedStyle(document.documentElement).overflowY !== 'visible') &&
+    el.scrollHeight > el.clientHeight &&
+    el.clientHeight > innerHeight / 2 &&
+    el.clientWidth > innerWidth / 2 &&
+    /auto|scroll/.test(getComputedStyle(el).overflowY);
+  const floats = (el) => {
+    for (; el; el = el.parentElement) if (getComputedStyle(el).position === 'fixed') return true;
+    return false;
+  };
+  let inner = null;
+  /** The path of the page that itself scrolled. */
+  let moved = null;
+  const scroller = () => {
+    if (slides()) return whole();
+    if (isLong() && !isHeld()) {
+      moved = location.pathname;
+      return whole();
+    }
+    if (!inner?.isConnected || !fills(inner)) {
+      inner = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+      while (inner && !fills(inner)) inner = inner.parentElement;
+    }
+    return inner ?? whole();
+  };
+  /** A popup holds the long page behind it still: the lines are the page's, not the popup's. */
+  const isCovered = () => !slides() && isHeld() && (moved === location.pathname || (isLong() && floats(scroller())));
+  /** What the pen's lines and the AI's drawings go with, and how far it has scrolled, as last known while a popup holds the page where that cannot be told. */
+  const drawnIn = () => (isCovered() ? whole() : scroller());
+  let gone = [0, 0];
+  const scrolledBy = () => {
+    if (!isCovered() || isLong()) gone = [drawnIn().scrollLeft, drawnIn().scrollTop];
+    return gone;
+  };
+
   let at = '';
   const scrolled = () => {
-    const page = document.scrollingElement || document.documentElement;
-    const now = { kind: 'scroll', x: scrollX, y: scrollY, w: page.scrollWidth, h: page.scrollHeight };
+    const page = drawnIn();
+    const [x, y] = scrolledBy();
+    const now = { kind: 'scroll', x, y, w: page.scrollWidth, h: page.scrollHeight };
     const said = JSON.stringify(now);
     if (said !== at) up(now);
     at = said;
   };
-  addEventListener('scroll', scrolled, { passive: true });
+  // a box's scroll does not come up to the window
+  addEventListener('scroll', scrolled, { passive: true, capture: true });
   addEventListener('resize', scrolled);
   addEventListener('load', scrolled);
   addEventListener('DOMContentLoaded', () => new ResizeObserver(scrolled).observe(document.documentElement));
@@ -149,6 +194,19 @@
   addEventListener('contextmenu', (e) => slides() && menu(e), true);
   addEventListener('contextmenu', (e) => !slides() && menu(e));
 
+  // A link to the web goes to the browser, by the tab's page: the frame may
+  // open no window, and has the document's page to keep. One to a page beside
+  // it that asks for a window opens in place.
+  addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href]');
+    if (!a || e.defaultPrevented) return;
+    const own = a.protocol === location.protocol && a.host === location.host;
+    if (own ? !a.target || a.target === '_self' : !/^(https?|mailto):$/.test(a.protocol)) return;
+    e.preventDefault();
+    if (own) location.assign(a.href);
+    else up({ kind: 'link', href: a.href });
+  });
+
   // A file dragged from the system over the page (Windows, where the web view
   // has the drop): the page neither goes to it nor takes it, and the tab's page
   // lets the drag through to itself, which opens it as the app opens documents.
@@ -199,8 +257,9 @@
   let following = 0;
   const follow = () => {
     const moved = [];
+    const [x, y] = scrolledBy();
     for (const [id, one] of followed) {
-      const rects = one.held.rects()?.map(([x0, y0, x1, y1]) => [x0 + scrollX, y0 + scrollY, x1 + scrollX, y1 + scrollY]) ?? null;
+      const rects = one.held.rects()?.map(([x0, y0, x1, y1]) => [x0 + x, y0 + y, x1 + x, y1 + y]) ?? null;
       const said = JSON.stringify(rects);
       if (said !== one.said) moved.push({ id, rects });
       one.said = said;
@@ -220,14 +279,14 @@
     const away = () => top() + from < 0 || top() + to > innerHeight;
     // what scrolls in the page first, then the page to the part drawn on
     if (away()) held.element()?.scrollIntoView({ block: 'center', behavior: 'instant' });
-    if (away()) scrollBy({ top: top() + (from + to - innerHeight) / 2, behavior: 'instant' });
+    if (away()) scroller().scrollBy({ top: top() + (from + to - innerHeight) / 2, behavior: 'instant' });
   };
 
   addEventListener('message', (e) => {
     // a turn asked by another page than the tab's is not taken; the check reads that it came
     if (e.source !== parent && e.data?.hv === 'go') up({ kind: 'went', how: 'refused', href: e.source === top ? 'from the window' : 'from another page' });
     if (e.source !== parent) return;
-    if (e.data?.hv === 'wheel') scrollBy(e.data.x, e.data.y);
+    if (e.data?.hv === 'wheel') scroller().scrollBy({ left: e.data.x, top: e.data.y, behavior: 'instant' });
     else if (e.data?.hv === 'go') {
       // what went wrong turning, said to the tab's page, which the check reads
       try {
