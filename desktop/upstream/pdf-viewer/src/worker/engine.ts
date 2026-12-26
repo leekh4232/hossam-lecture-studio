@@ -78,12 +78,14 @@ let saving: { position: number; security: Security; waited: Exclude<Security, 'k
 let onDisk = -1;
 /**
  * Whether the step being made takes something out, and the journal positions
- * after the steps that did (PC판); 0 for one before the document opened again
- * for a save not written yet. What only changed, written after the file, has
- * it too, even when the file never did: mupdf writes every object made since.
+ * after the steps that did (PC판); 0 for steps dropped since, and OPENED for
+ * those before the document opened again for a save not written yet. What only
+ * changed, written after the file, has it too, even when the file never did:
+ * mupdf writes every object made since.
  */
 let cutting = false;
 let cuts: number[] = [];
+const OPENED = -1;
 /** Whether the file has a digital signature, which a save of the whole file anew breaks (PC판). */
 let signed = false;
 /** What a file without passwords is: open to everything. */
@@ -434,7 +436,7 @@ function reopen(bytes: Uint8Array<ArrayBuffer>, held: string[]): void {
     pdf.enableJournal();
     doc = pdf;
     boxes = readBoxes();
-    cuts = leaving ? [0] : [];
+    cuts = leaving ? [OPENED] : [];
   } catch (error) {
     doc = before;
     pdf.destroy();
@@ -571,14 +573,20 @@ const JOINED = /[\p{M}\u1160-\u11ff]/u;
 /**
  * The page's text as lines of characters with their places. Hangul a PDF
  * keeps apart in its letters, as those made on a Mac may, is put together to
- * syllables (NFC), as everyone types them.
+ * syllables (NFC), as everyone types them. With `level`, a line that is not
+ * level has none of its characters.
  */
-function lines(page: mupdf.StructuredText): Glyph[][] {
+function lines(page: mupdf.StructuredText, level = false): Glyph[][] {
   const all: Glyph[][] = [];
+  let skipped = false;
   page.walk({
-    beginLine: () => void all.push([]),
+    beginLine: (_bbox, _wmode, [, down]) => {
+      skipped = level && Math.abs(down) > 0.01;
+      all.push([]);
+    },
     onChar: (c, _origin, font, _size, at) => {
       font.destroy(); // walk() makes a font object for every character
+      if (skipped) return;
       const line = all.at(-1);
       const last = line?.at(-1);
       const joined = last && JOINED.test(c) ? (last.c + c).normalize('NFC') : '';
@@ -719,8 +727,46 @@ export function select(index: number, from: Point, to: Point, mode: SelectMode):
     const q = page.snap(a, b, mode);
     a = [(q[0] + q[4]) / 2, (q[1] + q[5]) / 2];
     b = [(q[2] + q[6]) / 2, (q[3] + q[7]) / 2];
+  } else {
+    [a, b] = onRows(page, a, b);
   }
   return { rects: page.highlight(a, b, 500).map((q) => relative(index, bounds([q]))), text: page.copy(a, b) };
+}
+
+/** The boxes of the level lines of each page's text, read when text is first selected there. */
+const rows = new WeakMap<mupdf.StructuredText, mupdf.Rect[]>();
+
+/**
+ * PC판: `a` and `b`, the ends of a drag, each at the middle of the line it is
+ * on, or is just above or below: mupdf selects nothing, or text the drag did
+ * not go over, from an end in the space between two lines. Only the lines the
+ * drag reaches sideways count, so those of the next column do not. A drag that
+ * goes up or down by less than half a line stays on the one it started on.
+ */
+function onRows(page: mupdf.StructuredText, a: mupdf.Point, b: mupdf.Point): [mupdf.Point, mupdf.Point] {
+  let all = rows.get(page);
+  if (!all) {
+    all = lines(page, true).filter((line) => line.length).map((line) => bounds(line.map(({ quad }) => quad)));
+    rows.set(page, all);
+  }
+  const [left, right] = a[0] < b[0] ? [a[0], b[0]] : [b[0], a[0]];
+  const reached = all.filter(([x0, , x1]) => x0 <= right && x1 >= left);
+  /** The line at height `y`: its middle and its height. */
+  const rowAt = (y: number): [middle: number, height: number] => {
+    let row: [number, number] = [y, 0];
+    let best = Infinity;
+    for (const [, y0, , y1] of reached) {
+      const middle = (y0 + y1) / 2;
+      const away = Math.abs(y - middle);
+      if (away >= best || away > y1 - y0) continue;
+      best = away;
+      row = [middle, y1 - y0];
+    }
+    return row;
+  };
+  const [start, height] = rowAt(a[1]);
+  const end = Math.abs(b[1] - a[1]) < height / 2 ? start : rowAt(b[1])[0];
+  return [[a[0], start], [b[0], end]];
 }
 
 /** The smallest upright rectangle around some quads. */
@@ -858,7 +904,7 @@ function unlink(pdf: mupdf.PDFDocument, pages: number[]): void {
   boxes.forEach((_, index) => {
     if (pages.includes(index)) return;
     pdf.findPage(index).get('Annots').forEach((annot) => {
-      if (annot.get('Subtype').asName() === 'Link') strip(annot);
+      if (annot.isDictionary() && annot.get('Subtype').asName() === 'Link') strip(annot);
     });
   });
 }
@@ -1089,6 +1135,7 @@ function saveCopy(security: Security, ready: (copy: mupdf.PDFDocument) => void):
     copy.getTrailer().put('Root', root);
     ready(copy);
     sweep(copy);
+    if (dropGone(copy)) sweep(copy);
     held = holdings(copy, true);
     bytes = written(copy, options);
   } finally {
@@ -1128,6 +1175,116 @@ function sweep(pdf: mupdf.PDFDocument): void {
   // the set grows as the objects lead to others, which the loop reaches too
   for (const n of used) if (n < count) look(pdf.newIndirect(n).resolve());
   for (let n = 1; n < count; n++) if (!used.has(n)) pdf.deleteObject(n);
+}
+
+/**
+ * Takes out of `pdf` the pages it no longer has and the annotations no page
+ * lists any more, which its tags, form, first view and replies to a note
+ * still lead to, with what these say of them (PC판). `pdf` holds only what its
+ * trailer leads to. Gives whether there was any.
+ */
+function dropGone(pdf: mupdf.PDFDocument): boolean {
+  const pages = new Set(pageRefsOf(pdf));
+  const listed = new Set<number>();
+  for (const n of pages) pdf.newIndirect(n).get('Annots').forEach((annot) => listed.add(annot.asIndirect()));
+  const gone = new Set<number>();
+  for (let n = 1; n < pdf.countObjects(); n++) {
+    const obj = pdf.newIndirect(n);
+    if (!obj.isDictionary()) continue;
+    if (obj.get('Type').asName() === 'Page' && !pages.has(n)) {
+      gone.add(n);
+      obj.get('Annots').forEach((annot) => {
+        if (annot.isIndirect() && !listed.has(annot.asIndirect())) gone.add(annot.asIndirect());
+      });
+    } else if (obj.get('Rect').isArray() && !listed.has(n) && !['', 'Widget', 'Popup'].includes(obj.get('Subtype').asName())) {
+      gone.add(n);
+    }
+  }
+  if (!gone.size) return false;
+
+  const isGone = (obj: mupdf.PDFObject) => obj.isIndirect() && gone.has(obj.asIndirect());
+  for (const n of listed) {
+    const annot = pdf.newIndirect(n);
+    if (!isGone(annot.get('IRT'))) continue;
+    annot.delete('IRT');
+    annot.delete('RT');
+  }
+  const root = pdf.getTrailer().get('Root');
+  if (isGone(root.get('OpenAction', 0)) || isGone(root.get('OpenAction', 'D', 0))) root.delete('OpenAction');
+  dropFields(root.get('AcroForm'), gone);
+  try {
+    dropTags(root.get('StructTreeRoot'), gone);
+  } catch {
+    root.delete('StructTreeRoot'); // one that cannot be gone through might still tell of the pages
+  }
+  for (const n of gone) pdf.deleteObject(n); // what still points to one points to nothing
+  return true;
+}
+
+/** Takes the boxes in `gone` out of the fields of `form`, and the fields left without any, which `gone` then has too. */
+function dropFields(form: mupdf.PDFObject, gone: Set<number>): void {
+  const seen = new Set<number>(); // a damaged file may loop
+  const prune = (parent: mupdf.PDFObject, key: string): number => {
+    const fields: mupdf.PDFObject[] = [];
+    parent.get(key).forEach((field) => fields.push(field));
+    const kept = fields.filter((field) => {
+      const n = field.asIndirect();
+      if (gone.has(n)) return false;
+      if (!field.isDictionary() || !field.get('Kids').length || seen.has(n)) return true;
+      if (n) seen.add(n);
+      if (prune(field, 'Kids')) return true;
+      if (n) gone.add(n);
+      return false;
+    });
+    if (kept.length < fields.length) parent.put(key, kept);
+    return kept.length;
+  };
+  if (form.isDictionary()) prune(form, 'Fields');
+}
+
+/** The deepest tags gone through, deeper than any document's. */
+const TAGS_DEEP = 1000;
+
+/**
+ * Takes the tags of what is in `gone` out of the tree of tags `root`, which
+ * `gone` then has too: an element whose content all went goes, and one that
+ * lost some goes without the texts that stand for all of it.
+ */
+function dropTags(root: mupdf.PDFObject, gone: Set<number>): void {
+  const seen = new Set<number>(); // a damaged file may loop
+  /** What is left of `element`: all of it, some or nothing. */
+  const prune = (element: mupdf.PDFObject, depth: number): 'all' | 'some' | 'none' => {
+    if (depth > TAGS_DEEP) throw new Error('the tags are too deep');
+    const n = element.asIndirect();
+    if (n && seen.has(n)) return 'all';
+    if (n) seen.add(n);
+    const away = gone.has(element.get('Pg').asIndirect());
+    const content = element.get('K');
+    const kids: mupdf.PDFObject[] = [];
+    if (content.isArray()) content.forEach((kid) => kids.push(kid));
+    else if (!content.isNull()) kids.push(content);
+    let whole = !away || kids.length > 0;
+    const kept = kids.filter((kid) => {
+      let left: 'all' | 'some' | 'none' = 'all';
+      if (!kid.isDictionary()) left = away ? 'none' : 'all'; // content of the element's own page
+      else if (['MCR', 'OBJR'].includes(kid.get('Type').asName())) {
+        const page = kid.get('Pg');
+        if (gone.has(kid.get('Obj').asIndirect()) || (page.isNull() ? away : gone.has(page.asIndirect()))) left = 'none';
+      } else left = prune(kid, depth + 1);
+      if (left !== 'all') whole = false;
+      return left !== 'none';
+    });
+    if (whole) return 'all';
+    if (!kept.length && depth) {
+      if (n) gone.add(n);
+      return 'none';
+    }
+    element.put('K', kept);
+    for (const key of ['ActualText', 'Alt', 'E', 'T']) element.delete(key);
+    if (away) element.delete('Pg');
+    return 'some';
+  };
+  if (root.isDictionary()) prune(root, 0);
 }
 
 /**
@@ -1222,7 +1379,9 @@ function saveAs(security: Security, flatten: boolean): Uint8Array<ArrayBuffer> {
 function dropDeadDests(copy: mupdf.PDFDocument): void {
   const pages = new Set(pageRefsOf(copy));
   const dead = (dest: mupdf.PDFObject): boolean => {
-    const page = (dest.isDictionary() ? dest.get('D') : dest).get(0);
+    const place = dest.isDictionary() ? dest.get('D') : dest;
+    if (!place.isArray()) return false;
+    const page = place.get(0);
     return page.isIndirect() && !pages.has(page.asIndirect());
   };
   // the dictionary of names of PDF 1.1
@@ -1249,8 +1408,12 @@ function dropDeadDests(copy: mupdf.PDFDocument): void {
  * The bytes of the document as it is now. `security` null puts on the
  * passwords set with secure(), else keeps the file's. `flatten` draws the
  * annotations into the pages, for a copy only: commit() then has nothing to take.
+ * 'signed' in place of the bytes, with `asks`, when they would break the
+ * digital signature of the file they go over (PC판).
  */
-export function save(security: Security | null, flatten: boolean, inPlace = false): Uint8Array<ArrayBuffer> | Appended {
+export function save(security: Security | null, flatten: boolean, inPlace?: boolean): Uint8Array<ArrayBuffer> | Appended;
+export function save(security: Security | null, flatten: boolean, inPlace: boolean | undefined, asks: boolean | undefined): Uint8Array<ArrayBuffer> | Appended | 'signed';
+export function save(security: Security | null, flatten: boolean, inPlace = false, asks = false): Uint8Array<ArrayBuffer> | Appended | 'signed' {
   const chosen = security ?? pending ?? 'keep';
   mayLock(chosen);
   if (flatten && !allows(access().denied, 'annotate')) throw new Error('flattening is not allowed');
@@ -1259,8 +1422,10 @@ export function save(security: Security | null, flatten: boolean, inPlace = fals
   let whole: Uint8Array<ArrayBuffer> | null = null;
   const leaving = leaves();
   const large = original!.byteLength > COPIED;
+  const breaks = asks && signed;
   if (!flatten && chosen === 'keep') {
     if (inPlace && leaving && !large && onDisk >= 0) {
+      if (breaks) return 'signed';
       // anew, without what was taken out; when that fails, as for want of memory, saving with it left goes before not saving
       try {
         whole = saveAs(chosen, false);
@@ -1273,6 +1438,7 @@ export function save(security: Security | null, flatten: boolean, inPlace = fals
     // one too large to be written anew goes whole with what changed after it, as to another file; a copy, as the document stays open from it
     if (!incremental && large) incremental = grown()?.slice() ?? null;
   }
+  if (breaks && !incremental) return 'signed';
   const bytes = incremental ?? whole ?? saveAs(chosen, flatten);
   saving = flatten ? null : { position: opened().getJournal().position, security: chosen, waited: pending, incremental: incremental !== null, left: incremental !== null && leaving };
   return bytes;
@@ -1323,7 +1489,7 @@ export function commit(data: ArrayBuffer | Uint8Array): Committed {
   if (incremental) {
     onDisk = original!.byteLength;
     // told once: the file has it from now on
-    cuts = cuts.filter((cut) => cut > 0);
+    cuts = cuts.filter((cut) => cut !== OPENED);
   } else {
     original = data;
     onDisk = -1;
@@ -1354,13 +1520,6 @@ function isSigned(): boolean {
   let found = false;
   opened().getTrailer().get('Root', 'AcroForm', 'Fields').forEach((field) => (found ||= look(field)));
   return found;
-}
-
-/** Whether a save over the document's own file breaks its signature: one that writes it anew, as `whole` has it do, not after it (save). */
-export function breaksSignature(whole: boolean): boolean {
-  if (!signed) return false;
-  const large = original!.byteLength > COPIED;
-  return whole || onDisk < 0 || pending !== null || (leaves() && !large) || !opened().canBeSavedIncrementally();
 }
 
 /** Sets the passwords the next save puts on; 'keep' keeps the file's own. */
@@ -1822,7 +1981,7 @@ function pagesOfField(index: number, ref: number): number[] {
     if (i === index || !name) return false;
     let found = false;
     pdf.findPage(i).get('Annots').forEach((annot) => {
-      found ||= annot.get('Subtype').asName() === 'Widget' && fieldName(annot) === name;
+      found ||= annot.isDictionary() && annot.get('Subtype').asName() === 'Widget' && fieldName(annot) === name;
     });
     return found;
   });
@@ -1844,7 +2003,12 @@ function fillIn(change: Extract<Change, { op: 'field' | 'toggle' }>, pages: numb
         const widget = byRef(widgets, change.ref);
         if (widget.isReadOnly()) throw new Error(`field ${change.ref} is read-only`);
         name = nameOf(widget);
-        if (change.op === 'toggle') widget.toggle();
+        if (change.op === 'toggle') {
+          // a radio button's field has the answer of the button that was on
+          const field = widget.getObject();
+          if (['V', 'AS'].some((key) => !['', 'Off'].includes(field.getInheritable(key).asName()))) cutting = true;
+          widget.toggle();
+        }
         else fill(widget, change.value);
       }
       if (change.op === 'field' && name) {
