@@ -107,6 +107,7 @@
 - GNU Affero General Public License 3.0 이상(`AGPL-3.0-or-later`). 전문은 [`LICENSE`](LICENSE)
 - PDF 엔진 MuPDF(mupdf.js)가 AGPL이고, 원본 PDF 확장도 AGPL-3.0-or-later임
 - Hossam MD Viewer에서 가져오는 코드는 MIT이고 원래 저작권 표시와 함께 둠
+- 음성 도구 [qwentts.cpp](https://github.com/ServeurpersoCom/qwentts.cpp)와 ggml은 MIT이고 원래 저작권 표시와 함께 둠
 - 저작권 표시: © 2026 이광호
 
 ## 관련 저장소와 폴더

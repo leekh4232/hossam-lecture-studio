@@ -148,7 +148,7 @@ fn voice_in(samples: &[f32]) -> (u64, u64, Option<Wrong>) {
 }
 
 /// The samples in the WAV at `path`, one the app wrote.
-fn samples_of(path: &Path) -> io::Result<Vec<f32>> {
+pub fn samples_of(path: &Path) -> io::Result<Vec<f32>> {
     let bytes = std::fs::read(path)?;
     let head = wav_header((bytes.len() as u32).saturating_sub(44));
     let sound = bytes
@@ -463,7 +463,8 @@ fn sound_of(folder: &Path, scene: &Scene, between: u64) -> Result<Vec<f32>, Stri
     Ok(sound)
 }
 
-fn write_wav(path: &Path, samples: &[f32]) -> io::Result<()> {
+/// Writes `samples` as a WAV the app reads.
+pub fn write_wav(path: &Path, samples: &[f32]) -> io::Result<()> {
     files::replace(path, |out| {
         out.write_all(&wav_header((samples.len() as u64 * BYTES) as u32))?;
         for sample in samples {

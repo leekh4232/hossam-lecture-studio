@@ -39,7 +39,7 @@ xattr -dr com.apple.quarantine "/Applications/Hossam Lecture Studio.app"
 ### Windows 포터블판
 
 - 설치 파일 옆에 `Hossam Lecture Studio_<판>_x64-portable.zip`을 함께 올림. 풀어서 `hossam-lecture-studio.exe`를 바로 실행함
-- zip 안: `hossam-lecture-studio.exe`, `data` 폴더, `LICENSE.txt`, `mupdf-LICENSE.txt`
+- zip 안: `hossam-lecture-studio.exe`, `data` 폴더, `LICENSE.txt`, `mupdf-LICENSE.txt`, `voice-LICENSE.txt`
 - 설정, 최근 문서, 임시 보관 자료, 웹뷰 자료를 모두 exe 옆 `data` 폴더에 둠. 폴더째 USB로 옮겨도 그대로 따라감
 - 「불편한 점 보내기」의 GitHub 로그인만 Windows 자격 증명 관리자에 둠. `data`에 들지 않으므로 다른 PC에서는 다시 로그인함. 쓰던 글은 `data`에 둠
 - 앱 안 자동 업데이트를 넣어 둠. 새 판의 exe를 받아 서명을 확인한 뒤 지금 exe를 바꿈

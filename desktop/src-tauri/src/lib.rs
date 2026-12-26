@@ -25,6 +25,7 @@ mod quit;
 mod record;
 mod slidev;
 mod snapshot;
+mod speech;
 mod store;
 #[cfg(feature = "test-driver")]
 mod test_driver;
@@ -205,8 +206,13 @@ pub fn run() {
     // an AI's stdio carried to the app's MCP server: before the single run,
     // which would hand the arguments to the app as documents (mcp.rs)
     let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some("--mcp-stdio") {
-        return mcp::bridge(args.next().and_then(|port| port.parse().ok()));
+    match args.next().as_deref() {
+        Some("--mcp-stdio") => {
+            return mcp::bridge(args.next().and_then(|port| port.parse().ok()));
+        }
+        // the voice engine, in a process of its own (speech/)
+        Some("--voice") => return speech::serve(),
+        _ => {}
     }
     let builder = tauri::Builder::default()
         // first, so that a second run hands its files over before starting anything

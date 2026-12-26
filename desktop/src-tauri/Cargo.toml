@@ -11,6 +11,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+# the voice engine (build.rs `voice`); the version opus already builds with
+cmake = "0.1.58"
 
 [dependencies]
 tauri = { version = "2", features = [] }

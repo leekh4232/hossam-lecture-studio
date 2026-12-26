@@ -126,6 +126,7 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 - `upstream/pdf-viewer/`: 원본 저작권 표시(© 2026 이광호)와 AGPL 그대로
 - `upstream/md-viewer/`: 원본 `LICENSE`(MIT 전문)와 `THIRD_PARTY_NOTICES.md`를 폴더 안에 그대로 둠. MIT는 저작권 표시와 허락 문구를 함께 두면 AGPL 앱에 넣을 수 있음
 - 저장소 맨 위 `THIRD_PARTY_NOTICES.md`: mupdf.js(AGPL-3.0-or-later), marked(MIT), highlight.js와 그 테마 CSS(BSD-3-Clause), DOMPurify 3.5.1(Apache-2.0 OR MPL-2.0, 원본처럼 Apache-2.0으로 씀. 확인 `hossam-md-viewer/extension/THIRD_PARTY_NOTICES.md`), Feather 아이콘·색 테마(MIT), md 렌더러 묶음에 든 culori·fflate·html-entities·node-html-better-parser(MIT), tslib(0BSD), 나눔고딕(SIL OFL 1.1, NHN), Geist(SIL OFL 1.1), Tauri와 Rust 크레이트(MIT·Apache-2.0 등, `cargo` 목록으로 만듦)
+- `upstream/qwentts.cpp/`: 음성 도구. 복사하지 않고 Git 서브모듈로 커밋 f7e9ad5에 묶음. qwentts.cpp와 그 안의 ggml 모두 MIT. 두 허가문을 빌드 때 `VOICE-LICENSE.txt`로 묶어 「정보와 라이선스」의 「음성 도구」와 포터블 zip에 넣음
 - 앱의 「정보와 라이선스」 화면이 이 파일과 저장소 주소를 보여 줌
 - 「불편한 점 보내기」가 직접 쓰는 크레이트: reqwest 0.13.5(MIT OR Apache-2.0), rustls 0.23.49(Apache-2.0 OR ISC OR MIT), security-framework 3.7.0(MIT OR Apache-2.0, macOS만). 모두 업데이터가 이미 가져오던 판이라 새로 들어온 크레이트는 없음. 셋 다 MIT로 쓸 수 있어 AGPL-3.0-or-later 앱에 넣을 수 있음
 
@@ -672,7 +673,7 @@ object-src 'none';
 - 판정: `store::portable()`이 exe 옆 `data` 폴더가 있으면 그 경로를 돌려줌. Windows만(`cfg!(windows)`), macOS와 설치판은 늘 없음
 - 자료: 앱 저장소(`data/store`, 설정·최근 문서·북마크·임시 보관 `kept/`)는 `store::init`, WebView2 자료(`data/webview`)는 `new_window`의 `data_directory`. 그 밖에 앱이 쓰는 자료 폴더는 없음(`app_data_dir`를 부르는 곳이 `store::init` 한 곳)
 - 쓸 수 없는 곳: `setup`이 창을 만들기 전에 `data`에 빈 파일을 써 보고(`store::unwritable`) 실패하면 알림 창 뒤 끝냄. 창을 먼저 만들면 WebView2가 자료 폴더를 못 만들어 창 만들기가 실패하기 때문임(추정)
-- 묶음: `desktop.yml`의 Windows 작업이 `hossam-lecture-studio.exe`, `src-tauri/windows/portable/data`(안내 `README.txt`), `LICENSE.txt`, `mupdf-LICENSE.txt`를 7-Zip으로 묶음. 릴리스 작업은 내려받은 파일을 묶음 폴더에서 꺼내 한곳에 둠
+- 묶음: `desktop.yml`의 Windows 작업이 `hossam-lecture-studio.exe`, `src-tauri/windows/portable/data`(안내 `README.txt`), `LICENSE.txt`, `mupdf-LICENSE.txt`, `voice-LICENSE.txt`를 7-Zip으로 묶음. 릴리스 작업은 내려받은 파일을 묶음 폴더에서 꺼내 한곳에 둠
 - 한 번만 실행: `tauri-plugin-single-instance`는 앱 식별자로 하나만 띄우므로 설치판과 포터블판도 하나로 침. 나중에 켠 쪽은 인자를 먼저 켠 쪽에 넘기고 끝남. 자료는 먼저 켠 쪽 폴더에 쌓임
 
 ### 자동 업데이트
@@ -939,3 +940,28 @@ object-src 'none';
   - 덱이 한 파일인지는 html에 옆 파일을 가리키는 주소가 있는지로 봄(`calls_files`). `--base /repo/`로 빌드한 덱은 `asked`처럼 앞쪽 폴더 이름을 하나씩 떼고 찾음
 - 재생 시계는 `AudioContext.currentTime`. 다음 장면의 음성은 앞 장면이 끝날 때 미리 예약해, 탭이 가려져도 끊기지 않음
 - 강의 폴더 안인지는 Rust가 링크를 다 따라간 실제 경로로 판정함. 묶음은 풀지 않고 `zip` 크레이트(9.10.0, deflate만)로 바로 읽음
+
+## 음성 도구
+
+초안의 문장을 컴퓨터가 읽는 도구임. 규칙은 저장소 루트의 [`docs/VOICE.md`](../docs/VOICE.md)에 있음
+
+### 도는 방식
+
+- 같은 실행 파일을 `--voice`로 하나 더 켜서 그 프로세스에서만 모델을 엶. 모델이 쓰는 몇 GB가 끝나면 바로 돌아오고, 멈추기는 그 프로세스를 끝내는 것이며, 도구가 죽어도 앱의 저장하지 않은 작업은 남음
+- 표준 입출력으로 한 줄에 JSON 하나씩 주고받음. 첫 줄은 모델 두 파일, 온도, 목소리이고 답은 `{"ready":true}`. 다음 줄부터 문장, 씨앗, 길이의 상한, 쓸 파일이고 답은 `{"seconds":…,"endless":…}`. 안 되면 `{"error":…}`
+- `endless`: 상한까지 가서 끊긴 것. 끝나지 않는 문장으로 보고 버릴 수 있게 함
+- 도구의 기록(log)에는 읽는 문장이 들어 있어 어디에도 남기지 않음
+- 도구는 24kHz, 앱의 음성 파일은 48kHz라 드나들 때 `src-tauri/src/speech/mod.rs`에서 바꿈
+
+### 짜임
+
+- `src-tauri/src/speech/engine.rs`: C API(`qwen.h`)를 부르는 곳. 구조체를 손으로 옮겨 적었으므로, 서브모듈의 커밋을 바꾸면 헤더와 다시 견줌. 시험이 도구의 기본값으로 자리가 맞는지 확인함
+- `src-tauri/src/speech/mod.rs`: `--voice`의 한 줄씩 주고받기
+- `src-tauri/build.rs`의 `voice`: CMake로 `qwen-core`와 ggml을 정적 라이브러리로 만들어 붙임
+
+### 빌드
+
+- 처음 받을 때 `git submodule update --init --recursive`. 비어 있으면 빌드가 멈추고 이 명령을 알림
+- macOS는 Metal, Windows는 CPU만 씀. Windows x64는 AVX2, FMA, F16C, BMI2가 있는 CPU(2013년 무렵 뒤)가 있어야 하고, 없으면 음성 만들기만 안 된다고 알림. 앱은 그대로 켜짐
+- Windows에서 Visual C++ 실행 라이브러리를 프로그램 안에 넣음(`/MT`). 자동 빌드가 만든 프로그램에 `msvcp140`이 없는지, `--voice`가 답하는지 확인함
+- `cmake` 크레이트는 Visual Studio로 빌드할 때 CMake의 최적화 깃발을 빼므로 `/O2`를 직접 넣음. 빼면 도구가 최적화 없이 만들어짐
