@@ -113,9 +113,9 @@ if WIN:
         for k in reversed(ks): U.keybd_event(k,U.MapVirtualKeyW(k,0),2,0)
         time.sleep(.4)
     class App:
-        def __init__(s,exe,*files):
+        def __init__(s,exe,*files,env={}):
             APPS.append(s); s.exe=exe; s.yes=True; s.c={}; s.said=[]
-            s.err=open(os.path.join(HERE,'stderr.txt'),'ab'); s.p=subprocess.Popen([exe,*files],stderr=s.err)
+            s.err=open(os.path.join(HERE,'stderr.txt'),'ab'); s.p=subprocess.Popen([exe,*files],stderr=s.err,env={**os.environ,**env})
             until(lambda: s.js("document.readyState=='complete'&&!!window.hvShell"),60); time.sleep(4)
         def con(s,label):
             if label not in s.c:
