@@ -14,6 +14,7 @@ import { Board } from '../lesson/board.ts';
 import { choose, copy, make, timeOf } from '../lesson/edits.ts';
 import { runsText } from '../lesson/load.ts';
 import { Picture } from '../lesson/picture.ts';
+import { keepPresses } from '../lesson/presses.ts';
 import { minutesOf, STAGES } from './draft.ts';
 import { OpenedDraft } from './load.ts';
 import { askWay } from './pick.ts';
@@ -37,6 +38,7 @@ let review: Review | null = null;
 /** The draft being given a voice, in place of the review. */
 let voicing: Voicing | null = null;
 const board = new Board($('view'), $('sheet'), canvas);
+keepPresses(document);
 
 // ---------- the slide ----------
 

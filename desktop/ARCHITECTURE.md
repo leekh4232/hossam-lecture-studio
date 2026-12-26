@@ -801,6 +801,8 @@ object-src 'none';
 - 숨은 창: `visible(false)`, 작업 표시줄 없음. 창 이벤트(창 자리 기억, 탭 비우기, 메뉴 지우기)는 이 창을 건너뜀(`lib.rs`). 권한은 기본 capability에 `export`를 더해 md 설정·파일 명령을 부름. Slidev 주소는 원격이라 권한이 없음
 - 숨은 웹뷰는 프레임을 그리지 않을 수 있어 `requestAnimationFrame` 대신 타이머로 기다림
 - md 쪽 계산: `src/export/layout.ts`(`sheet` 용지를 단 폭에 맞춤, `push` 블록을 다음 쪽으로 보낼 거리, `pages`, `svgOf`, `SlideLines` 쪽마다 판서 모으기). 단위 시험 `test/export-layout.test.ts`
+- 쪽 나누기: `src/md/export.ts`의 `lay`가 블록을 차례로 놓고, 한 쪽보다 긴 것은 `cut`이 안의 블록으로 내려가며 글만 남으면 `cutLines`가 글줄 앞에 빈칸(`.hv-gap`)을 넣음. Windows는 그 빈칸에서 새 쪽을 시작함(`break-before`). 시험 `test/md-export.test.ts`
+- Windows의 `Page.printToPDF`는 `beforeprint`를 불러 원본 화면이 글자를 줄이므로 `src/md/printed.ts`가 막음. `window`의 이벤트는 등록한 차례대로 불려 `viewer.js`보다 먼저 가져와야 함
 - 블록 기준 판서 자리는 화면과 내보내기가 같은 코드(`src/md/blocks.ts`)를 씀. 빈칸을 넣기 전에 블록을 찾아 둠
 - Slidev 쪽 자리: 다리 스크립트(`html-bridge.js`)가 쪽이 바뀔 때와 읽기 답에 `#slide-content`의 화면 자리와 슬라이드 크기를 실어 보냄
 - 새 의존성: `objc2-pdf-kit` 0.3.2(macOS, Zlib OR Apache-2.0 OR MIT). objc2-web-kit에 `WKPDFConfiguration` 기능을 켬
@@ -978,6 +980,8 @@ object-src 'none';
   - `src/draft/load.ts`의 `OpenedDraft`는 `load.ts`의 `Opened`를 이어받아 읽는 파일과 읽는 방법만 바꿈
   - 대본 확인 화면은 `draft.html`과 `src/draft/entry.ts`, 문장 판은 `src/draft/review.ts`. 되돌리기·저장·입력 칸은 `src/lesson/edits.ts`(`Edits`), 펜·확대·툴바는 `src/lesson/board.ts`(`Board`), 모양은 `lesson.css`로 강의 재생 탭과 함께 씀
   - 편집 판을 다시 그릴 때 입력 중인 칸은 페이지에서 떼지 않고 둘레만 바꿈(`edits.ts`의 `putAround`). 잠깐이라도 떼면 조합 중인 한글과 커서 자리를 잃음
+  - 누르는 동안 새로 만들어진 단추에는 브라우저가 `click`을 주지 않음. 입력 칸을 떠나게 한 바로 그 누름이 판을 다시 그리므로, 두 화면의 `src/lesson/presses.ts`(`keepPresses`)가 같은 `data-key`와 차례의 새 단추를 대신 누름. 그 수가 달라졌으면 다른 것일 수 있어 누르지 않음
+  - 판서를 고르면 다 그려진 때로 가되 그 장면을 넘지 않음(`src/lesson/editor.ts`의 `pick`). 장면의 끝은 다음 장면의 시작과 같은 때임
   - 화면은 2초마다 `draft.json`의 내용과 문서 파일의 크기·고친 때(`draft_glance`)를 보고, 두 번 이어 같은 상태일 때만 다시 읽음. 쓰는 중인 파일을 읽지 않기 위함. 다 읽은 뒤 바꾸기 직전에도 그동안 고친 것이나 연 음성 화면이 있는지 보고, 있으면 읽은 것을 버림(`entry.ts` `readFiles`). Slidev 문서는 읽는 데 몇 초가 걸림
   - 승인은 `src-tauri/src/lesson/approve.rs`가 앱 자료 폴더의 `approvals/<초안 경로의 SHA-256>.json`에 적음. 승인한 `draft.json`의 글, 문서 파일들의 SHA-256, 승인한 때가 듦. `draft_approve`는 화면이 보인 내용과 디스크의 내용이 다르면 적지 않음
   - 무엇이 바뀌었는지는 `src/draft/approval.ts`의 `changesSince`가 아는 필드만 견주어 계산함. 필드의 차례, 부탁, 모르는 필드로는 승인이 풀리지 않음. 오류가 있는 초안은 견준 결과와 관계없이 승인된 것으로 보지 않음(`OpenedDraft.approved`). 음성 만들기를 시작할 때 화면이 이것을 다시 봄
