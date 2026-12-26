@@ -3,6 +3,7 @@
 // picked, dragged and let go of (src/lesson/editor.ts).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Review } from '../src/draft/review.ts';
 import { Editor } from '../src/lesson/editor.ts';
 import { putAround } from '../src/lesson/edits.ts';
 import { keepPresses } from '../src/lesson/presses.ts';
@@ -73,6 +74,12 @@ test('a mark taken back or deleted while it is dragged is dragged no more', () =
   }
 });
 
+test('a drag that waits for the check is not begun once the user takes something back', () => {
+  const editor = Object.assign(Object.create(Editor.prototype), { press: { moved: null, up: false }, scene: 0, past: { undo: () => true }, flush() {}, changed() {} });
+  editor.undo(false);
+  assert.equal(editor.press, null);
+});
+
 test('a mark being dragged is let go of as another scene comes or the panel closes', () => {
   for (const act of [(editor: Editor) => editor.follow(1), (editor: Editor) => editor.show(false)]) {
     const editor = Object.assign(Object.create(Editor.prototype), { open: true, picked: 0, drag: { moved: true }, scene: 0, checking: null, panel: {}, layer: {}, flush() {}, render() {} });
@@ -127,6 +134,19 @@ test('no click is given for one that is still there, let go of elsewhere, or tha
   anew('지우기', '지우기', '지우기', '저장');
   up();
   assert.deepEqual(clicks, []);
+});
+
+test('a press is given to no button of another scene, nor of a draft read anew', () => {
+  const editor = Object.assign(Object.create(Editor.prototype), { scene: 0, flush() {}, render() {} });
+  const review = Object.assign(Object.create(Review.prototype), { host: { opened: { value: {}, draft: { scenes: [] } }, shown() {} }, panel: {}, render() {} });
+  for (const other of [() => editor.follow(1), () => review.reread(undefined)]) {
+    const { clicks, anew, down, up } = pageOf();
+    down(1);
+    other();
+    anew('지우기', '지우기', '저장');
+    up();
+    assert.deepEqual(clicks, []);
+  }
 });
 
 /** An editor whose first scene ends as its only mark does, and what it was at. */
