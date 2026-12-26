@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kr.hossam.lecturestudio.android.core.data.files.DocumentFolder
+import kr.hossam.lecturestudio.android.core.data.files.isUtf16
 import kr.hossam.lecturestudio.android.core.model.classroom.callsFiles
 import kr.hossam.lecturestudio.android.core.model.lesson.length
 import kr.hossam.lecturestudio.android.core.model.unescaped
@@ -169,10 +170,7 @@ private val STARTS =
     }
 
 /** UTF-16으로 저장한 문서(BOM으로 가림)를 BOM이 있는 UTF-8로. 그 밖에는 그대로 */
-internal fun ByteArray.inUtf8(): ByteArray {
-    val wide = size >= 2 && setOf(this[0].toInt() and 0xFF, this[1].toInt() and 0xFF) == setOf(0xFF, 0xFE)
-    return if (wide) "\uFEFF${toString(Charsets.UTF_16)}".toByteArray() else this
-}
+internal fun ByteArray.inUtf8(): ByteArray = if (isUtf16()) "\uFEFF${toString(Charsets.UTF_16)}".toByteArray() else this
 
 /** 문서가 청한 파일의 부분. 끝도 든 것으로 셈. 동영상과 소리는 이 답을 받아야 자리를 옮길 수 있음 */
 internal class Part(

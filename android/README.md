@@ -69,7 +69,7 @@
 - Kotlin, Jetpack Compose와 Material 3
 - PDF 엔진: MuPDF 안드로이드 라이브러리(`com.artifex.mupdf:fitz`)
 - 펜 입력: Jetpack Ink API
-- md와 ipynb 화면: 안드로이드 웹뷰와 [Hossam MD Viewer](https://github.com/leekh4232/hossam-md-viewer) 0.1.9(478f9b2, MIT)의 화면. 그 안에 marked, highlight.js, DOMPurify가 들어 있음. 수식은 앱에 담은 [KaTeX](https://katex.org) 0.19.2(MIT)로 그리고, 쓰는 법은 [`docs/MATH.md`](../docs/MATH.md)에 있음
+- md와 ipynb 화면: 안드로이드 웹뷰와 [Hossam MD Viewer](https://github.com/leekh4232/hossam-md-viewer) 0.1.12(980d19e, MIT)의 화면. 그 안에 marked, highlight.js, DOMPurify가 들어 있음. 수식은 앱에 담은 [KaTeX](https://katex.org) 0.19.2(MIT)로 그리고, 쓰는 법은 [`docs/MATH.md`](../docs/MATH.md)에 있음
 - html 화면: 안드로이드 웹뷰. 문서와 주고받는 스크립트(`html-bridge.js`)의 쪽 넘김 부분은 이 저장소의 PC판(`desktop/`)에서 옮김
 - 최소 안드로이드 버전: Android 10(API 29)
 - 영상 녹화: 안드로이드의 `MediaProjection`, `MediaCodec`, `MediaMuxer`만 씀. 마이크와 알림 권한은 녹화를 처음 누를 때만 묻고, 거절해도 소리와 알림 없이 녹화함. 수업 저장은 마이크 권한이 있어야 시작함
