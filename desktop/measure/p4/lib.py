@@ -61,7 +61,7 @@ def pdf(path,pages=4):
     objs=[]; kids=' '.join(f'{4+2*i} 0 R' for i in range(pages))
     objs+=['<</Type/Catalog/Pages 2 0 R>>',f'<</Type/Pages/Kids[{kids}]/Count {pages}>>','<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>']
     for i in range(pages):
-        s=f'BT /F1 60 Tf 60 440 Td (Page {i+1}) Tj ET 200 120 200 200 re S 3 w 300 320 m 300 120 l S'
+        s=f'BT /F1 60 Tf 60 440 Td (Page {i+1}) Tj 0 -40 Td /F1 12 Tf ({T0}) Tj ET 200 120 200 200 re S 3 w 300 320 m 300 120 l S'
         objs+=[f'<</Type/Page/Parent 2 0 R/MediaBox[0 0 720 540]/Contents {5+2*i} 0 R/Resources<</Font<</F1 3 0 R>>>>>>',f'<</Length {len(s)}>>stream\n{s}\nendstream']
     out=b'%PDF-1.4\n'; at=[]
     for n,o in enumerate(objs,1): at.append(len(out)); out+=f'{n} 0 obj\n{o}\nendobj\n'.encode()

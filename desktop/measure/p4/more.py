@@ -57,13 +57,17 @@ def deckwhy(a):
     t=next((t for t in targets(9333) if base.split('//')[1] in t['url'] and t['type']=='iframe'),None) or next(t for t in targets(9333) if t['type']=='page' and 'broadcast' not in t['url']); log('붙음',t['type'],t['url'][:100]); c=CDP(t['webSocketDebuggerUrl']); c.do('Runtime.enable'); c.do('Log.enable'); c.do('Network.enable')
     if t['type']=='iframe': log('본문',c.js("document.documentElement.outerHTML.slice(0,200)+' ... '+document.body.innerHTML.slice(0,800)")); c.do('Page.reload')
     else: a.js(f"({FR}.querySelector('iframe').src+='',1)")
-    end=time.time()+25; seen=[]
+    end=time.time()+25; seen=[]; asked={}
     while time.time()<end:
         try: m=c.recv()
         except Exception as e: log('끝',repr(e)); break
         k=m.get('method',''); q=m.get('params',{})
+        if k=='Network.requestWillBeSent': asked[q['requestId']]=q['request']['url']
+        if k in('Network.loadingFinished','Network.loadingFailed'): asked.pop(q['requestId'],None)
         if k in('Runtime.exceptionThrown','Log.entryAdded','Runtime.consoleAPICalled','Network.loadingFailed') or k=='Network.responseReceived' and q['response']['status']>=400: seen.append(json.dumps(q,ensure_ascii=False)[:600])
     for x in seen[:25]: log('본 것',x)
+    log('답이 없는 요청',list(asked.values())[:20])
+    log('화면',c.do('Runtime.evaluate',expression="JSON.stringify([location.href,document.visibilityState,innerWidth,innerHeight,performance.getEntriesByType('resource').length,performance.getEntriesByType('resource').slice(-6).map(e=>e.name.slice(-90)+' '+e.responseStatus+' '+Math.round(e.startTime))])",returnByValue=True))
     c2=CDP(t['webSocketDebuggerUrl']); log('다시 연 뒤',c2.js("document.body.innerHTML.slice(0,600)"),a.js(f"JSON.stringify({FW}.hvRead?.where())"))
 def deck():
     """a Slidev deck, run by the app"""
@@ -170,3 +174,14 @@ def killed():
     keep(b); asked=b.js(f"(window.hvShell.makeLesson({json.dumps(path)}),1)"); ok=until(lambda: b.js("!!document.querySelector('.hv-pick [value=start]')"),8); b.js("(document.querySelector('.hv-pick [value=start]').click(),1)"); part=until(lambda: ls(OUT),20); b.kill(); left=ls(OUT); log('영상 만들기 중 강제 종료',part,'->',left); check('178','영상의 조각은 하나뿐',len(left)<=1 and all(x.startswith('.hv-lesson-') for x,_ in left),left)
     for x,_ in left: os.utime(os.path.join(OUT,x),(time.time()-7200,)*2)
     c=App(EXE,path,**({} if WIN else {'env':ENV})); keep(c); c.js(f"(window.hvShell.makeLesson({json.dumps(path)}),1)"); until(lambda: c.js("!!document.querySelector('.hv-pick [value=start]')"),8); c.js("(document.querySelector('.hv-pick [value=start]').click(),1)"); done=until(lambda: '저장' in (c.js("document.querySelector('.hv-making:not([hidden])')?.innerText") or '') and [x for x,_ in ls(OUT) if x.endswith('.mp4') and not x.startswith('.')],60); left=ls(OUT); log('판',c.js("document.querySelector('.hv-making').innerText"),c.dialog(1)); check('178','다음 영상은 끝까지 만들어지고 앞의 조각이 지워짐',done and not [x for x,_ in left if x.startswith('.')],left); v=[x for x,_ in left if x.endswith('.mp4')]; info=MP(os.path.join(OUT,v[0])) if v else None; check('177','강의 영상의 색인 앞',info and info['boxes'].index('moov')<info['boxes'].index('mdat'),info); c.kill()
+def decks():
+    """a deck on the drive of the app, and on another"""
+    import pathlib
+    for name,top in (('같은 드라이브',os.path.join(str(pathlib.Path(EXE).parent.parent),'deck-here')),('다른 드라이브',os.path.join(HERE,'deck'))):
+        os.makedirs(top,exist_ok=True); md=os.path.join(top,'slides.md'); open(md,'w',encoding='utf-8').write("---\ntheme: none\ntitle: 시험 덱\n---\n\n# 하나\n\n---\n\n# 둘\n"); log('####',name,md)
+        a=App(EXE,md); asked=0; end=time.time()+100
+        while time.time()<end and not a.js(f"{FW}.hvRead?.where().page"):
+            q=a.js(f"[...{FR}.querySelectorAll('button')].filter(b=>b.checkVisibility()&&/Slidev로 보기|허락/.test(b.textContent)).map(b=>b.textContent.trim()).join('|')")
+            if q and asked<4: asked+=1; a.js(f"([...{FR}.querySelectorAll('button')].find(b=>b.checkVisibility()&&/Slidev로 보기|허락/.test(b.textContent)).click(),1)")
+            a.dialog(1); time.sleep(1)
+        p=a.js(f"{FW}.hvRead?.where().page"); check('182',name+'의 덱',p==1,p); shot('decks-'+name[:2]); 0 if p else deckwhy(a); a.kill()

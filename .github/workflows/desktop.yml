@@ -13,6 +13,7 @@ jobs:
           - { what: "record keys", sound: 1 }
           - { what: "leaves disk classdisk", sound: 1, disk: 1 }
           - { what: "killed", sound: 1 }
+          - { what: "decks" }
           - { what: "klass classleft classclose", sound: 1 }
           - { what: "castmain castodd", sound: 1 }
           - { what: "deck", sound: 1 }
