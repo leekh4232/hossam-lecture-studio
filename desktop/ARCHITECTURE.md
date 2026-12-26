@@ -126,7 +126,7 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 - `upstream/pdf-viewer/`: 원본 저작권 표시(© 2026 이광호)와 AGPL 그대로
 - `upstream/md-viewer/`: 원본 `LICENSE`(MIT 전문)와 `THIRD_PARTY_NOTICES.md`를 폴더 안에 그대로 둠. MIT는 저작권 표시와 허락 문구를 함께 두면 AGPL 앱에 넣을 수 있음
 - 저장소 맨 위 `THIRD_PARTY_NOTICES.md`: mupdf.js(AGPL-3.0-or-later), marked(MIT), highlight.js와 그 테마 CSS(BSD-3-Clause), DOMPurify 3.5.1(Apache-2.0 OR MPL-2.0, 원본처럼 Apache-2.0으로 씀. 확인 `hossam-md-viewer/extension/THIRD_PARTY_NOTICES.md`), Feather 아이콘·색 테마(MIT), md 렌더러 묶음에 든 culori·fflate·html-entities·node-html-better-parser(MIT), tslib(0BSD), 나눔고딕(SIL OFL 1.1, NHN), Geist(SIL OFL 1.1), Tauri와 Rust 크레이트(MIT·Apache-2.0 등, `cargo` 목록으로 만듦)
-- `upstream/qwentts.cpp/`: 음성 도구. 복사하지 않고 Git 서브모듈로 커밋 f7e9ad5에 묶음. qwentts.cpp와 그 안의 ggml 모두 MIT. 받아쓰기는 `upstream/whisper.cpp/`를 커밋 96ec4d9(v1.9.6, MIT)에 묶음. 세 허가문을 빌드 때 `VOICE-LICENSE.txt`로 묶어 「정보와 라이선스」의 「음성 도구」와 포터블 zip에 넣음
+- `upstream/qwentts.cpp/`: 음성 도구. 복사하지 않고 Git 서브모듈로 커밋 f7e9ad5에 묶음. qwentts.cpp와 그 안의 ggml 모두 MIT. Windows판이 켜는 `GGML_LLAMAFILE`은 ggml 안의 `llamafile/sgemm.cpp`(Mozilla Foundation, MIT)를 넣음. 받아쓰기는 `upstream/whisper.cpp/`를 커밋 96ec4d9(v1.9.6, MIT)에 묶음. 네 허가문을 빌드 때 `VOICE-LICENSE.txt`로 묶어 「정보와 라이선스」의 「음성 도구」와 포터블 zip에 넣음
 - 앱의 「정보와 라이선스」 화면이 이 파일과 저장소 주소를 보여 줌
 - 「불편한 점 보내기」가 직접 쓰는 크레이트: reqwest 0.13.5(MIT OR Apache-2.0), rustls 0.23.49(Apache-2.0 OR ISC OR MIT), security-framework 3.7.0(MIT OR Apache-2.0, macOS만). 모두 업데이터가 이미 가져오던 판이라 새로 들어온 크레이트는 없음. 셋 다 MIT로 쓸 수 있어 AGPL-3.0-or-later 앱에 넣을 수 있음
 
@@ -195,9 +195,9 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 
 ### 있는 명령
 
-- 파일(`files.rs`): `read_file(path)`, `write_file`(본문=바이트, `path` 헤더), `write_after`(헤더 `path`·`keep`·`size`. 앞 `keep` 바이트를 두고 본문을 붙임. 파일 크기가 `size`와 다르면 쓰지 않음), `hash_file(path)`, `pick_open(filters)`, `pick_save(name, folder, filters)`, `save_download`(내려받기 폴더에 겹치지 않는 이름)
+- 파일(`files.rs`): `read_file(path)`, `write_file`(본문=바이트, `path` 헤더), `write_after`(헤더 `path`·`keep`·`size`. 앞 `keep` 바이트를 두고 본문을 붙임. 파일 크기가 `size`와 다르면 쓰지 않음), `hash_file(path)`, `pick_open(filters)`, `pick_save(name, folder, filters)`, `save_download`(내려받기 폴더에 겹치지 않는 이름. 이름에 쓸 수 없는 글자는 `_`로 바꾸고, 쓴 파일의 경로를 돌려줌). 읽고 쓰는 명령은 모두 메인 스레드 밖에서 돎(`#[tauri::command(async)]`)
 - 허락: 고른 파일 목록(`Picked`)에 있거나 최근 문서에 있는 경로만 읽고 씀. 경로는 링크를 따라간 실제 경로로 맞춤
-- 쓰기: 같은 폴더 임시 파일 `.<이름>.hv-<pid>-<번호>`에 쓰고 `sync_all`, 권한 복사, 이름 바꾸기. 번호는 쓰기마다 달라, 같은 파일을 두 곳에서 함께 써도 서로의 임시 파일을 건드리지 않음
+- 쓰기: 같은 폴더 임시 파일 `.hv-<pid>-<번호>`에 쓰고 `sync_all`, 권한 복사, 이름 바꾸기. 파일 이름을 넣지 않아 이름이 255바이트인 파일도 저장됨. 번호는 쓰기마다 달라, 같은 파일을 두 곳에서 함께 써도 서로의 임시 파일을 건드리지 않음
 - 밖에서 바뀐 파일: `write_file`의 `was` 헤더는 뷰어가 알고 있는 파일의 SHA-256. 지금 파일과 다르면 쓰지 않고 `changed`를 돌려줌(비어 있으면 견주지 않음). 뷰어가 덮어쓸지 묻고, 덮어쓰기로 하면 `was` 없이 다시 부름
 - 저장소(`store.rs`): `store_all`, `store_get`, `store_put`, `store_delete`(recent·signatures·bookmarks·settings, 앱 데이터 폴더 `store/<이름>.json`), `kept_put`, `kept_record`, `kept_info`, `kept_get`, `kept_list`, `kept_delete`(`store/kept/<지문> <자리>.pdf`와 `.json`). 최근 문서는 20개. 읽지 못한 목록은 비었다고 보지 않고 오류로 돌려주며, 깨진 파일은 `<이름>.broken-<때>.json`으로 옮겨 남김
 - 글꼴(`fonts.rs`): `list_fonts`, `read_font(name)`(fontdb)
@@ -502,6 +502,9 @@ object-src 'none';
 - 「옮기지 못함」(번역)은 단추를 숨김.
 - 저장한 뒤에는 실행 취소 기록이 저장 때부터 다시 시작함. 바뀐 부분만 덧붙인 뒤 문서를 다시 열기 때문임. 원본과 다른 동작임
 - 다른 이름으로 저장하거나 파일 전체로 저장한 뒤에는 다음 제자리 저장도 파일 전체로 씀(큰 파일에서는 실패할 수 있음)
+- 쪽이나 주석을 지우거나, 메모·글 상자의 글과 양식 값을 바꾸거나, 실행 취소했으면 덧붙이지 않고 파일 전체를 씀(`leaves`). 덧붙이면 앞 내용이 파일 안에 남기 때문임. 저장한 적이 없는 것도 같음. mupdf의 덧붙임 저장은 그사이 만든 객체를 모두 씀
+- 전체를 쓰지 못하면(360MB보다 큰 파일, 메모리 부족) 덧붙이고, 지우거나 바꾸기 전 내용이 남았다고 저장 알림에 적음(`left`)
+- 전체를 새로 쓰면 전자 서명이 깨지므로, 서명된 문서면 같은 파일에 쓰기 전에 물음(`breaksSignature`, 「다른 이름으로 저장」 「그대로 저장」 「취소」). 덧붙임 저장은 서명을 지키므로 묻지 않음
 - 임시 보관(변경 10초 뒤, 계속 쓰면 60초마다)은 원본처럼 문서 전체를 복사함. 파일이 360MB(`COPIED`)보다 크면 복사하지 않고 보관하지 못했다고 알림. 엔진의 메모리가 모자라 실패하면 그 뒤의 제자리 저장까지 실패하기 때문임(500MB에서 재현, 2026-12-26)
 
 ### 저장이 판서를 잃지 않게
@@ -510,6 +513,8 @@ object-src 'none';
 - 열 때 모든 객체를 읽어 수리를 먼저 끝냄(`repairNow`). 사본, 끼워 넣는 PDF, 강의의 원본도 같음
 - 저장한 바이트를 다시 열어 쪽과 주석의 수를 견줌(`mustHold`). 다르면 저장하지 않은 것으로 봄. 덧붙임 저장이 이 견주기에서 떨어지면 파일 전체 저장으로 넘어감
 - 360MB(`COPIED`)보다 큰 파일은 전체를 새로 쓰지 못함. 다른 이름으로 저장할 때와 밖에서 바뀐 파일을 덮어쓸 때는 연 바이트 뒤에 바뀐 것을 붙인 전체를 씀(`grown`, 380MB로 확인). 구조가 손상돼 이것도 안 되는 파일은 열 때 알림(`savable`)
+- 파일을 쓰는 동안 뷰어가 `hvWriting`으로 알려 탭을 바뀐 것으로 다룸. 사본과 추출한 쪽을 쓰는 중에도 Dock 종료와 로그아웃이 창 닫기로 넘어오고, 창 닫기는 쓰기를 기다림
+- 내려받기 폴더의 새 이름은 빈 파일을 먼저 만들어 차지함(`take_name`). 두 탭이 거의 동시에 저장해도 덮지 않음
 - 닫기는 쓰던 것을 기다림: 저장소 쓰기는 읽고 답을 받아 쓰므로, 답을 받기 전에 프레임을 떼면 쓰기가 나가지 않음. `leave`가 `Keeper.idle`, `Bookmarks.idle`, 최근 문서 쓰기(`listed`)를 기다림
 - 보관본 명령(`kept_*`)과 `file_gone`은 메인 스레드 밖에서 돎(`command(async)`). 큰 PDF의 `fsync`와 끊긴 네트워크 드라이브가 화면을 멈추지 않게 함
 - 여는 시간(이 Mac, node, 고치기 전과 뒤): 5MB 1,500쪽 41ms와 67ms, 301MB 300쪽 81ms와 94ms, 501MB 118ms와 158ms, 14MB에 객체 10만 개 42ms와 215ms
@@ -976,7 +981,9 @@ object-src 'none';
   - 대본 녹음은 `src/draft/reader.ts`(화면)와 `src-tauri/src/lesson/voice.rs`(문장의 파일, 다듬기, 묶기). 소리는 수업 저장과 같은 `record/tape.rs`의 `Tape`로 받음
     - 묶는 쪽은 문장의 파일과 쓸 구간만 받고, 어디서 온 음성인지 모름. 파일 이름의 종류가 같은 것끼리 소리 크기를 먼저 맞출 뿐임. 시각은 `src/draft/voice.ts`의 `lectureOf`가 `readDraft`에 실제 길이를 넘겨 계산함
     - 장면의 음성은 `audio/.parts/making/`에 모두 만든 뒤 옮기고 `lesson.json`을 씀. 장면마다 만든 때의 초안, 강의의 장면, 문장의 음성은 `audio/.parts/made.json`에 남김
-    - `made.json`은 음성과 함께 옮기고 `lesson.json`은 맨 마지막에 씀. 하나라도 실패하면 음성과 `made.json`을 모두 전의 것으로 되돌림. 강의와 기록이 어긋나면 다음에 만들 때 판서 시각을 두 번 옮기기 때문임. 실패해도 `making/`은 비우고, 되돌리지 못한 전의 파일만 `.before`로 남김
+    - `made.json`은 음성과 함께 옮기고 `lesson.json`은 맨 마지막에 씀. 하나라도 실패하면 음성과 `made.json`을 모두 전의 것으로 되돌림. 강의와 기록이 어긋나면 다음에 만들 때 판서 시각을 두 번 옮기기 때문임. 옮기기 전에 전의 파일을 `.before`로, 옮길 것과 새 `lesson.json`의 SHA-256을 `making/puts.json`으로 남김. 실패했을 때와, 앱이 도중에 끝난 뒤 이 폴더의 음성을 읽거나 만들 때 `settle`이 이것을 보고 다 된 것이면 비우고 아니면 되돌림. 되돌리지 못하면 그대로 두고 다음에 다시 함
+    - 한 초안의 강의는 한 번에 하나만 만듦(`One`). `making/`에서는 앱이 붙인 이름의 파일만 지움
+    - `audio`, `.parts`, `making`, `takes`가 링크이면 음성을 읽지도 쓰지도 않음(`parts`). 받은 폴더의 링크를 따라 밖의 파일을 고치지 않기 위함
     - 녹음 테이프 `audio/.parts/reading.pcm`은 `Reading`이 버려질 때 지워짐(`TapeFile`). 화면을 닫을 때, 다른 녹음이 마이크를 가져갈 때, 앱이 끝날 때(`end_work`)가 모두 같은 길임
     - 다시 만들 때 무엇을 남길지는 `src/draft/remake.ts`의 `remade`가 `made.json`, 지금의 `lesson.json`, 초안을 견주어 정함. 근거와 확인 표시만 바뀐 것은 바뀐 것으로 치지 않음
     - 이미 있는 `lesson.json`은 읽은 때의 내용과 같을 때만 `save.rs`의 저장 규칙으로 바꿈

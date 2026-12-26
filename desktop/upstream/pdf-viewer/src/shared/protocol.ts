@@ -206,8 +206,8 @@ export type Security = 'keep' | 'none' | Lock;
 export type FileLock = { encrypted: boolean; open: boolean; allow: Grant[] };
 /** The file's passwords; those the next save puts on in their place, null for none set; and whether they may be changed: by the owner of a locked file only. */
 export type Locks = { file: FileLock; next: FileLock | null; changeable: boolean };
-/** What writing a save did: the history, which now counts from it, and the file's passwords. */
-export type Committed = { history: History; lock: FileLock };
+/** What writing a save did: the history, which now counts from it, the file's passwords, and whether what was taken out of the document is still in the file, unseen. */
+export type Committed = { history: History; lock: FileLock; left: boolean };
 /** The changes since the last save: the names of their steps in order, when none of them was undone past it; and whether new passwords wait for the next save. */
 /** The bytes of a lecture's document, and the lines and marks of each page left out of it, as the file does not have them yet. */
 export type Lecture = { bytes: Uint8Array<ArrayBuffer>; unsaved: { ref: number; opacity: number }[][] };
@@ -257,6 +257,8 @@ export type Calls = {
   font: { args: { name: string; data: ArrayBuffer }; result: FontCheck };
   /** Each page's object number, in page order; a page keeps its own through every change of the pages. */
   pageRefs: { args: Record<string, never>; result: number[] };
+  /** PC판: how far each page is turned, in quarters clockwise. */
+  pageTurns: { args: Record<string, never>; result: number[] };
   list: { args: Record<string, never>; result: Listed[][] };
   /**
    * The bytes of the document as it is now. `security` null puts on the
@@ -268,6 +270,8 @@ export type Calls = {
   save: { args: { security: Security | null; flatten: boolean; inPlace?: boolean }; result: Uint8Array<ArrayBuffer> | Appended };
   /** The bytes of a smaller copy of the document as it is now, lossless, with the passwords the next save puts on (파일 크기 줄이기); not one to commit. */
   compress: { args: Record<string, never>; result: Uint8Array<ArrayBuffer> };
+  /** Whether a save over the document's own file breaks its digital signature, with `whole` one that writes it anew (PC판). */
+  breaksSignature: { args: { whole: boolean }; result: boolean };
   /** Once the bytes of the last save that was not flattened are written: they are the file now, which the history and the passwords go by. */
   commit: { args: { data: ArrayBuffer }; result: Committed };
   /** The passwords the next save puts on, 'keep' for the file's own. Refused unless the owner. */
@@ -278,6 +282,8 @@ export type Calls = {
   /** The document as it is now for a class kept as a lecture (PC판). */
   lecture: { args: Record<string, never>; result: Lecture };
   unsaved: { args: Record<string, never>; result: Unsaved };
+  /** What there is to undo now, which a save that opened the document again may have changed though it was not written (PC판). */
+  history: { args: Record<string, never>; result: History };
 };
 export type CallName = keyof Calls;
 

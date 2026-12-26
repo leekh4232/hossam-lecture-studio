@@ -163,8 +163,10 @@ declare global {
      * document is kept open, else what to do once the window does close.
      */
     viewerLeave?(asking: () => void): Promise<(() => Promise<void>) | null>;
-    /** PC판: writes a file into the downloads folder; fails when it could not (platform/window.ts). */
-    saveDownload?(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<unknown>;
+    /** PC판: writes a file into the downloads folder and gives it, named otherwise when there was one of that name; fails when it could not (platform/window.ts). */
+    /** Hears when the viewer starts writing files, and when all are written: the app does not end meanwhile without asking. */
+    hvWriting?(writing: boolean): void;
+    saveDownload?(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<FileSystemFileHandle>;
     /** PC판: whether no file is at `path` now (platform/window.ts). */
     fileGone?(path: string): Promise<boolean>;
     /** Does the menu bar's item `id` in this viewer (platform/menu.ts). */
@@ -200,6 +202,8 @@ declare global {
     hvSpeaking?: {
       /** Makes what has no voice in the one the user picked, and then the lecture when all are right. */
       start(): Promise<void>;
+      /** Whether the user is being asked something, as whose voice it is, which opening it anew would take away. */
+      asks(): boolean;
       /** Who gives it its voice, whether nothing goes on that has to end first, how far the computer is while it makes any, whether something waits for the user's answer, and what was last told of; null when it is not shown. */
       now(): { by: 'computer' | 'user'; idle: boolean; making: { done: number; of: number; left_ms: number } | null; waits_for_user: boolean; said: string } | null;
     };

@@ -162,18 +162,19 @@ fn run(
 
 /// Writes `bytes` where `to` says; the name of the file.
 fn save(app: &AppHandle, to: &To, bytes: &[u8]) -> Result<String, String> {
-    match to {
-        To::Downloads { downloads } => files::download(app, downloads, bytes),
+    let path = match to {
+        To::Downloads { downloads } => files::download(app, downloads, bytes)?,
         To::Path { path } => {
             app.state::<Picked>().check(&app.state::<Store>(), path)?;
             files::replace(path, |out| out.write_all(bytes)).map_err(|e| e.to_string())?;
-            Ok(path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned())
+            path.clone()
         }
-    }
+    };
+    Ok(path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned())
 }
 
 /// The PDF of the window's page: a page of each rectangle of the page, in

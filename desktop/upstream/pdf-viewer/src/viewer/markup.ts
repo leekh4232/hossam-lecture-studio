@@ -11,11 +11,11 @@
 // has the pages it changed read again here.
 import { isComposing } from '../shared/composing.ts';
 import { smooth } from '../shared/ink.ts';
-import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type Font, type MarkKind, type Picture, type Point, type Rect, type ShapeKind } from '../shared/protocol.ts';
+import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type Font, type MarkKind, type Picture, type Point, type Rect, type Selection, type ShapeKind } from '../shared/protocol.ts';
 import { whenLabel } from '../shared/recent.ts';
 import { DEFAULTS, MARKER_SWATCHES, MARKER_TOOLS, SWATCHES, type Tools } from '../shared/settings.ts';
 import { eraserCursor, textCursor, TOOL_CURSORS } from './cursors.ts';
-import { closeSheet, follow, icon, isTyping, showSheet, showToast } from './dom.ts';
+import { closeSheet, follow, icon, isTyping, sheetOpen, showSheet, showToast } from './dom.ts';
 import type { Edits } from './edits.ts';
 import { cssFamily, FontPicker, LocalFonts, type FontParts } from './fonts.ts';
 import { showFields } from './forms.ts';
@@ -176,6 +176,13 @@ export class Markup {
   private clip: Picture | null = null;
   /** The annotations of each page whose layers were made, as last read. */
   private readonly annots = new Map<number, Annot[]>();
+  /** The page box a press is followed on until it ends; one the pages were made anew without never hears of the end. */
+  private pressed: HTMLElement | null = null;
+  /** What presses there, as an event names it, and what drops the press as if it never was. */
+  private pressedBy = '';
+  private letGo = () => {};
+  /** The line or shape the press draws. */
+  private sketching: Element | null = null;
   private picked: { page: number; annot: Annot; frame: HTMLElement; bar: HTMLElement } | null = null;
   /** Closes the note or text box being typed in, keeping what it holds; null when none is open. */
   private editor: (() => void) | null = null;
@@ -369,6 +376,15 @@ export class Markup {
     copy.addEventListener('click', () => document.execCommand('copy'));
     bar.append(separator(), note, copy);
     this.textBar = bar;
+  }
+
+  /** Marks what a drag of the marker selected on `page` though the next press came before the worker told what it was. */
+  async markCut(page: number, selected: Promise<Selection>): Promise<void> {
+    if (!this.on || !this.markingText) return;
+    const { doc } = this;
+    const color = this.colorOf('marker');
+    const rects = await selected.then((selection) => selection.rects).catch(() => []);
+    if (rects.length && doc === this.doc) void this.change({ op: 'mark', page, kind: 'Highlight', rects, color });
   }
 
   // ---------- tools ----------
@@ -648,8 +664,12 @@ export class Markup {
 
   private down(event: PointerEvent): void {
     if (event.button !== 0 || !this.doc) return;
+    // a palm that touches the page while the pen draws does nothing, and one there before the pen gives way to it
+    const palm = event.pointerType === 'pen' && this.pressedBy === 'touch';
+    if (this.pressed?.isConnected && !palm) return;
     const target = event.target as Element;
     if (target.closest('.ui')) return; // the viewer's own boxes take their own clicks
+    if (this.pressed) this.letGo();
     this.closeEditor();
     const page = this.view.pageOf(target);
     // under a pen, CSS lets presses through the annotations to the page
@@ -704,15 +724,23 @@ export class Markup {
    */
   private track(event: PointerEvent, page: number, move: (at: Point, event: PointerEvent) => void, up: (at: Point, moved: boolean) => void): void {
     const doc = this.doc;
+    const box = (this.pressed = (event.target as Element).closest<HTMLElement>('.page')!);
+    this.pressedBy = event.pointerType;
     const at = (e: PointerEvent) => this.view.pointOn(page, e.clientX, e.clientY);
-    follow(
+    const stop = follow(
       event,
-      (event.target as Element).closest<HTMLElement>('.page')!,
+      box,
       (e) => move(at(e), e),
       (e, moved) => {
+        this.pressed = this.sketching = null;
         if (doc === this.doc) up(at(e), moved);
       },
     );
+    this.letGo = () => {
+      stop();
+      this.sketching?.remove();
+      this.pressed = this.sketching = null;
+    };
   }
 
   /** An SVG over page `page` for a line or a shape being drawn, in points so it follows the zoom, and its path. */
@@ -725,6 +753,7 @@ export class Markup {
     svg.setAttribute('preserveAspectRatio', 'none');
     const path = svg.appendChild(document.createElementNS(SVG, 'path'));
     this.view.layer(page, 'boxes').append(svg);
+    this.sketching = svg;
     return [svg, path];
   }
 
@@ -795,7 +824,7 @@ export class Markup {
             : { op: 'ink', page, strokes: [moved ? smooth(line, JITTER / (this.view.zoom * PX_PER_PT)) : [from, from]], color, width, opacity };
         if (change.op === 'ink') wrote(change.strokes[0]);
         // one after another, as a line may join the drawing the line before it made
-        this.inking = this.inking.then(() => this.addLine(change, `${tool} ${color} ${width} ${opacity}`, svg));
+        this.inking = this.edits.track(this.inking.then(() => this.addLine(change, `${tool} ${color} ${width} ${opacity}`, svg)));
       },
     );
   }
@@ -1311,10 +1340,10 @@ export class Markup {
       event.preventDefault(); // so the same press does not also leave the mode (단축키)
       if (this.editor) this.closeEditor();
       else this.unpick();
-    } else if ((event.key === 'Delete' || event.key === 'Backspace') && this.picked && !isTyping(event.target)) {
+    } else if ((event.key === 'Delete' || event.key === 'Backspace') && this.picked && !isTyping(event.target) && !sheetOpen()) {
       event.preventDefault();
       this.remove();
-    } else if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && this.on && !isTyping(event.target) && !document.querySelector('.sheet[open]')) {
+    } else if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && this.on && !isTyping(event.target) && !sheetOpen()) {
       // by the key's place, which a Korean keyboard layout leaves as it is
       if (event.code === 'KeyX' && this.picked?.annot.picture) {
         event.preventDefault();

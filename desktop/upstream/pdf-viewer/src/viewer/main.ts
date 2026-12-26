@@ -20,7 +20,7 @@ import { Permissions, type Feature } from './access.ts';
 import { Bookmarks } from './bookmarks.ts';
 import { Capture } from './capture.ts';
 import { compress } from './compress.ts';
-import { askPassword, byId, closeSheet, isTyping, PDF_TYPES, perFrame, recentRow, showSheet } from './dom.ts';
+import { askPassword, byId, closeSheet, isTyping, PDF_TYPES, perFrame, recentRow, sheetOpen, showSheet } from './dom.ts';
 import { Edits } from './edits.ts';
 import { Find } from './find.ts';
 import { stepZoom } from './geometry.ts';
@@ -31,7 +31,7 @@ import { Organizer } from './organizer.ts';
 import { Outline } from './outline.ts';
 import { PageView, type Fit, type Layout } from './pages.ts';
 import { Printer } from './print.ts';
-import { Saver, type Saved, type Target } from './save.ts';
+import { pathOf, Saver, type Saved, type Target } from './save.ts';
 import { TextSelection } from './select.ts';
 import { Thumbs } from './thumbs.ts';
 import { Translation } from './translate.ts';
@@ -117,6 +117,7 @@ const selection = new TextSelection(
   main,
   () => permissions.permit('copy'),
   () => markup.textChanged(),
+  (page, selected) => void markup.markCut(page, selected),
 );
 // made before the 메모·펜 mode, so that its Escape comes first (「Esc의 차례」)
 const capture = new Capture(view, worker, main);
@@ -404,6 +405,8 @@ function allowsMode(mode: Mode): boolean {
   return !needs || permissions.permit(needs);
 }
 
+organizer.ownPath = () => pathOf(current?.handle);
+organizer.alone = (write) => saver.alone(write);
 organizer.mayEdit = () => allowsMode('pages');
 
 // a double click on a page of the 「쪽」 mode shows it in 보기
@@ -573,9 +576,6 @@ function saved({ name, handle, url, size, lock, id, inPlace, refs }: Saved): voi
   rememberFile(current, lock.open);
 }
 
-/** Where the file of `handle` is, which the handles of the app tell (PC판). */
-const pathOf = (handle?: FileSystemFileHandle | null) => (handle as { path?: string } | null | undefined)?.path;
-
 const openFile = (file: File) => open(file.name, () => file.arrayBuffer());
 const openHandle = (handle: FileSystemFileHandle) => open(handle.name, async () => (await handle.getFile()).arrayBuffer(), { handle });
 
@@ -646,7 +646,7 @@ function engineFailed(): void {
   showSheet({
     icon: 'warn',
     title: 'PDF를 여는 부품을 불러오지 못했습니다',
-    text: '확장을 다시 불러온 뒤 다시 열어 보세요.',
+    text: '앱을 다시 켠 뒤 열어 보세요.',
     actions: [{ label: '닫기' }],
   });
 }
@@ -835,14 +835,20 @@ menu.addEventListener('click', (event) => {
 // ⌘+ / ⌘- / ⌘0 (Ctrl on Windows) zoom the document instead of the browser
 // page, and ⌘F finds in the document instead of in the page around it.
 document.addEventListener('keydown', (event) => {
-  if (!(event.metaKey || event.ctrlKey) || event.altKey || !view.hasPages) return;
+  if (!(event.metaKey || event.ctrlKey) || event.altKey || !view.hasPages || sheetOpen()) return;
   if (event.key === '=' || event.key === '+') view.setZoom(stepZoom(view.zoom, 1));
   else if (event.key === '-') view.setZoom(stepZoom(view.zoom, -1));
   else if (event.key === '0') view.setZoom(1);
-  else if (event.key === 'f') find.open();
+  else if (event.key.toLowerCase() === 'f') openFind();
   else return;
   event.preventDefault();
 });
+
+/** 찾기, whose matches stand in the sidebar: 발표 모드, which has none, ends for it. */
+function openFind(): void {
+  stopPresenting();
+  find.open();
+}
 
 // ---------- saving and printing ----------
 
@@ -901,7 +907,7 @@ document.addEventListener('keydown', (event) => {
 
 /** What ⌘S, ⇧⌘S and ⌘P do, from the keys or the menu bar (PC판); `focus` is where the press went. */
 function saveOrPrint(key: 's' | 'p', saveAs: boolean, focus: EventTarget | null): void {
-  if (!docOpen || document.querySelector('.sheet[open]')) return; // a sheet asks something already
+  if (!docOpen || sheetOpen()) return; // a sheet asks something already
   if (key === 'p') return print();
   // a note or a text box being typed in keeps what it holds as it closes
   if (isTyping(focus)) (focus as HTMLElement).blur();
@@ -1096,7 +1102,11 @@ for (const type of ['toggle', 'close']) {
 let toolsTimer: ReturnType<typeof setTimeout> | 0 = 0;
 markup.onTools = () => {
   clearTimeout(toolsTimer);
-  if (settings.rememberTools) toolsTimer = setTimeout(() => void saveSetting('tools', markup.tools).catch(() => {}), 500);
+  if (!settings.rememberTools) return;
+  toolsTimer = setTimeout(() => {
+    toolsKept = true;
+    void saveSetting('tools', markup.tools).catch(() => {});
+  }, 500);
 };
 
 // A trackpad pinch, or the wheel with Ctrl held, arrives as wheel events with
@@ -1141,7 +1151,7 @@ window.viewerLeave = async (asking) => {
     if (letGo) await keeper.drop();
   };
 };
-window.viewerMenu = {
+const menuItems: Record<string, (arg?: string) => unknown> = {
   open: () => void pickFile(),
   save: () => saveOrPrint('s', false, document.activeElement),
   'save-as': () => saveOrPrint('s', true, document.activeElement),
@@ -1149,7 +1159,7 @@ window.viewerMenu = {
   close: () => docOpen && void closeDocument(),
   undo: undo(false),
   redo: undo(true),
-  find: () => view.hasPages && find.open(),
+  find: () => view.hasPages && !sheetOpen() && openFind(),
   'zoom-in': () => view.hasPages && view.setZoom(stepZoom(view.zoom, 1)),
   'zoom-out': () => view.hasPages && view.setZoom(stepZoom(view.zoom, -1)),
   'zoom-reset': () => view.hasPages && view.setZoom(1),
@@ -1171,6 +1181,10 @@ window.viewerMenu = {
     strip.querySelector<HTMLElement>(`[data-tool="${tool}"]`)?.click();
   },
 };
+// a sheet that asks something keeps the document behind it as it is, as for the keys; it gives way to
+// another document or to the end of this one, and 실행 취소 is also of the typing in it
+const OVER_SHEET = new Set(['open', 'close', 'undo', 'redo']);
+window.viewerMenu = Object.fromEntries(Object.entries(menuItems).map(([name, act]) => [name, (arg) => (OVER_SHEET.has(name) || !sheetOpen() ? act(arg) : undefined)]));
 
 // PC판: what the app's MCP reads of the document shown (src/shell/mcp.ts):
 // the pages in view, a page's text, the text selected, the pictures in view
@@ -1222,8 +1236,18 @@ window.hvPages = { view, worker };
 
 // ---------- start ----------
 
-/** Takes 환경 설정; its keys, colors and the time 지워지는 펜 lasts count at once. */
+/** The tools as they are before any is set, which 처음 값으로 brings back. */
+const firstTools = markup.tools;
+/** Whether 환경 설정 keeps tools, those read or those set here since. */
+let toolsKept = false;
+
+/** Takes 환경 설정; its keys, colors, the time 지워지는 펜 lasts and 처음 값으로 for the tools count at once. */
 function useSettings(loaded: Settings): void {
+  if (toolsKept && !loaded.tools) {
+    markup.useTools(firstTools);
+    clearTimeout(toolsTimer); // not kept as if set here
+  }
+  toolsKept = !!loaded.tools;
   settings = loaded;
   markup.setColors(settings.penColors, settings.markerColors);
   markup.fadeSeconds = settings.fadeSeconds;
