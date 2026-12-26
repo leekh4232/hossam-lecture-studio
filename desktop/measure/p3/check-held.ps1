@@ -13,10 +13,20 @@ function Run([string]$file, [string]$arguments) {
     if ($process.ExitCode -ne 0) { throw "exit code $($process.ExitCode): $file $arguments" }
     "$([int]$clock.Elapsed.TotalSeconds) s: $(Split-Path $file -Leaf) $arguments"
 }
-# open as a service has it: others may read and rename it
+function Start-Helper([string]$file, [string[]]$arguments) {
+    $start = [Diagnostics.ProcessStartInfo]::new($file, $arguments)
+    $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
+    [Diagnostics.Process]::Start($start)
+}
+# Open as a service has it: others may read and rename it. By a process of its
+# own, as an installer that does not go around it closes that process.
 function Hold([scriptblock]$work) {
-    $held = [IO.File]::Open($exe, 'Open', 'Read', 'Read, Delete')
-    try { & $work } finally { $held.Close() }
+    $open = "`$held = [IO.File]::Open('$exe', 'Open', 'Read', 'Read, Delete'); 'open'; [Console]::ReadLine()"
+    $holder = Start-Helper (Get-Process -Id $PID).Path @('-NoProfile', '-Command', $open)
+    if ($holder.StandardOutput.ReadLine() -ne 'open') { throw 'the program could not be opened' }
+    & $work
+    if ($holder.HasExited) { throw 'the process that had the program open was closed' }
+    $holder.Kill(); $holder.WaitForExit()
 }
 function Fresh([datetime]$since) {
     if (-not (Test-Path $exe)) { throw 'no program after the install' }
@@ -29,9 +39,7 @@ Hold { Run $Setup "/S /D=$dir" }
 Fresh $at
 
 # an update while an AI has the app's bridge running
-$start = [Diagnostics.ProcessStartInfo]::new($exe, '--mcp-stdio')
-$start.RedirectStandardInput = $start.RedirectStandardOutput = $true
-$bridge = [Diagnostics.Process]::Start($start)
+$bridge = Start-Helper $exe @('--mcp-stdio')
 try {
     $at = Get-Date
     Hold { Run $Setup "/S /UPDATE /D=$dir" }
@@ -44,3 +52,4 @@ try {
 Hold { Run (Join-Path $dir 'uninstall.exe') "/S _?=$dir" }
 if (Test-Path $exe) { throw 'the program is still there after the uninstall' }
 Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+'installed, updated and uninstalled over a held program'

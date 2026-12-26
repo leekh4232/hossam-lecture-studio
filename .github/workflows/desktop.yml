@@ -28,6 +28,7 @@ jobs:
   held:
     if: inputs.only == 'held'
     runs-on: windows-latest
+    strategy: { fail-fast: false, matrix: { check: [check-held, check-held-system] } }
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -35,7 +36,7 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           gh run download ${{ inputs.run }} -n hossam-lecture-studio-windows-x64 -D got
-          ./desktop/measure/p3/check-held.ps1 (Get-ChildItem got -Recurse -Filter *-setup.exe).FullName
+          ./desktop/measure/p3/${{ matrix.check }}.ps1 (Get-ChildItem got -Recurse -Filter *-setup.exe).FullName
   update:
     if: inputs.only == '' || inputs.only == 'update'
     runs-on: windows-latest
