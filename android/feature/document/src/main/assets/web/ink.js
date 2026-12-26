@@ -168,7 +168,8 @@ function anchor({ points, width, ...style }) {
 }
 
 function blockAt(x, y) {
-  let found = null;
+  // 글이 없는 문서에서는 본문 전체
+  let found = doc.getBoundingClientRect().width ? doc : null;
   let nearest = Infinity;
   for (const block of doc.querySelectorAll(BLOCKS)) {
     const box = block.getBoundingClientRect();

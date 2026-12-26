@@ -92,6 +92,7 @@ class OpenStatusTest {
         assertEquals(R.string.s25_old_notebook, failureMessage(AppError.OldNotebook, repairable = false))
         assertEquals(R.string.s25_not_notebook, failureMessage(AppError.NotNotebook, repairable = false))
         assertEquals(R.string.s25_old_web_view, failureMessage(AppError.OldWebView, repairable = false))
+        assertEquals(R.string.s25_old_text_web_view, failureMessage(AppError.OldTextWebView, repairable = false))
         assertEquals(R.string.s25_repairable, failureMessage(AppError.Broken, repairable = true))
         assertEquals(R.string.s25_engine, failureMessage(AppError.Engine(null), repairable = false))
     }

@@ -1,5 +1,6 @@
 package kr.hossam.lecturestudio.android.core.model.lesson
 
+import kr.hossam.lecturestudio.android.core.model.composed
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -27,11 +28,14 @@ class PackedLesson(
             throw broken(e.message)
         }
 
+    // 한글을 모아 적은 경로
+    private val composed by lazy { entries.mapKeys { (path) -> path.map(::composed) } }
+
     override fun open(
         path: List<String>,
         name: String,
     ): InputStream {
-        val entry = entries[path] ?: throw LessonException("파일이 없습니다: $name")
+        val entry = entries[path] ?: composed[path.map(::composed)] ?: throw LessonException("파일이 없습니다: $name")
         try {
             val raw = Part(startOf(entry), entry.packed)
             val inner =
@@ -180,7 +184,9 @@ class PackedLesson(
     private class Checked(
         private val from: InputStream,
         private val entry: PackedEntry,
-    ) : InputStream() {
+    ) : InputStream(),
+        Sized {
+        override val size get() = entry.size
         private val crc = CRC32()
         private var count = 0L
 

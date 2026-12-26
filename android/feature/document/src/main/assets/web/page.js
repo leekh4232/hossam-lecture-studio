@@ -3,6 +3,7 @@
 
 import './katex/katex.min.js';
 import { renderMarkdown } from './md-viewer/render.js';
+import { idOf, indexOfId } from './anchor.js';
 import { fragment } from './fragment.js';
 import { notebookOf } from './notebook.js';
 import { MathText, copyMath, fitMath, mathFonts, textOf } from './math.js';
@@ -103,12 +104,7 @@ function nameHeadings(all) {
   const used = new Map();
   all.forEach((h) => {
     if (h.id) return;
-    const base =
-      textOf(h)
-        .trim()
-        .toLowerCase()
-        .replace(/[^\p{L}\p{N}\s_-]/gu, '')
-        .replace(/\s+/g, '-') || 'section';
+    const base = idOf(textOf(h));
     const n = used.get(base) ?? 0;
     used.set(base, n + 1);
     h.id = n ? `${base}-${n}` : base;
@@ -127,8 +123,9 @@ doc.addEventListener('click', (event) => {
   } catch {
     // %가 주소 규칙에 맞지 않으면 적힌 그대로 찾음
   }
-  const target = document.getElementById(id) ?? document.getElementById(id.toLowerCase());
-  if (target && doc.contains(target)) goTo(target);
+  const named = [...doc.querySelectorAll('[id]')];
+  const target = named[indexOfId(named.map((el) => el.id), id)];
+  if (target) goTo(target);
 });
 
 // ---------- 모양 ----------
