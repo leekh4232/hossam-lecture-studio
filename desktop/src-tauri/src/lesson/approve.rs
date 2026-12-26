@@ -140,6 +140,15 @@ fn kept(root: &Path, path: &Path) -> PathBuf {
     root.join(FOLDER).join(format!("{name}.json"))
 }
 
+/// Whether there is a voice of a scene or of a sentence in the lecture's `folder`.
+fn has_voice(folder: &Path) -> bool {
+    ["audio", "audio/.parts"].iter().any(|within| {
+        let files = std::fs::read_dir(folder.join(within)).into_iter().flatten();
+        let mut names = files.flatten().map(|entry| entry.file_name());
+        names.any(|name| Path::new(&name).extension().is_some_and(|of| of == "wav"))
+    })
+}
+
 fn standing(root: &Path, path: &Path) -> Result<Standing, String> {
     let path = &files::real(path);
     let (_, document) = draft_at(path)?;
@@ -157,7 +166,7 @@ fn standing(root: &Path, path: &Path) -> Result<Standing, String> {
         files,
         wrong,
         approval,
-        voiced: folder.join(LESSON).is_file() || folder.join("audio").is_dir(),
+        voiced: folder.join(LESSON).is_file() || has_voice(folder),
     })
 }
 
@@ -326,6 +335,9 @@ mod tests {
         );
         let folder = path.parent().unwrap().to_path_buf();
         assert!(approve_now(&root, &path));
+        // the folder the microphone's tape is in, with nothing read yet
+        std::fs::create_dir_all(folder.join("audio/.parts")).unwrap();
+        assert!(!standing(&root, &path).unwrap().voiced);
         for made in [
             "lesson.json",
             "lesson.before-edit.json",

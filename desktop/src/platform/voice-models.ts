@@ -3,15 +3,17 @@
 // on in the app (src-tauri/src/speech/models.rs) with this page closed or not.
 import { invoke } from '@tauri-apps/api/core';
 import { ask } from '@tauri-apps/plugin-dialog';
+import type { Computer } from '../draft/voice.ts';
+import type { OwnVoice } from './voice-own.ts';
 
 type Going = { models: string[]; step: 'get' | 'check' | 'make'; done: number; size: number };
 type Model = { id: string; ready: boolean; size: number; have: number; room: number; keeps: number };
-export type VoiceModels = { folder: string; free: number | null; going: Going | null; failed: string | null; models: Model[] };
+type VoiceModels = { folder: string; free: number | null; going: Going | null; failed: string | null; models: Model[] };
 
 const NAMES: Record<string, [name: string, what: string]> = {
   own: ['내 목소리', 'Qwen3-TTS 1.7B Base · Apache-2.0'],
   preset: ['준비된 목소리', 'Qwen3-TTS 1.7B CustomVoice · Apache-2.0'],
-  hear: ['받아쓰기로 확인', 'Whisper large-v3-turbo · MIT'],
+  hear: ['받아쓰기로 확인', 'Whisper large-v3-turbo · MIT · 위의 두 목소리 모두에 필요'],
 };
 
 export const gigabytes = (bytes: number): string => (bytes < 1e9 ? `${Math.ceil(bytes / 1e6)}MB` : `${(bytes / 1e9).toFixed(1)}GB`);
@@ -27,10 +29,19 @@ function standing({ ready, size, have, room, keeps }: Model): string {
   return `받는 크기 ${gigabytes(size)}${got} · 필요한 빈 공간 ${gigabytes(room)} · 받은 뒤 ${gigabytes(keeps)}`;
 }
 
+/** What is still to be done before the computer speaks in `voice`; empty when nothing is. */
+export async function lacksOf(voice: Computer): Promise<string> {
+  const [{ models }, { lasts }] = await Promise.all([invoke<VoiceModels>('voice_models'), invoke<OwnVoice>('voice_own')]);
+  const absent = models.filter(({ id, ready }) => !ready && (id === voice || id === 'hear'));
+  const size = absent.reduce((sum, { size, have }) => sum + size - have, 0);
+  const lacks = [size && `모델 받기(${gigabytes(size)})`, voice === 'own' && lasts === null && '내 목소리 녹음'].filter(Boolean);
+  return lacks.length ? `설정 「음성」에서 먼저 할 일: ${lacks.join(', ')}` : '';
+}
+
 /** Fills `section`, and follows the getting while there is any. */
 export function showVoiceModels(section: HTMLElement): () => Promise<void> {
   section.innerHTML = `<h3>음성</h3>
-    <p>강의의 음성을 컴퓨터로 만들 때 쓰는 모델입니다. 직접 녹음만 하면 받지 않아도 됩니다. huggingface.co의 정해 둔 버전을 받아 원본과 같은지 확인하고, 받은 뒤에는 인터넷 없이 씁니다. 대본과 목소리는 컴퓨터 밖으로 보내지 않습니다.</p>
+    <p>강의의 음성을 컴퓨터로 만들 때 쓰는 모델입니다. 직접 녹음만 하면 받지 않아도 됩니다. 쓸 목소리 하나와 「받아쓰기로 확인」이 있어야 합니다. huggingface.co의 정해 둔 버전을 받아 원본과 같은지 확인하고, 받은 뒤에는 인터넷 없이 씁니다. 대본과 목소리는 컴퓨터 밖으로 보내지 않습니다.</p>
     <div class="group-h">모델</div><div class="group"></div>
     <p role="status"></p><p style="user-select:text;word-break:break-all"></p>`;
   const group = section.querySelector('.group')!;

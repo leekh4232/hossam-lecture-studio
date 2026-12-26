@@ -13,6 +13,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 # the voice engine (build.rs `voice`); the version opus already builds with
 cmake = "0.1.58"
+# whisper.cpp on that engine's ggml (build.rs `hear`); the version the crates above build with
+cc = "1.15.0"
 
 [dependencies]
 tauri = { version = "2", features = [] }

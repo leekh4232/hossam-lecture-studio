@@ -1,3 +1,6 @@
 [submodule "desktop/upstream/qwentts.cpp"]
 	path = desktop/upstream/qwentts.cpp
 	url = https://github.com/ServeurpersoCom/qwentts.cpp.git
+[submodule "desktop/upstream/whisper.cpp"]
+	path = desktop/upstream/whisper.cpp
+	url = https://github.com/ggml-org/whisper.cpp.git

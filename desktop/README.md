@@ -47,6 +47,7 @@
 - 강의 만들기: 주제와 대상을 적거나 이미 있는 교안을 골라 빈 초안을 만들고, 연결한 AI에게 보낼 글을 복사함. 슬라이드와 대본은 AI가 씀
 - 대본 확인: AI가 음성을 만들기 전에 쓴 초안을 슬라이드와 함께 읽고, 문장을 고치거나 부탁을 남기고, 승인함. 승인한 뒤 바뀐 장면은 따로 표시
 - 대본 녹음: 승인한 초안을 슬라이드와 함께 한 문장씩 읽어 녹음하면, 자막과 판서의 시각까지 맞춘 강의 파일로 묶음. 다시 만들어도 장면 편집에서 고친 것이 남음
+- 컴퓨터로 음성 만들기: 승인한 초안을 내 목소리나 준비된 목소리로 읽게 하고, 만든 문장마다 받아써서 대본과 견줌. 모두 이 컴퓨터 안에서 만듦. 모델은 설정 「음성」에서 따로 받음(목소리 하나에 약 5GB, 받은 뒤 약 3GB). Windows에서는 아직 확인하지 않음
 - 문서는 PDF, Slidev(md, 빌드한 html), html, md, ipynb. Slidev md에는 Node와 Slidev가 필요함
 - Windows 11에서 만든 영상의 길이·장 수·자막이 macOS와 같음(ARM 가상 컴퓨터에서 x64판으로 확인). 글꼴이 달라 글자 모양은 조금 다름
 - 여는 법과 AI 도구: [`docs/FEATURES.md`](docs/FEATURES.md) 「강의 파일」, 파일 형식: [`docs/LESSON.md`](../docs/LESSON.md)
@@ -69,7 +70,7 @@
 - 「AI와 대화」는 이 컴퓨터의 Claude, Codex, Gemini CLI, GitHub Copilot CLI를 찾아 연결한 채로 엶. Windows에서는 아직 확인하지 않음
 - 그림 속 글자는 운영체제 글자 인식(macOS Vision, Windows.Media.Ocr)으로 이 컴퓨터 안에서만 읽음
 - 「AI 판서」를 따로 켜면 연결한 AI가 보이는 문서 위에 형광펜, 밑줄, 동그라미, 네모, 화살표를 차례로 그림. 화면에만 보이고 파일에 저장하지 않음. 기본은 꺼져 있음
-- 「강의 파일」을 따로 켜면 연결한 AI가 강의 파일을 검사하고 재생하고 영상으로 만듦. 음성을 만들기 전의 초안([`docs/DRAFT.md`](../docs/DRAFT.md))을 쓰는 방법도 받고, 검사하고, 대본 확인 화면으로 엶. 승인은 사람만 함. 기본은 꺼져 있음
+- 「강의 파일」을 따로 켜면 연결한 AI가 강의 파일을 검사하고 재생하고 영상으로 만듦. 음성을 만들기 전의 초안([`docs/DRAFT.md`](../docs/DRAFT.md))을 쓰는 방법도 받고, 검사하고, 대본 확인 화면으로 엶. 승인된 초안은 사용자가 골라 둔 목소리로 음성과 강의를 만듦. 승인은 사람만 함. 기본은 꺼져 있음
 - 쪽 넘기기, AI 판서, 강의 파일 말고는 화면을 바꾸지 않음. 문서·사람이 그린 판서·설정은 고치지 않음
 
 ## 불편한 점 보내기
@@ -107,7 +108,7 @@
 - GNU Affero General Public License 3.0 이상(`AGPL-3.0-or-later`). 전문은 [`LICENSE`](LICENSE)
 - PDF 엔진 MuPDF(mupdf.js)가 AGPL이고, 원본 PDF 확장도 AGPL-3.0-or-later임
 - Hossam MD Viewer에서 가져오는 코드는 MIT이고 원래 저작권 표시와 함께 둠
-- 음성 도구 [qwentts.cpp](https://github.com/ServeurpersoCom/qwentts.cpp)와 ggml은 MIT이고 원래 저작권 표시와 함께 둠
+- 음성 도구 [qwentts.cpp](https://github.com/ServeurpersoCom/qwentts.cpp)와 ggml, 받아쓰기 도구 [whisper.cpp](https://github.com/ggml-org/whisper.cpp)는 MIT이고 원래 저작권 표시와 함께 둠
 - 저작권 표시: © 2026 이광호
 
 ## 관련 저장소와 폴더

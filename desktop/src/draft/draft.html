@@ -46,6 +46,7 @@
   #read .state { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 24px; margin-top: 12px; font-variant-numeric: tabular-nums; }
   #read .state i { width: 10px; height: 10px; border-radius: 50%; background: #c9c9ce; }
   #read.on .state i { background: #d92d20; }
+  #read.making .state i { background: #0a66d8; }
   #read .level { width: 160px; height: 8px; background: #e3e3e7; }
   #read .level b { display: block; width: 0; height: 100%; background: #1a7f37; }
   #read .note { min-height: 1.5em; color: #8a4b00; }
@@ -53,6 +54,10 @@
   #read .row button { min-width: 112px; height: 36px; padding: 0 12px; border: 1px solid #c9c9ce; border-radius: 0; background: #fff; color: inherit; font: inherit; }
   #read .row button:hover:enabled { background: #ececf0; }
   #read .row button:disabled { opacity: .45; }
+  .ways label { display: flex; gap: 10px; margin: 8px 0; padding: 10px 12px; border: 1px solid #c9c9ce; text-align: left; }
+  .ways label:has(:checked) { border-color: #0a66d8; outline: 1px solid #0a66d8; }
+  .ways :is(b, small) { display: block; }
+  .ways small { margin-top: 2px; color: #515157; overflow-wrap: anywhere; }
   .clashes .each { max-height: 45vh; margin: 12px 0; overflow: auto; }
   .clashes fieldset { margin: 0 0 8px; padding: 8px 12px; border: 1px solid #c9c9ce; }
   .clashes legend { font-weight: 600; overflow-wrap: anywhere; }
@@ -74,8 +79,8 @@
     <span id="summary" role="status"></span>
     <button id="copy" type="button">AI에게 보낼 글 복사</button>
     <button id="approve" type="button">승인…</button>
-    <button id="voice" type="button" hidden>음성 녹음…</button>
-    <button id="back" type="button" hidden>녹음 닫기</button>
+    <button id="voice" type="button" hidden>음성 만들기…</button>
+    <button id="back" type="button" hidden>음성 화면 닫기</button>
     <button id="make" type="button" hidden>강의 만들기</button>
   </div>
   <div id="outside" class="told" role="status" hidden><span>다른 프로그램이 초안이나 문서를 고쳤습니다. 저장하지 않은 편집이 있어 다시 읽지 않았습니다.</span><button type="button">파일 다시 읽기</button></div>
@@ -88,7 +93,7 @@
       <pre></pre>
       <button type="button" value="copy">복사</button>
       <div class="off" hidden><p>AI 연결이 꺼져 있어 AI가 이 초안을 볼 수 없습니다. 환경 설정 「창과 탭」에서 「AI 연결(MCP)」과 그 아래 「강의 파일」을 켜세요.</p><button type="button" value="settings">설정 열기</button></div>
-    </div></div><section id="read" aria-label="대본 녹음" hidden></section></div><aside id="panel" aria-label="문장"></aside></div>
+    </div></div><section id="read" aria-label="문장의 음성" hidden></section></div><aside id="panel" aria-label="문장"></aside></div>
 </div>
 <div id="wait" role="status">초안을 검사하는 중입니다…</div>
 <div id="asks" hidden><h1>강의에 든 코드를 실행할까요?</h1><p></p><button type="button">허락하고 열기</button></div>
