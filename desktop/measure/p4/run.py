@@ -5,7 +5,7 @@ EXE=os.path.abspath(sys.argv[1]); WHAT=sys.argv[2:]
 OUT=os.path.join(HERE,'videos'); os.makedirs(OUT,exist_ok=True)
 DOC=os.path.join(HERE,'p4.pdf'); pdf(DOC)
 MIC=os.environ.get('P4_MIC')!='none'
-ENV={} if WIN else {'HV_TEST_DOCUMENTS':os.path.join(HERE,'docs'),'HV_TEST_KEPT':os.path.join(HERE,'kept')}
+ENV={} if WIN else {'HV_TEST_DOCUMENTS':os.environ.get('P4_DOCS') or os.path.join(HERE,'docs'),'HV_TEST_KEPT':os.path.join(HERE,'kept')}
 if not WIN: os.makedirs(ENV['HV_TEST_DOCUMENTS'],exist_ok=True)
 N=[0]
 def start(*files):
@@ -82,7 +82,10 @@ def keys():
     a.answer(False)
     # the right click's panel
     if WIN: a.front()
-    def panel(): return a.js(f"(()=>{{const d={FR},w={FW},p=d.querySelector('#pages .page').getBoundingClientRect(),x=p.left+p.width/2,y=Math.min(w.innerHeight-60,p.top+200),t=d.elementFromPoint(x,y);for(const n of ['pointerdown','mousedown','pointerup','mouseup','contextmenu'])t.dispatchEvent(new w[n[0]=='p'?'PointerEvent':'MouseEvent'](n,{{bubbles:true,cancelable:true,button:2,buttons:2,clientX:x,clientY:y,pointerId:1,pointerType:'mouse'}}));return [...d.querySelectorAll('.hv-panel button')].map(b=>b.textContent.trim()).filter(Boolean).join('|')}})()")
+    def panel():
+        if WIN: r=(ctypes.c_long*4)(); U.GetWindowRect(vp(a.main()),r); U.SetCursorPos(int((r[0]+r[2])/2),int(r[1]+(r[3]-r[1])*.4)); U.mouse_event(8,0,0,0,0); U.mouse_event(16,0,0,0,0)
+        else: a.js(f"(()=>{{const d={FR},w={FW},p=d.querySelector('#pages .page').getBoundingClientRect(),x=p.left+p.width/2,y=Math.min(w.innerHeight-60,p.top+200);d.elementFromPoint(x,y).dispatchEvent(new w.MouseEvent('contextmenu',{{bubbles:true,cancelable:true,button:2,buttons:0,clientX:x,clientY:y}}));return 1}})()")
+        time.sleep(.6); return a.js(f"(p=>p?.matches(':popover-open')?[...p.querySelectorAll('button')].map(b=>b.textContent.trim()).filter(Boolean).join('|'):'')({FR}.querySelector('.hv-panel'))")
     hit=lambda n: a.js(f"([...{FR}.querySelectorAll('.hv-panel button')].find(b=>b.textContent.trim()=='{n}').click(),1)")
     log('판',panel()); check('163','판에서 녹화 시작',begin(a,'window',lambda: hit('녹화 시작'))); st,_=go(a); missing(a); t0=time.time(); time.sleep(2); panel(); hit('녹화 일시 정지'); p0=time.time(); check('163','판에서 일시 정지',until(lambda: phase(a)=='paused',4)); time.sleep(.5); panel(); hit('녹화 다시 시작'); until(lambda: phase(a)=='recording',4); off=time.time()-p0; time.sleep(1.5); panel(); hit('녹화 끝'); ended(a,'163','판 녹화',time.time()-t0-off)
     a.kill()

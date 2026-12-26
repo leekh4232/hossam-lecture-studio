@@ -177,7 +177,7 @@ else:
             s.err=open(os.path.join(HERE,'stderr.txt'),'ab'); s.n=0; APPS.append(s)
             s.p=subprocess.Popen([exe,*files],stderr=s.err,stdout=s.err,env={**os.environ,'HV_TEST_HIDDEN':'1','HV_TEST_CAST':'1','HV_TEST_PORT':str(s.PORT),**env})
             until(lambda: s.js("document.readyState=='complete'&&!!window.hvShell"),60); time.sleep(3)
-            s.js("window.__said=[],window.__yes=true,window.hvAnswer=t=>(window.__said.push(t),window.__yes),1")
+            s.js("window.__said??=[],window.__yes=true,1")
         def raw(s,label,script=''):
             c=socket.create_connection(('127.0.0.1',s.PORT),5); c.settimeout(30); c.sendall(f'{label}\n{script}'.encode()); c.shutdown(socket.SHUT_WR); b=b''
             while True:
@@ -233,4 +233,4 @@ def part(f):
 def finish():
     bad=[r for r in RESULTS if not r[2]]; log('=====',len(RESULTS),'가지 가운데 에러',len(bad),bad)
 def mic(on):
-    r=powershell(f"Get-PnpDevice -Class AudioEndpoint | ? FriendlyName -like 'CABLE Output*' | {'Enable' if on else 'Disable'}-PnpDevice -Confirm:$false; (Get-PnpDevice -Class AudioEndpoint | % {{$_.FriendlyName+' '+$_.Status}}) -join '; '"); time.sleep(1); return r
+    r=powershell(f"Get-PnpDevice -Class MEDIA | ? FriendlyName -like '*VB-Audio*' | {'Enable' if on else 'Disable'}-PnpDevice -Confirm:$false; (Get-PnpDevice -Class MEDIA,AudioEndpoint | % {{$_.FriendlyName+' '+$_.Status}}) -join '; '"); time.sleep(1); return r
