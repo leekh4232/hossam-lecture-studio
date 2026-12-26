@@ -29,6 +29,9 @@ const RECENT_KEPT: usize = 20;
 pub struct Store {
     folder: PathBuf,
     lists: Mutex<HashMap<&'static str, Vec<Value>>>,
+    /// The documents opened while the recent list could not be read, which go
+    /// in it once it can: the viewer opens a document by its entry.
+    unread: Mutex<Vec<Value>>,
 }
 
 fn store_name(name: &str) -> Result<&'static str, String> {
@@ -47,26 +50,53 @@ impl Store {
         Self {
             folder,
             lists: Mutex::default(),
+            unread: Mutex::default(),
         }
     }
 
     /// Runs `with` on the list of store `name`, read from its file the first
     /// time. One that cannot be read, as while another program holds it, is
-    /// read again the next time: taken for empty, it would be written so.
+    /// read again the next time: taken for empty, it would be written so. The
+    /// recent documents are those of this run until then.
     fn with<T>(
         &self,
         name: &'static str,
         with: impl FnOnce(&mut Vec<Value>) -> T,
     ) -> Result<T, String> {
+        self.with_read(name, |list, _| with(list))
+    }
+
+    /// As `with`, which is also told why the list is not that of the file.
+    fn with_read<T>(
+        &self,
+        name: &'static str,
+        with: impl FnOnce(&mut Vec<Value>, Result<(), String>) -> T,
+    ) -> Result<T, String> {
         let mut lists = self.lists.lock().unwrap();
         let list = match lists.entry(name) {
             Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => entry.insert(self.read(name).map_err(|e| {
-                eprintln!("cannot read the store {name}: {e}");
-                e.to_string()
-            })?),
+            Entry::Vacant(entry) => match self.read(name) {
+                Ok(mut list) => {
+                    if name == "recent" {
+                        add_recent(&mut list, std::mem::take(&mut self.unread.lock().unwrap()));
+                    }
+                    entry.insert(list)
+                }
+                Err(e) => {
+                    eprintln!("cannot read the store {name}: {e}");
+                    if name != "recent" {
+                        return Err(e.to_string());
+                    }
+                    return Ok(with(&mut self.unread.lock().unwrap(), Err(e.to_string())));
+                }
+            },
         };
-        Ok(with(list))
+        Ok(with(list, Ok(())))
+    }
+
+    /// Whether the list of store `name` is that of its file.
+    fn is_read(&self, name: &str) -> bool {
+        self.lists.lock().unwrap().contains_key(name)
     }
 
     /// The list in the file of store `name`, empty before it is made. A file
@@ -94,7 +124,8 @@ impl Store {
         self.folder.join(format!("{name}.json"))
     }
 
-    /// Changes the list of store `name` with `change` and writes it to its file.
+    /// Changes the list of store `name` with `change` and writes it to its
+    /// file, unless that could not be read.
     fn change(
         &self,
         name: &'static str,
@@ -102,8 +133,9 @@ impl Store {
     ) -> Result<(), String> {
         // read before the lock, which `recent_count` takes too
         let count = (name == "recent").then(|| self.recent_count());
-        self.with(name, |list| {
+        self.with_read(name, |list, read| {
             change(list);
+            read?;
             std::fs::create_dir_all(&self.folder).map_err(|e| e.to_string())?;
             let bytes = match count {
                 Some(count) => serde_json::to_vec(&shown(list, count)),
@@ -168,8 +200,8 @@ impl Store {
 
     /// Puts the document at `path` first in the recent list, as the viewer
     /// does when it shows one, and gives the id of its entry. A list that
-    /// cannot be written stays for this run: the document opens all the same.
-    pub fn remember(&self, path: &Path) -> Result<String, String> {
+    /// cannot be read or written stays for this run: the document opens all the same.
+    pub fn remember(&self, path: &Path) -> String {
         let path_text = path.to_string_lossy().into_owned();
         let name = path
             .file_name()
@@ -194,12 +226,8 @@ impl Store {
         });
         if let Err(error) = kept {
             eprintln!("cannot keep the recent documents: {error}");
-            // not even in the list of this run, by which the viewer opens it
-            if id.is_empty() {
-                return Err(error);
-            }
         }
-        Ok(id)
+        id
     }
 
     fn kept_folder(&self) -> PathBuf {
@@ -219,6 +247,22 @@ fn shown(list: &[Value], count: usize) -> Vec<Value> {
 fn sort_recent(list: &mut [Value]) {
     let opened = |entry: &Value| entry.get("openedAt").and_then(Value::as_u64).unwrap_or(0);
     list.sort_by_key(|entry| std::cmp::Reverse(opened(entry)));
+}
+
+/// Puts `opened` in the recent documents `list`: each keeps the id it was
+/// opened by, and what the list had of the same file.
+fn add_recent(list: &mut Vec<Value>, opened: Vec<Value>) {
+    for entry in opened {
+        let path = entry.get("path").and_then(Value::as_str).unwrap_or("");
+        let same = list.iter().position(|old| same_path(old, path));
+        let mut whole = same.map_or_else(|| json!({}), |i| list.remove(i));
+        if let (Some(whole), Value::Object(entry)) = (whole.as_object_mut(), entry) {
+            whole.extend(entry);
+        }
+        list.push(whole);
+    }
+    sort_recent(list);
+    list.truncate(RECENT_KEPT);
 }
 
 /// Now, in milliseconds since 1970.
@@ -292,8 +336,8 @@ static TOLD: AtomicBool = AtomicBool::new(false);
 
 /// What to say of a change of store `name` not kept: once, until one is kept
 /// again, as a slider or a disk that is full gives many. Nothing of the recent
-/// documents, which stand in no one's way.
-fn unkept(name: &str, kept: &Result<(), String>, told: &AtomicBool) -> Option<String> {
+/// documents, which stand in no one's way. `read` is whether the file could be.
+fn unkept(name: &str, kept: &Result<(), String>, read: bool, told: &AtomicBool) -> Option<String> {
     let Err(error) = kept else {
         told.store(false, Ordering::SeqCst);
         return None;
@@ -304,14 +348,19 @@ fn unkept(name: &str, kept: &Result<(), String>, told: &AtomicBool) -> Option<St
         "bookmarks" => "북마크를",
         _ => "설정을",
     };
-    (!told.swap(true, Ordering::SeqCst)).then(|| {
-        format!("{what} 저장하지 못했습니다. 지금은 바뀐 대로 쓰지만, 앱을 다시 켜면 돌아갑니다. 디스크에 남은 공간이 있는지 확인한 뒤 다시 바꿔 주세요.\n\n{error}")
-    })
+    let why = if read {
+        "지금은 바뀐 대로 쓰지만, 앱을 다시 켜면 돌아갑니다. 디스크에 남은 공간이 있는지 확인한 뒤 다시 바꿔 주세요."
+    } else {
+        "전에 저장한 파일을 읽지 못해 지워지지 않게 그대로 두었습니다. 백신이나 동기화 프로그램이 파일을 쓰고 있을 수 있으니 잠시 뒤 다시 바꿔 주세요."
+    };
+    (!told.swap(true, Ordering::SeqCst))
+        .then(|| format!("{what} 저장하지 못했습니다. {why}\n\n{error}"))
 }
 
 /// `kept`, once the user heard of it when it failed.
 fn told(app: &AppHandle, name: &str, kept: Result<(), String>) -> Result<(), String> {
-    if let Some(text) = unkept(name, &kept, &TOLD) {
+    let read = app.state::<Store>().is_read(name);
+    if let Some(text) = unkept(name, &kept, read, &TOLD) {
         app.dialog()
             .message(text)
             .title(crate::docs::APP)
@@ -495,11 +544,11 @@ mod tests {
     fn a_document_opens_when_the_recent_list_cannot_be_written() {
         let (store, file) = broken("recent");
         let path = Path::new("/lecture/one.pdf");
-        let id = store.remember(path).unwrap();
+        let id = store.remember(path);
         assert!(!id.is_empty());
         // the viewer finds it by the id for this run
         assert!(store.recent_has(path));
-        assert_eq!(store.remember(path).unwrap(), id);
+        assert_eq!(store.remember(path), id);
         std::fs::remove_file(file).unwrap();
     }
 
@@ -509,16 +558,16 @@ mod tests {
         let failed = store.put_app("tabs", json!(false));
         assert!(failed.is_err());
         let told = AtomicBool::new(false);
-        assert_eq!(unkept("recent", &failed, &told), None);
-        assert!(unkept("app", &failed, &told)
+        assert_eq!(unkept("recent", &failed, true, &told), None);
+        assert!(unkept("app", &failed, true, &told)
             .unwrap()
-            .starts_with("설정을 저장하지"));
-        assert_eq!(unkept("signatures", &failed, &told), None);
+            .starts_with("설정을 저장하지 못했습니다. 지금은"));
+        assert_eq!(unkept("signatures", &failed, true, &told), None);
         // kept again, then not: told anew
-        assert_eq!(unkept("app", &Ok(()), &told), None);
-        assert!(unkept("signatures", &failed, &told)
+        assert_eq!(unkept("app", &Ok(()), true, &told), None);
+        assert!(unkept("signatures", &failed, false, &told)
             .unwrap()
-            .starts_with("서명을"));
+            .starts_with("서명을 저장하지 못했습니다. 전에 저장한 파일을 읽지 못해"));
         std::fs::remove_file(file).unwrap();
     }
 
@@ -544,6 +593,36 @@ mod tests {
         assert_eq!(
             (again.app("tabs"), again.app("theme")),
             (Some(json!(false)), Some(json!("dark")))
+        );
+        std::fs::remove_dir_all(&store.folder).unwrap();
+    }
+
+    #[test]
+    fn a_document_opens_when_the_recent_list_cannot_be_read() {
+        let store = store("unread-recent");
+        let file = store.file("recent");
+        std::fs::create_dir(&file).unwrap();
+        let (one, two) = (Path::new("/lecture/one.pdf"), Path::new("/lecture/two.pdf"));
+        let id = store.remember(one);
+        assert!(!id.is_empty() && store.recent_has(one));
+        assert_eq!(store.remember(one), id);
+        // read at last: what it had stays, and the one opened keeps its id
+        std::fs::remove_dir(&file).unwrap();
+        let had = r#"[{"id":"a","path":"/lecture/one.pdf","openedAt":1,"place":{"page":3}},
+            {"id":"b","path":"/lecture/three.pdf","openedAt":2}]"#;
+        std::fs::write(&file, had).unwrap();
+        store.remember(two);
+        let again = Store::new(store.folder.clone());
+        let files: Vec<_> = again
+            .recent_files()
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect();
+        assert_eq!(files, [two, one, Path::new("/lecture/three.pdf")]);
+        let entry = again.with("recent", |list| list[1].clone()).unwrap();
+        assert_eq!(
+            (&entry["id"], &entry["place"]["page"]),
+            (&json!(id), &json!(3))
         );
         std::fs::remove_dir_all(&store.folder).unwrap();
     }

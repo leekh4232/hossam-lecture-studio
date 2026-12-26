@@ -48,18 +48,19 @@ pub struct Shown {
 }
 
 /// The tabs, the documents to open that the shell has not taken yet,
-/// whether a thread is making the window, and whether a document has changes
-/// not saved (quit.rs).
+/// whether a thread is making the window, whether the app ends for sure, and
+/// whether a document has changes not saved (ending.rs).
 #[derive(Default)]
 pub struct Tabs {
     pub now: Mutex<Shown>,
     openings: Mutex<Vec<Opening>>,
     making: AtomicBool,
+    held: AtomicBool,
     dirty: AtomicBool,
 }
 
 impl Tabs {
-    /// Whether a tab has changes not saved, for the closing window (lib.rs) and the Dock's quit (macOS, quit.rs).
+    /// Whether a tab has changes not saved, for what the system is answered (ending.rs).
     pub fn unsaved(&self) -> bool {
         self.dirty.load(Ordering::SeqCst)
     }
@@ -298,14 +299,16 @@ pub fn to_front(window: &WebviewWindow) {
 /// open. With no window, as while the app quits or after it was closed on
 /// macOS, a new one is made on a thread of its own, never in the command or
 /// handler that got here, and only one at a time; it takes the documents as it
-/// starts.
+/// starts. Once the app ends for sure none is made, and they wait for its next start.
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN) {
         to_front(&window);
         let _ = window.emit_to(MAIN, "opening", ());
         return;
     }
-    if app.state::<Tabs>().making.swap(true, Ordering::SeqCst) {
+    if app.state::<Tabs>().held.load(Ordering::SeqCst)
+        || app.state::<Tabs>().making.swap(true, Ordering::SeqCst)
+    {
         return;
     }
     let app = app.clone();
@@ -315,6 +318,44 @@ fn show(app: &AppHandle) {
         }
         app.state::<Tabs>().making.store(false, Ordering::SeqCst);
     });
+}
+
+/// What the documents opened as the app ended are kept in, in its data folder.
+const LEFT: &str = "open-next.json";
+
+/// The app ends for sure: documents opened from now wait for its next start.
+pub fn hold(app: &AppHandle) {
+    app.state::<Tabs>().held.store(true, Ordering::SeqCst);
+}
+
+/// Keeps the documents opened since `hold` for the app's next start, and gives whether there are any.
+pub fn leave(app: &AppHandle) -> bool {
+    let tabs = app.state::<Tabs>();
+    tabs.held.load(Ordering::SeqCst)
+        && leave_in(
+            app.state::<Store>().root(),
+            &std::mem::take(&mut *tabs.openings.lock().unwrap()),
+        )
+}
+
+fn leave_in(root: &Path, openings: &[Opening]) -> bool {
+    let paths: Vec<_> = openings.iter().map(|opening| &opening.path).collect();
+    !paths.is_empty()
+        && serde_json::to_vec(&paths)
+            .map_err(std::io::Error::from)
+            .and_then(|paths| std::fs::write(root.join(LEFT), paths))
+            .inspect_err(|error| eprintln!("cannot keep the documents opened: {error}"))
+            .is_ok()
+}
+
+/// The documents kept in `root` as the app last ended, given once.
+pub fn left(root: &Path) -> Vec<PathBuf> {
+    let file = root.join(LEFT);
+    let Ok(kept) = std::fs::read(&file) else {
+        return vec![];
+    };
+    let _ = std::fs::remove_file(file);
+    serde_json::from_slice(&kept).unwrap_or_default()
 }
 
 /// Puts the document at `path`, which the user picked, in the line of documents
@@ -361,7 +402,7 @@ pub fn remember_opening(
     store: tauri::State<Store>,
 ) -> Result<String, String> {
     picked.check(&store, &path)?;
-    store.remember(&path)
+    Ok(store.remember(&path))
 }
 
 /// The documents to open that the shell has not taken yet, taken now.
@@ -446,6 +487,18 @@ pub fn open_all(app: &AppHandle, paths: Vec<PathBuf>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn documents_opened_as_the_app_ends_open_at_the_next_start() {
+        let root = std::env::temp_dir().join(format!("hv-left-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(!leave_in(&root, &[]));
+        let path = PathBuf::from("/강의/one.pdf");
+        assert!(leave_in(&root, &[Opening { path: path.clone() }]));
+        assert_eq!(left(&root), [path]);
+        assert!(left(&root).is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn finds_the_screen_a_window_was_on() {

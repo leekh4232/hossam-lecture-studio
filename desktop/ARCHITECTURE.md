@@ -627,10 +627,11 @@ object-src 'none';
 - 화면이 다시 읽히거나 화면 프로세스가 죽으면 창 화면이 열려 있던 탭을 다시 엶. 경로와 보이는 탭을 `sessionStorage`에 둠(`src/shell/main.ts` `keepTabs`·`openAgain`). 저장하지 않은 변경은 임시 보관에서 되살릴지 물음
 - 다시 연 뒤 60초 안에 또 죽으면 열지 않고 알림. 문서 때문에 되풀이해 죽는 것을 막기 위함
 - 녹화 중이었으면 툴바가 녹화 상태를 이어받고(파일을 닫는 중이었으면 `rec_closed`로 끝을 기다려 알림), 수업 중이었으면 앱이 그때까지를 저장하는 길로 넘김(`class_left`)
-- Windows `guard_win.rs`: 새로고침·찾기 같은 브라우저 단축키를 끔, 화면 프로세스가 죽으면 다시 읽음, 60초 안에 네 번 죽거나 브라우저 프로세스가 죽으면 알리고 끝냄, 로그아웃과 종료 때 저장하지 않은 변경이 있으면 멈추고 물음(`WM_QUERYENDSESSION`)
+- Windows `guard_win.rs`: 새로고침·찾기 같은 브라우저 단축키를 끔, 화면 프로세스가 죽으면 다시 읽음, 60초 안에 네 번 죽거나 브라우저 프로세스가 죽으면 알리고 끝냄, 로그아웃과 종료 때 물을 것이 있으면 멈추고 물음(`WM_QUERYENDSESSION`). 물을 것의 목록은 macOS와 함께 쓰는 `ending.rs`의 `asks`
 - 오류 기록 `died.rs`: 패닉과 Windows의 화면 프로세스 죽음을 앱 자료 폴더의 `errors.log`에 남김. 256KB를 넘으면 앞의 것은 `errors.before.log`로 옮김. 밖으로 보내지 않음
 - 메모, 글 상자, 양식에 쓰는 중이면 아직 변경이 아니어도 저장할 것이 있는 문서로 알림(`platform/window.ts` `typed`). 로그아웃과 맥의 종료에서도 물음
 - 설정 파일을 읽지 못하면 알리고 기본값으로 문서를 엶. 읽지 못한 동안 기본값을 파일에 쓰지 않음
+- 최근 문서 목록을 읽지 못하면 연 문서를 따로 기억해 그대로 엶(`store.rs`의 `unread`). 읽게 되면 있던 목록에 합치고, 그 전에는 파일에 쓰지 않음
 - 포터블판 새 판 바꾸기의 이름 바꾸기 두 번 사이에 끊기면 exe가 없는 틈은 남음. Windows에 한 번에 바꾸는 방법이 없음(`ReplaceFileW`도 두 단계). 이때 `.old`와 `.new`가 온전히 옆에 있어 이름만 되돌리면 됨
 
 ## 설정
@@ -652,6 +653,8 @@ object-src 'none';
 - 창 닫기: `onCloseRequested`가 탭 차례대로 뷰어의 `viewerLeave(asking)`를 부름(원본 `Saver.leave` 물음 창). 문서를 남기면 null이라 창 닫기를 막음. 아니면 임시 보관을 버리는 함수를 주고, 창 화면은 모든 문서가 답을 마친 뒤에만 부름. 물음 중에 다시 닫으면 떠 있는 물음을 보여 줌
   - 하고 있는 일의 물음도 같은 순서에 이어 붙임(`src/shell/closing.ts`의 `closes`). 끝내는 함수는 모든 물음에 답한 뒤에만 부름. 올리기와 내보내기는 화면이 모르므로 `closing_work`(lib.rs)로 물음
 - 마지막 창이 닫힘(`ExitRequested`, 코드 없음): 끝내기를 막고 정리(`end_work`)를 따로 만든 스레드에서 함. 주 스레드가 살아 있어 그동안 두 번째 실행이나 Finder가 넘긴 문서가 새 창을 만들 수 있음. 정리를 마쳤을 때 창이 없으면 `exit(0)`, 있으면 그대로 이어 감. Dock 종료처럼 바로 끝나는 길은 `RunEvent::Exit`에서 같은 정리를 함
+  - 창이 없으면 그때부터 여는 문서는 창을 만들지 않고 모아 두었다가(`docs::hold`) 앱 자료 폴더의 `open-next.json`에 남기고, 다시 시작한 앱이 읽어 엶(`docs::leave`, `docs::left`). 업데이트를 넣는 몇 초 사이에 연 문서를 잃지 않게 함
+  - 확인(macOS, 2026-12-26): 넣기를 5초로 늘린 빌드에서 그 사이 두 번째 실행이 넘긴 md가 다시 시작한 앱에 열림
   - 확인(macOS, 2026-12-26): 정리를 5초로 늘린 빌드에서 그 사이 두 번째 실행이 넘긴 md가 새 창에 열리고, 다시 끝내면 앱이 끝남. Finder로 여는 길과 Windows는 확인하지 않음
 - 사본의 내려받기 저장: `window.saveDownload`가 끝날 때까지 기다려, 쓰지 못하면 닫지 않음
 - 뷰어가 창 화면에 알리는 것(`report`): 문서 이름, 「열 수 없음」 여부, 저장하지 않은 변경 여부. 마지막 값은 Rust로 가서 Dock 종료 때 쓰임
@@ -659,7 +662,9 @@ object-src 'none';
 ### Dock 종료와 로그아웃(macOS)
 
 - 확인(코드): tao 0.38의 앱 대리자(`TaoAppDelegateParent`)에는 `applicationShouldTerminate:`가 없음. 그래서 Dock 「종료」와 로그아웃은 `applicationWillTerminate`로 바로 가고 Tauri의 `ExitRequested`가 오지 않음
-- `src-tauri/src/quit.rs`: objc 런타임으로 그 클래스에 `applicationShouldTerminate:`를 더함(`class_addMethod`). 저장하지 않은 변경, 방송, 수업 저장, 강의 영상 만들기, 유튜브 올리기, PDF 내보내기가 모두 없으면 창 자리를 남기고 바로 끝냄(`NSTerminateNow`). 하나라도 있으면 끝내기를 미루고(`NSTerminateCancel`) 창을 닫아 창 닫기와 같은 물음을 거침
+- `src-tauri/src/quit.rs`: objc 런타임으로 그 클래스에 `applicationShouldTerminate:`를 더함(`class_addMethod`). 저장하지 않은 변경, 방송, 수업 저장, 강의 영상 만들기, 유튜브 올리기, PDF 내보내기(`ending.rs`의 `asks`)가 모두 없으면 창 자리를 남기고 바로 끝냄(`NSTerminateNow`). 하나라도 있으면 끝내기를 미루고(`NSTerminateCancel`) 창을 닫아 창 닫기와 같은 물음을 거침
+- Dock 「종료」는 녹화 중이거나 넣을 새 판이 있을 때도 창을 닫는 길로 감. 바로 끝내면 주 스레드가 마무리에 묶여 그동안 Finder에서 연 문서를 받지 못하기 때문임
+- 로그아웃·재시동·시스템 종료는 종료 Apple event의 까닭(`kAEQuitReason`)으로 가려냄. 까닭이 없거나 `kAEQuitAll`이면 앱만 끝내는 것으로 봄
 - 더한 의존성: `objc2` 0.6.5(macOS만). tao가 이미 쓰는 판이라 새 크레이트가 늘지 않음
 - 확인하지 못한 것: 로그아웃 때 운영체제가 「취소」를 앱이 끝내기를 막은 것으로 보는지, 물음에 답하는 동안 로그아웃이 기다리는지
 
@@ -717,7 +722,11 @@ object-src 'none';
 - 시작할 때(개발 빌드·시험 드라이버 빌드 제외)와 메뉴 「도움말 > 업데이트 확인…」에서 `check`. 새 판이면 물음 창, 「받기」면 받아서 서명을 확인한 뒤(`Update::download`) 메모리에 두고 앱이 끝나기를 기다림
 - 단계(`Stage`): idle, looking, offering, getting, ready. 바뀔 때마다 `update-state` 이벤트로 창 화면에 알리고, 판(`src/shell/update.ts`)은 getting과 ready만 보임. 확인은 idle에서만 시작하고, 사용자가 고른 확인이 getting·ready에 오면 판을 다시 보임
 - 설치 실패: 까닭을 앱 자료 폴더의 `update-failed.json`에 남기고 전에 쓰던 판을 다시 켬. 다음 시작이 읽고 지우며, 그 시작에서는 새 판을 확인하지 않음(같은 실패가 되풀이되지 않게 함)
-- 넣기는 `RunEvent::Exit`의 `put_in`: 설치판은 `Update::install`(Windows는 NSIS 설치 파일이 앱을 끝내고 다시 띄움, macOS는 번들을 바꾼 뒤 `process::restart`). 포터블판은 대상 `windows-x86_64-portable`의 exe를 받아, 실행 중인 exe를 `.old`로 비키고 새 exe를 쓴 뒤 다시 띄움. `.old`는 다음 시작에서 지움(`tidy`)
+  - Windows 설치판: 설치 파일이 뜨면 앱이 끝나야 exe를 바꿀 수 있어, 그 뒤의 실패는 앱이 알 수 없고 다시 켜지도 못함. 그래서 띄우기 전에 까닭을 남기고, 다음 시작의 판이 새 판이면 버림
+- 넣는 때: 마지막 창이 닫히고 정리를 마친 뒤 따로 만든 스레드에서 `put_in`. 다시 시작은 `RunEvent::Exit`의 `start_again`이 하며, 넣는 중이면 끝날 때까지 기다림. macOS는 넣는 동안의 Dock 종료와 로그아웃을 미룸(관리자 권한을 묻는 설치가 주 스레드를 쓰므로 서로 기다리지 않게 함)
+- 로그아웃·시스템 종료 중에는 넣지도 다시 시작하지도 않음(`ending::session`). 도중에 잘릴 수 있기 때문임. 받아 둔 판은 버리고 다음 시작에서 다시 물음
+- 넣기(`put_in`): 설치판은 `Update::install`(Windows는 NSIS 설치 파일이 앱을 끝내고 다시 띄움, macOS는 번들을 바꾼 뒤 `process::restart`). 포터블판은 대상 `windows-x86_64-portable`의 exe를 받아, 실행 중인 exe를 `.old`로 비키고 새 exe를 쓴 뒤 다시 띄움. `.old`는 다음 시작에서 지움(`tidy`)
+- 사전 릴리스의 업데이트 파일은 바로 앞 판의 것까지 남김. 옛 `latest.json`을 읽은 앱이 릴리스 직후에도 받을 수 있게 함(`desktop.yml` 「Attach to the releases」)
 - 서명: 비밀값이 있으면 작업 흐름이 `--config '{"bundle":{"createUpdaterArtifacts":true}}'`로 업데이트 파일과 `.sig`를 만들고, 포터블 exe는 `tauri signer sign`으로 서명함. 비밀 키는 저장소 비밀값으로만 넘김. 로컬 빌드는 업데이트 파일을 만들지 않으므로 키가 필요 없음
 - 비밀값이 없는 곳(갈래 저장소의 Actions 등)에서는 업데이트 파일 없이 빌드함(「워크플로」)
 - 릴리스 작업이 `latest.json`을 씀: `darwin-aarch64`(`.app.tar.gz`), `windows-x86_64`(`-setup.exe`), `windows-x86_64-portable`(`-portable.exe`), 각 `.sig` 본문. 파일 이름의 빈칸은 GitHub처럼 점으로 바꿔 올림

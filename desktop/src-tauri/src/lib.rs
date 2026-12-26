@@ -13,6 +13,7 @@ mod died;
 mod docs;
 #[cfg(windows)]
 mod drop_win;
+mod ending;
 mod export;
 mod feedback;
 mod files;
@@ -128,16 +129,23 @@ fn end_work(app: &tauri::AppHandle) {
 
 /// The last window is gone. What goes on ends on a thread of its own, so that
 /// a document opened meanwhile, which the system or a second run hands to this
-/// one, still gets a window; the app ends only when none came.
+/// one, still gets a window; the app ends only when none came. An update goes
+/// in here and not as the app exits (`RunEvent::Exit`), which a log off or shut
+/// down comes to as well, and where the documents opened are heard no more.
 fn end_unless_opened(app: &tauri::AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         end_work(&app);
         let ended = app.clone();
         let _ = app.run_on_main_thread(move || {
-            if !docs::has_window(&ended) {
-                ended.exit(0);
+            if docs::has_window(&ended) {
+                return;
             }
+            docs::hold(&ended);
+            std::thread::spawn(move || {
+                update::put_in(&ended);
+                ended.exit(0);
+            });
         });
     });
 }
@@ -359,7 +367,9 @@ pub fn run() {
             docs::new_window(app.handle())?;
             menu::refresh(app.handle());
             let cwd = std::env::current_dir().unwrap_or_default();
-            docs::open_all(app.handle(), docs::documents_in(std::env::args().skip(1), &cwd));
+            let mut documents = docs::left(app.state::<store::Store>().root());
+            documents.extend(docs::documents_in(std::env::args().skip(1), &cwd));
+            docs::open_all(app.handle(), documents);
             update::tidy();
             mcp::start_if_on(app.handle());
             #[cfg(feature = "test-driver")]
@@ -405,7 +415,7 @@ pub fn run() {
             }
             if let RunEvent::Exit = event {
                 end_work(app);
-                update::put_in(app);
+                update::start_again(app);
             }
             // a document opened from Finder or with 「다음으로 열기」, as the app starts or while it runs
             #[cfg(target_os = "macos")]

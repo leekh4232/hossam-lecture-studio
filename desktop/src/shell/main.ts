@@ -763,5 +763,5 @@ const classShown = () => {
   const frame = shown && viewOf(shown);
   return frame && shown?.name && !shown.loading ? { frame, name: shown.name, path: shown.path } : null;
 };
-await Promise.all([followClass(classShown, openPicked), followRecording(() => shown?.name?.replace(DOCUMENT, '') ?? null), followBroadcast(), followUpdate(win)]);
+await Promise.all([followClass(classShown, openPicked), followRecording(() => shown?.name?.replace(DOCUMENT, '') ?? null), followBroadcast(), followUpdate(win, recState)]);
 
