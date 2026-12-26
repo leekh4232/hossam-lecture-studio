@@ -313,7 +313,9 @@
   };
   const hold = ({ id, sought }) => {
     followed.set(id, { held: places.hold(drawnOn, sought, scale), said: '' });
-    if (!following) follow();
+    // not by the frame to come: a window behind others has none, and the tab's page waits for this one
+    cancelAnimationFrame(following);
+    follow();
   };
   /** Scrolls to what the AI draws on when it does not show: from `from` to `to` pixels below its top. A deck's slide does not scroll. */
   const reveal = ({ id, from, to }) => {

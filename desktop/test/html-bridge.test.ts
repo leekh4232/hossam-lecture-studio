@@ -32,6 +32,9 @@ function open({ height, box, held = false, frames = [], outer }: { height: numbe
     history: { pushState() {}, replaceState() {} }, navigator: { userAgent: '' }, clearInterval() {},
     performance: { now: () => clock.now }, setTimeout: (run: (id: number) => void, _: number, id: number) => clock.waits.push(() => run(id)),
     NodeFilter: {}, getSelection: () => '',
+    __hvPlaces: { hold: (_: unknown, { nth }: El) => ({ rects: () => [[0, nth, 1, 2]] }) },
+    // a window behind others: no frame ever comes
+    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
     addEventListener: (name: string, listener: (event: El) => void) => (heard[name] ??= []).push(listener),
     ResizeObserver: class { observe() {} },
     getComputedStyle: (one: El) => one.style,
@@ -48,6 +51,8 @@ function open({ height, box, held = false, frames = [], outer }: { height: numbe
     pass: (ms: number) => ((clock.now += ms), clock.waits.splice(0).forEach((run) => run())),
     texts: () => said.filter(({ kind }) => kind === 'read').map(({ all }) => all as string),
     wheel: (y: number) => heard.message.forEach((listener) => listener({ source: parent, data: { hv: 'wheel', x: 0, y } })),
+    hold: (id: number, nth: number) => heard.message.forEach((listener) => listener({ source: parent, data: { hv: 'hold', id, sought: { nth } } })),
+    held: () => said.filter(({ kind }) => kind === 'places').flatMap(({ moved }) => moved.map(({ id }: El) => id)),
     /** What a frame in the page posts to it, and what the page tells the tab's of it. */
     from(source: El, data: El) {
       const before = said.length;
@@ -196,4 +201,11 @@ test('a page with no text is waited for 2 seconds, and only once', () => {
   assert.deepEqual(texts(), ['']);
   ask(2);
   assert.deepEqual(texts(), ['', '']);
+});
+
+test('each place the AI draws on is told at once, also where no frame comes', () => {
+  const { hold, held } = open({ height: 800 });
+  hold(1, 1);
+  hold(2, 2);
+  assert.deepEqual(held(), [1, 2]);
 });
