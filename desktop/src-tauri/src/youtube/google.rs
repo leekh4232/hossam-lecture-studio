@@ -12,6 +12,7 @@ use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use percent_encoding::{percent_decode_str, utf8_percent_encode, NON_ALPHANUMERIC};
+use reqwest::header::HeaderMap;
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -56,6 +57,9 @@ pub enum Fail {
     },
     /// In words for the user.
     Say(&'static str),
+    Words(String),
+    /// Nothing is done until the user says to go on.
+    Ask(String),
 }
 
 const NO_STORE: Fail =
@@ -119,6 +123,7 @@ impl<'a> Call<'a> {
 
 pub struct Answer {
     pub status: u16,
+    pub headers: HeaderMap,
     pub body: Vec<u8>,
 }
 
@@ -186,6 +191,7 @@ fn send(call: Call, token: Option<&str>, job: &Job) -> Result<Answer, Fail> {
         let response = request.send().await?;
         Ok(Answer {
             status: response.status().as_u16(),
+            headers: response.headers().clone(),
             body: response.bytes().await?.to_vec(),
         })
     };
@@ -212,7 +218,8 @@ fn stand_in(url: &str) -> String {
     let base = std::env::var("HV_TEST_GOOGLE").unwrap_or("http://127.0.0.1:9".into());
     let path = url
         .strip_prefix("https://oauth2.googleapis.com")
-        .or(url.strip_prefix("https://youtube.googleapis.com"));
+        .or(url.strip_prefix("https://youtube.googleapis.com"))
+        .or(url.strip_prefix("https://www.googleapis.com"));
     base + path.expect("not Google")
 }
 
@@ -467,7 +474,7 @@ impl Google {
     }
 }
 
-#[derive(Clone, Serialize, Debug, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Channel {
     pub id: String,
     pub title: String,

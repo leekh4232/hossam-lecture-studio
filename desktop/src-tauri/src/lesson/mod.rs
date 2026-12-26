@@ -289,13 +289,13 @@ pub struct Maker(Mutex<Option<Job>>);
 /// Where a video made and what was saved beside it are.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Made {
-    video: PathBuf,
-    subtitles: Option<PathBuf>,
+    pub video: PathBuf,
+    pub subtitles: Option<PathBuf>,
     chapters: Option<PathBuf>,
     /// The title and the description for YouTube.
-    about: Option<PathBuf>,
+    pub about: Option<PathBuf>,
     /// The picture YouTube shows for it.
-    cover: Option<PathBuf>,
+    pub cover: Option<PathBuf>,
 }
 
 /// What is saved beside a video, where it has any.

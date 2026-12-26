@@ -72,7 +72,8 @@ fn state_of(file: &Path) -> String {
 }
 
 impl Made {
-    fn all(&self) -> Vec<&Path> {
+    /// All its files, in the order their seal has them.
+    pub fn all(&self) -> Vec<&Path> {
         let beside = [&self.subtitles, &self.chapters, &self.about, &self.cover];
         let beside = beside.into_iter().flatten();
         std::iter::once(&self.video)
@@ -82,19 +83,23 @@ impl Made {
     }
 
     fn seal(&self) -> Result<String, String> {
-        let mut all = Sha256::new();
-        for file in self.all() {
-            let hash = files::hash_of(file).map_err(|e| {
+        let hash = |file: &Path| {
+            files::hash_of(file).map_err(|e| {
                 let name = file.file_name().unwrap_or_default().display();
                 match e.kind() {
                     ErrorKind::NotFound => format!("파일이 없어졌습니다: {name}"),
                     _ => format!("파일을 읽지 못했습니다: {name} ({e})"),
                 }
-            })?;
-            all.update(hash);
-        }
-        Ok(hex(&all.finalize()))
+            })
+        };
+        let hashes: Result<Vec<_>, _> = self.all().into_iter().map(hash).collect();
+        Ok(seal_of(&hashes?))
     }
+}
+
+/// The seal of what was made, of the SHA-256 of each of its files in hex.
+pub fn seal_of(hashes: &[String]) -> String {
+    hex(&Sha256::digest(hashes.concat()))
 }
 
 fn read(root: &Path, path: &Path) -> Option<Finished> {
@@ -199,6 +204,26 @@ fn approve(root: &Path, path: &Path, files: &str) -> Result<bool, String> {
     write(root, &finished).map(|()| true)
 }
 
+/// What was made of the lecture at `path` and its seal, when the user approved
+/// just that and nothing of it or of the lecture changed since.
+pub fn approved(root: &Path, path: &Path) -> Result<(Made, String), String> {
+    let now_is = standing(root, path).ok_or(NONE)?;
+    match now_is.files {
+        Some(files) if now_is.approved => Ok((now_is.made, files)),
+        _ => Err("승인한 완성본이 아니거나, 승인한 뒤 영상이나 자료, 강의가 바뀌었습니다. 완성본 확인 화면에서 다시 보고 승인하세요.".into()),
+    }
+}
+
+/// Tells one state of the lecture at `path` and of what was made of it from
+/// another by the sizes and times of the files alone.
+pub fn glance(root: &Path, path: &Path) -> Result<String, String> {
+    let path = files::real(path);
+    let made = read(root, &path).ok_or(NONE)?.made;
+    let all = made.all();
+    let states = all.iter().map(|file| state_of(file));
+    Ok(states.collect::<String>() + &glance_whole(&path, &all))
+}
+
 const NONE: &str = "이 강의로 만든 영상이 없습니다";
 
 /// What the lecture at `path` is before its video is made; none when that cannot be told.
@@ -234,9 +259,7 @@ pub fn finish_standing(
     Ok(standing)
 }
 
-/// Tells one state of the lecture at `path` and of what was made of it from
-/// another by the sizes and times of the files alone, for the screen to look
-/// at every moment.
+/// The glance of the lecture at `path`, for the screen to look at every moment.
 #[tauri::command(async)]
 pub fn finish_glance(
     path: PathBuf,
@@ -244,11 +267,7 @@ pub fn finish_glance(
     store: State<Store>,
 ) -> Result<String, String> {
     picked.check(&store, &path)?;
-    let path = files::real(&path);
-    let made = read(store.root(), &path).ok_or(NONE)?.made;
-    let all = made.all();
-    let states = all.iter().map(|file| state_of(file));
-    Ok(states.collect::<String>() + &glance_whole(&path, &all))
+    glance(store.root(), &path)
 }
 
 /// Writes `text` as the title and the description; false when what is there is no longer `was`.
@@ -315,7 +334,7 @@ pub fn finish_approve(
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::super::tests::empty;
     use super::super::LESSON;
     use super::*;
@@ -348,6 +367,30 @@ mod tests {
         };
         keep(&root, &path, Some(seal), &made).unwrap();
         (top, root, path)
+    }
+
+    /// A lecture whose video is `video`, with all beside it, approved (youtube/upload_tests.rs).
+    pub fn approved_lecture(name: &str, video: &[u8]) -> (PathBuf, PathBuf, PathBuf) {
+        let (top, root, path) = finished(name);
+        let mut made = read(&root, &path).unwrap().made;
+        std::fs::write(&made.video, video).unwrap();
+        std::fs::write(made.about.as_ref().unwrap(), "제목\n\n설명\n둘째 줄\n").unwrap();
+        made.subtitles = Some(path.with_file_name("v.srt"));
+        let srt = "1\n00:00:00,000 --> 00:00:01,000\n안녕하세요\n";
+        std::fs::write(made.subtitles.as_ref().unwrap(), srt).unwrap();
+        keep(&root, &path, None, &made).unwrap();
+        let mut finished = read(&root, &path).unwrap();
+        finished.lecture = Some(seal_whole(&path, &finished.made.all()).unwrap());
+        write(&root, &finished).unwrap();
+        approve_again(&root, &path);
+        (top, root, path)
+    }
+
+    /// Approves what is there now, as the user would having seen it.
+    pub fn approve_again(root: &Path, path: &Path) -> String {
+        let files = now_is(root, path).files.unwrap();
+        assert!(approve(root, path, &files).unwrap());
+        files
     }
 
     fn now_is(root: &Path, path: &Path) -> Standing {

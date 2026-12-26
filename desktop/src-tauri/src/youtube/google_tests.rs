@@ -17,30 +17,41 @@ pub(super) fn base() -> String {
     BASE.with_borrow(|base| base.clone()).expect("no stand-in")
 }
 
+/// The next requests of this thread go to the stand-in at `listener`.
+pub fn goes_to(listener: &TcpListener) {
+    BASE.replace(Some(format!("http://{}", listener.local_addr().unwrap())));
+}
+
+/// The head and the body of a request.
+pub fn request_of(socket: &mut TcpStream) -> (String, Vec<u8>) {
+    let mut head = Vec::new();
+    let mut byte = [0];
+    while !head.ends_with(b"\r\n\r\n") {
+        socket.read_exact(&mut byte).unwrap();
+        head.push(byte[0]);
+    }
+    let head = String::from_utf8(head).unwrap();
+    let length = head
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length: "))
+        .map_or(0, |length| length.parse().unwrap());
+    let mut body = vec![0; length];
+    socket.read_exact(&mut body).unwrap();
+    (head, body)
+}
+
 type Seen = Arc<Mutex<Vec<String>>>;
 
 /// Answers one request after another with `replies`, and keeps the requests.
 fn google(replies: Vec<(u16, String)>) -> Seen {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    BASE.replace(Some(format!("http://{}", listener.local_addr().unwrap())));
+    goes_to(&listener);
     let seen = Seen::default();
     let kept = seen.clone();
     std::thread::spawn(move || {
         for (status, body) in replies {
             let (mut socket, _) = listener.accept().unwrap();
-            let mut request = Vec::new();
-            let mut byte = [0];
-            while !request.ends_with(b"\r\n\r\n") {
-                socket.read_exact(&mut byte).unwrap();
-                request.push(byte[0]);
-            }
-            let head = String::from_utf8(request).unwrap();
-            let length = head
-                .lines()
-                .find_map(|line| line.strip_prefix("content-length: "))
-                .map_or(0, |length| length.parse().unwrap());
-            let mut sent = vec![0; length];
-            socket.read_exact(&mut sent).unwrap();
+            let (head, sent) = request_of(&mut socket);
             let request = head + &String::from_utf8(sent).unwrap();
             kept.lock().unwrap().push(request);
             write!(
@@ -83,7 +94,7 @@ fn with_client() -> Google {
     google
 }
 
-fn connected() -> Google {
+pub fn connected() -> Google {
     let google = with_client();
     let kept = Kept {
         refresh: Some("secret-refresh".into()),
