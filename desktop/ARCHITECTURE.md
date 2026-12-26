@@ -801,6 +801,8 @@ object-src 'none';
 - 숨은 창: `visible(false)`, 작업 표시줄 없음. 창 이벤트(창 자리 기억, 탭 비우기, 메뉴 지우기)는 이 창을 건너뜀(`lib.rs`). 권한은 기본 capability에 `export`를 더해 md 설정·파일 명령을 부름. Slidev 주소는 원격이라 권한이 없음
 - 숨은 웹뷰는 프레임을 그리지 않을 수 있어 `requestAnimationFrame` 대신 타이머로 기다림
 - md 쪽 계산: `src/export/layout.ts`(`sheet` 용지를 단 폭에 맞춤, `push` 블록을 다음 쪽으로 보낼 거리, `pages`, `svgOf`, `SlideLines` 쪽마다 판서 모으기). 단위 시험 `test/export-layout.test.ts`
+- 쪽 나누기: `src/md/export.ts`의 `lay`가 블록을 차례로 놓고, 한 쪽보다 긴 것은 `cut`이 안의 블록으로 내려가며 글만 남으면 `cutLines`가 글줄 앞에 빈칸(`.hv-gap`)을 넣음. Windows는 그 빈칸에서 새 쪽을 시작함(`break-before`). 시험 `test/md-export.test.ts`
+- Windows의 `Page.printToPDF`는 `beforeprint`를 불러 원본 화면이 글자를 줄이므로 `src/md/printed.ts`가 막음. `window`의 이벤트는 등록한 차례대로 불려 `viewer.js`보다 먼저 가져와야 함
 - 블록 기준 판서 자리는 화면과 내보내기가 같은 코드(`src/md/blocks.ts`)를 씀. 빈칸을 넣기 전에 블록을 찾아 둠
 - Slidev 쪽 자리: 다리 스크립트(`html-bridge.js`)가 쪽이 바뀔 때와 읽기 답에 `#slide-content`의 화면 자리와 슬라이드 크기를 실어 보냄
 - 새 의존성: `objc2-pdf-kit` 0.3.2(macOS, Zlib OR Apache-2.0 OR MIT). objc2-web-kit에 `WKPDFConfiguration` 기능을 켬
