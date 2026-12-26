@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun receive(intent: Intent) {
-        val uri = incomingDocument(intent.action, intent.dataString, intent.stream()?.toString()) ?: return
+        val uri = incomingDocument(intent.action, intent.dataString, intent.stream()?.toString(), intent.flags) ?: return
         // 영구 권한은 받은 인텐트에 FLAG_GRANT_PERSISTABLE_URI_PERMISSION이 있을 때만 받음
         container.files.keepAccess(Uri.parse(uri), intent.flags)
         incoming.trySend(uri)

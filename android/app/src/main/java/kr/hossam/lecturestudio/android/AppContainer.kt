@@ -48,7 +48,7 @@ class AppContainer(
     val drafts = stores.drafts
     val bookmarks = stores.bookmarks
     val signatures = stores.signatures
-    val thumbnails = Thumbnails(File(context.cacheDir, "thumbnails"))
+    val thumbnails = Thumbnails(File(context.cacheDir, "covers"))
     val settings = AppSettings(context)
     val engine: DocumentEngine = PdfEngine { koreanFont(context) }
     val saver = DocumentSaver(files, stores.pendingSaves, engine)
@@ -98,6 +98,8 @@ class AppContainer(
         classKeeper.finishLeft()
         closeScope.launch {
             captures.clean()
+            // 앞 판은 암호로 연 문서의 그림도 여기에 두었음
+            File(context.cacheDir, "thumbnails").deleteRecursively()
             MovieFile.tidy(context.contentResolver)
         }
     }

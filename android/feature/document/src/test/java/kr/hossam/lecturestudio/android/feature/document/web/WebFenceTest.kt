@@ -20,4 +20,15 @@ class WebFenceTest {
         assertFalse(canFence(""))
         assertFalse(canFence(null))
     }
+
+    @Test
+    fun textsNeedALessNewWebView() {
+        fun agent(version: String) = "Mozilla/5.0 (Linux; Android 10; wv) AppleWebKit/537.36 Version/4.0 Chrome/$version Safari/537.36"
+        assertTrue(canDraw(agent("88.0.4324.93")))
+        assertTrue(canDraw(agent("152.0.0.0")))
+        assertFalse(canDraw(agent("87.0.4280.141")))
+        assertFalse(canDraw(agent("74.0.3729.185")))
+        // 판을 말하지 않는 웹뷰
+        assertTrue(canDraw("Mozilla/5.0"))
+    }
 }
