@@ -1,0 +1,10 @@
+await open('/tmp/p1/doc/h1.pdf');await zz(400);
+const st=()=>$$('.hit').filter(h=>h.dataset.kind==='Stamp');
+const mid=()=>{const h=st().at(-1);if(!h)return null;const c=pg().querySelector('canvas'),r=pg().getBoundingClientRect(),q=center(h);return[...c.getContext('2d').getImageData((q.clientX-r.left)/r.width*c.width|0,(q.clientY-r.top)/r.height*c.height|0,1,1).data].slice(0,3)};
+const put=async n=>{await next('/tmp/p1/src/'+n);$('#image-btn').click();await zz(1800);$('.selbox')&&await key('Escape');await zz(500);return[st().length,mid()]};
+await T('빨강 넣기',()=>put('red.png'));
+await T('취소',async()=>{M('undo');await zz(800);return st().length});
+await T('파랑 넣기',()=>put('blue.png'));
+await T('취소하고 다시 파랑',async()=>{M('undo');await zz(800);return put('blue.png')});
+await T('취소하고 빨강',async()=>{M('undo');await zz(800);return put('red.png')});
+await T('저장',saveNow);

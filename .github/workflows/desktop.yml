@@ -1,6 +1,6 @@
 # Not for merge: looks at the built app on a Windows x64 computer.
 name: desktop
-on: { workflow_dispatch: { inputs: { run: { required: true }, what: { required: true } } } }
+on: { workflow_dispatch: { inputs: { run: { required: true }, what: { default: '["s1 m1 m2form", "p1 a1 u1", "o1 a3 esc r1 r2", "n1 n2 n3 f1", "h1 h4 h5", "real sel1", "sel2 q1 q2", "k1 k2 g1 g5 bm", "v1 w1 sys", "m9 m10 b1"]' } } } }
 permissions: { contents: read, actions: read }
 jobs:
   app:

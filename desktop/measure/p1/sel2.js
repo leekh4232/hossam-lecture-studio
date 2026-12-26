@@ -1,0 +1,20 @@
+// 형광펜과 글 고르기를 진짜 마우스로. 자리는 종이의 왼쪽 위에서 잰 포인트
+await open('/tmp/p1/doc/sel2.pdf');const PH=842,PW=595;
+const go=async(p,y)=>{const m=$('#main'),r=pg(p).getBoundingClientRect();m.scrollTop+=r.top+r.height*y/PH-W().innerHeight/2;await zz(350);await until(()=>pg(p).querySelector('canvas'))};
+const pt=(p,x,y)=>at(xy(x/PW,y/PH,p));
+const dr=async(p,a,b)=>{await go(p,(a[1]+b[1])/2);await rdrag([[...pt(p,...a),...pt(p,...b)]]);await zz(900)};
+const hits=p=>[...pg(p).querySelectorAll('.hit[data-kind=Highlight]')].map(h=>{const r=h.getBoundingClientRect(),q=pg(p).getBoundingClientRect();return[(r.left-q.left)/q.width*PW,(r.top-q.top)/q.height*PH,r.width/q.width*PW,r.height/q.height*PH].map(v=>Math.round(v))});
+const still=async(p,n)=>{await until(()=>hits(p).length!==n,2500);let l=-1;await until(async()=>{const v=hits(p).length;if(v===l)return true;l=v;await zz(350);return false},6000);return hits(p)};
+const back=async(p,n)=>{for(let i=0;i<4&&hits(p).length>n;i++){M('undo');const v=hits(p).length;await until(()=>hits(p).length<v,3000);await zz(200)}};
+const mark=async(p,a,b)=>{const n=hits(p).length;await dr(p,a,b);const l=(await still(p,n)).slice(n);await back(p,n);return l};
+const clicks=async(p,x,y,n,gap=0)=>{await go(p,y);const v=hits(p).length;await br('clicks',[...pt(p,x,y),n,gap]);await zz(500);await still(p,v)};
+const hl=async()=>{tool('marker');await zz(300);$('[data-free="false"]').click();await zz(300)};
+await hl();
+const dn=[];W().addEventListener('pointerdown',()=>dn.push(Math.round(performance.now())),true);
+for(const gap of[0,120,250,400,250])await T('세 번 누르기 '+gap,async()=>{const n=hits(0).length;await clicks(0,100,96,3,gap);const l=hits(0).slice(n);M('undo');await until(()=>hits(0).length<n+l.length,3000);await zz(300);const left=hits(0).length-n;await back(0,n);const d=dn.splice(0);return[l,left,[d[1]-d[0],d[2]-d[1]]]});
+await T('두 번 누르기',async()=>{const n=hits(0).length;await clicks(0,100,132,2);const l=hits(0).slice(n);await back(0,n);return l});
+await T('낱말 칠을 취소하고 세 번 누르기: 앞의 칠이 남음',async()=>{const n=hits(0).length;await dr(0,[70,150],[200,150]);await clicks(0,100,114,2);const a=hits(0).length-n;M('undo');await until(()=>hits(0).length<n+a,3000);const v=hits(0).length;await br('clicks',[...pt(0,100,114),3,0]);await zz(500);const l=(await still(0,v)).slice(n);await back(0,n);return[a,l]});
+await T('끈 직후 자유, 색',async()=>{const n=hits(0).length;await rdrag([[...pt(0,70,96),...pt(0,200,96)]]);$('[data-free="true"]').click();await zz(1200);$('[data-free="false"]').click();await zz(300);return hits(0).length-n});
+await T('저장',saveNow);
+await open('/tmp/p1/doc/signed.pdf');await hl();
+await T('서명된 문서: 세 번 눌러 칠하고 저장',async()=>{const c=xy(.25,146/842);await br('clicks',[...at(c),3,60]);await zz(1200);const n=kinds(0).filter(k=>k==='Highlight').length;const s=await saveNow();if(sheet())await press('취소');return[n,s]});

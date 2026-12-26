@@ -4,7 +4,7 @@ sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','
 HERE=os.path.dirname(os.path.abspath(__file__)); names=sys.argv[2:]; sys.argv=[*sys.argv[:2],'none']
 import app; from app import log,U,js,CDP
 R='C:\\p1'; OUT=R+'\\out'; DL=os.path.expandvars('%USERPROFILE%\\Downloads'); os.makedirs(OUT,exist_ok=True); os.makedirs(R+'\\doc',exist_ok=True); shutil.copytree(HERE+'\\src',R+'\\src',dirs_exist_ok=True); shutil.copy(HERE+'\\mc.py',R)
-app.HERE=OUT; OWN={'form':'form','a1':'form','lock':'lock','perm':'perm','damaged':'damaged','not':'not','signed':'signed','tagged':'tagged','pens':'pens'}
+app.HERE=OUT; OWN={'form':'form','a1':'form','lock':'lock','perm':'perm','damaged':'damaged','not':'not','signed':'signed','tagged':'tagged','pens':'pens','u1':'odd','u2':'odd','sel1':'marks','sel2':'marks'}
 P=ctypes.c_void_p
 def fresh():
     for n in ('s1 m1 p1 h5 f1 bm n1 n3 h1 h3 h4 v1 w1 k1 g1 g2 m9 esc real sys '+' '.join(OWN)).split():
@@ -67,8 +67,8 @@ def drags(l):
         for i in range(1,6): mouse('mouseMoved',x+(p-x)*i/5,y+(q-y)*i/5,0)
         mouse('mouseReleased',p,q,1,0)
 def clicks(a):
-    x,y,n=a
-    for i in range(1,n+1): mouse('mousePressed',x,y,i); mouse('mouseReleased',x,y,i,0)
+    x,y,n,*gap=a
+    for i in range(1,n+1): mouse('mousePressed',x,y,i); mouse('mouseReleased',x,y,i,0); time.sleep(gap[0]/1000 if gap and i<n else 0)
 def later(n):
     def go():
         time.sleep(9); app.shot(n); app.key(27); time.sleep(2); app.shot(n+'2')
@@ -88,6 +88,10 @@ def do(k,a):
     if k=='clip': return app.powershell("Add-Type -A System.Windows.Forms,System.Drawing; $i=[Windows.Forms.Clipboard]::GetImage(); if($i){\"$($i.Width)x$($i.Height)\"}else{'없음'}")
     if k=='cliptext': return app.powershell('Get-Clipboard -Raw').strip()
     return {'sh':sh,'keys':keys,'drags':drags,'clicks':clicks,'later':later,'type':lambda t:app._c.do('Input.insertText',text=t)}[k](a)
+def noise():
+    import zlib,struct; ch=lambda t,d:struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))
+    open(R+'\\src\\noise.png','wb').write(b'\x89PNG\r\n\x1a\n'+ch(b'IHDR',struct.pack('>IIBBBBB',900,600,8,2,0,0,0))+ch(b'IDAT',zlib.compress(b''.join(b'\0'+os.urandom(2700) for _ in range(600))))+ch(b'IEND',b''))
+noise()
 proc=None
 for n in names:
     keep=n.endswith('+'); n=n.rstrip('+')
@@ -106,7 +110,7 @@ for n in names:
         if r!=0: log('넣지 못함',r)
         t=time.time(); done=False
         with open(OUT+f'\\{n}.out','w',encoding='utf-8') as f:
-            while not done and time.time()-t<(150 if n=='b1' else 110) and proc.poll() is None:
+            while not done and time.time()-t<{'b1':150,'sel1':200,'sel2':150,'q1':150}.get(n,110) and proc.poll() is None:
                 time.sleep(.08); got=js("JSON.stringify([(window.__out||[]).splice(0),(window.__req||[]).splice(0)])")
                 if not got or got.startswith('예외'): log(got); time.sleep(1); continue
                 o,q=json.loads(got)

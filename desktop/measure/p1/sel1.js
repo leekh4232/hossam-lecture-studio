@@ -1,0 +1,21 @@
+// 형광펜과 글 고르기를 진짜 마우스로. 자리는 종이의 왼쪽 위에서 잰 포인트
+await open('/tmp/p1/doc/sel1.pdf');const PH=842,PW=595;
+const go=async(p,y)=>{const m=$('#main'),r=pg(p).getBoundingClientRect();m.scrollTop+=r.top+r.height*y/PH-W().innerHeight/2;await zz(350);await until(()=>pg(p).querySelector('canvas'))};
+const pt=(p,x,y)=>at(xy(x/PW,y/PH,p));
+const dr=async(p,a,b)=>{await go(p,(a[1]+b[1])/2);await rdrag([[...pt(p,...a),...pt(p,...b)]]);await zz(900)};
+const hits=p=>[...pg(p).querySelectorAll('.hit[data-kind=Highlight]')].map(h=>{const r=h.getBoundingClientRect(),q=pg(p).getBoundingClientRect();return[(r.left-q.left)/q.width*PW,(r.top-q.top)/q.height*PH,r.width/q.width*PW,r.height/q.height*PH].map(v=>Math.round(v))});
+const still=async(p,n)=>{await until(()=>hits(p).length!==n,2500);let l=-1;await until(async()=>{const v=hits(p).length;if(v===l)return true;l=v;await zz(350);return false},6000);return hits(p)};
+const back=async(p,n)=>{for(let i=0;i<4&&hits(p).length>n;i++){M('undo');const v=hits(p).length;await until(()=>hits(p).length<v,3000);await zz(200)}};
+const mark=async(p,a,b)=>{const n=hits(p).length;await dr(p,a,b);const l=(await still(p,n)).slice(n);await back(p,n);return l};
+const clicks=async(p,x,y,n,gap=0)=>{await go(p,y);const v=hits(p).length;await br('clicks',[...pt(p,x,y),n,gap]);await zz(500);await still(p,v)};
+const hl=async()=>{tool('marker');await zz(300);$('[data-free="false"]').click();await zz(300)};
+await hl();
+await T('줄마다 높이를 바꿔 끌기',async()=>{const r=[];for(const v of[-8,-5,0,5,8])r.push([v,await mark(0,[70,96+v],[200,96+v])]);return r});
+await T('조금 기운 끌기',async()=>{const r=[];for(const v of[-6,-3,3,6])r.push([v,await mark(0,[70,96],[200,96+v])]);return r});
+await T('두 줄 끌기',()=>mark(0,[110,96],[160,114]));
+await T('돌려 세운 머리글',async()=>{const r=[];for(let i=0;i<3;i++)r.push(await mark(0,[107+40*i,306],[107+40*i,235]));return r});
+await T('머리글 아래 숫자 줄',()=>mark(0,[88,319],[200,319]));
+await T('첨자가 든 줄',async()=>{const r=[];for(const v of[-8,-5,-2,0,3,6])r.push([v,await mark(0,[70,379+v],[290,379+v])]);return r});
+await T('워터마크 위',async()=>{const r=[];for(let v=0;v<18;v+=3)r.push([v,await mark(1,[70,257+v],[200,257+v])]);return r});
+await T('좁은 줄',async()=>{const r=[];for(const [y,v] of[[126,0],[130,0],[133,0],[130,3],[130,-3]])r.push([y,v,await mark(2,[70,y],[170,y+v])]);return r});
+await T('보기에서 글 고르기',async()=>{await mode('view');const r=[];for(const v of[0,9]){await dr(0,[70,96+v],[200,96+v]);r.push([...pg(0).querySelectorAll('.layer.sel > *')].length)}await go(0,96);await br('clicks',[...pt(0,300,700),1]);await zz(300);return r});
