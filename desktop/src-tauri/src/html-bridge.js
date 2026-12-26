@@ -206,23 +206,28 @@
     } catch {}
     return page;
   };
-  const hasFrame = (page, name) =>
-    Array.from({ length: page.length ?? 0 }, (_, i) => page[i]).some((frame) => {
+  /** The frame `name` in `page` or in one of its frames. */
+  const frameIn = (page, name) => {
+    for (let i = 0; i < page.length; i++) {
       try {
-        return frame.name === name || hasFrame(frame, name);
-      } catch {
-        return false;
-      }
-    });
+        const found = page[i].name === name ? page[i] : frameIn(page[i], name);
+        if (found) return found;
+      } catch {}
+    }
+    return null;
+  };
   addEventListener('click', (e) => {
     const a = e.target.closest?.('a[href]');
     if (!a || e.defaultPrevented) return;
     const own = a.protocol === location.protocol && a.host === location.host;
-    const to = own && outermost();
-    if (own ? !a.target || a.target === '_self' || (a.target === '_parent' && to !== window) || hasFrame(to, a.target) : !/^(https?|mailto):$/.test(a.protocol)) return;
+    if (own ? !a.target || a.target === '_self' || frameIn(window, a.target) : !/^(https?|mailto):$/.test(a.protocol)) return;
     e.preventDefault();
-    if (own) (a.target === '_top' ? to : window).location.assign(a.href);
-    else up({ kind: 'link', href: a.href });
+    const top = own && outermost();
+    if (!own) up({ kind: 'link', href: a.href });
+    // the sandbox lets a frame move those in it alone: the page that has both frames does it
+    else if (top !== window && (a.target === '_top' || frameIn(top, a.target))) top.postMessage({ hv: 'open', name: a.target, href: a.href }, '*');
+    else if (top !== window && a.target === '_parent') parent.postMessage({ hv: 'open', href: a.href }, '*');
+    else location.assign(a.href);
   });
 
   // A file dragged from the system over the page (Windows, where the web view
@@ -303,7 +308,10 @@
   addEventListener('message', (e) => {
     // a turn asked by another page than the tab's is not taken; the check reads that it came
     if (e.source !== parent && e.data?.hv === 'go') up({ kind: 'went', how: 'refused', href: e.source === top ? 'from the window' : 'from another page' });
-    if (e.source !== parent) return;
+    if (e.source !== parent) {
+      if (e.data?.hv === 'open') (frameIn(window, e.data.name) ?? window).location.assign(e.data.href);
+      return;
+    }
     if (e.data?.hv === 'wheel') scroller().scrollBy({ left: e.data.x, top: e.data.y, behavior: 'instant' });
     else if (e.data?.hv === 'go') {
       // what went wrong turning, said to the tab's page, which the check reads

@@ -267,7 +267,8 @@ window.hvRead = {
   where: () => ({ page: slide ?? null, pages: slide === undefined ? null : slides, kind: kind() }),
   shown: async () => (await readPage()).shown,
   selected: async () => (await readPage()).selected,
-  all: async () => (await readPage()).all,
+  // of a deck's Markdown the page has the slide shown alone: the app reads the file
+  ...(deck ? {} : { all: async () => (await readPage()).all }),
   // the page's pictures, in its pixels, as this page shows them zoomed
   pictures: async () => {
     const { left, top } = frame.getBoundingClientRect();

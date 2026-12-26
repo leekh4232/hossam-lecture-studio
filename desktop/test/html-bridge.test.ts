@@ -12,7 +12,7 @@ const source = readFileSync(new URL('../src-tauri/src/html-bridge.js', import.me
 
 type El = Record<string, any>;
 /** A page `height` high in a window of 1000 by 800, with a `box` at its middle that may scroll; `held` keeps the page still. */
-function open({ height, box, held = false, frames = [] }: { height: number; box?: El; held?: boolean; frames?: string[] }) {
+function open({ height, box, held = false, frames = [], outer }: { height: number; box?: El; held?: boolean; frames?: string[]; outer?: El }) {
   const said: El[] = [];
   const heard: Record<string, ((event: El) => void)[]> = {};
   const el = (own: El): El => {
@@ -23,7 +23,7 @@ function open({ height, box, held = false, frames = [] }: { height: number; box?
   const root = el({ scrollHeight: height, clientHeight: 800, style: { overflowY: held ? 'hidden' : 'visible' } });
   const body = el({ scrollHeight: height, clientHeight: height, parentElement: root });
   const inner = box && el({ parentElement: body, clientWidth: 800, style: { overflowY: 'auto' }, ...box });
-  const parent = { postMessage: (message: El) => said.push(message) };
+  const parent = outer ?? { postMessage: (message: El) => said.push(message) };
   const went: string[] = [];
   const page: El = {
     parent, top: parent, innerWidth: 1000, innerHeight: 800,
@@ -100,8 +100,18 @@ test('a link opens in the frame of the document it names', () => {
   assert.equal(press({ ...own, target: '본문' }).stopped, false);
   assert.deepEqual(went, []);
   assert.equal(press({ ...own, target: '없는 틀' }).stopped, true);
-  assert.equal(press({ ...own, target: '_top' }).stopped, true);
-  assert.deepEqual(went, [own.href, own.href]);
+  assert.deepEqual(went, [own.href]);
+});
+
+test('a link of one frame of a document opens in another by the page that has both', () => {
+  const asked: El[] = [];
+  const outer: El = { length: 2, 0: { name: '차례', length: 0 }, 1: { name: '본문', length: 0 }, document: {}, postMessage: (message: El) => asked.push(message) };
+  outer.parent = {};
+  const { press, went } = open({ height: 800, outer });
+  const own = { protocol: 'hvdoc:', host: 'localhost', href: 'hvdoc://localhost/a/c.html' };
+  for (const target of ['본문', '_top', '_parent']) assert.equal(press({ ...own, target }).stopped, true);
+  assert.deepEqual(asked.filter(({ hv }) => hv === 'open').map(({ name }) => name), ['본문', '_top', undefined]);
+  assert.deepEqual(went, []);
 });
 
 test('a deck whose server starts again goes on at its slide', () => {
