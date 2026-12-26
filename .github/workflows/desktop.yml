@@ -1,15 +1,15 @@
 # Not for merge: looks at the built app on a Windows x64 computer.
 name: desktop
-on: { workflow_dispatch: { inputs: { run: { default: "51940078242" }, only: { default: "" } } } }
+on: { workflow_dispatch: { inputs: { run: { default: "51940078242" }, only: { default: "" }, ref: { default: "leekh/desktop-windows" } } } }
 permissions: { contents: read, actions: read }
 jobs:
   app:
-    if: inputs.only != 'update'
+    if: inputs.only != 'update' && inputs.only != 'held'
     runs-on: windows-latest
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { what: [suite.py menus, suite.py docs, suite.py settings, suite.py keys, suite.py closing, winx.py files, winx.py panels, winx.py record, winx.py install, winx.py probe, recent.py x, saves.py x, tabs.py many, tabs.py oneby, drops.py x] }
+      matrix: { what: [suite.py menus, suite.py docs, suite.py settings, suite.py keys, suite.py closing, winx.py files, winx.py panels, winx.py record, winx.py install, winx.py probe, recent.py x, saves.py x, tabs.py many, tabs.py oneby, drops.py x, links.py link, links.py frames, links.py slow, follow.py reads, follow.py again, html7.py one two three, html7.py four five six scroll, html7.py seven, html7.py out off_ built pic] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: inputs.only == '' || contains(inputs.only, matrix.what)
@@ -21,12 +21,23 @@ jobs:
           mkdir app && cd app && 7z x -y "$(find ../got -name '*portable.zip')" > /dev/null && cd ..
           powershell -c "New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' | New-ItemProperty -Name 'hossam-lecture-studio.exe' -Value '--remote-debugging-port=9333 --mute-audio'"
           set -- ${{ matrix.what }}
-          mkdir shots; P3_OUT="$(cygpath -w "$PWD/shots")" P3_SETUP="$(cygpath -w "$(find "$PWD/got" -name '*-setup.exe')")" timeout 500 python "desktop/measure/p3/$1" "$(find app -name 'hossam-lecture-studio.exe' | head -1)" "$2"
+          mkdir shots; P3_OUT="$(cygpath -w "$PWD/shots")" P3_SETUP="$(cygpath -w "$(find "$PWD/got" -name '*-setup.exe')")" timeout 500 python "desktop/measure/p3/$1" "$(find app -name 'hossam-lecture-studio.exe' | head -1)" "${@:2}"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with: { name: "shots-${{ strategy.job-index }}", path: shots, retention-days: 1, if-no-files-found: ignore }
+  held:
+    if: inputs.only == 'held'
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh run download ${{ inputs.run }} -n hossam-lecture-studio-windows-x64 -D got
+          ./desktop/measure/p3/check-held.ps1 (Get-ChildItem got -Recurse -Filter *-setup.exe).FullName
   update:
-    if: inputs.only == 'update'
+    if: inputs.only == '' || inputs.only == 'update'
     runs-on: windows-latest
     timeout-minutes: 45
     defaults: { run: { shell: bash } }
@@ -34,7 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with: { ref: main, submodules: recursive, path: src }
+        with: { ref: "${{ inputs.ref }}", submodules: recursive, path: src }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with: { node-version: 26.15.1 }
       - run: rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc && rustup default 1.100.1

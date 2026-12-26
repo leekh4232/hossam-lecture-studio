@@ -47,7 +47,7 @@ class Common:
 
 class Mac(Common):
     mac=True
-    def __init__(s,exe,home): s.exe=exe; s.home=home; s.port=9471; s.p=None; s.env={**os.environ,'HOME':home,'HV_TEST_HIDDEN':'1','HV_TEST_PORT':str(s.port),'PATH':os.path.join(HERE,'fake')+':'+os.environ['PATH'],'P3_OPENED':os.path.join(home,'opened.txt')}
+    def __init__(s,exe,home): s.exe=exe; s.home=home; s.port=int(os.environ.get("P3_PORT",9581)); s.p=None; s.env={**os.environ,'HOME':home,'HV_TEST_HIDDEN':'1','HV_TEST_PORT':str(s.port),'PATH':os.path.join(HERE,'fake')+':'+os.environ['PATH'],'P3_OPENED':os.path.join(home,'opened.txt')}
     def start(s,*files):
         s.p=subprocess.Popen([s.exe,*files],env=s.env,stdout=open(OUT+'/app.log','a'),stderr=subprocess.STDOUT); time.sleep(1.5); s.ready()
     def ask_(s,o):

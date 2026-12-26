@@ -9,7 +9,9 @@ def docs():
         n=f('t%02d.md'%(i+10)); open(n,'w',encoding='utf-8').write('# 문서 %d\n\n'%i+''.join('본문 문단 %d apple\n\n'%k for k in range(80))); a.append(n)
         n=f('t%02d.html'%(i+20)); open(n,'w',encoding='utf-8').write('<!doctype html><meta charset=utf-8><title>h%d</title><h1>쪽 %d</h1>'%(i,i)+'<p>글 apple</p>'*120); a.append(n)
     return a
-webs=lambda: set(subprocess.run(['pgrep','-f','WebKit.WebContent'],capture_output=True,text=True).stdout.split())
+import ctypes as _c
+_q=None if WIN else _c.CDLL('/usr/lib/system/libquarantine.dylib'); _r=None if WIN else _c.CDLL(None).responsibility_get_pid_responsible_for_pid
+webs=lambda: {p for p in subprocess.run(['pgrep','-f','WebKit.WebContent'],capture_output=True,text=True).stdout.split() if _r(int(p))==A.p.pid}
 def mem():
     if WIN: return int(powershell("[int]((Get-Process msedgewebview2 -ea 0 | measure WorkingSet64 -Sum).Sum/1MB)") or 0)
     t=0
@@ -26,7 +28,7 @@ def bar(): # both ends of the row come into view by scrolling it, and the shown 
 @section
 def many():
     global before
-    before=webs() if not WIN else set(); a=docs(); A.start(f('b.pdf')); A.shown('b.pdf'); A.js("invoke('store_put',{name:'app',value:{id:'maxTabs',value:2}})")
+    before=set(); a=docs(); A.start(f('b.pdf')); A.shown('b.pdf'); A.js("invoke('store_put',{name:'app',value:{id:'maxTabs',value:2}})")
     A.settings('창과 탭'); t=A.js("sd().getElementById('sec-window').innerText"); ok(301,'최대 탭 수' not in t and '탭 사용' in t,'설정에 최대 탭 수가 없음'); A.unsettle()
     A.menu('다음 쪽'); time.sleep(.5); A.menu('펜'); A.stroke(.2,.3,.6,.35); time.sleep(.5); p0=pic(); m0=mem(); t0=time.time()
     A.drop(*a); ok_=A.wait("tabs().length===31",20000); A.shown(real(a[-1])); t1=round(time.time()-t0,1); ok(143,ok_ and names()==['b.pdf']+[real(x) for x in a] and A.tabs()[-1].startswith('*'),'30개를 한꺼번에 놓음, 전에 저장된 maxTabs=2는 무시',[t1,len(names())])
@@ -45,7 +47,7 @@ def many():
     said=A.answer(A.closewin,'취소',False) if WIN else None
     if WIN: time.sleep(.5); ok(146,A.js("!!$('.sheet[open]')") or 'b.pdf' in said,'닫을 때 판서를 물음',said); A.js("[...$$('.sheet[open] button')].find(b=>b.textContent.includes('저장하지 않'))?.click()"); rc=A.end(15); ok(146,rc==0,'31개에서 닫고 끝남',rc); A.kill() if rc is None else None
     else: A.kill()
-    time.sleep(1); A.start(f('b.pdf')); ok(144,A.shown('b.pdf') and len(names())==1,'다시 켜면 정상',A.tabs()); A.kill()
+    time.sleep(1); A.start(f('b.pdf')); time.sleep(1.5); q=A.js("$('.sheet[open]')?.textContent.slice(0,60)"); log('되살리기 물음',q); q and A.js("{[...$$('.sheet[open] button')].find(b=>b.textContent.trim()==='되살리기').click();return 1}"); ok(144,A.shown('b.pdf') and len(names())==1,'다시 켜면 정상',A.tabs()); A.kill()
 @section
 def oneby():
     a=docs(); A.start(*a[:4]); ok(158,A.wait("tabs().length===4") and A.shown(real(a[3])) and loaded()==1,'켤 때 받은 넷',[A.tabs(),loaded()])
