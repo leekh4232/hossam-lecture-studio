@@ -79,8 +79,9 @@ let onDisk = -1;
 /**
  * Whether the step being made takes something out, and the journal positions
  * after the steps that did (PC판); 0 for steps dropped since, and OPENED for
- * those before the document opened again for a save not written yet. What only changed, written after the file, has
- * it too, even when the file never did: mupdf writes every object made since.
+ * those before the document opened again for a save not written yet. What only
+ * changed, written after the file, has it too, even when the file never did:
+ * mupdf writes every object made since.
  */
 let cutting = false;
 let cuts: number[] = [];
