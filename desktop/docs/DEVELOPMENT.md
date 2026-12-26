@@ -32,6 +32,7 @@
   - `src/draft/`: 초안(`draft.json`)의 검사, 대본 확인 화면, 승인 뒤 바뀐 것 찾기, 대본 녹음. 자세한 것은 [`ARCHITECTURE.md`](../ARCHITECTURE.md)의 「초안」
   - `src/shell/lesson.ts`: 영상 만들기의 차례와 진행 판, MCP `lesson_*`의 답
   - `src-tauri/src/lesson/`: 강의 폴더·묶음 안의 파일만 읽기, 운영체제 압축기로 MP4 쓰기(macOS `swift/Lesson.swift`, Windows `win.rs`)
+- md 화면의 시험(`test/md-page.test.ts`, `test/md-render.test.ts`): 빌드한 `dist/`를 창 없는 크롬에서 엶. 환경 변수 `CHROME`에 크롬 실행 파일의 자리를 적었을 때만 돌고, 없으면 건너뜀. 먼저 `npm run build:web`
 - 창을 띄우지 않는 시험: `--features test-driver`로 만든 앱을 `HV_TEST_HIDDEN=1`로 켬. 창·Dock 아이콘 없이 돌고 앞으로 나오지 않음. 숨은 웹뷰는 화면 갱신(`requestAnimationFrame`)이 멈추고 타이머가 느려짐
 - 음성 도구: `src-tauri/src/speech/`와 Git 서브모듈 `upstream/qwentts.cpp`, `upstream/whisper.cpp`. 저장소를 받은 뒤 `git submodule update --init --recursive`를 한 번 하고, CMake가 있어야 함. 자세한 것은 [`ARCHITECTURE.md`](../ARCHITECTURE.md) 「음성 도구」
 - `scripts/build.mjs`: 프런트엔드를 esbuild로 묶음

@@ -15,10 +15,8 @@ declare global {
   interface Window {
     /** The md viewers' listeners for changed settings, kept by the window's page for all its frames. */
     hvMdListeners?: Set<Listener>;
-    hvReadFileUrl?(url: string, type: 'text' | 'blob'): Promise<string | Blob>;
+    hvReadFileUrl?(url: string): Promise<Blob>;
     hvHandleOf?(url: string): FileSystemFileHandle;
-    /** The pictures of a lecture's document that could not be read (lesson.ts), for src-tauri/src/lesson/stage.js. */
-    hvLost?: Set<string>;
   }
 }
 
@@ -88,11 +86,12 @@ const docPath = params.get('path') || (docUrl && pathOf(docUrl));
 /** The path of a file URL, the document's own as the app keeps it. */
 const pathOfUrl = (url: string) => (url === docUrl && docPath) || pathOf(url);
 
-window.hvReadFileUrl = async (url, type) => {
+window.hvReadFileUrl = async (url) => {
+  // a picture on another computer (file://server/…) is not asked for: Windows would sign in there
+  if (docUrl && new URL(url).host !== new URL(docUrl).host) throw new Error('다른 컴퓨터의 그림입니다');
   const path = pathOfUrl(url);
   const bytes = docUrl && url === docUrl ? await invoke<ArrayBuffer>('read_file', { path }) : await invoke<ArrayBuffer>('read_near', { doc: docPath, path });
-  if (type === 'blob') return new Blob([bytes], { type: TYPES[path.split('.').at(-1)?.toLowerCase() ?? ''] ?? '' });
-  return new TextDecoder().decode(bytes);
+  return new Blob([bytes], { type: TYPES[path.split('.').at(-1)?.toLowerCase() ?? ''] ?? '' });
 };
 
 window.hvHandleOf = (url) => handleOf(pathOfUrl(url));

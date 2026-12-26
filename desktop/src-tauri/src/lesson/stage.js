@@ -74,16 +74,8 @@
   };
 
   const shows = (el) => el.checkVisibility?.() ?? true;
-  /** Whether the md viewer could not read the picture `img` (src/md/lesson.ts), or never will, as it is no file. */
-  const isLost = (img) => {
-    if (!window.hvLost || !img.dataset.src || img.getAttribute('src')) return false;
-    try {
-      const url = new URL(img.dataset.src, new URLSearchParams(location.search).get('file'));
-      return url.protocol !== 'file:' || window.hvLost.has(url.href);
-    } catch {
-      return true;
-    }
-  };
+  /** Whether the md viewer could not read the picture `img`, or never will, as it is no file (viewer.js resolveImages). */
+  const isLost = (img) => 'lost' in img.dataset && !img.getAttribute('src');
   /** The name of a picture as written, without the %s the viewer puts in it. */
   const nameOf = ({ dataset: { src } }) => {
     try {

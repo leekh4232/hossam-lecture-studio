@@ -70,3 +70,18 @@ test('a mark taken back or deleted while it is dragged is dragged no more', () =
     assert.deepEqual([editor.picked, editor.drag], [null, null]);
   }
 });
+
+test('a mark being dragged is let go of as another scene comes or the panel closes', () => {
+  for (const act of [(editor: Editor) => editor.follow(1), (editor: Editor) => editor.show(false)]) {
+    const editor = Object.assign(Object.create(Editor.prototype), { open: true, picked: 0, drag: { moved: true }, scene: 0, checking: null, panel: {}, layer: {}, flush() {}, render() {} });
+    act(editor);
+    assert.deepEqual([editor.picked, editor.drag], [null, null]);
+  }
+});
+
+test('what is typed is taken and checked before the lecture is looked at', async () => {
+  const did: string[] = [];
+  const editor = Object.assign(Object.create(Editor.prototype), { flush: () => did.push('taken'), checking: Promise.resolve().then(() => did.push('checked')) });
+  await editor.settle();
+  assert.deepEqual(did, ['taken', 'checked']);
+});

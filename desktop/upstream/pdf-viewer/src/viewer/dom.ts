@@ -114,6 +114,10 @@ export function showSheet(o: Sheet): HTMLDialogElement {
     event.preventDefault();
     if (cancel) void press(cancel);
   });
+  // a second Escape in a row closes a dialog in Chromium without asking, as while an action is under way
+  dialog.addEventListener('close', () => {
+    if (openSheet === dialog) dialog.showModal();
+  });
   dialog.append(form);
   document.body.append(dialog);
   openSheet = dialog;

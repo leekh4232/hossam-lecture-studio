@@ -10,7 +10,9 @@
 //   have taken the port before it;
 // - a deck on another drive of Windows than Slidev is known not to have it in its
 //   folder: its path from there does not begin with "..", and Vite would leave
-//   Slidev's own packages as they are, which the page cannot load;
+//   Slidev's own packages as they are, which the page cannot load; and Slidev's
+//   components, v-click among them, are looked for from the drive they are on,
+//   as the glob of the deck's folder finds none on another;
 // - one Vite cache per server, named after its port (HV_SLIDEV_PORT), so two
 //   decks open at once do not overwrite each other's pre-bundled files;
 // - folders with square brackets ("[01] course") still find the deck's
@@ -49,6 +51,7 @@ const hooks = String.raw`export async function load(url, context, nextLoad) {
   const result = await nextLoad(url, context)
   if (!result.source) return result
   if (url.includes('/unplugin-vue-components/dist/')) result.source = String(result.source).replace('/[()]/g', '/[()[\\]]/g')
+  if (url.includes('/unplugin-vue-components/dist/')) result.source = String(result.source).replace('= globSync(ctx.options.globs, {', '= ((globs, how) => globs.flatMap((one) => globSync([one], /^[a-z]:/i.test(one) && one[0].toLowerCase() !== how.cwd[0].toLowerCase() ? { ...how, cwd: one.slice(0, 3) } : how)))(ctx.options.globs, {')
   if (url.includes('/@slidev/cli/dist/') && process.env.HV_SLIDEV_PORT) result.source = String(result.source).replace(/cacheDir: isInstalledGlobally\.value \?[^\n]*/, 'cacheDir: join(options.cliRoot, "node_modules/.vite/hv-port-" + process.env.HV_SLIDEV_PORT)')
   if (url.includes('/@slidev/cli/dist/')) result.source = String(result.source).replace(/(slash\(relative\(userRoot, \w*nvocationNodeModules\)\))\.startsWith\("\.\."\)/, '/^([.][.]|[a-z]:)/i.test($1)')
   return result

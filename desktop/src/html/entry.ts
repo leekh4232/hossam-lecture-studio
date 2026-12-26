@@ -26,6 +26,7 @@ import { shell } from '../platform/shell.ts';
 import { DeckClass, type SlidePlace } from './class.ts';
 import { plainPath } from '../md/paths.ts';
 import { runsWith } from '../slidev/leave.ts';
+import { slideUrl } from '../slidev/url.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 const stage = $('stage');
@@ -158,7 +159,7 @@ takeDrops();
 type Said =
   | { kind: 'hello'; ipc: boolean }
   | { kind: 'scroll'; x: number; y: number; w: number; h: number }
-  | { kind: 'slide'; n: number | null; total: number | null; box: SlideBox | null }
+  | { kind: 'slide'; n: number | null; hash: boolean; total: number | null; box: SlideBox | null }
   | ({ kind: 'place' } & SlidePlace)
   | { kind: 'read'; id: number; shown: string; selected: string; all: string; box: SlideBox | null; pictures: [number, number, number, number][] }
   | { kind: 'sought'; id: number; places: { around: string; shown: boolean }[] }
@@ -169,10 +170,15 @@ type Said =
   | { kind: 'went'; how: string; href: string }
   | { kind: 'key'; code: string; key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean };
 
+/** Done once the page hears what it is asked, which is lost on it before. */
+let greet = () => {};
+const greeted = new Promise<void>((resolve) => (greet = resolve));
+
 addEventListener('message', (event: MessageEvent) => {
   const said = event.data as Said & { hv?: unknown };
   if (event.source !== frame.contentWindow || said?.hv !== true) return;
   if (said.kind === 'hello') {
+    greet();
     // a page that has the app's commands is a fault of the isolation (DESIGN 「html」)
     if (said.ipc) console.error('the HTML page has Tauri');
     document.body.dataset.ipc = String(said.ipc);
@@ -184,6 +190,7 @@ addEventListener('message', (event: MessageEvent) => {
     ink.draw();
   } else if (said.kind === 'slide') {
     slides = said.total;
+    hashed = said.hash;
     slideShown(said.n, said.box);
   } else if (said.kind === 'place') {
     deckClass.said(said);
@@ -201,12 +208,20 @@ addEventListener('message', (event: MessageEvent) => {
   } else if (said.kind === 'drag') {
     letThrough();
   } else if (said.kind === 'link') {
-    // a press in the page counts here too; a page may post this without one
-    if (navigator.userActivation?.isActive) void invoke('open_web', { url: said.href });
+    openWeb(said.href);
   } else if (said.kind === 'key') {
     key(said);
   }
 });
+
+/** When a link was last opened. */
+let openedAt = -Infinity;
+/** A press in the page counts here too, for a few seconds: a page may post links without one, or many for one, of which one a second opens. */
+function openWeb(url: string): void {
+  if (performance.now() - openedAt < 1000 || !navigator.userActivation?.isActive) return;
+  openedAt = performance.now();
+  void invoke('open_web', { url });
+}
 
 /** A key the page passed on, as a key pressed in this page. */
 function key(event: Extract<Said, { kind: 'key' }>): void {
@@ -220,6 +235,8 @@ function key(event: Extract<Said, { kind: 'key' }>): void {
 
 /** How many slides the deck has, as Slidev's dev server says; a built deck does not. */
 let slides: number | null = null;
+/** Whether the deck keeps its slide behind the # of its address (`routerMode: hash`). */
+let hashed = false;
 /** How long the page may take to answer, in milliseconds, and what is said when it does not. */
 const PAGE_WAIT = 3000;
 const NO_ANSWER = '문서 페이지가 답하지 않았습니다';
@@ -242,7 +259,7 @@ function askPage<K extends 'read' | 'sought'>(message: { hv: string; [key: strin
   const id = ++askId;
   return new Promise((resolve, reject) => {
     asked.set(id, (said) => resolve(said as Extract<Said, { kind: K }>));
-    post({ ...message, id });
+    void greeted.then(() => post({ ...message, id }));
     setTimeout(() => asked.delete(id) && reject(new Error(NO_ANSWER)), PAGE_WAIT);
   });
 }
@@ -250,7 +267,8 @@ window.hvRead = {
   where: () => ({ page: slide ?? null, pages: slide === undefined ? null : slides, kind: kind() }),
   shown: async () => (await readPage()).shown,
   selected: async () => (await readPage()).selected,
-  all: async () => (await readPage()).all,
+  // of a deck's Markdown the page has the slide shown alone: the app reads the file
+  ...(deck ? {} : { all: async () => (await readPage()).all }),
   // the page's pictures, in its pixels, as this page shows them zoomed
   pictures: async () => {
     const { left, top } = frame.getBoundingClientRect();
@@ -401,7 +419,7 @@ async function serverEnded(file: string, said: string): Promise<void> {
     // before it starts, as the deck may change meanwhile
     was = await sign();
     try {
-      frame.src = (await startServer(file, false)) + (slide ?? '');
+      frame.src = slideUrl(await startServer(file, false), slide ?? null, hashed);
       box.hidden = true;
       return;
     } catch (error) {

@@ -17,7 +17,8 @@ const COMMENT = /<!--[^]*?-->/y;
 const VERBATIM = /<(pre|code|kbd|samp|script|style|textarea)\b[^>]*>[^]*?<\/\1\s*>/iy;
 const TAG = /<\/?[a-z][\w-]*(?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>|<[a-z][a-z\d+.-]*:[^\s<>]*>/iy;
 const ADDRESS = /https?:\/\/[^\s<]+/y;
-const DESTINATION = /\]\((?:<[^<>\n]*>|(?:[^\s()\\]|\\.|\([^\s()]*\))*)/y;
+// 글자마다가 아니라 묶음으로 셈: 수십 MB인 data 그림에서 정규식의 자리가 모자람
+const DESTINATION = /\]\((?:<[^<>\n]*>|(?:[^\s()\\]+|\\.|\([^\s()]*\))*)/y;
 const BLANK = /\n[ \t\r>]*(?=\n|$)/g;
 
 /** 한 문서의 수식. [hide]는 셀마다 부르고 [draw]는 다 붙인 뒤에 부름 */

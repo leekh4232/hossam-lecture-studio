@@ -34,8 +34,8 @@ export class TextSelection {
   /**
    * `mayCopy` answers whether the document lets its text be copied, and says
    * why not when it does not; `onChange` hears of every change of the selection,
-   * and `onCut` of what a drag selected that the next press took away before the
-   * worker answered about its end.
+   * and `onCut` of what a drag, a double or a triple click selected that was
+   * taken away before the worker answered about it.
    */
   constructor(view: PageView, worker: PdfWorker, scroller: HTMLElement, mayCopy: () => boolean, onChange: () => void, onCut: (page: number, selected: Promise<Selection>) => void) {
     this.view = view;
@@ -86,9 +86,14 @@ export class TextSelection {
     return this.dragging || this.ending || !this.rects.length ? null : { page: this.page, rects: this.rects, text: this.text };
   }
 
+  /** Takes away what was selected while the worker has not answered about it, which `onCut` then hears of. */
+  cut(): void {
+    if (this.ending) this.clear();
+  }
+
   clear(): void {
     const { page, from, to, mode, doc } = this;
-    if (this.ending && this.moved && doc === this.view.doc) this.onCut(page, this.worker.request('select', doc, { page, from, to, mode }));
+    if (this.ending && (this.moved || mode !== 'chars') && doc === this.view.doc) this.onCut(page, this.worker.request('select', doc, { page, from, to, mode }));
     this.serial++;
     this.page = -1;
     this.dragging = this.ending = this.moved = false;
@@ -103,6 +108,7 @@ export class TextSelection {
     if (event.button !== 0) return;
     const target = event.target as Element;
     if (target.closest('a, .ui')) return; // a link is followed, and the viewer's own boxes on a page take their clicks
+    if (event.detail >= 3 && !this.moved) this.ending = false; // the word of a double click is part of the line of a triple one
     this.clear();
     const page = this.view.pageOf(target);
     if (page < 0) return;

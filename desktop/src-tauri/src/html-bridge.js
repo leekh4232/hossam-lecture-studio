@@ -89,11 +89,12 @@
   let told = null;
   const route = () => {
     if (!slides()) return;
-    const where = location.hash.startsWith('#/') ? location.hash.slice(1) : location.pathname;
+    const hash = location.hash.startsWith('#/');
+    const where = hash ? location.hash.slice(1) : location.pathname;
     const n = /\/(\d+)\/?$/.exec(where.split('?')[0])?.[1] ?? null;
     if (n === slide) return;
     slide = n;
-    up({ kind: 'slide', n: n === null ? null : Number(n), total: window.__slidev__?.nav?.total ?? null, box: slideBox() });
+    up({ kind: 'slide', n: n === null ? null : Number(n), hash, total: window.__slidev__?.nav?.total ?? null, box: slideBox() });
   };
   for (const name of ['pushState', 'replaceState']) {
     const was = history[name];
@@ -196,15 +197,46 @@
 
   // A link to the web goes to the browser, by the tab's page: the frame may
   // open no window, and has the document's page to keep. One to a page beside
-  // it that asks for a window opens in place.
+  // it opens in the frame of the document it names (a table of contents with
+  // an iframe, a frameset), and one that asks for a window opens in place.
+  /** Whether a page is one of the document's own: the tab's, over it, and a frame of another site are of another origin. */
+  const isOurs = (page) => {
+    try {
+      return !!page.document;
+    } catch {
+      return false;
+    }
+  };
+  const isOwn = (url) => url.protocol === location.protocol && url.host === location.host;
+  const outermost = () => {
+    let page = window;
+    while (page.parent !== page && isOurs(page.parent)) page = page.parent;
+    return page;
+  };
+  /** The frame `name` in `page` or in one of its frames. */
+  const frameIn = (page, name) => {
+    for (let i = 0; i < page.length; i++) {
+      try {
+        const found = page[i].name === name ? page[i] : frameIn(page[i], name);
+        if (found) return found;
+      } catch {}
+    }
+    return null;
+  };
   addEventListener('click', (e) => {
     const a = e.target.closest?.('a[href]');
     if (!a || e.defaultPrevented) return;
-    const own = a.protocol === location.protocol && a.host === location.host;
-    if (own ? !a.target || a.target === '_self' : !/^(https?|mailto):$/.test(a.protocol)) return;
+    const own = isOwn(a);
+    if (own ? !a.target || a.target === '_self' || frameIn(window, a.target) : !/^(https?|mailto):$/.test(a.protocol)) return;
     e.preventDefault();
-    if (own) location.assign(a.href);
-    else up({ kind: 'link', href: a.href });
+    if (!own) return up({ kind: 'link', href: a.href });
+    const page = outermost();
+    if (page === window) return location.assign(a.href);
+    // the sandbox lets a frame move those in it alone: the page that has both frames does it
+    const open = { hv: 'open', name: a.target, href: a.href };
+    if (a.target === '_top' || frameIn(page, a.target)) page.postMessage(open, '*');
+    else if (a.target === '_parent') parent.postMessage(open, '*');
+    else location.assign(a.href);
   });
 
   // A file dragged from the system over the page (Windows, where the web view
@@ -244,6 +276,18 @@
     return { shown: lines.join('\n'), selected: String(getSelection()), all: document.body?.innerText ?? '', title: document.title, box: slideBox(), pictures };
   };
 
+  // A page whose script writes its text (a built deck) has none as it comes in:
+  // looked at again for up to EMPTY_WAIT from the first question, so a page
+  // of pictures alone is waited for only once.
+  const EMPTY_WAIT = 2000;
+  let emptyUntil = 0;
+  const answerRead = (id) => {
+    const said = read();
+    emptyUntil ||= performance.now() + EMPTY_WAIT;
+    if (!said.all.trim() && performance.now() < emptyUntil) setTimeout(answerRead, 100, id);
+    else up({ kind: 'read', id, ...said });
+  };
+
   // What the AI draws on (src/ink/drawing.ts): the places of a text or the
   // pictures, in a deck those of its slide; and those it drew on, by the ids
   // the tab's page gave them, told again whenever one moved.
@@ -269,7 +313,9 @@
   };
   const hold = ({ id, sought }) => {
     followed.set(id, { held: places.hold(drawnOn, sought, scale), said: '' });
-    if (!following) follow();
+    // not by the frame to come: a window behind others has none, and the tab's page waits for this one
+    cancelAnimationFrame(following);
+    follow();
   };
   /** Scrolls to what the AI draws on when it does not show: from `from` to `to` pixels below its top. A deck's slide does not scroll. */
   const reveal = ({ id, from, to }) => {
@@ -285,7 +331,13 @@
   addEventListener('message', (e) => {
     // a turn asked by another page than the tab's is not taken; the check reads that it came
     if (e.source !== parent && e.data?.hv === 'go') up({ kind: 'went', how: 'refused', href: e.source === top ? 'from the window' : 'from another page' });
-    if (e.source !== parent) return;
+    if (e.source !== parent) {
+      if (!isOurs(e.source)) return;
+      // what a frame in this page asks of the page, or of the tab's page, which hears this one only; its places are not this page's
+      if (e.data?.hv === 'open' && isOwn(new URL(e.data.href))) (frameIn(window, e.data.name) ?? window).location.assign(e.data.href);
+      else if (e.data?.hv === true && ['link', 'key', 'drag'].includes(e.data.kind)) up(e.data);
+      return;
+    }
     if (e.data?.hv === 'wheel') scroller().scrollBy({ left: e.data.x, top: e.data.y, behavior: 'instant' });
     else if (e.data?.hv === 'go') {
       // what went wrong turning, said to the tab's page, which the check reads
@@ -295,7 +347,12 @@
         up({ kind: 'went', how: 'error', href: `${error?.name}: ${error?.message}` });
       }
     }
-    else if (e.data?.hv === 'read') up({ kind: 'read', id: e.data.id, ...read() });
+    else if (e.data?.hv === 'read') {
+      const answer = () => answerRead(e.data.id);
+      // asked as the page still comes in: once all of it is there
+      if (document.readyState === 'loading') addEventListener('DOMContentLoaded', answer, { once: true });
+      else answer();
+    }
     else if (e.data?.hv === 'seek') up({ kind: 'sought', id: e.data.id, places: places.list(drawnOn(), e.data.sought, scale(), [0, 0, innerWidth, innerHeight]) });
     else if (e.data?.hv === 'watch') watch(e.data.on);
     else if (e.data?.hv === 'hold') hold(e.data);

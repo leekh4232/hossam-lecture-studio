@@ -247,6 +247,8 @@ export abstract class Voicing {
       const asked = await this.asked();
       if (!asked) return;
       const { lesson, voices, made, was } = asked;
+      // it may have been read anew as this screen opened
+      if (!this.host.opened.approved) throw '그 사이에 초안이나 문서가 바뀌어 강의를 만들지 않았습니다. 「음성 화면 닫기」를 누르고 바뀐 곳을 확인해 다시 승인하세요';
       this.notice = '강의를 만드는 중입니다…';
       this.render();
       const result = await invoke<{ path: string; quiet: boolean }>('voice_make', {

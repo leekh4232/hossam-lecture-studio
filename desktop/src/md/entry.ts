@@ -134,8 +134,8 @@ function exportDoc(pick: boolean): void {
     column: $('v-paper').offsetWidth,
     zoom: zoom.level,
     strokes: ink.strokes.map(({ at, ...line }) => {
-      const { index, line: source, text } = at as Block;
-      return { ...line, at: { index, line: source, text } };
+      const { index, text } = at as Block;
+      return { ...line, at: { index, text } };
     }),
   };
   // the document's ?file= and ?path= (chrome.ts)
@@ -195,7 +195,9 @@ viewer.addEventListener('contextmenu', (event) => {
 // browser: the page of the tab goes nowhere else (viewer.js gives the links).
 const docPath = new URLSearchParams(location.search).get('path') ?? (file && pathOf(file));
 doc.addEventListener('click', (event) => {
-  const href = (event.target as Element).closest('a[href]')?.getAttribute('href');
+  const link = (event.target as Element).closest('a, area');
+  // in a picture drawn in the text (SVG) too
+  const href = link?.getAttribute('href') ?? link?.getAttribute('xlink:href');
   if (!href || href.startsWith('#')) return;
   event.preventDefault();
   const { web, path } = linkOf(href);
@@ -208,8 +210,8 @@ doc.addEventListener('click', (event) => {
 // A Markdown that is a Slidev deck can be seen as its slides; the app
 // remembers that for the document (DESIGN 「Slidev」 md 원본).
 if (file && /\.md$/i.test(file)) {
-  const text = await window.hvReadFileUrl!(file, 'text').catch(() => '');
-  if (looksSlidev(text as string)) {
+  const text = await window.hvReadFileUrl!(file).then((blob) => blob.text(), () => '');
+  if (looksSlidev(text)) {
     const button = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'Slidev로 보기', title: '이 문서를 Slidev 슬라이드로 봅니다' });
     button.addEventListener('click', () => shell.switchView(window, 'slidev'));
     bar.root.querySelector('#tools')!.prepend(button);
@@ -225,7 +227,7 @@ window.hvRead = {
   where: () => ({ page: null, pages: null, kind: KIND }),
   async shown() {
     const box = viewer.getBoundingClientRect();
-    const all = blocks().filter((el, _, list) => !list.some((other) => other !== el && el.contains(other)));
+    const all = blocks();
     const seen = all.flatMap((el, i) => {
       const r = el.getBoundingClientRect();
       return r.bottom > box.top && r.top < box.bottom ? [i] : [];

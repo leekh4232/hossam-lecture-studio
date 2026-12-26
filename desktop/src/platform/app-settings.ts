@@ -1,6 +1,6 @@
 // The app's own settings (설정 「화면 모양」, 「창과 탭」, 「녹화」), kept by the app as
 // `app` with their defaults: the window's page reads look, toolsFolded, tabs,
-// maxTabs, the Markdown seen as Slidev slides and the recording's, the app
+// the Markdown seen as Slidev slides and the recording's, the app
 // rememberWindow, recentCount, mcpDraw and mcpLesson (src-tauri).
 import { invoke } from '@tauri-apps/api/core';
 import type { Computer } from '../draft/voice.ts';
@@ -47,7 +47,7 @@ export const LOOKS = ['line', 'stage', 'case'] as const;
 export type Look = (typeof LOOKS)[number];
 
 /** `computerVoices`: the voice of the computer the user picked for the draft at a path; `voicePace`: how long this computer took over a sentence, in parts of how long it is by its letters, 0 until it made some (src/draft/speaker.ts). */
-export const APP_DEFAULTS = { look: 'line' as Look, toolsFolded: false, tabs: true, maxTabs: 5, rememberWindow: true, recentCount: 20, slidevDocs: [] as unknown[], slidevFolders: [] as string[], mcpDraw: false, mcpLesson: false, record: RECORD_DEFAULTS, computerVoices: {} as Record<string, Computer>, voicePace: 0 };
+export const APP_DEFAULTS = { look: 'line' as Look, toolsFolded: false, tabs: true, rememberWindow: true, recentCount: 20, slidevDocs: [] as unknown[], slidevFolders: [] as string[], mcpDraw: false, mcpLesson: false, record: RECORD_DEFAULTS, computerVoices: {} as Record<string, Computer>, voicePace: 0 };
 export type AppSettings = typeof APP_DEFAULTS;
 
 export async function readApp(): Promise<AppSettings> {

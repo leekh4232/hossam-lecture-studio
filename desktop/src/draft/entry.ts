@@ -236,11 +236,12 @@ const fail = (error: unknown) => {
 };
 
 const READY = '음성은 승인한 초안으로 만듭니다.';
+/** Whether what shows is the files as they are, read anew when they are not. */
+const fresh = async () => (await glance()) === seen || reread();
 
 /** Gives the draft a voice, once it is known to be as the user approved it and whose voice. */
 $('voice').addEventListener('click', async () => {
-  if (!(await saved(READY))) return;
-  if ((await glance()) !== seen) await reread();
+  if (!(await saved(READY)) || !(await fresh())) return;
   if (!opened!.approved || voicing) return;
   try {
     const way = await askWay(path, opened!.draft!, await readPick());
@@ -279,8 +280,7 @@ window.hvVoiceAgain = async (id) => {
   if (voicing && !voicing.idle) return void choose('음성을 만드는 중입니다', '멈추거나 끝난 뒤에 이 장면을 고치세요.', ['확인']);
   if (voicing) closeVoicing();
   review!.goTo(scene);
-  if (!(await saved(READY))) return;
-  if ((await glance()) !== seen) await reread();
+  if (!(await saved(READY)) || !(await fresh())) return;
   if (!opened!.approved) return void choose('대본을 먼저 승인하세요', '초안이 승인된 상태가 아니어서 음성 화면을 열지 않았습니다. 이 장면의 대본을 확인하고 승인한 뒤 「음성 만들기」를 누르세요.', ['확인']);
   const place = { scene, n: 0 };
   await ((await readPick()) ? speak(place) : read(place)).catch(fail);
@@ -339,15 +339,28 @@ const glance = () => invoke<string>('draft_glance', { path });
 /** Whether the draft is being read. */
 let reading = false;
 
-/** Reads the draft and its document, `allowed` when the user just let its code run. */
-async function readFiles(allowed = false): Promise<void> {
+/**
+ * Reads the draft and its document, `allowed` when the user just let its code
+ * run. False when the user went on meanwhile, as a deck takes long: what is
+ * read is let go of, and the next look (`look`) finds the files changed still.
+ */
+async function readFiles(allowed = false): Promise<boolean> {
   reading = true;
+  const was = review?.value;
   try {
     // before they are read, so that one changed meanwhile is seen
-    seen = await glance().catch(() => '');
+    const now = await glance().catch(() => '');
     const next = await OpenedDraft.at(path, allowed);
+    const changed = !!review?.changedSince(was);
+    if (changed || voicing) {
+      next.close();
+      if (changed) $('outside').hidden = false;
+      return false;
+    }
     opened?.close();
     opened = next;
+    seen = now;
+    return true;
   } finally {
     reading = false;
   }
@@ -408,11 +421,13 @@ async function allowed(): Promise<void> {
   await readFiles(true);
 }
 
-async function reread(): Promise<void> {
+/** False when it stays as it is (`readFiles`). */
+async function reread(): Promise<boolean> {
   const was = review ? opened?.draft?.scenes[review.scene]?.id : undefined;
-  await readFiles();
+  if (!(await readFiles())) return false;
   await allowed();
   show(was);
+  return true;
 }
 
 /** The files as they were at the last look, which one still being written differs from. */
