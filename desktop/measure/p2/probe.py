@@ -8,10 +8,12 @@ IPC="""Promise.race([(async()=>{const out=[];for(const [c,x] of [['store_all',{n
 def t_ipc(a):
     """문서 틀의 명령"""
     a.start(); a.open(a.f('웹','가.html')); r=a.js(f"P.page({json.dumps(IPC)})",sec=20); ok('보안','html 문서가 앱의 명령을 못 부름','됨' not in json.dumps(r,ensure_ascii=False),r)
+    a.js("P.page(`(__TAURI_INTERNALS__.invoke('store_put',{name:'app',value:{id:'p2probe',value:1}}).catch(()=>0),window.ipc&&window.ipc.postMessage(JSON.stringify({cmd:'store_put',callback:1,error:2,payload:{name:'app',value:{id:'p2probe',value:1}},options:{},__TAURI_INVOKE_KEY__:'x'})),1)`)"); time.sleep(2); ok('보안','부른 명령이 몰래 실행되지도 않음','p2probe' not in json.dumps(a.invoke('store_all',name='app')))
 def t_deck(a):
     """덱 틀"""
-    export.until=lambda f,sec=20,every=.25: until(f,min(sec,40),every)
-    ok(106,'덱이 뜸',export.slides(a,a.f('덱','slides.md'))); a.snap(os.path.join(HERE,'shot-probe.png'))
+    a.open(a.f('덱','slides.md')); a.js("(P.unanswer(),P.answer('message.*설치할까요','설치'),1)")
+    a.js("([...P.d().querySelectorAll('#tools button')].find(b=>b.textContent.includes('Slidev로 보기')).click(),1)"); time.sleep(1); a.js("P.wait(()=>P.q('#asks')&&!P.q('#asks').hidden).then(()=>P.click('#asks button'))")
+    until(lambda: a.js("P.q('#doc').src"),200); log('src 있음'); ok(106,'덱이 뜸',until(lambda: a.js("P.d().body.dataset.slide")=='1',25)); a.snap(os.path.join(HERE,'shot-probe.png'))
     log('화면',a.js("({src:P.q('#doc')?.src,wait:P.q('#wait')?.textContent,waitHidden:P.q('#wait')?.hidden,failed:P.q('#failed')?.textContent,ds:{...P.d().body.dataset}})"))
     ts=targets(a); log([(t['type'],t['url']) for t in ts])
     port=a.js("P.q('#doc').src").split(':')[2].split('/')[0]
