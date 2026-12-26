@@ -9,8 +9,8 @@ import { minutesOf } from './draft.ts';
 import type { Part } from './voice.ts';
 import { Voicing, type Place } from './voicing.ts';
 
-/** How long a sentence takes before this computer has made any, in parts of how long it is: a Mac by its graphics, Windows by its processor. */
-const PACE = navigator.userAgent.includes('Macintosh') ? 0.5 : 2.5;
+/** How long a sentence takes before this computer has made any, in parts of how long it is: a Mac by its graphics, Windows by its processor, whose cores past 16 add little. */
+const PACE = navigator.userAgent.includes('Macintosh') ? 0.5 : 56 / Math.min(navigator.hardwareConcurrency, 16);
 /** As many as have to be made for the time they took to tell of the next. */
 const ENOUGH = 5;
 

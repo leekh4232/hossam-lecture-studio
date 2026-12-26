@@ -113,7 +113,9 @@ impl Speaking<'_> {
     /// Writes `say`, of no more than `seconds`, to `file`; none when it was stopped.
     pub fn say(&mut self, say: &str, seconds: f32, file: &Path) -> Result<Option<Said>, String> {
         let kind = self.voice.kind(self.app).ok_or(own::NONE)?;
-        if self.open.as_ref().is_none_or(|open| open.kind != kind) {
+        // ended after a while with nothing asked, which leaves `open` as it was
+        let ended = self.tool.child.lock().unwrap().is_none();
+        if ended || self.open.as_ref().is_none_or(|open| open.kind != kind) {
             self.start(kind)?;
         }
         // another each time, so that one that went wrong is not made again
