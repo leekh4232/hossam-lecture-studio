@@ -110,6 +110,9 @@ class PageCanvasState(
     /** 참을 주는 동안은 화면 크기가 바뀌어도 [kept]로 다시 맞추지 않음. 화면 자판이 올라올 때 쪽이 작아지지 않게 함 */
     internal var holdsZoom: () -> Boolean = { false }
 
+    /** 참을 주는 동안은 쪽을 다시 놓지 않음. 자판이 닫혀 화면이 커져도 긋는 선이 펜 끝에서 어긋나지 않게 함 */
+    internal var holdsLayout: () -> Boolean = { false }
+
     /** 발표 모드(S30). 한 쪽씩 여백 없이 화면에 다 넣고, 쪽마다 크기가 달라도 다시 맞춤 */
     internal val presenting get() = before != null
 
@@ -503,6 +506,7 @@ fun PageCanvas(
 
     LaunchedEffect(document, size, known, gap, state.layout, state.presenting, state.room) {
         if (size.width == 0 || size.height == 0) return@LaunchedEffect
+        snapshotFlow { state.holdsLayout() }.first { !it }
         // 쪽 수가 바뀌었으면 곧 새 상태로 바뀜. 옛 상태를 새 쪽에 맞추면 읽던 자리를 잃음
         val laidOut = state.geometry
         if (laidOut != null && laidOut.pageCount != document.pageCount) return@LaunchedEffect

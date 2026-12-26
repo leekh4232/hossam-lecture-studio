@@ -244,14 +244,15 @@ private fun PageCanvasState.reveal(
     settle()
 }
 
-/** 화면의 [box] 자리에 둠. [isFixed]가 거짓이면 폭과 높이가 내용만큼 늘어남 */
+/** 화면의 [box] 자리에 둠. [isFixed]가 거짓이면 폭은 [box]까지, 높이는 내용만큼 늘어남 */
 private fun Modifier.at(
     box: Rect,
     isFixed: Boolean,
 ) = layout { measurable, constraints ->
     val width = box.width.roundToInt()
     val height = box.height.roundToInt()
-    val placeable = measurable.measure(if (isFixed) Constraints(width, width, height) else Constraints(minWidth = NEW_WIDTH.roundToPx()))
+    val least = NEW_WIDTH.roundToPx()
+    val placeable = measurable.measure(if (isFixed) Constraints(width, width, height) else Constraints(least, maxOf(least, width)))
     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(box.left.roundToInt(), box.top.roundToInt()) }
 }
 

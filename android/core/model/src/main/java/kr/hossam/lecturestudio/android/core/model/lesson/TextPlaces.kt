@@ -21,6 +21,9 @@ private class Letter(
 private const val BEFORE = 12
 private const val AFTER = 40
 
+/** 앞 글자와 합쳐질 수 있는 첫 글자(붙는 부호). 이보다 앞의 글자는 합쳐 보지 않음 */
+private const val FIRST_JOINING = '\u0300'
+
 /** [lines]에서 [needle]이 있는 곳을 차례대로 모두. 줄을 넘어 이어 찾고, 없으면 빈칸을 세지 않고 다시 찾음 */
 fun textPlaces(
     lines: List<List<Glyph>>,
@@ -42,7 +45,7 @@ private fun places(
     }
     lines.forEachIndexed { i, line ->
         // 붙여 쓴 글자(ﬁ)는 그것이 나타내는 글자들로 셈
-        for (glyph in line) for (c in glyph.text.nfkc()) add(c, glyph.box, i)
+        for (glyph in line.composed()) for (c in glyph.text) add(c, glyph.box, i)
         add(' ', null, i)
     }
     val joined = String(CharArray(letters.size) { letters[it].c })
@@ -56,6 +59,22 @@ private fun places(
             val around = "${joined.substring(maxOf(0, at - BEFORE), at)}[$wanted]${joined.drop(end).take(AFTER)}"
             FoundPlace(around, byLine.values.map(::around))
         }.toList()
+}
+
+/** 글자마다 NFKC로 바꾼 것. 글자 하나가 자모나 붙는 부호로 풀려 있으면(ㅎ, ㅏ, ㄴ) 한 글자로 모으고 상자도 합침 */
+private fun List<Glyph>.composed(): List<Glyph> {
+    val whole = mutableListOf<Glyph>()
+    for (glyph in this) {
+        val text = glyph.text.nfkc()
+        val last = whole.lastOrNull()
+        val joined = last?.takeIf { text.isNotEmpty() && text[0] >= FIRST_JOINING }?.let { (it.text + text).nfkc() }
+        if (last != null && joined != null && joined.length < last.text.length + text.length) {
+            whole[whole.lastIndex] = Glyph(joined, around(listOf(last.box, glyph.box)))
+        } else {
+            whole += Glyph(text, glyph.box)
+        }
+    }
+    return whole
 }
 
 private fun String.nfkc() = Normalizer.normalize(this, Normalizer.Form.NFKC)
