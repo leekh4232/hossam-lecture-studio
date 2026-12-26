@@ -14,6 +14,7 @@ import type { Finished } from '../lesson/finish.ts';
 import { captionsOf, chapterLines, faultLine, sceneAt, srtOf } from '../lesson/lesson.ts';
 import { Opened, RATE, runsText } from '../lesson/load.ts';
 import { Picture, pictureAt } from '../lesson/picture.ts';
+import { plainPath } from '../md/paths.ts';
 import { fitting } from '../platform/fitting.ts';
 
 const APP = 'Hossam Lecture Studio';
@@ -247,7 +248,7 @@ function summaryOf(opened: Opened): Record<string, unknown> {
   const whole = (ms: number) => Math.round(ms);
   return {
     ok: !errors.length,
-    path,
+    path: plainPath(path),
     title: lesson?.title,
     total_ms: whole(total),
     errors,
@@ -287,7 +288,7 @@ function sceneOf({ times }: Opened, asked: string | number | null | undefined): 
 
 /** Answers the app's MCP: `show` opens the lecture at a path in a tab, anew, and `all` are the players there are. */
 export async function answerLesson({ what, path, scene, captions, making }: LessonAsk, show: (path: string) => Promise<Playing>, all: () => Playing[]): Promise<unknown> {
-  if (what === 'status') return { ...status, busy, waiting_for_answer: all().flatMap((each) => each.asking() ?? []) };
+  if (what === 'status') return { ...status, path: status.path && plainPath(status.path), video: status.video && plainPath(status.video), busy, waiting_for_answer: all().flatMap((each) => each.asking() ?? []) };
   if (what === 'stop') {
     const stopped = all().flatMap((each) => each.pause() ?? []);
     if (making && busy) cancelLesson();

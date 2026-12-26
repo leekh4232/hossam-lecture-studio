@@ -377,7 +377,6 @@ pub fn put_in(app: &AppHandle) {
 fn overwrite(bytes: &[u8]) -> std::io::Result<PathBuf> {
     let program = std::env::current_exe()?;
     let old = aside(&program);
-    let _ = std::fs::remove_file(&old);
     std::fs::rename(&program, &old)?;
     if let Err(error) = std::fs::write(&program, bytes) {
         let _ = std::fs::rename(&old, &program);
@@ -386,26 +385,43 @@ fn overwrite(bytes: &[u8]) -> std::io::Result<PathBuf> {
     Ok(program)
 }
 
-/// Where an update of the portable program puts the program before it.
-fn aside(program: &Path) -> PathBuf {
-    program.with_extension("old")
+/// Where the portable program may be put aside.
+fn asides(program: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    (0..10).map(|i| match i {
+        0 => program.with_extension("old"),
+        _ => program.with_extension(format!("old{i}")),
+    })
 }
 
-/// Removes the program the last update of the portable program put aside,
-/// once the program before has ended (a few tries, a second apart).
+/// Where an update of the portable program puts the program before it: a name
+/// nothing has. One put aside before may still run, as the bridge of an AI
+/// connected then (mcp.rs), and Windows keeps its file.
+fn aside(program: &Path) -> PathBuf {
+    asides(program)
+        .find(|old| {
+            let _ = std::fs::remove_file(old);
+            !old.exists()
+        })
+        .unwrap_or_else(|| program.with_extension("old"))
+}
+
+/// Removes the programs the updates of the portable program put aside, once
+/// they have ended (a few tries, a second apart).
 pub fn tidy() {
-    let Some(old) = std::env::current_exe().ok().map(|program| aside(&program)) else {
+    let Ok(program) = std::env::current_exe() else {
         return;
     };
-    if !old.exists() {
+    let mut left: Vec<PathBuf> = asides(&program).filter(|old| old.exists()).collect();
+    if left.is_empty() {
         return;
     }
     std::thread::spawn(move || {
         for _ in 0..10 {
-            if std::fs::remove_file(&old).is_ok() {
+            left.retain(|old| std::fs::remove_file(old).is_err());
+            if left.is_empty() {
                 return;
             }
-            std::thread::sleep(std::time::Duration::from_secs(1));
+            std::thread::sleep(Duration::from_secs(1));
         }
     });
 }
@@ -480,5 +496,18 @@ mod tests {
         // the system's own volume, which macOS mounts read only
         assert!(is_read_only(Path::new("/")));
         assert!(!is_read_only(&std::env::temp_dir()));
+    }
+
+    #[test]
+    fn a_program_put_aside_that_still_runs_is_let_be() {
+        let folder = std::env::temp_dir().join(format!("hv-update-aside-{}", std::process::id()));
+        let program = folder.join("app.exe");
+        // a folder is not removed as a file, like the file of a program that runs on Windows
+        std::fs::create_dir_all(folder.join("app.old")).unwrap();
+        std::fs::write(folder.join("app.old1"), "before").unwrap();
+        assert_eq!(aside(&program), folder.join("app.old1"));
+        assert!(!folder.join("app.old1").exists());
+        assert_eq!(asides(&program).filter(|old| old.exists()).count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

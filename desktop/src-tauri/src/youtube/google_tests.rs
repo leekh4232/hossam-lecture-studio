@@ -98,7 +98,7 @@ pub fn connected() -> Google {
     let google = with_client();
     let kept = Kept {
         refresh: Some("secret-refresh".into()),
-        ..kept().unwrap()
+        ..kept().unwrap().unwrap()
     };
     keep(&kept).unwrap();
     google
@@ -197,7 +197,7 @@ fn signs_in_with_its_own_state_and_challenge() {
     assert_eq!(asked(&url, "code_challenge"), challenge);
     assert!(seen[1].contains("authorization: Bearer secret-access\r\n"));
     // the token of the requests is for this run only
-    let kept = credential::load(&KEPT).unwrap();
+    let kept = credential::load(&KEPT).unwrap().unwrap();
     assert!(kept.contains("secret-refresh") && !kept.contains("secret-access"));
     assert_eq!(google.stage(), Stage::Connected);
 }
@@ -302,7 +302,7 @@ fn disconnects_here_also_when_google_does_not_answer() {
         let google = connected();
         assert_eq!(google.disconnect(&Job::default()), Ok(told));
         assert_eq!(google.stage(), Stage::None);
-        assert!(credential::load(&KEPT).is_none());
+        assert_eq!(credential::load(&KEPT), Ok(None));
         let seen = seen.lock().unwrap();
         assert!(
             seen[0].starts_with("POST /revoke ") && seen[0].ends_with("token=secret%2Drefresh")
@@ -317,4 +317,23 @@ fn base64url_as_the_standard() {
         assert_eq!(base64url(bytes.as_bytes()), said);
     }
     assert_eq!(base64url(&[0xfb, 0xff]), "-_8");
+}
+
+#[test]
+fn a_store_that_does_not_give_is_not_an_empty_one() {
+    google(Vec::new());
+    let google = connected();
+    memory::UNREAD.set(true);
+    assert_eq!(google.stage(), Stage::Unread);
+    // nothing is asked of Google, and the sign-in is not taken for one that ended
+    assert_eq!(google.channel(&Job::default()), Err(UNREAD));
+    assert_eq!(google.sign_in(&Job::default(), |_| {}), Err(UNREAD));
+    memory::UNREAD.set(false);
+    assert_eq!(google.stage(), Stage::Connected);
+
+    // the user may still have it forgotten, told that Google was not asked
+    memory::UNREAD.set(true);
+    assert_eq!(google.disconnect(&Job::default()), Ok(false));
+    memory::UNREAD.set(false);
+    assert_eq!(google.stage(), Stage::None);
 }

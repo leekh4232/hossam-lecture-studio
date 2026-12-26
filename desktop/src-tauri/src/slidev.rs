@@ -84,18 +84,25 @@ pub(crate) fn search_path() -> &'static String {
 
 /// A command's standard output when it ends well, waited for at most 20 s.
 pub(crate) fn output(command: &mut Command) -> Option<String> {
+    let mut out = String::new();
+    ends_well(command.stdout(Stdio::piped()))?
+        .stdout?
+        .read_to_string(&mut out)
+        .ok()?;
+    Some(out.trim().to_string())
+}
+
+/// Runs a command, waited for at most 20 s; none when it does not end well.
+pub(crate) fn ends_well(command: &mut Command) -> Option<Child> {
     let mut child = quiet(command)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
     let started = Instant::now();
     loop {
         if let Some(status) = child.try_wait().ok()? {
-            let mut out = String::new();
-            child.stdout.take()?.read_to_string(&mut out).ok()?;
-            return status.success().then_some(out.trim().to_string());
+            return status.success().then_some(child);
         }
         if started.elapsed() > Duration::from_secs(20) {
             let _ = child.kill();

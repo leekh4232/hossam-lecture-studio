@@ -452,7 +452,7 @@ impl Account {
 
 /// The tokens in the store; none also when it refuses, to sign in again.
 fn stored() -> Option<Tokens> {
-    serde_json::from_str(&credential::load(&SIGN_IN)?).ok()
+    serde_json::from_str(&credential::load(&SIGN_IN).ok()??).ok()
 }
 
 /// New tokens for `tokens`; none when GitHub refuses or they have ended. An

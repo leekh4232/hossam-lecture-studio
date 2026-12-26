@@ -207,7 +207,7 @@ function showMcp(mcp: McpState): void {
   });
   mcpInfo.replaceChildren(
     said,
-    copyRow('Claude Code에 붙이기(권장, 앱이 꺼져 있으면 알려 줌)', `claude mcp add hossam-lecture-studio -e LECTURE_STUDIO_MCP_KEY=${mcp.key} -- "${mcp.program}" --mcp-stdio ${port}`),
+    copyRow('Claude Code에 붙이기(권장, 앱이 꺼져 있으면 알려 줌)', `claude mcp add -s user hossam-lecture-studio -e LECTURE_STUDIO_MCP_KEY=${mcp.key} -- "${mcp.program}" --mcp-stdio ${port}`),
     copyRow('주소(Streamable HTTP)', mcp.url),
     copyRow('요청 머리글', `Authorization: Bearer ${mcp.key}`),
   );

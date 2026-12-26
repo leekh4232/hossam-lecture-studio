@@ -215,7 +215,8 @@ export class Finish {
   /** Opens the window where the user uploads it, which reads the files itself. */
   private async upload(): Promise<void> {
     await this.saving;
-    await invoke('youtube_show', { path: this.path });
+    const other = await invoke<string | null>('youtube_show', { path: this.path });
+    if (other !== null) await choose('다른 강의를 올리는 중입니다', `「${other}」을(를) 유튜브에 올리고 있습니다. 다 올라가거나 멈춘 뒤에 이 강의를 올리세요.`, ['확인']);
   }
 
   // ---------- the screen ----------

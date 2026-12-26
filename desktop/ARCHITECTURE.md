@@ -242,6 +242,8 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 - 「유튜브에 올리기」(`src-tauri/src/youtube/`): 위와 같은 방법으로 플러그인 `youtube`의 명령을 `youtube` 창에만 줌. `main` 창에서 부르면 거절됨(확인, 2026-12-26). `main` 창은 창을 여는 `youtube_show`만 부를 수 있고, AI 연결에는 도구가 없음. 클라이언트 비밀과 토큰은 Rust 밖으로 나가지 않으며, 파일도 Rust가 고르고 읽음. 규칙은 저장소 루트의 [`docs/YOUTUBE.md`](../docs/YOUTUBE.md)
   - 올리기(`upload.rs`): 화면은 보인 내용의 SHA-256, 채널, 고른 공개 상태만 넘김. Rust가 승인을 다시 확인하고, 영상을 8MiB 조각으로 나눠 보내기 직전마다 승인한 조각의 SHA-256과 견줌. 올린 기록은 앱 자료의 `uploads/`에, 이어 올릴 주소는 그것만으로 올릴 수 있으므로 보관소에 둠
 - 운영체제의 보관소(`src-tauri/src/credential.rs`)는 위 두 창이 함께 씀. 시험용 빌드는 보관소 대신 `HV_TEST_KEPT` 폴더를, 구글 대신 `HV_TEST_GOOGLE` 주소를 씀. 둘이 없으면 저장하지도 구글에 닿지도 않음
+  - `load`는 「없음」과 「읽지 못함」을 나눔. 유튜브는 읽지 못하면 단계 `unread`로 다시 시도를 보임
+  - macOS의 `save`는 앞의 항목을 지우고 새로 만듦(지금 판의 앱을 믿게 하려고). 지우기 전에 시험 항목(`<이름>.trial`)을 넣어 보고, 들어가지 않으면 앞의 값을 두고 실패로 돌려줌
 - 설정 단계: 권한 변화 없음. 설정 페이지도 창 화면의 iframe이라 창 화면의 Tauri로 부름. 열지 못한 문서 알림과 「다른 탭에 열려 있는 파일입니다」는 이미 있는 `dialog:allow-message`로 띄움
 - 메뉴바 단계: 권한 변화 없음. 페이지가 `menu` 이벤트를 듣는 것은 `core:default`에 든 `core:event:default`로 됨. 도움말 주소는 Rust가 `open`(macOS)·`explorer`(Windows)로 열어 셸·열기 플러그인을 더하지 않음
 - 탭 단계: 창 label이 `main` 하나라 `capabilities/default.json`의 창을 `doc-*`에서 `main`으로 바꿈. 권한은 같음. 탭의 iframe은 창 화면의 Tauri로 부르므로 같은 권한을 씀(「탭」)
@@ -693,7 +695,7 @@ object-src 'none';
 - 시작할 때(개발 빌드·시험 드라이버 빌드 제외)와 메뉴 「도움말 > 업데이트 확인…」에서 `check`. 새 판이면 물음 창, 「받기」면 받아서 서명을 확인한 뒤(`Update::download`) 메모리에 두고 앱이 끝나기를 기다림
 - 단계(`Stage`): idle, looking, offering, getting, ready. 바뀔 때마다 `update-state` 이벤트로 창 화면에 알리고, 판(`src/shell/update.ts`)은 getting과 ready만 보임. 확인은 idle에서만 시작하고, 사용자가 고른 확인이 getting·ready에 오면 판을 다시 보임
 - 설치 실패: 까닭을 앱 자료 폴더의 `update-failed.json`에 남기고 전에 쓰던 판을 다시 켬. 다음 시작이 읽고 지우며, 그 시작에서는 새 판을 확인하지 않음(같은 실패가 되풀이되지 않게 함)
-- 넣기는 `RunEvent::Exit`의 `put_in`: 설치판은 `Update::install`(Windows는 NSIS 설치 파일이 앱을 끝내고 다시 띄움, macOS는 번들을 바꾼 뒤 `process::restart`). 포터블판은 대상 `windows-x86_64-portable`의 exe를 받아, 실행 중인 exe를 `.old`로 비키고 새 exe를 쓴 뒤 다시 띄움. `.old`는 다음 시작에서 지움(`tidy`)
+- 넣기는 `RunEvent::Exit`의 `put_in`: 설치판은 `Update::install`(Windows는 NSIS 설치 파일이 앱을 끝내고 다시 띄움, macOS는 번들을 바꾼 뒤 `process::restart`). 포터블판은 대상 `windows-x86_64-portable`의 exe를 받아, 실행 중인 exe를 `.old`로 비키고 새 exe를 쓴 뒤 다시 띄움. AI에 연결된 다리(`--mcp-stdio`)는 앱이 꺼져도 같은 exe로 돌아 그 `.old`를 지울 수 없으므로, 그때는 `.old1`부터 빈 이름으로 비킴(`aside`). 비켜 둔 것은 모두 다음 시작에서 지움(`tidy`)
 - 서명: 비밀값이 있으면 작업 흐름이 `--config '{"bundle":{"createUpdaterArtifacts":true}}'`로 업데이트 파일과 `.sig`를 만들고, 포터블 exe는 `tauri signer sign`으로 서명함. 비밀 키는 저장소 비밀값으로만 넘김. 로컬 빌드는 업데이트 파일을 만들지 않으므로 키가 필요 없음
 - 비밀값이 없는 곳(갈래 저장소의 Actions 등)에서는 업데이트 파일 없이 빌드함(「워크플로」)
 - 릴리스 작업이 `latest.json`을 씀: `darwin-aarch64`(`.app.tar.gz`), `windows-x86_64`(`-setup.exe`), `windows-x86_64-portable`(`-portable.exe`), 각 `.sig` 본문. 파일 이름의 빈칸은 GitHub처럼 점으로 바꿔 올림
@@ -893,7 +895,9 @@ object-src 'none';
   - md·ipynb: `md/entry.ts`가 화면 블록 글을 줌. 원문은 Rust가 그 탭의 파일을 읽음
   - html·Slidev: `html/entry.ts`가 격리 틀에 `{hv:'read'}`를 보내고 다리 스크립트(`html-bridge.js`)가 화면 줄·선택·본문 글을 postMessage로 돌려줌. 격리는 그대로임
 - 화면 그림 `src-tauri/src/snapshot.rs`: macOS는 `WKWebView takeSnapshotWithConfiguration`(보이는 탭 틀의 영역, CSS 픽셀 폭), Windows는 `ICoreWebView2::CapturePreview`(PNG, 웹뷰 전체)
-- stdio 다리 `mcp::bridge`: `lib.rs run()` 맨 앞에서 `--mcp-stdio`를 보고 갈라짐(한 번만 실행 플러그인보다 먼저). 표준 입력 줄마다 `tools/call`만 앱 서버에 넘기고 나머지는 스스로 답함. 서버가 없으면 도구 결과에 「켜져 있지 않습니다」 오류
+- stdio 다리 `mcp::bridge`: `lib.rs run()` 맨 앞에서 `--mcp-stdio`를 보고 갈라짐(한 번만 실행 플러그인보다 먼저). 표준 입력 줄마다 `tools/call`만 앱 서버에 넘기고 나머지는 스스로 답함. 서버가 없으면 도구 결과에 「켜져 있지 않습니다」 오류. 서버가 거절한 답(401 등)은 요청 번호가 없어 AI가 끝없이 기다리므로, 원래 번호로 까닭을 답함(`carried`)
+- 시작하지 못한 까닭은 `Mcp`의 `error`에 두고 `mcp_state`로 설정 화면에 보임
+- AI에게 주는 경로에서는 Windows의 `\\?\`를 뗌(`src/md/paths.ts` `plainPath`)
 - 설정: `store/app.json`의 `mcp`(켜짐), `mcpKey`(접속 키, `getrandom`), `mcpPort`(없으면 47615). 저장소에는 키가 없음
 - 더한 크레이트(모두 이미 의존 트리에 있던 판을 직접 씀)
   - `getrandom 0.3.4`: 접속 키
