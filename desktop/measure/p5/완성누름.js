@@ -1,0 +1,13 @@
+// 진짜 누름의 차례: 누름 → 칸이 초점을 잃음 → 놓음 → 그대로 남은 단추에만 click
+const M=(t,el,x,y)=>el.dispatchEvent(new w.MouseEvent(t,{view:w,button:0,detail:1,bubbles:true,cancelable:true,clientX:x,clientY:y}));
+// 윈도우: 창 안의 자리. 진짜 마우스 사건은 파이썬이 웹뷰에 넣음
+const spot=(el)=>{el.scrollIntoView({block:'center'});const f=document.querySelector('#frames iframe.shown').getBoundingClientRect(),r=el.getBoundingClientRect();return [Math.round(f.left+r.left+Math.min(20,r.width/2)),Math.round(f.top+r.top+r.height/2)]};
+const real=window.__log?async(el,hold=60)=>{el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect(),x=r.left+Math.min(20,r.width/2),y=r.top+r.height/2,off=el.disabled;M('mousedown',el,x,y);const a=d.activeElement;if(a&&a!==d.body&&a!==el)a.blur();await sleep(hold);const t=d.elementFromPoint(x,y)??d.body;M('mouseup',t,x,y);if(el.isConnected&&!off&&(t===el||el.contains(t)))el.click();await sleep(700)}:async(el,hold=60)=>{const [x,y]=spot(el);await hand(`누름 ${x} ${y} ${hold}`);await sleep(700)};
+const typing=(el,v)=>{el.focus();el.value=v;el.dispatchEvent(new w.Event('input',{bubbles:true}))};
+const head=()=>document.querySelector('.hv-making b')?.textContent;await until(()=>now().hvLesson);await w.hvLesson.opened;await until(()=>!$('stage').hidden);await sleep(400);const fin=()=>$('finish');
+press('영상 만들기…');const x=await until(()=>document.querySelector('dialog.hv-pick[open]'));x.querySelector('input').checked=false;x.querySelector('[value=start]').click();await until(()=>head()==='영상을 저장했습니다',60000);document.querySelector('.hv-making [value=finish]').click();await until(()=>!fin().hidden);await sleep(900);
+const v=fin().querySelector('video');await until(()=>v.readyState>=2);const ti=fin().querySelector('aside input'),row=(i)=>all('ol.scenes>li',fin())[i];
+for(const hold of [30,80,200,400]){v.currentTime=0;await sleep(300);typing(ti,'제목 '+hold);const b=row(2).querySelector('button');await real(b,hold);ok('7','제목을 친 뒤 장면 첫 누름 '+hold,v.currentTime>1,v.currentTime,'단추가 바뀜',!b.isConnected)}
+typing(ti,'표시 제목');const c=row(0).querySelector('input');await real(c,200);await sleep(600);ok('7','「고칠 장면」 첫 누름',row(0).querySelector('input').checked,'바뀜',!c.isConnected);
+typing(ti,'표시 제목 둘');const c2=row(2).querySelector('label');await real(c2,200);const t0=performance.now();const got=await until(()=>row(2).querySelector('input').checked,6000);ok('7','「고칠 장면」 글자 첫 누름',!!got,Math.round(performance.now()-t0),(await inv('finish_standing',{path:new URLSearchParams(w.location.search).get('path')})).redo);
+typing(ti,'편집 제목');await real(btn('편집으로',fin()),200);ok('7','「편집으로」 첫 누름',fin().hidden&&!$('panel').hidden);

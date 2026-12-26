@@ -17,7 +17,7 @@ def typ(text):
     for ch in text:
         for f in (4,6): i=IN(1,KI(0,ord(ch),f,0,None,0)); U.SendInput(1,ctypes.byref(i),ctypes.sizeof(IN))
     time.sleep(.3)
-VK={'ctrl':0x11,'shift':0x10,'alt':0x12,'enter':13,'esc':27,'tab':9,'space':32,'left':37,'right':39}
+VK={'ctrl':0x11,'shift':0x10,'alt':0x12,'enter':13,'esc':27,'tab':9,'space':32,'left':37,'up':38,'right':39,'down':40}
 def dialog(own,secs=8):
     for _ in range(int(secs*5)):
         d=[w for w in wins() if w[0]=='#32770' and w[2]==own]
@@ -27,10 +27,18 @@ def pickfile(own,path):
     d=dialog(own)
     if not d: return '창이 없음'
     time.sleep(1); typ(path); key(13); time.sleep(1.2); left=dialog(own,.2); return [d[1],bool(left)]
+at={}; _m=[]
+def mouse():
+    if not _m: _m.append(page())
+    return _m[0]
 def doit(what,p):
     own=p.pid; w,_,a=what.partition(' ')
     if w=='글쇠': key(*[VK.get(k) or ord(k.upper()) for k in a.split('+')]); return True
     if w=='앞으로': return bool(front(own))
+    if w in ('누름','내림','올림'):
+        v=[int(x) for x in a.split()]; at.update(x=v[0],y=v[1]) if v else 0
+        m=lambda t: mouse().do('Input.dispatchMouseEvent',type=t,button='left',buttons=int(t!='mouseReleased'),clickCount=1,**at)
+        w=='올림' or m('mousePressed'); w=='누름' and time.sleep(v[2]/1000); w=='내림' or m('mouseReleased'); return True
     if w=='파일': return pickfile(own,a.replace('/','\\'))
     if w=='알림': d=dialog(own); d and key(13); return d and d[1]
     if w=='알림예':

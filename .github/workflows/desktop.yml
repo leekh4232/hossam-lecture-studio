@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix: { part: [edit, draft, ai, voice] }
+      matrix: { part: [play, edit, press, finish, draft, slidev, ai, voice] }
     defaults: { run: { shell: bash } }
     env: { GH_TOKEN: "${{ github.token }}", PYTHONUTF8: "1", PART: "${{ matrix.part }}" }
     steps:
