@@ -232,6 +232,7 @@ fn signs_in_and_registers() {
     assert_eq!(feedback.account.state(), "in");
     assert!(credential::load(&SIGN_IN)
         .unwrap()
+        .unwrap()
         .contains("secretnewrefresh"));
     assert!(kept(&feedback).is_none());
     let seen = seen.lock().unwrap();
@@ -258,7 +259,7 @@ fn renews_the_tokens() {
     let feedback = written();
     send(&feedback);
     assert!(told(&feedback).contains("보냈습니다."));
-    let stored = credential::load(&SIGN_IN).unwrap();
+    let stored = credential::load(&SIGN_IN).unwrap().unwrap();
     assert!(stored.contains("secretnewrefresh") && !stored.contains("secretold"));
     let seen = seen.lock().unwrap();
     assert!(
@@ -291,6 +292,7 @@ fn renewing_out_of_reach_keeps_the_tokens() {
         send(&feedback);
         assert!(told(&feedback).contains("쓴 글은 그대로 있습니다."));
         assert!(credential::load(&SIGN_IN)
+            .unwrap()
             .unwrap()
             .contains("secretoldrefresh"));
         assert_eq!(seen.lock().unwrap().len(), 1);
@@ -411,7 +413,7 @@ fn cancelled_while_signing_in() {
     feedback.work(&job);
     told(&feedback);
     assert_eq!(seen.lock().unwrap().len(), 2);
-    assert!(credential::load(&SIGN_IN).is_none() && feedback.account.state() == "out");
+    assert!(credential::load(&SIGN_IN) == Ok(None) && feedback.account.state() == "out");
     assert!(kept(&feedback).is_some_and(|draft| !draft.uncertain));
 }
 

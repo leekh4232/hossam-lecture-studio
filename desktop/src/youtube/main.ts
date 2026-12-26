@@ -22,7 +22,8 @@ type Lecture = {
 };
 type Now = {
   phase: 'idle' | 'login' | 'asking' | 'uploading';
-  stage: 'none' | 'client' | 'connected';
+  /** `unread` when the store of secrets does not give what it may have. */
+  stage: 'none' | 'unread' | 'client' | 'connected';
   channel: YouTubeChannel | null;
   lecture: Lecture | null;
   step: { text: string; part: number | null } | null;
@@ -84,12 +85,15 @@ function show(all: Now): void {
   now = all;
   busy = phase !== 'idle';
   $('setup').hidden = stage !== 'none';
+  $('unread').hidden = stage !== 'unread';
   $('login').hidden = stage !== 'client';
   $('connected').hidden = stage !== 'connected';
   $('disconnect').hidden = stage === 'none';
   $('channel').textContent = channel?.title ?? (busy ? '채널을 확인하는 중입니다…' : '채널을 확인하지 못했습니다');
   $('check').hidden = channel !== null;
 
+  // none while the window turns to another lecture: who may see that one is picked anew
+  if (!lecture) $('privacy').querySelector<HTMLInputElement>('[value=private]')!.checked = true;
   const upload = begun(all);
   $('upload').hidden = !channel || !lecture;
   $('title').textContent = lecture?.title ?? '';
@@ -100,7 +104,7 @@ function show(all: Now): void {
   $('go').hidden = !lecture?.files || !!upload?.done;
   $('go').textContent = upload?.there ? '남은 것 다시 하기' : upload ? '이어서 올리기…' : '유튜브에 올리기…';
   $('without').hidden = !lecture?.files || !upload?.there || upload.shown || upload.privacy === 'private';
-  for (const id of ['pick', 'pick-again', 'connect', 'check', 'disconnect', 'go', 'without', 'privacy']) $<HTMLButtonElement>(id).disabled = busy;
+  for (const id of ['pick', 'pick-again', 'connect', 'check', 'read-again', 'disconnect', 'go', 'without', 'privacy']) $<HTMLButtonElement>(id).disabled = busy;
 
   close.textContent = busy ? '멈추기' : '닫기';
   const bar = $<HTMLProgressElement>('waiting');
@@ -146,7 +150,7 @@ document.addEventListener('click', ({ target }) => {
 });
 for (const id of ['pick', 'pick-again']) $(id).addEventListener('click', () => void call('pick_client'));
 $('connect').addEventListener('click', () => void call('connect'));
-$('check').addEventListener('click', () => void call('check'));
+for (const id of ['check', 'read-again']) $(id).addEventListener('click', () => void call('check'));
 $('go').addEventListener('click', () => void go(false));
 $('without').addEventListener('click', () => void go(true));
 $('disconnect').addEventListener('click', () => leave.showModal());

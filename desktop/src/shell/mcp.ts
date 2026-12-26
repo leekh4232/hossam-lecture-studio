@@ -9,9 +9,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import type { Script } from '../ink/drawing.ts';
+import { plainPath } from '../md/paths.ts';
 import type { Draw, Picture, Read } from './api.ts';
 import { answerDraft, type DraftAsk } from './draft.ts';
 import { answerLesson, type LessonAsk } from './lesson.ts';
+import { pagesOf } from './pages.ts';
 
 /** A tab as this needs it: its viewer, its frame, and the file it shows. */
 export type McpTab = { view: string; frame: HTMLIFrameElement; name: string | null; path: string | null };
@@ -38,13 +40,7 @@ function kindOf(tab: McpTab): string {
 /** A tab's file, and the page it shows of how many. */
 function infoOf(tab: McpTab, index: number, shown: boolean): Record<string, unknown> {
   const { page = null, pages = null, shownPages } = readOf(tab)?.where() ?? {};
-  return { tab: index + 1, name: tab.name, path: tab.path, kind: kindOf(tab), shown, page, pages, ...(shownPages ? { shown_pages: shownPages } : {}) };
-}
-
-/** The pages `from`-`to` of "3" or "2-5". */
-function pagesOf(text: string | null | undefined): [number, number] | [] {
-  const found = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(text ?? '');
-  return found ? [Number(found[1]), Number(found[2] ?? found[1])] : [];
+  return { tab: index + 1, name: tab.name, path: tab.path && plainPath(tab.path), kind: kindOf(tab), shown, page, pages, ...(shownPages ? { shown_pages: shownPages } : {}) };
 }
 
 async function answerTo(ask: Ask | LessonAsk | DraftAsk, tabs: McpTab[], shown: McpTab | null, open: (path: string) => Promise<McpTab>): Promise<unknown> {
@@ -82,7 +78,7 @@ async function answerTo(ask: Ask | LessonAsk | DraftAsk, tabs: McpTab[], shown: 
   }
   // read: a Markdown from its file (mcp.rs), the others as their viewers tell
   if (!read.all) return { ...info, raw: true };
-  return { ...info, text: await read.all(...pagesOf(ask.pages)) };
+  return { ...info, text: await read.all(...pagesOf(ask.pages, read.where().pages)) };
 }
 
 /** The pictures of a tab's frame at `box`, in the window's pixels, cut to the frame, those big enough to hold text. */

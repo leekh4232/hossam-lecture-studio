@@ -48,6 +48,9 @@ const LIMIT: usize = 20_000;
 const READ_IN_PICTURES: &str = "picture_text는 문서에 그림으로 들어간 글자(코드 화면 그림 등)를 운영체제 글자 인식으로 읽은 글입니다. 기호·들여쓰기가 틀릴 수 있으니, 정확히 봐야 하면 viewer_picture로 그림을 직접 보세요.";
 /// What the bridge says when it reaches no server.
 const OFF: &str = "Hossam Lecture Studio가 켜져 있지 않거나 환경 설정의 「AI 연결(MCP)」이 꺼져 있습니다. 앱을 켜고 설정에서 켠 뒤 다시 부르세요.";
+/// What it says when the app there does not take its key: another copy of the
+/// app, or another user's of this computer, has the port.
+const OTHER_KEY: &str = "지금 켜진 Hossam Lecture Studio의 접속 키가 이 연결의 키와 다릅니다. 앱에서 「AI와 대화」를 다시 눌러 이 AI를 연결하고, 대화를 새로 시작하세요.";
 /// What the drawing tools say while 환경 설정 has them off.
 const LESSON_OFF: &str = "강의 파일 도구가 꺼져 있습니다. Hossam Lecture Studio의 환경 설정 「창과 탭」에서 「강의 파일」을 켜야 합니다. 사용자에게 켜 달라고 하세요.";
 const DRAW_OFF: &str = "AI 판서가 꺼져 있어 그리지 않았습니다. Hossam Lecture Studio의 환경 설정 「창과 탭」에서 「AI 판서」를 켜야 합니다. 사용자에게 켜 달라고 하세요.";
@@ -59,6 +62,8 @@ const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 #[derive(Default)]
 pub struct Mcp {
     running: Mutex<Option<Arc<AtomicBool>>>,
+    /// Why it does not run although it is on.
+    error: Mutex<Option<String>>,
     asks: Mutex<HashMap<u64, mpsc::Sender<Value>>>,
     next: AtomicU64,
 }
@@ -102,9 +107,11 @@ fn program() -> String {
         .unwrap_or_default()
 }
 
-fn state(app: &AppHandle, error: Option<String>) -> Result<State, String> {
+fn state(app: &AppHandle) -> Result<State, String> {
     let store = app.state::<Store>();
-    let on = app.state::<Mcp>().running.lock().unwrap().is_some();
+    let mcp = app.state::<Mcp>();
+    let on = mcp.running.lock().unwrap().is_some();
+    let error = mcp.error.lock().unwrap().clone();
     Ok(State {
         on,
         url: format!("http://127.0.0.1:{}/mcp", port(&store)),
@@ -122,7 +129,7 @@ pub fn bridge_of(app: &AppHandle) -> Result<(String, u16, String), String> {
 
 #[tauri::command]
 pub fn mcp_state(app: AppHandle) -> Result<State, String> {
-    state(&app, None)
+    state(&app)
 }
 
 /// Turns the server on or off as 환경 설정 does, and keeps the choice.
@@ -130,30 +137,47 @@ pub fn mcp_state(app: AppHandle) -> Result<State, String> {
 pub fn mcp_set(app: AppHandle, on: bool) -> Result<State, String> {
     app.state::<Store>().put_app("mcp", on.into())?;
     stop(&app);
-    let error = if on { start(&app).err() } else { None };
-    state(&app, error)
+    if on {
+        start(&app);
+    }
+    state(&app)
 }
 
 /// Starts the server as the app starts, when 환경 설정 has it on.
 pub fn start_if_on(app: &AppHandle) {
     if app.state::<Store>().app("mcp") == Some(true.into()) {
-        let _ = start(app);
+        start(app);
     }
 }
 
 fn stop(app: &AppHandle) {
-    if let Some(running) = app.state::<Mcp>().running.lock().unwrap().take() {
+    let mcp = app.state::<Mcp>();
+    *mcp.error.lock().unwrap() = None;
+    if let Some(running) = mcp.running.lock().unwrap().take() {
         running.store(false, Ordering::SeqCst);
-    }
+    };
 }
 
-fn start(app: &AppHandle) -> Result<(), String> {
-    let store = app.state::<Store>();
-    let port = port(&store);
-    let key = key(&store)?;
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-        .map_err(|e| format!("127.0.0.1:{port}을 열지 못했습니다: {e}"))?;
+/// Starts the server, or keeps why it did not for 환경 설정 to tell.
+fn start(app: &AppHandle) {
+    let started = try_start(app);
+    *app.state::<Mcp>().error.lock().unwrap() = started.err();
+}
+
+fn listen(port: u16) -> Result<TcpListener, String> {
+    let listener =
+        TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| match e.kind() {
+            std::io::ErrorKind::AddrInUse => format!("다른 프로그램이나 이 컴퓨터의 다른 사용자가 켠 Hossam Lecture Studio가 127.0.0.1:{port}을 쓰고 있어 켜지 못했습니다. 그것을 끄고 다시 켜세요."),
+            _ => format!("127.0.0.1:{port}을 열지 못했습니다: {e}"),
+        })?;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    Ok(listener)
+}
+
+fn try_start(app: &AppHandle) -> Result<(), String> {
+    let store = app.state::<Store>();
+    let key = key(&store)?;
+    let listener = listen(port(&store))?;
     let running = Arc::new(AtomicBool::new(true));
     *app.state::<Mcp>().running.lock().unwrap() = Some(running.clone());
     let app = app.clone();
@@ -646,16 +670,33 @@ fn read(app: &AppHandle, args: &Value) -> Result<Value, String> {
     )?;
     if doc.get("raw") == Some(&Value::Bool(true)) {
         let path = doc["path"].as_str().ok_or("파일 경로가 없습니다")?;
-        doc["text"] = std::fs::read_to_string(path)
-            .map_err(|e| e.to_string())?
-            .into();
+        doc["text"] = text_of(Path::new(path))?.into();
     }
+    if let Some(doc) = doc.as_object_mut() {
+        doc.remove("raw");
+    }
+    part(&mut doc, args)?;
+    Ok(done(doc))
+}
+
+fn text_of(path: &Path) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::InvalidData => "파일이 UTF-8이 아니어서 읽지 못했습니다. 사용자에게 다른 편집기에서 UTF-8로 저장해 달라고 하세요".into(),
+        _ => format!("파일을 읽지 못했습니다: {e}"),
+    })
+}
+
+/// Leaves of the text of `doc` the part `args` asks for, and where the next begins.
+fn part(doc: &mut Value, args: &Value) -> Result<(), String> {
     let text = doc["text"].as_str().unwrap_or("").to_string();
     let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
     let limit = args
         .get("limit")
         .and_then(Value::as_u64)
         .map_or(LIMIT, |n| n as usize);
+    if limit == 0 {
+        return Err("limit은 1 이상으로 적으세요".into());
+    }
     let total = text.chars().count();
     doc["text"] = text
         .chars()
@@ -665,13 +706,11 @@ fn read(app: &AppHandle, args: &Value) -> Result<Value, String> {
         .into();
     doc["total_chars"] = total.into();
     doc["offset"] = offset.into();
-    if offset + limit < total {
-        doc["next_offset"] = (offset + limit).into();
+    let next = offset.saturating_add(limit);
+    if next < total {
+        doc["next_offset"] = next.into();
     }
-    if let Some(doc) = doc.as_object_mut() {
-        doc.remove("raw");
-    }
-    Ok(done(doc))
+    Ok(())
 }
 
 /// Asks the window's page about its tabs (src/shell/mcp.ts), which answers by mcp_answer.
@@ -719,7 +758,7 @@ pub fn bridge(port: Option<u16>) {
             continue;
         };
         let reply = if message.get("method").and_then(Value::as_str) == Some("tools/call") {
-            post(port, &key, &line).or_else(|| answer(&message, |_, _| failed(OFF)))
+            carried(&message, post(port, &key, &line))
         } else {
             answer(&message, |_, _| failed(OFF))
         };
@@ -731,8 +770,27 @@ pub fn bridge(port: Option<u16>) {
     }
 }
 
-/// One message to the app's server, and its answer; none when there is no server.
-fn post(port: u16, key: &str, body: &str) -> Option<Value> {
+/// The answer to `message` that the app's server gave with an HTTP status. One it
+/// refused has no number of the request, which the AI would wait for: it is told
+/// why under its own.
+fn carried(message: &Value, given: Option<(u16, String)>) -> Option<Value> {
+    let why = match given {
+        Some((202, _)) => return None,
+        Some((200, body)) => match serde_json::from_str(&body) {
+            Ok(reply) => return Some(reply),
+            Err(_) => OFF.to_string(),
+        },
+        Some((401, _)) => OTHER_KEY.to_string(),
+        Some((status, _)) => format!(
+            "Hossam Lecture Studio가 요청을 받지 않았습니다({status}). 앱을 다시 켜고 부르세요."
+        ),
+        None => OFF.to_string(),
+    };
+    answer(message, |_, _| failed(&why))
+}
+
+/// One message to the app's server, and the status and body of its answer; none when there is no server.
+fn post(port: u16, key: &str, body: &str) -> Option<(u16, String)> {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(2)).ok()?;
     let _ = stream.set_read_timeout(Some(WAIT_LESSON + Duration::from_secs(5)));
@@ -744,7 +802,9 @@ fn post(port: u16, key: &str, body: &str) -> Option<Value> {
     .ok()?;
     let mut text = String::new();
     stream.read_to_string(&mut text).ok()?;
-    serde_json::from_str(text.split_once("\r\n\r\n")?.1).ok()
+    let (head, body) = text.split_once("\r\n\r\n")?;
+    let status = head.split_whitespace().nth(1)?.parse().ok()?;
+    Some((status, body.to_string()))
 }
 
 #[cfg(test)]
@@ -823,5 +883,75 @@ mod tests {
         let reply = answer(&asked, |_, _| failed(OFF)).unwrap();
         assert_eq!(reply["result"]["isError"], true);
         assert_eq!(reply["result"]["content"][0]["text"], OFF);
+    }
+
+    #[test]
+    fn a_refused_call_is_answered_under_its_own_number() {
+        let asked = json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": "viewer_now" } });
+        let refused = rpc_error(Value::Null, -32001, "x").to_string();
+        for (given, told) in [
+            (Some((401, refused.clone())), OTHER_KEY),
+            (Some((400, refused)), "(400)"),
+            (Some((200, "<html>".into())), OFF),
+            (None, OFF),
+        ] {
+            let reply = carried(&asked, given).unwrap();
+            assert_eq!(reply["id"], 7);
+            assert_eq!(reply["result"]["isError"], true);
+            let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+            assert!(text.contains(told));
+        }
+        let reply = json!({ "jsonrpc": "2.0", "id": 7, "result": {} });
+        let given = Some((200, reply.to_string()));
+        assert_eq!(carried(&asked, given), Some(reply));
+        assert_eq!(carried(&asked, Some((202, String::new()))), None);
+    }
+
+    #[test]
+    fn the_bridge_reads_the_status_of_the_server() {
+        let listener = listen(0).unwrap();
+        listener.set_nonblocking(false).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let request = read_request(&stream).unwrap();
+            respond(stream, "401 Unauthorized", Some(&json!({ "id": null })));
+            request.headers["authorization"].clone()
+        });
+        let given = post(port, "key", "{}");
+        assert_eq!(given, Some((401, r#"{"id":null}"#.into())));
+        assert_eq!(server.join().unwrap(), "Bearer key");
+    }
+
+    #[test]
+    fn a_port_in_use_says_so() {
+        let first = listen(0).unwrap();
+        let port = first.local_addr().unwrap().port();
+        let why = listen(port).unwrap_err();
+        assert!(why.contains(&port.to_string()) && why.contains("쓰고 있어"));
+    }
+
+    #[test]
+    fn a_long_text_is_given_in_parts_that_go_on() {
+        let given = |args: Value| {
+            let mut doc = json!({ "text": "가나다라" });
+            part(&mut doc, &args).map(|_| doc)
+        };
+        let first = given(json!({ "limit": 3 })).unwrap();
+        assert_eq!(first["text"], "가나다");
+        assert_eq!(first["next_offset"], 3);
+        let rest = given(json!({ "offset": 3, "limit": u64::MAX })).unwrap();
+        assert_eq!(rest["text"], "라");
+        assert!(rest.get("next_offset").is_none());
+        assert!(given(json!({ "limit": 0 })).is_err());
+    }
+
+    #[test]
+    fn a_markdown_not_in_utf8_says_why() {
+        let path = std::env::temp_dir().join(format!("hv-mcp-{}.md", std::process::id()));
+        std::fs::write(&path, [0xb0, 0xa1]).unwrap(); // 가 in CP949
+        let why = text_of(&path).unwrap_err();
+        std::fs::remove_file(&path).unwrap();
+        assert!(why.contains("UTF-8"));
     }
 }

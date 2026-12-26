@@ -68,6 +68,8 @@ pub enum Fail {
 const NO_STORE: Fail =
     Fail::Say("이 컴퓨터의 자격 증명 저장소를 쓸 수 없어 구글에 연결할 수 없습니다.");
 
+const UNREAD: Fail = Fail::Say("이 컴퓨터의 자격 증명 저장소에서 구글 연결 정보를 읽지 못했습니다. 정보는 지워지지 않았습니다. 다시 시도하고, macOS가 키체인을 쓰게 할지 물으면 「허용」을 누르세요.");
+
 // ---------- stopping ----------
 
 /// Something the user can stop.
@@ -287,8 +289,9 @@ struct Kept {
     refresh: Option<String>,
 }
 
-fn kept() -> Option<Kept> {
-    serde_json::from_str(&credential::load(&KEPT)?).ok()
+fn kept() -> Result<Option<Kept>, Fail> {
+    let text = credential::load(&KEPT).map_err(|Unusable| UNREAD)?;
+    Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
 fn keep(kept: &Kept) -> Result<(), Fail> {
@@ -303,6 +306,8 @@ pub enum Stage {
     /// No client yet.
     #[default]
     None,
+    /// The store does not give what it may have.
+    Unread,
     Client,
     Connected,
 }
@@ -316,9 +321,10 @@ pub struct Google {
 impl Google {
     pub fn stage(&self) -> Stage {
         match kept() {
-            None => Stage::None,
-            Some(Kept { refresh: None, .. }) => Stage::Client,
-            Some(_) => Stage::Connected,
+            Err(_) => Stage::Unread,
+            Ok(None) => Stage::None,
+            Ok(Some(Kept { refresh: None, .. })) => Stage::Client,
+            Ok(Some(_)) => Stage::Connected,
         }
     }
 
@@ -335,7 +341,7 @@ impl Google {
     /// Signs in in the browser, which `browse` opens, and waits until the
     /// user has.
     pub fn sign_in(&self, job: &Job, browse: impl Fn(&str)) -> Result<(), Fail> {
-        let Some(Kept { client, .. }) = kept() else {
+        let Some(Kept { client, .. }) = kept()? else {
             return Err(Fail::SignedOut);
         };
         let no_port = |_| Fail::Say("로그인 답을 받을 자리를 이 컴퓨터에 열지 못했습니다.");
@@ -415,7 +421,7 @@ impl Google {
         let Some(Kept {
             client,
             refresh: Some(refresh),
-        }) = kept()
+        }) = kept()?
         else {
             return Err(Fail::SignedOut);
         };
@@ -461,15 +467,21 @@ impl Google {
     }
 
     /// Takes the sign-in back at Google and forgets it and the client;
-    /// whether Google was told, or an error when the store kept them.
-    pub fn disconnect(&self, job: &Job) -> Result<bool, Fail> {
+    /// whether Google was told, or an error when the store kept them. Not
+    /// stopped half way: the sign-in would go on at Google with none to end it.
+    pub fn disconnect(&self) -> Result<bool, Fail> {
         *self.access.lock().unwrap() = None;
-        let refresh = kept().and_then(|kept| kept.refresh);
-        let told = refresh.is_none_or(|token| {
-            let answer = ask(REVOKE, &[("token", &token)], job).and_then(Answer::done);
-            // one that does not work any more is as good
-            matches!(answer, Ok(_) | Err(Fail::Refused { status: 400, .. }))
-        });
+        let told = match kept().map(|kept| kept.and_then(|kept| kept.refresh)) {
+            Ok(None) => true,
+            Ok(Some(token)) => {
+                let answer =
+                    ask(REVOKE, &[("token", &token)], &Job::default()).and_then(Answer::done);
+                // one that does not work any more is as good
+                matches!(answer, Ok(_) | Err(Fail::Refused { status: 400, .. }))
+            }
+            // forgotten all the same, as the user wants it gone
+            Err(_) => false,
+        };
         credential::delete(&KEPT).map_err(|Unusable| {
             Fail::Say("이 컴퓨터의 자격 증명 저장소에서 연결 정보를 지우지 못했습니다.")
         })?;

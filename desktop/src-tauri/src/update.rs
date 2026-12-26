@@ -445,7 +445,7 @@ fn overwrite(bytes: &[u8]) -> std::io::Result<()> {
 /// Puts `bytes` in the place of `program`: first written whole under another
 /// name, so that one cut short, as when the USB drive is taken out, leaves the
 /// program as it was. A running program can be renamed but not written over,
-/// so it goes aside as `.old`, which the next start removes. Between the two
+/// so it goes `aside`, which the next start removes. Between the two
 /// renames no program is in its place: Windows has no one step for it, as
 /// ReplaceFileW too renames twice and documents ending between the two. Both
 /// files are whole and beside it then, and only their names differ.
@@ -456,7 +456,6 @@ fn swap(program: &Path, bytes: &[u8]) -> std::io::Result<()> {
         file.sync_all()
     });
     let old = aside(program);
-    let _ = std::fs::remove_file(&old);
     let put = written
         .and_then(|()| crate::files::rename(program, &old))
         .and_then(|()| {
@@ -470,26 +469,43 @@ fn swap(program: &Path, bytes: &[u8]) -> std::io::Result<()> {
     put
 }
 
-/// Where an update of the portable program puts the program before it.
-fn aside(program: &Path) -> PathBuf {
-    program.with_extension("old")
+/// Where the portable program may be put aside.
+fn asides(program: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    (0..10).map(|i| match i {
+        0 => program.with_extension("old"),
+        _ => program.with_extension(format!("old{i}")),
+    })
 }
 
-/// Removes the program the last update of the portable program put aside,
-/// once the program before has ended (a few tries, a second apart).
+/// Where an update of the portable program puts the program before it: a name
+/// nothing has. One put aside before may still run, as the bridge of an AI
+/// connected then (mcp.rs), and Windows keeps its file.
+fn aside(program: &Path) -> PathBuf {
+    asides(program)
+        .find(|old| {
+            let _ = std::fs::remove_file(old);
+            !old.exists()
+        })
+        .unwrap_or_else(|| program.with_extension("old"))
+}
+
+/// Removes the programs the updates of the portable program put aside, once
+/// they have ended (a few tries, a second apart).
 pub fn tidy() {
-    let Some(old) = std::env::current_exe().ok().map(|program| aside(&program)) else {
+    let Ok(program) = std::env::current_exe() else {
         return;
     };
-    if !old.exists() {
+    let mut left: Vec<PathBuf> = asides(&program).filter(|old| old.exists()).collect();
+    if left.is_empty() {
         return;
     }
     std::thread::spawn(move || {
         for _ in 0..10 {
-            if std::fs::remove_file(&old).is_ok() {
+            left.retain(|old| std::fs::remove_file(old).is_err());
+            if left.is_empty() {
                 return;
             }
-            std::thread::sleep(std::time::Duration::from_secs(1));
+            std::thread::sleep(Duration::from_secs(1));
         }
     });
 }
@@ -571,6 +587,19 @@ mod tests {
     }
 
     #[test]
+    fn a_program_put_aside_that_still_runs_is_let_be() {
+        let folder = std::env::temp_dir().join(format!("hv-update-aside-{}", std::process::id()));
+        let program = folder.join("app.exe");
+        // a folder is not removed as a file, like the file of a program that runs on Windows
+        std::fs::create_dir_all(folder.join("app.old")).unwrap();
+        std::fs::write(folder.join("app.old1"), "before").unwrap();
+        assert_eq!(aside(&program), folder.join("app.old1"));
+        assert!(!folder.join("app.old1").exists());
+        assert_eq!(asides(&program).filter(|old| old.exists()).count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn a_program_that_cannot_be_put_in_leaves_the_one_there() {
         let folder = std::env::temp_dir().join(format!("hv-update-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
@@ -590,7 +619,9 @@ mod tests {
         assert!(swap(&program, b"three").is_err());
         assert_eq!(read("app.exe"), "two");
         std::fs::remove_dir(folder.join("app.new")).unwrap();
-        std::fs::create_dir_all(folder.join("app.old/in")).unwrap();
+        for old in asides(&program) {
+            std::fs::create_dir_all(old.join("in")).unwrap();
+        }
         assert!(swap(&program, b"three").is_err());
         assert_eq!(read("app.exe"), "two");
         assert!(!folder.join("app.new").exists());

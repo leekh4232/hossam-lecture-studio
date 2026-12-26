@@ -17,6 +17,8 @@ use crate::slidev::search_path;
 
 /// The server's name in every AI's settings.
 const NAME: &str = "hossam-lecture-studio";
+/// The variable the bridge has its key in (mcp.rs).
+const KEY: &str = "LECTURE_STUDIO_MCP_KEY";
 
 /// An AI: its CLI, and its desktop apps that take a local MCP server.
 struct Ai {
@@ -190,6 +192,47 @@ pub async fn ai_find(app: AppHandle) -> Vec<Found> {
         .collect()
 }
 
+/// The folder the user's shell gives its programs in the variable `var`, which
+/// an app opened from Finder does not get: set in the files of a login shell, or of one the
+/// user types in (`.zshrc`).
+#[cfg(not(windows))]
+fn shell_var(var: &str) -> Option<PathBuf> {
+    let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/zsh".into());
+    ask_shell(Path::new(&shell), var)
+}
+
+/// Windows gives an app the user's variables.
+#[cfg(windows)]
+fn shell_var(_var: &str) -> Option<PathBuf> {
+    None
+}
+
+/// What a program of `shell` gets in `var`, none for one it does not export
+/// (the CLI does not get it either), by a file: its own files may print, and leave
+/// programs running that hold its output open.
+#[cfg(not(windows))]
+fn ask_shell(shell: &Path, var: &str) -> Option<PathBuf> {
+    let told = std::env::temp_dir().join(format!(
+        "hossam-lecture-studio-{var}-{}",
+        std::process::id()
+    ));
+    let ended = crate::slidev::ends_well(
+        Command::new(shell)
+            .args(["-l", "-i", "-c"])
+            .arg(format!("printenv {var} > \"$HV_TOLD\""))
+            .env("HV_TOLD", &told)
+            .stdout(std::process::Stdio::null()),
+    );
+    let value = std::fs::read_to_string(&told);
+    let _ = std::fs::remove_file(&told);
+    value
+        .ok()
+        .filter(|_| ended.is_some())
+        .map(|value| value.trim_end_matches('\n').to_string())
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
 /// Writes the server into the settings of the AI `id` for the way it opens, and opens it,
 /// in the folder of the document `doc` when it is a CLI; what to tell when the app may need a restart.
 #[tauri::command]
@@ -205,8 +248,16 @@ pub async fn ai_open(
     let (program, port, key) = crate::mcp::bridge_of(&app)?;
     let args = ["--mcp-stdio".to_string(), port.to_string()];
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
-    let home_of =
-        |var: &str, dir: &str| std::env::var_os(var).map_or_else(|| home.join(dir), PathBuf::from);
+    let home_of = |var: &str, dir: &str| {
+        std::env::var_os(var)
+            .map(PathBuf::from)
+            .or_else(|| match form {
+                // it runs in a terminal, with what the user's shell sets
+                Form::Cli(_) => shell_var(var),
+                Form::App { .. } => None,
+            })
+            .unwrap_or_else(|| home.join(dir))
+    };
     let changed = if ai.id == "codex" {
         put_toml(
             &home_of("CODEX_HOME", ".codex").join("config.toml"),
@@ -228,15 +279,16 @@ pub async fn ai_open(
                 Some("local"),
             ),
         };
-        let mut server =
-            json!({ "command": program, "args": args, "env": { "LECTURE_STUDIO_MCP_KEY": key } });
+        let mut server = json!({ "command": program, "args": args, "env": { KEY: key } });
         if let Some(kind) = kind {
             server["type"] = kind.into();
         }
-        if ai.id == "copilot" {
-            server["tools"] = json!(["*"]);
-        }
-        put_json(&file, server)?
+        let first = if ai.id == "copilot" {
+            json!({ "tools": ["*"] })
+        } else {
+            json!({})
+        };
+        put_json(&file, &server, &first)?
     };
     match form {
         Form::App { name, target } => {
@@ -297,93 +349,147 @@ fn read_settings(path: &Path) -> Result<String, String> {
     }
 }
 
-/// Writes `text` in place of the settings file `path`, through a temporary file beside it.
-fn write_settings(path: &Path, text: &str) -> Result<(), String> {
+/// Changes the settings file `path` by `change`, which gives its new text, none
+/// to leave it as it is; false when it was left. A link stays one: what it
+/// leads to is changed. The AI may write the file too (Claude Code keeps its own
+/// state in it), so it is read again just before the new one takes its place,
+/// and one written meanwhile is changed instead.
+fn change_settings(
+    path: &Path,
+    change: impl Fn(&str) -> Result<Option<String>, String>,
+) -> Result<bool, String> {
+    const TRIES: usize = 5;
     let failed =
         |e: std::io::Error| format!("설정 파일에 쓰지 못했습니다: {} ({e})", path.display());
+    let path = &crate::files::real(path);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(failed)?;
     }
-    crate::files::replace(path, |out| out.write_all(text.as_bytes())).map_err(failed)
+    for _ in 0..TRIES {
+        let text = read_settings(path)?;
+        let Some(new) = change(&text)? else {
+            return Ok(false);
+        };
+        let mut stale = false;
+        let written = crate::files::replace_while(
+            path,
+            |out| out.write_all(new.as_bytes()),
+            || {
+                stale = read_settings(path).as_ref() != Ok(&text);
+                if stale {
+                    return Err(std::io::ErrorKind::Interrupted.into());
+                }
+                Ok(())
+            },
+        );
+        if !stale {
+            return written.map(|_| true).map_err(failed);
+        }
+    }
+    Err(format!(
+        "다른 프로그램이 설정 파일을 계속 바꾸고 있어 고치지 않았습니다: {}",
+        path.display()
+    ))
 }
 
-/// Puts `server` in the `mcpServers` of the JSON file `path`; false when it was there as it is.
-fn put_json(path: &Path, server: Value) -> Result<bool, String> {
-    let text = read_settings(path)?;
-    let mut doc: Value = if text.trim().is_empty() {
-        json!({})
-    } else {
-        serde_json::from_str(&text).map_err(|_| unreadable(path))?
-    };
-    let servers = doc
-        .as_object_mut()
-        .and_then(|doc| {
-            doc.entry("mcpServers")
-                .or_insert_with(|| json!({}))
-                .as_object_mut()
-        })
-        .ok_or_else(|| unreadable(path))?;
-    if servers.get(NAME) == Some(&server) {
-        return Ok(false);
+/// Puts `server` in the `mcpServers` of the JSON file `path`; false when it was
+/// there as it is. One there already keeps all else it has; one that is new,
+/// or connected some other way, takes `first` too.
+fn put_json(path: &Path, server: &Value, first: &Value) -> Result<bool, String> {
+    change_settings(path, |text| {
+        let mut doc: Value = if text.trim().is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str(text).map_err(|_| unreadable(path))?
+        };
+        let servers = doc
+            .as_object_mut()
+            .and_then(|doc| {
+                doc.entry("mcpServers")
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+            })
+            .ok_or_else(|| unreadable(path))?;
+        let before = servers.get(NAME).cloned();
+        let mut entry = before
+            .clone()
+            .filter(|entry| entry.get("command").is_some())
+            .unwrap_or_else(|| first.clone());
+        merge(&mut entry, server);
+        if before.as_ref() == Some(&entry) {
+            return Ok(None);
+        }
+        servers.insert(NAME.into(), entry);
+        let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
+        Ok(Some(format!("{text}\n")))
+    })
+}
+
+/// Puts the values of `new` in `old`, in its objects too, whose other values stay.
+fn merge(old: &mut Value, new: &Value) {
+    match (old.as_object_mut(), new.as_object()) {
+        (Some(old), Some(new)) => {
+            for (name, value) in new {
+                merge(old.entry(name.as_str()).or_insert(Value::Null), value);
+            }
+        }
+        _ => *old = new.clone(),
     }
-    servers.insert(NAME.into(), server);
-    let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
-    write_settings(path, &format!("{text}\n"))?;
-    Ok(true)
 }
 
 /// Puts the server in `[mcp_servers]` of Codex's TOML file `path`, keeping its
-/// comments and layout; false when it was there as it is.
+/// comments and layout, and all else the server has when it is there already;
+/// false when it was there as it is.
 fn put_toml(path: &Path, program: &str, args: &[String; 2], key: &str) -> Result<bool, String> {
     use toml_edit::{value, Array, DocumentMut, InlineTable, Item, Table};
-    let mut doc: DocumentMut = read_settings(path)?.parse().map_err(|_| unreadable(path))?;
-    let mut none = Table::new();
-    none.set_implicit(true);
-    let servers = doc.entry("mcp_servers").or_insert(Item::Table(none));
-    let same = servers
-        .get(NAME)
-        .and_then(Item::as_table_like)
-        .is_some_and(|server| {
-            server.get("command").and_then(Item::as_str) == Some(program)
-                && server
-                    .get("args")
-                    .and_then(Item::as_array)
-                    .is_some_and(|given| {
-                        given
-                            .iter()
-                            .map(|arg| arg.as_str())
-                            .eq(args.iter().map(|arg| Some(arg.as_str())))
-                    })
-                && server
-                    .get("env")
-                    .and_then(Item::as_table_like)
-                    .and_then(|env| env.get("LECTURE_STUDIO_MCP_KEY"))
-                    .and_then(Item::as_str)
-                    == Some(key)
-        });
-    if same {
-        return Ok(false);
-    }
-    let mut server = Table::new();
-    server.insert("command", value(program));
-    server.insert(
-        "args",
-        value(args.iter().map(String::as_str).collect::<Array>()),
-    );
-    let mut env = InlineTable::new();
-    env.insert("LECTURE_STUDIO_MCP_KEY", key.into());
-    server.insert("env", value(env));
-    match servers {
-        Item::Table(servers) => {
-            servers.insert(NAME, Item::Table(server));
+    change_settings(path, |text| {
+        let mut doc: DocumentMut = text.parse().map_err(|_| unreadable(path))?;
+        let mut none = Table::new();
+        none.set_implicit(true);
+        let servers = doc
+            .entry("mcp_servers")
+            .or_insert(Item::Table(none))
+            .as_table_like_mut()
+            .ok_or_else(|| unreadable(path))?;
+        let there = |server: &Item| server.get("command").is_some();
+        if !servers.get(NAME).is_some_and(there) {
+            servers.insert(NAME, Item::Table(Table::new()));
         }
-        Item::Value(toml_edit::Value::InlineTable(servers)) => {
-            servers.insert(NAME, server.into_inline_table().into());
+        let server = servers
+            .get_mut(NAME)
+            .and_then(Item::as_table_like_mut)
+            .ok_or_else(|| unreadable(path))?;
+        let mut changed = false;
+        if server.get("command").and_then(Item::as_str) != Some(program) {
+            server.insert("command", value(program));
+            changed = true;
         }
-        _ => return Err(unreadable(path)),
-    }
-    write_settings(path, &doc.to_string())?;
-    Ok(true)
+        let given = server.get("args").and_then(Item::as_array);
+        if !given.is_some_and(|given| {
+            given
+                .iter()
+                .map(|arg| arg.as_str())
+                .eq(args.iter().map(|arg| Some(arg.as_str())))
+        }) {
+            server.insert(
+                "args",
+                value(args.iter().map(String::as_str).collect::<Array>()),
+            );
+            changed = true;
+        }
+        if server.get("env").and_then(Item::as_table_like).is_none() {
+            server.insert("env", value(InlineTable::new()));
+        }
+        let env = server
+            .get_mut("env")
+            .and_then(Item::as_table_like_mut)
+            .ok_or_else(|| unreadable(path))?;
+        if env.get(KEY).and_then(Item::as_str) != Some(key) {
+            env.insert(KEY, value(key));
+            changed = true;
+        }
+        Ok(changed.then(|| doc.to_string()))
+    })
 }
 
 // ---------- opening ----------
@@ -461,4 +567,167 @@ fn open_cli(cli: &Path, dir: &Path) -> Result<(), String> {
     started
         .map(drop)
         .map_err(|e| format!("터미널을 열지 못했습니다: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder of its own for the test `name`, new.
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("hv-ai-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    fn server(key: &str) -> Value {
+        json!({ "command": "/app", "args": ["--mcp-stdio", "1"], "env": { KEY: key }, "type": "local" })
+    }
+
+    fn entry_of(file: &Path) -> Value {
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        doc["mcpServers"][NAME].clone()
+    }
+
+    #[test]
+    fn a_json_entry_keeps_what_the_user_put_in_it() {
+        let dir = folder("json");
+        let file = dir.join("settings.json");
+        let first = json!({ "tools": ["*"] });
+        std::fs::write(&file, "\u{feff}{\"theme\": \"dark\"}").unwrap();
+        assert_eq!(put_json(&file, &server("one"), &first), Ok(true));
+        assert_eq!(put_json(&file, &server("one"), &first), Ok(false));
+        assert_eq!(entry_of(&file)["tools"], json!(["*"]));
+
+        // what the user narrowed and added stays, also when the key is new
+        let mut doc: Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let entry = &mut doc["mcpServers"][NAME];
+        entry["tools"] = json!(["viewer_now"]);
+        entry["timeout"] = 5.into();
+        entry["env"]["OTHER"] = "x".into();
+        std::fs::write(&file, doc.to_string()).unwrap();
+        assert_eq!(put_json(&file, &server("one"), &first), Ok(false));
+        assert_eq!(put_json(&file, &server("two"), &first), Ok(true));
+        let entry = entry_of(&file);
+        assert_eq!(entry["tools"], json!(["viewer_now"]));
+        assert_eq!(entry["timeout"], 5);
+        assert_eq!(entry["env"], json!({ KEY: "two", "OTHER": "x" }));
+        assert!(std::fs::read_to_string(&file).unwrap().contains("dark"));
+
+        // one connected by an address is made anew: both ways at once is no entry
+        let by_url = json!({ "mcpServers": { NAME: { "url": "http://127.0.0.1:1/mcp" } } });
+        std::fs::write(&file, by_url.to_string()).unwrap();
+        assert_eq!(put_json(&file, &server("two"), &first), Ok(true));
+        assert!(entry_of(&file).get("url").is_none());
+
+        std::fs::write(&file, "{ not json").unwrap();
+        assert!(put_json(&file, &server("two"), &first).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ not json");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_toml_entry_keeps_what_the_user_put_in_it() {
+        let dir = folder("toml");
+        let file = dir.join("config.toml");
+        let args = ["--mcp-stdio".to_string(), "1".to_string()];
+        let text = || std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, "# mine\nmodel = \"m\"\n").unwrap();
+        assert_eq!(put_toml(&file, "/app", &args, "one"), Ok(true));
+        assert_eq!(put_toml(&file, "/app", &args, "one"), Ok(false));
+        assert!(text().starts_with("# mine\nmodel = \"m\"\n"));
+        assert!(text().contains(&format!("[mcp_servers.{NAME}]")));
+
+        let added = text() + "enabled = false # for now\ntool_timeout_sec = 9\n";
+        std::fs::write(&file, added).unwrap();
+        assert_eq!(put_toml(&file, "/app", &args, "one"), Ok(false));
+        assert_eq!(put_toml(&file, "/new", &args, "two"), Ok(true));
+        let doc: toml_edit::DocumentMut = text().parse().unwrap();
+        let server = &doc["mcp_servers"][NAME];
+        assert_eq!(server["command"].as_str(), Some("/new"));
+        assert_eq!(server["env"][KEY].as_str(), Some("two"));
+        assert_eq!(server["tool_timeout_sec"].as_integer(), Some(9));
+        assert!(text().contains("enabled = false # for now"));
+
+        // servers written in one line, and the variables in a table of their own
+        for old in [
+            format!("mcp_servers = {{ {NAME} = {{ command = \"/app\", cwd = \"/x\" }} }}\n"),
+            format!("[mcp_servers.{NAME}]\ncommand = \"/app\"\ncwd = \"/x\"\n[mcp_servers.{NAME}.env]\nOTHER = \"x\"\n"),
+            "mcp_servers = {}\n".to_string(),
+        ] {
+            std::fs::write(&file, &old).unwrap();
+            assert_eq!(put_toml(&file, "/new", &args, "two"), Ok(true));
+            let doc: toml_edit::DocumentMut = text().parse().unwrap();
+            let server = &doc["mcp_servers"][NAME];
+            assert_eq!(server["command"].as_str(), Some("/new"));
+            assert_eq!(server["env"][KEY].as_str(), Some("two"));
+            assert_eq!(old.contains("cwd"), server.get("cwd").is_some());
+            assert_eq!(old.contains("OTHER"), server["env"].get("OTHER").is_some());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn settings_written_meanwhile_are_not_lost() {
+        let dir = folder("meanwhile");
+        let file = dir.join("settings");
+        std::fs::write(&file, "old").unwrap();
+        let tries = std::cell::Cell::new(0);
+        // the AI writes its own file between the reading and the writing, once
+        let changed = change_settings(&file, |text| {
+            tries.set(tries.get() + 1);
+            if tries.get() == 1 {
+                std::fs::write(&file, "old and new").unwrap();
+            }
+            Ok(Some(format!("{text}, and ours")))
+        });
+        assert_eq!(changed, Ok(true));
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "old and new, and ours"
+        );
+
+        // written all along, it is left to the one that writes it
+        let changed = change_settings(&file, |text| {
+            std::fs::write(&file, format!("{text}+")).unwrap();
+            Ok(Some("ours".into()))
+        });
+        assert!(changed.is_err());
+        assert!(std::fs::read_to_string(&file).unwrap().starts_with("old"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_linked_settings_file_stays_a_link() {
+        let dir = folder("link");
+        let (file, link) = (dir.join("kept.json"), dir.join("settings.json"));
+        std::fs::write(&file, "{}").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        assert_eq!(put_json(&link, &server("one"), &json!({})), Ok(true));
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(entry_of(&file)["command"], "/app");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A shell whose files print, and leave a program running that holds its output.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_folder_set_in_the_shells_files_is_found() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = folder("shell");
+        let shell = dir.join("shell");
+        let text = "#!/bin/sh\necho hello\nexport HV_AI_HOME='/a b'\nHV_AI_OWN=/own\nsleep 5 &\n[ \"$1$2$3\" = -l-i-c ] && eval \"$4\"\n";
+        std::fs::write(&shell, text).unwrap();
+        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let began = std::time::Instant::now();
+        assert_eq!(ask_shell(&shell, "HV_AI_HOME"), Some("/a b".into()));
+        // the CLI does not get one that is the shell's alone
+        assert_eq!(ask_shell(&shell, "HV_AI_OWN"), None);
+        assert_eq!(ask_shell(&shell, "HV_AI_NONE"), None);
+        assert!(began.elapsed().as_secs() < 4);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
