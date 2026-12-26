@@ -3,7 +3,7 @@ import re
 SL="P.d().body.dataset.slide"
 def ports():
     if WIN: return []
-    return [l for l in subprocess.run("ps -axww -o pid=,command= | grep 'slidev-hook.cjs' | grep p2/run | grep -v grep",shell=True,capture_output=True,text=True).stdout.splitlines()]
+    return [l for l in subprocess.run("ps -axww -o pid=,command= | grep 'slidev-hook.cjs' | grep $P2_BASE/ | grep -v grep",shell=True,capture_output=True,text=True).stdout.splitlines()]
 def ready(a,sec=60): return until(lambda: a.js(SL) not in (None,'null','undefined',''),sec)
 def t_leave(a):
     """96 103 104 106"""
@@ -46,6 +46,6 @@ def t_quit(a):
     """106: 끝내면 서버도 끝남, 죽으면 다음에 치움"""
     a.stop(); time.sleep(.7)
     if not WIN: ok(106,'앱을 끝내면 서버도 끝남',not ports(),ports())
-    a.start(); time.sleep(2); a.open(a.f('덱','slides.md')); r=a.js("P.d().body.dataset.slide!==undefined||!!P.q('#wait')"); g=ready(a,60); ok(103,'다시 켜면 묻지 않고 뜸',g,a.js("P.q('#asks')&&P.q('#asks').hidden"))
+    a.start(); time.sleep(2); a.open(a.f('덱','slides.md')); r=a.js("P.d().body.dataset.slide!==undefined||!!P.q('#wait')"); g=ready(a,60); ok(103,'다시 켜면 묻지 않고 뜸',g,a.js("P.q('#asks')&&P.q('#asks').hidden"),None if g else (a.js("[P.d().body.innerText.slice(0,400),{...P.d().body.dataset},P.q('#doc')?.src,P.q('#wait')?.hidden,P.tabs()]"),ports()))
     if not WIN:
         n=ports(); a.stop(kill=True); time.sleep(1); left=ports(); ok(106,'강제로 끝난 앱의 서버가 남음(재현 조건)',len(left)==1,left); a.start(); time.sleep(2.5); ok(106,'다음에 켤 때 치움',not ports(),ports())

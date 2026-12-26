@@ -62,7 +62,7 @@ class App:
         s.c={}; s.err=open(os.path.join(s.evald,'stderr.txt'),'a+',encoding='utf-8',errors='replace')
         s.p=subprocess.Popen([s.exe,*args,*files],env=s.env,stdout=s.err,stderr=s.err,cwd=os.path.dirname(s.exe))
         if not until(lambda: s._raw("document.readyState==='complete' && !!window.hvShell",'main',2),60): raise RuntimeError('앱이 켜지지 않음')
-        s.js(HELP+';1',raw=True); time.sleep(.6); s.put('app','maxTabs',20); log('--- 켬'); return s
+        s.js(HELP+';1',raw=True); time.sleep(.6); log('--- 켬'); return s
     def open(s,path,wait=True):
         t=time.time(); subprocess.run([s.exe,path],env={**s.env,'HV_TEST_EVAL':''},timeout=60,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         name=os.path.basename(path); t2=time.time()-t

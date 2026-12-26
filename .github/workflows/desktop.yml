@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       run: { required: true }
-      what: { required: true, default: '["html deck:leave,turn","md","mcp:http,mdread,draw,deck","mcp:lesson,draft","export","ai","fb","fixed","klass:class","node"]' }
+      what: { required: true, default: '["html deck","md","mcp:http,mdread,draw,deck","mcp:lesson,draft","export","ai","fixed","node","drive","unc net","edges:a","edges:b","edges:c","edges:d","edges:x,y,z"]' }
 permissions: { contents: read, actions: read }
 jobs:
   test-build:
@@ -45,4 +45,4 @@ jobs:
           python desktop/measure/p2/run.py "$(find app -name 'hossam-lecture-studio.exe' | head -1)" ${{ matrix.what }}
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with: { name: "shots-${{ strategy.job-index }}", path: "desktop/measure/p2/shot-*.png", retention-days: 1, if-no-files-found: ignore }
+        with: { name: "shots-${{ strategy.job-index }}", path: "desktop/measure/p2/shot-*", retention-days: 1, if-no-files-found: ignore }
