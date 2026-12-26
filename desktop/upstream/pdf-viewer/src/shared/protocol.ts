@@ -122,7 +122,8 @@ export type Overlay = { annots: Annot[]; fields: Field[] };
 
 /** One change to the document, which one undo takes back. */
 export type Change =
-  | { op: 'mark'; page: number; kind: MarkKind; rects: Rect[]; color: Color }
+  // `instead` of the mark with that ref, if nothing was changed since: the line of a triple click takes the place of the word of its double click (PC판)
+  | { op: 'mark'; page: number; kind: MarkKind; rects: Rect[]; color: Color; instead?: number }
   | { op: 'note'; page: number; at: Point; color: Color; contents: string }
   /** A text box, in `font` or without one in the default font. */
   | { op: 'text'; page: number; rect: Rect; color: Color; size: number; contents: string; font?: Font }
@@ -267,11 +268,9 @@ export type Calls = {
    * `inPlace`, for a save over the document's own file, makes it only what
    * changed when it can be (PC판).
    */
-  save: { args: { security: Security | null; flatten: boolean; inPlace?: boolean }; result: Uint8Array<ArrayBuffer> | Appended };
+  save: { args: { security: Security | null; flatten: boolean; inPlace?: boolean; asks?: boolean }; result: Uint8Array<ArrayBuffer> | Appended | 'signed' };
   /** The bytes of a smaller copy of the document as it is now, lossless, with the passwords the next save puts on (파일 크기 줄이기); not one to commit. */
   compress: { args: Record<string, never>; result: Uint8Array<ArrayBuffer> };
-  /** Whether a save over the document's own file breaks its digital signature, with `whole` one that writes it anew (PC판). */
-  breaksSignature: { args: { whole: boolean }; result: boolean };
   /** Once the bytes of the last save that was not flattened are written: they are the file now, which the history and the passwords go by. */
   commit: { args: { data: ArrayBuffer }; result: Committed };
   /** The passwords the next save puts on, 'keep' for the file's own. Refused unless the owner. */

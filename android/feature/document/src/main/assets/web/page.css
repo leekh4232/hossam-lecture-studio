@@ -1,6 +1,6 @@
 /*
  * 문서 화면의 틀. md-viewer 폴더의 스타일 뒤에 읽음.
- * 「Hossam MD Viewer」라고 적은 묶음은 hossam-md-viewer 478f9b2의 extension/viewer.css에서 옮김(MIT, Copyright (c) 2026 이광호)
+ * 「Hossam MD Viewer」라고 적은 묶음은 hossam-md-viewer 980d19e의 extension/viewer.css에서 옮김(MIT, Copyright (c) 2026 이광호)
  */
 
 /* ---- Hossam MD Viewer: 코드 색, 어두운 색 ---- */
@@ -98,6 +98,21 @@
 .np-document table.v-fit :is(th, td):not(:last-child) {
   width: 1%;
   white-space: nowrap;
+}
+.np-document table.v-measure {
+  width: max-content !important;
+  max-width: none !important;
+}
+/* 폭보다 넓은 표 */
+html[data-table-nowrap="first"] .np-document table.v-wrap :is(th, td):first-child {
+  width: auto;
+  white-space: normal;
+}
+.np-document table.v-wrap :is(th, td):first-child code {
+  white-space: inherit;
+}
+.np-document table.v-break :is(th, td) {
+  overflow-wrap: anywhere;
 }
 
 /* ---- 노트북. notebook.js가 실행 번호(data-count)와 터미널 색(--ansi)을 붙임 ---- */

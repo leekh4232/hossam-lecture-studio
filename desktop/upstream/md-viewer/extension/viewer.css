@@ -1175,8 +1175,10 @@ body:not(.v-right-open) #v-right {
     z-index: 32;
     box-shadow: var(--v-shadow);
   }
-  #v-right {
-    display: none;
+  /* PC판: shown too, as its menu item stays */
+  body.v-right-open #v-right {
+    z-index: 32;
+    box-shadow: var(--v-shadow);
   }
   .v-seg span,
   #v-theme-name,

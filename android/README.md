@@ -69,7 +69,7 @@
 - Kotlin, Jetpack Compose와 Material 3
 - PDF 엔진: MuPDF 안드로이드 라이브러리(`com.artifex.mupdf:fitz`)
 - 펜 입력: Jetpack Ink API
-- md와 ipynb 화면: 안드로이드 웹뷰와 [Hossam MD Viewer](https://github.com/leekh4232/hossam-md-viewer) 0.1.9(478f9b2, MIT)의 화면. 그 안에 marked, highlight.js, DOMPurify가 들어 있음. 수식은 앱에 담은 [KaTeX](https://katex.org) 0.19.2(MIT)로 그리고, 쓰는 법은 [`docs/MATH.md`](../docs/MATH.md)에 있음
+- md와 ipynb 화면: 안드로이드 웹뷰와 [Hossam MD Viewer](https://github.com/leekh4232/hossam-md-viewer) 0.1.12(980d19e, MIT)의 화면. 그 안에 marked, highlight.js, DOMPurify가 들어 있음. 수식은 앱에 담은 [KaTeX](https://katex.org) 0.19.2(MIT)로 그리고, 쓰는 법은 [`docs/MATH.md`](../docs/MATH.md)에 있음
 - html 화면: 안드로이드 웹뷰. 문서와 주고받는 스크립트(`html-bridge.js`)의 쪽 넘김 부분은 이 저장소의 PC판(`desktop/`)에서 옮김
 - 최소 안드로이드 버전: Android 10(API 29)
 - 영상 녹화: 안드로이드의 `MediaProjection`, `MediaCodec`, `MediaMuxer`만 씀. 마이크와 알림 권한은 녹화를 처음 누를 때만 묻고, 거절해도 소리와 알림 없이 녹화함. 수업 저장은 마이크 권한이 있어야 시작함
@@ -99,12 +99,21 @@
 
 ### 릴리스
 
-- PC판과 릴리스를 함께 쓰므로 태그를 판마다 나눔. Android판은 `android-v0.1.0` 꼴이고, 앱은 이 꼴의 정식 릴리스만 새 판으로 읽음
+- PC판과 릴리스를 함께 쓰므로 태그를 판마다 나눔. Android판은 `android-v0.1.0` 꼴임
+- 앱은 미리 보기 릴리스 `android-updater`(「Android판 자동 업데이트용」)의 `latest.json` 하나만 읽고, 거기 적힌 `android-v` 릴리스의 APK를 받음. `latest.json`을 올려야 새 판이 앱에 보임
 - 서명 키는 이 앱만의 것이며 `~/.hossam-lecture-studio-android/`에 있음(2026-12-25에 만듦). 저장소와 GitHub에 올리지 않으므로 릴리스 APK는 키가 있는 컴퓨터에서 만듦. 키를 잃으면 설치된 앱을 업데이트할 수 없으므로 폴더를 따로 백업해 두어야 함
 
 1. `app/build.gradle.kts`의 `versionName`과 `versionCode`를 함께 올림
 2. 정식 서명한 릴리스 APK를 `hossam-lecture-studio-android-0.1.0.apk` 꼴의 이름으로 만듦
-3. 태그 `android-v0.1.0`의 릴리스에 그 APK 하나만 올림. 둘 이상이면 앱이 받지 않음
+3. 바뀐 것을 글 파일(`notes.txt`)로 적고 `latest.json`을 만듦. 판 번호, `versionCode`, 크기, sha256은 스크립트가 APK에서 읽고, 앱이 받지 않을 것이면 만들지 않고 까닭을 알림
+
+   ```sh
+   python3 tools/make_latest_json.py hossam-lecture-studio-android-0.1.0.apk notes.txt latest.json
+   ```
+
+4. 스크립트가 보여 준 서명이 지난 판과 같은지, `versionCode`가 지금 올라가 있는 `latest.json`의 것보다 높은지 봄
+5. 태그 `android-v0.1.0`의 정식 릴리스에 그 APK를 이름 그대로 올림
+6. `latest.json`을 `android-updater` 릴리스의 것과 바꿔 올림. 앱이 없는 파일을 받으려 하지 않게 APK보다 나중에 올림. 이 릴리스는 처음 한 번 만들고, 「최신 릴리스」가 되지 않게 미리 보기로 둠
 
 ### 설치한 것
 

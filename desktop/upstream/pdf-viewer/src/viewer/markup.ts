@@ -11,7 +11,7 @@
 // has the pages it changed read again here.
 import { isComposing } from '../shared/composing.ts';
 import { smooth } from '../shared/ink.ts';
-import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type Font, type MarkKind, type Picture, type Point, type Rect, type Selection, type ShapeKind } from '../shared/protocol.ts';
+import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type Font, type MarkKind, type Picture, type Point, type Rect, type SelectMode, type Selection, type ShapeKind } from '../shared/protocol.ts';
 import { whenLabel } from '../shared/recent.ts';
 import { DEFAULTS, MARKER_SWATCHES, MARKER_TOOLS, SWATCHES, type Tools } from '../shared/settings.ts';
 import { eraserCursor, textCursor, TOOL_CURSORS } from './cursors.ts';
@@ -68,6 +68,10 @@ const PENS: Record<PenTool, { name: string; width: number; opacity: number; rang
   fade: { name: '지워지는 펜', width: 3, opacity: 1, range: [0.5, 8, 0.5], widths: [2, 3, 5, 8], opacities: [25, 50, 75, 100] },
 };
 const isPen = (tool: Tool): tool is PenTool => tool in PENS;
+/** How long after the double click that marked a word a press is the third of a triple click, in milliseconds. */
+const THIRD_PRESS = 500;
+/** How far apart the presses of a triple click may be, in CSS pixels. */
+const SAME_PLACE = 5;
 /** How long the lines of 지워지는 펜 take to fade away, in milliseconds, as the CSS of .gone does. */
 const FADE_OUT = 500;
 
@@ -161,6 +165,10 @@ export class Markup {
   private free = false;
   /** A press of the marker on text is on: the text its drag selects is marked when it ends. */
   private marking = false;
+  /** The word a double click marked just now, which the line of a triple click takes the place of. */
+  private word: { page: number; at: number; made: Promise<Edited | null> } | null = null;
+  /** Where the last press was, in the window. */
+  private place: Point = [0, 0];
   /** The drawing the last pen line made or joined; the next line of the same `pen` joins it while nothing else changed. */
   private drawing: { page: number; ref: number; pen: string } | null = null;
   /** The pen lines and eraser strokes being made, one after another. */
@@ -280,6 +288,11 @@ export class Markup {
       setWidth();
     });
     scroller.addEventListener('pointerdown', (event) => this.down(event));
+    // after the selection's, which has what the press before selected marked
+    scroller.addEventListener('mousedown', (event) => {
+      if (event.detail < 2) this.word = null;
+    });
+    edits.onUndo = () => (this.word = null);
     scroller.addEventListener('pointermove', (event) => this.moveRing(event));
     scroller.addEventListener('pointerleave', () => this.ring.classList.remove('over'));
     document.addEventListener('keydown', (event) => this.key(event));
@@ -311,6 +324,7 @@ export class Markup {
   /** Turns the 「메모·펜」 mode on or off. */
   setOn(on: boolean): void {
     this.closeEditor();
+    this.finishMarking();
     this.unpick();
     this.on = on;
     this.parts.strip.hidden = !on;
@@ -351,7 +365,7 @@ export class Markup {
       // the marker marks the text its drag selected at once; text selected before it was picked is left as it is
       if (!this.marking) return;
       this.marking = false;
-      void this.change({ op: 'mark', page, kind: 'Highlight', rects, color: this.colorOf('marker') });
+      void this.markText(page, rects, selected.mode);
       this.selection.clear();
       return;
     }
@@ -378,13 +392,29 @@ export class Markup {
     this.textBar = bar;
   }
 
-  /** Marks what a drag of the marker selected on `page` though the next press came before the worker told what it was. */
-  async markCut(page: number, selected: Promise<Selection>): Promise<void> {
-    if (!this.on || !this.markingText) return;
+  /** Has what the marker selected marked though the worker has not told what it is, before what comes next ends the marking. */
+  private finishMarking(): void {
+    if (this.marking) this.selection.cut();
+  }
+
+  /** Marks `selected`, which a drag of the marker selected on `page`, or a double or triple click by `mode`. */
+  private markText(page: number, selected: Rect[] | Promise<Rect[]>, mode: SelectMode): Promise<Edited | null> {
     const { doc } = this;
     const color = this.colorOf('marker');
-    const rects = await selected.then((selection) => selection.rects).catch(() => []);
-    if (rects.length && doc === this.doc) void this.change({ op: 'mark', page, kind: 'Highlight', rects, color });
+    const word = mode === 'lines' && this.word?.page === page ? this.word : null;
+    const make = async () => {
+      const rects = await selected;
+      const instead = (await word?.made)?.ref;
+      return rects.length && doc === this.doc ? this.make({ op: 'mark', page, kind: 'Highlight', rects, color, instead }) : null;
+    };
+    const made = this.edits.track(make());
+    this.word = mode === 'words' ? { page, at: performance.now(), made } : null;
+    return made;
+  }
+
+  /** Marks what the marker selected on `page`, taken away before the worker told what it was. */
+  async markCut(page: number, selected: Promise<Selection>, mode: SelectMode): Promise<void> {
+    if (this.on && this.markingText) await this.markText(page, selected.then(({ rects }) => rects).catch(() => []), mode);
   }
 
   // ---------- tools ----------
@@ -421,6 +451,7 @@ export class Markup {
   }
 
   private setTool(tool: Tool): void {
+    this.finishMarking();
     this.tool = tool;
     this.drawing = null; // a pen picked again starts a new drawing
     this.marking = false;
@@ -445,6 +476,7 @@ export class Markup {
 
   /** Has the marker draw freely, or mark the text a drag selects. */
   private setFree(free: boolean): void {
+    this.finishMarking();
     this.free = free;
     for (const el of this.parts.strip.querySelectorAll<HTMLElement>('[data-free]')) el.setAttribute('aria-pressed', String(el.dataset.free === String(free)));
     if (this.markingText) this.parts.penPop.hidePopover(); // its width and opacity are for lines drawn freely
@@ -484,6 +516,7 @@ export class Markup {
   }
 
   private setColor(index: number): void {
+    this.finishMarking();
     const changed = this.colors[this.tool] !== index;
     this.colors[this.tool] = index;
     if (changed) this.onTools();
@@ -675,7 +708,13 @@ export class Markup {
     // under a pen, CSS lets presses through the annotations to the page
     const ref = Number(target.closest<HTMLElement>('.hit')?.dataset.ref);
     const annot = this.annots.get(page)?.find((a) => a.ref === ref);
-    if (annot) {
+    const [x, y] = this.place;
+    this.place = [event.clientX, event.clientY];
+    // by the place, not the word's box: a double click between two words marks one it is not on
+    const near = this.word?.page === page && Math.hypot(event.clientX - x, event.clientY - y) <= SAME_PLACE;
+    // the third press comes on the mark of the word, which only a later one picks
+    const third = this.markingText && near && performance.now() - this.word!.at < THIRD_PRESS;
+    if (annot && !third) {
       this.selection.clear();
       const again = this.picked?.annot.ref === ref;
       // the text tool picks text boxes only (주인 요청 2026-12-19), and 보기 some kinds (주인 요청 묶음 G)
@@ -1143,8 +1182,9 @@ export class Markup {
     if (typing.caret) getSelection()?.setBaseAndExtent(typing.caret.startContainer, typing.caret.startOffset, typing.caret.endContainer, typing.caret.endOffset);
   }
 
-  /** Closes the note, text box or form field being typed in, keeping what it holds. */
+  /** Closes the note, text box or form field being typed in, keeping what it holds, and has what the marker just selected marked. */
   finishTyping(): void {
+    this.finishMarking();
     this.closeEditor();
     const typing = document.activeElement;
     if (typing instanceof HTMLElement && typing.matches('.field')) typing.blur();

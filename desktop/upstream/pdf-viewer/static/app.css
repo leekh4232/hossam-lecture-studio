@@ -157,7 +157,7 @@ body:not([data-markup-tool=marker],[data-markup-tool=marker-text]) .marker-only,
 [data-markup][data-markup-tool=eraser][data-ring] .ring.over{display:block}
 /* a pen draws over annotations too, and on a touch screen a drag draws, or moves what is picked, instead of scrolling */
 [data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade],[data-markup-tool=shape]) .page,[data-markup] .layer.annots .hit.edit,.selbox{touch-action:none}
-[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .layer.annots .hit{pointer-events:none}
+[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) :is(.layer.annots .hit,.layer.fields .field),[data-markup][data-markup-tool=shape] .layer.fields .field{pointer-events:none}
 /* the text tool takes text boxes only, and opens a new one over the rest; a note still opens */
 [data-markup][data-markup-tool=text] .layer.annots .hit:not([data-kind=FreeText],.note){pointer-events:none}
 /* in 보기 a press picks a text box or a picture, or a drawing near its lines (markup.ts), where the document allows 메모·펜 (주인 요청 묶음 G) */

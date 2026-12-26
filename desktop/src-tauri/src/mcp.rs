@@ -24,6 +24,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -58,10 +59,38 @@ const DRAW_OFF: &str = "AI 판서가 꺼져 있어 그리지 않았습니다. Ho
 const GUIDE: &str = include_str!("draft-guide.md");
 const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
+/// The thread that takes the connections, until it is told to end.
+struct Listening {
+    on: Arc<AtomicBool>,
+    thread: JoinHandle<()>,
+}
+
+impl Listening {
+    fn start(listener: TcpListener, serve: impl Fn(TcpStream) + Send + 'static) -> Self {
+        let on = Arc::new(AtomicBool::new(true));
+        let running = on.clone();
+        let thread = std::thread::spawn(move || {
+            while running.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((stream, _)) => serve(stream),
+                    Err(_) => std::thread::sleep(Duration::from_millis(100)),
+                }
+            }
+        });
+        Self { on, thread }
+    }
+
+    /// Returns once the port is free, for a server started right after.
+    fn end(self) {
+        self.on.store(false, Ordering::SeqCst);
+        let _ = self.thread.join();
+    }
+}
+
 /// The server while it runs, and the questions to the window's page waiting for their answers.
 #[derive(Default)]
 pub struct Mcp {
-    running: Mutex<Option<Arc<AtomicBool>>>,
+    running: Mutex<Option<Listening>>,
     /// Why it does not run although it is on.
     error: Mutex<Option<String>>,
     asks: Mutex<HashMap<u64, mpsc::Sender<Value>>>,
@@ -88,17 +117,7 @@ fn port(store: &Store) -> u16 {
 
 /// The key an AI connects with, made once and kept, so that a connection made once goes on working.
 fn key(store: &Store) -> Result<String, String> {
-    if let Some(key) = store
-        .app("mcpKey")
-        .and_then(|value| value.as_str().map(str::to_string))
-    {
-        return Ok(key);
-    }
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
-    let key: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    store.put_app("mcpKey", key.clone().into())?;
-    Ok(key)
+    store.secret("mcpKey")
 }
 
 fn program() -> String {
@@ -154,7 +173,7 @@ fn stop(app: &AppHandle) {
     let mcp = app.state::<Mcp>();
     *mcp.error.lock().unwrap() = None;
     if let Some(running) = mcp.running.lock().unwrap().take() {
-        running.store(false, Ordering::SeqCst);
+        running.end();
     };
 }
 
@@ -178,21 +197,12 @@ fn try_start(app: &AppHandle) -> Result<(), String> {
     let store = app.state::<Store>();
     let key = key(&store)?;
     let listener = listen(port(&store))?;
-    let running = Arc::new(AtomicBool::new(true));
-    *app.state::<Mcp>().running.lock().unwrap() = Some(running.clone());
-    let app = app.clone();
-    std::thread::spawn(move || {
-        // the listener closes as this ends, once the server is turned off
-        while running.load(Ordering::SeqCst) {
-            match listener.accept() {
-                Ok((stream, _)) => {
-                    let (app, key) = (app.clone(), key.clone());
-                    std::thread::spawn(move || serve(&app, &key, stream));
-                }
-                Err(_) => std::thread::sleep(Duration::from_millis(100)),
-            }
-        }
+    let served = app.clone();
+    let listening = Listening::start(listener, move |stream| {
+        let (app, key) = (served.clone(), key.clone());
+        std::thread::spawn(move || serve(&app, &key, stream));
     });
+    *app.state::<Mcp>().running.lock().unwrap() = Some(listening);
     Ok(())
 }
 
@@ -810,6 +820,14 @@ fn post(port: u16, key: &str, body: &str) -> Option<(u16, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_turned_off_leaves_its_port_at_once() {
+        let listener = listen(0).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        Listening::start(listener, |_| ()).end();
+        assert!(listen(port).is_ok());
+    }
 
     #[test]
     fn a_notification_has_no_answer() {

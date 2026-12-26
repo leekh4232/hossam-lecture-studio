@@ -118,3 +118,8 @@ test('one the app did not make is made anew, its voices left as they are', () =>
   assert.equal(again.lesson.title, '강의');
   assert.deepEqual(again.voices.map(({ file }) => file), ['audio/a-2.wav', 'audio/b-2.wav', 'audio/c-2.wav']);
 });
+
+test('a lecture behind the mark that some editors of Windows put first is read', () => {
+  assert.deepEqual(fieldsOf('\ufeff{"scenes":[]}'), { scenes: [] });
+  assert.equal(fieldsOf(null), null);
+});

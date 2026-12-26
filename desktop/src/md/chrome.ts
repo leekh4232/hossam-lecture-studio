@@ -35,10 +35,12 @@ function tell(changes: Changes): void {
 
 const kept = () => invoke<{ id: string; value: unknown }[]>('store_all', { name: 'md' });
 
+// its side panels start closed, as the PDF viewer's, for the document to have the window's width (DESIGN 「화면 모양」)
+const CLOSED: Record<string, unknown> = { leftOpen: false, rightOpen: false };
+
 const local = {
-  // its side panels start closed, as the PDF viewer's, for the document to have the window's width (DESIGN 「화면 모양」)
   async get(defaults: Record<string, unknown>) {
-    return { ...defaults, leftOpen: false, rightOpen: false, ...Object.fromEntries((await kept()).map(({ id, value }) => [id, value])) };
+    return { ...defaults, ...CLOSED, ...Object.fromEntries((await kept()).map(({ id, value }) => [id, value])) };
   },
   async set(values: Record<string, unknown>) {
     for (const [id, value] of Object.entries(values)) await invoke('store_put', { name: 'md', value: { id, value } });
@@ -47,7 +49,8 @@ const local = {
   async clear() {
     const all = await kept();
     for (const { id } of all) await invoke('store_delete', { name: 'md', id });
-    tell(Object.fromEntries(all.map(({ id, value }) => [id, { oldValue: value }])));
+    // without a new value the viewer takes its own default, which has them open
+    tell(Object.fromEntries(all.map(({ id, value }) => [id, { oldValue: value, ...(id in CLOSED && { newValue: CLOSED[id] }) }])));
   },
 };
 

@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { renderMarkdown, renderNotebook } from '../src/md/math.ts';
-import { Browser, skip, until, type Page } from './browser.ts';
+import { Browser, notebook, PICTURES, skip, SVG, until, type Page } from './browser.ts';
 
 let chrome: Browser;
 if (!skip) {
@@ -17,9 +17,7 @@ if (!skip) {
 
 const text = `document.getElementById('v-doc').textContent`;
 const LONG = `${'글 '.repeat(200)}\n\n`.repeat(20);
-const SVG = (height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="${height}"><rect width="300" height="${height}"/></svg>`;
 const code = (source: string, outputs: object[] = []) => ({ cell_type: 'code', metadata: {}, execution_count: 1, source, outputs });
-const notebook = (...cells: object[]) => JSON.stringify({ cells, metadata: {}, nbformat: 4, nbformat_minor: 5 });
 
 // ---------- reading ----------
 
@@ -107,6 +105,40 @@ test('a file emptied while it is saved keeps the place and the folded outline; o
   chrome.settings.clear();
 });
 
+test('the place read is kept as the document is enlarged, or the AI draws, before its pictures are in', { skip }, async () => {
+  // four pictures: a browser asks a server for six things at a time, and these wait
+  const sections = Array.from({ length: 12 }, (_, i) => `# 절${i}\n\n${i > 2 && i < 7 ? `![](${i}.svg)\n\n` : ''}${'글 '.repeat(300)}\n`).join('\n');
+  const path = await chrome.file('a.md', sections);
+  for (let i = 3; i < 7; i++) await writeFile(join(dirname(path), `${i}.svg`), SVG(400));
+  for (const act of ['zoom', 'zoom key', 'pen key', 'pen button', 'draw'] as const) {
+    let page = await chrome.tab(path);
+    await page.until(PICTURES);
+    await page.run(`document.getElementById('v-viewer').scrollTop += document.querySelectorAll('#v-doc h1')[8].getBoundingClientRect().top - 200`);
+    const was = await page.run(`document.getElementById('v-viewer').scrollTop`);
+    await page.close();
+    // opened anew at that place, its pictures held back
+    chrome.hold('read_near');
+    page = await chrome.tab(path, `sessionStorage.setItem('scroll:' + new URLSearchParams(location.search).get('file'), '${was}')`);
+    if (act === 'zoom') await page.run(`hvMenu('zoom-in'), hvMenu('zoom-in')`);
+    else if (act === 'zoom key') await page.run(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '=', code: 'Equal', ctrlKey: true, bubbles: true }))`);
+    else if (act === 'pen key') await page.run(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', bubbles: true }))`);
+    else if (act === 'pen button') await page.run(`document.querySelector('#strip [data-tool=pen]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`);
+    else await page.run(`hvDraw.play({ steps: [{ do: 'box', target: { text: '절2' }, duration_ms: 50 }] }).then(() => new Promise((done) => setTimeout(done, 200)))`);
+    chrome.release();
+    await page.until(PICTURES);
+    await sleep(300);
+    if (act !== 'draw') {
+      // as when it is enlarged once they are in
+      const [now, level] = await page.run(`[document.getElementById('v-viewer').scrollTop, Number(document.getElementById('v-doc').style.zoom) || 1]`);
+      assert.ok(level > 1 === act.startsWith('zoom') && Math.abs(now - was * level) < 2, `${act}: ${was} × ${level}: ${now}`);
+    } else {
+      const now = await page.run(`[...document.querySelectorAll('#v-doc h1')][2].getBoundingClientRect().top`);
+      assert.ok(now > 0 && now < 800, `draw: ${now}px`);
+    }
+    await page.close();
+  }
+});
+
 test('a picture made after the document was opened shows', { skip }, async () => {
   chrome.settings.set('pollSeconds', 0.5);
   const path = await chrome.file('a.md', '![](a.svg)\n');
@@ -120,29 +152,32 @@ test('a picture made after the document was opened shows', { skip }, async () =>
 
 // ---------- marks written into the file ----------
 
-/** Selects `find` in the page and presses a button of the marks; gives what the page says when nothing is written. */
-async function press(page: Page, find: string, button: string): Promise<string> {
+/** Selects from `from` to the end of the last `to` in the page and presses a button of the marks; gives what the page says when nothing is written. */
+async function press(page: Page, from: string, button: string, to?: string): Promise<string> {
   return page.run(
-    async (find: string, button: string) => {
+    async (from: string, button: string, to?: string) => {
       const $ = (id: string) => document.getElementById(id)!;
       const wait = async (check: () => boolean) => {
         for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 25));
         if (!check()) throw new Error(`timed out: ${check}`);
       };
+      const nodes: Text[] = [];
       const walker = document.createTreeWalker($('v-doc'), NodeFilter.SHOW_TEXT);
-      while (walker.nextNode() && !(walker.currentNode as Text).data.includes(find));
-      const node = walker.currentNode as Text;
-      const at = node.data.indexOf(find);
-      getSelection()!.setBaseAndExtent(node, at, node, at + find.length);
+      while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+      const first = nodes.find((node) => node.data.includes(from))!;
+      const start = first.data.indexOf(from);
+      const last = to ? nodes.findLast((node) => node.data.includes(to))! : first;
+      getSelection()!.setBaseAndExtent(first, start, last, to ? last.data.lastIndexOf(to) + to.length : start + from.length);
       $('v-doc').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
       await wait(() => !$('v-marker').hidden);
       $('v-toast').hidden = true;
       $('v-marker').querySelector<HTMLElement>(button)!.click();
-      await wait(() => !$('v-toast').hidden || !node.isConnected);
+      await wait(() => !$('v-toast').hidden || !first.isConnected);
       return $('v-toast').hidden ? '' : $('v-toast').textContent!;
     },
-    find,
+    from,
     button,
+    ...(to ? [to] : []),
   );
 }
 
@@ -205,6 +240,87 @@ test('a mark does not break the bold text or the link around it', { skip }, asyn
   const link = await mark('https://example.com/abc 끝', { find: 'example', button: '[data-color=yellow]' });
   assert.equal(link.after.toString(), 'https://example.com/abc 끝');
   assert.match(link.said, /저장하지 않았습니다/);
+});
+
+/** Presses buttons of the marks one after another, each on what is from `from` to the end of `to`; the file after each. */
+async function marks(source: string, from: string, to: string, buttons: string[], name = 'a.md'): Promise<string[]> {
+  const path = await chrome.file(name, source);
+  const page = await chrome.view(path);
+  const saved: string[] = [];
+  for (const button of buttons) {
+    await press(page, from, button, to);
+    saved.push(await readFile(path, 'utf8'));
+  }
+  await page.close();
+  return saved;
+}
+
+test('a mark over many paragraphs comes off with no letter of the text', { skip }, async () => {
+  const bold = '[data-tag=b]';
+  for (const [source, from, to, button, expected] of [
+    ['<b>첫 문단입니다\n\n둘째 문단입니다</b>\n', '첫', '둘째 문단입니다', bold, '첫 문단입니다\n\n둘째 문단입니다\n'],
+    ['<b>첫 문단입니다\n\n둘째 문단입니다</b>\n', '첫', '둘째 문단입니다', '#v-marker-clear', '첫 문단입니다\n\n둘째 문단입니다\n'],
+    ['<b>첫 문단입니다\n\n둘째 문단입니다</b>\n', '첫', '첫 문단', bold, '첫 문단입니다\n\n둘째 문단입니다\n'],
+    ['<b>첫 문단입니다\n\n둘째 문단입니다\n', '첫', '둘째 문단입니다', bold, '첫 문단입니다\n\n둘째 문단입니다\n'],
+    ['<u>앞 글\n\n- 하나\n- 둘</u>\n\n뒤 글\n', '앞', '둘', '[data-tag=u]', '앞 글\n\n- 하나\n- 둘\n\n뒤 글\n'],
+    ['<i>첫 문단\n\n둘째 문단\n\n셋째</i> 끝\n', '첫', '셋째', '[data-tag=i]', '첫 문단\n\n둘째 문단\n\n셋째 끝\n'],
+  ]) {
+    assert.deepEqual(await marks(source, from, to, [button]), [expected], source);
+  }
+});
+
+test('a mark put on the end of one that goes over paragraphs stays there', { skip }, async () => {
+  assert.deepEqual(await marks('<u>앞 문단\n\n**뒤** 문단</u>\n', '뒤', '문단', ['[data-tag=b]']), ['<u>앞 문단\n\n**<b>뒤</b>** <b>문단</b></u>\n']);
+});
+
+test('a mark with spaces at the ends of its tags comes off', { skip }, async () => {
+  for (const [source, from, to, button, expected] of [
+    ['# <b>제목 </b>\n', '제목', '제목', 'b', '# 제목 \n'],
+    ['| <b>이름 </b> | <b>값 </b> |\n|---|---|\n| 가 | 나 |\n', '이름', '이름', 'b', '| 이름  | <b>값 </b> |\n|---|---|\n| 가 | 나 |\n'],
+    ['- <b> 항목</b>\n', '항목', '항목', 'b', '-  항목\n'],
+    ['<u>첫 줄  </u>\n둘째 줄\n', '첫', '첫 줄  ', 'u', '첫 줄  \n둘째 줄\n'],
+    ['<mark>**해설: **</mark> 내용입니다\n', '**해설', ': **', '', '**해설: ** 내용입니다\n'],
+  ]) {
+    assert.deepEqual(await marks(source, from, to, [button ? `[data-tag=${button}]` : '#v-marker-clear']), [expected], source);
+  }
+});
+
+test('a mark on some paragraphs of one over many leaves the others marked', { skip }, async () => {
+  const bold = ['[data-tag=b]'];
+  assert.deepEqual(await marks('<b>첫 문단\n\n둘째 문단</b>\n\n셋째 문단\n', '둘째', '셋째 문단', bold), ['<b>첫 문단\n\n둘째 문단</b>\n\n<b>셋째 문단</b>\n']);
+  assert.deepEqual(await marks('보통 글\n\n<b>첫 문단\n\n둘째 문단</b>\n', '보통', '둘째', bold), ['<b>보통 글</b>\n\n<b>첫 문단\n\n둘째 문단</b>\n']);
+});
+
+test('a mark goes on the very word selected, whatever stands before it', { skip }, async () => {
+  for (const [source, find, expected] of [
+    ['R&amp;D 비용 $x$ 는 target 이다', 'target', 'R&amp;D 비용 $x$ 는 <b>target</b> 이다'],
+    ['R&amp;D $x$ 100 200 100 &lt; $y$ 300', '200', 'R&amp;D $x$ 100 <b>200</b> 100 &lt; $y$ 300'],
+    ['R&amp;D $x$ 100 200 100 &lt; $y$ 300', '300', 'R&amp;D $x$ 100 200 100 &lt; $y$ <b>300</b>'],
+    ['| 가 | 나 |\n|---|---|\n| P(A\\|B) = $p$ 는 target | 끝 |', 'target', '| 가 | 나 |\n|---|---|\n| P(A\\|B) = $p$ 는 <b>target</b> | 끝 |'],
+    ['&amp; $x$ 가\n둘째 &amp; $y$ target 줄', 'target', '&amp; $x$ 가\n둘째 &amp; $y$ <b>target</b> 줄'],
+    ['이것은 Q&A; 시간', 'A', '이것은 Q&<b>A</b>; 시간'],
+    ['a &nosuch; target', 'target', 'a &nosuch; <b>target</b>'],
+    ['R&amp;D $\\href{a}{b}$ 끝', '$\\href{a}{b}$', 'R&amp;D <b>$\\href{a}{b}$</b> 끝'],
+    ['&copyleft; target', 'target', '&copyleft; <b>target</b>'],
+  ]) {
+    const { after, said } = await mark(source, { find });
+    assert.equal(after.toString(), expected);
+    assert.equal(said, '');
+  }
+});
+
+test('an underline is not ended by a </u> that closes nothing', { skip }, async () => {
+  assert.deepEqual(await marks('가 </u> 나 다 라', '가', '다', ['[data-tag=u]', '[data-tag=u]']), ['<u>가  나 다</u> 라', '가  나 다 라']);
+  assert.deepEqual(await marks('가 <!-- 메모 </u> 메모 --> 나 </u> 다', '가', '다', ['[data-tag=u]']), ['<u>가 <!-- 메모 </u> 메모 --> 나  다</u>']);
+  assert.deepEqual(await marks('가 `</u>` 나 다', '가', '나', ['[data-tag=u]']), ['<u>가 `</u>` 나</u> 다']);
+});
+
+test('a tag left open in a cell of a notebook ends with the cell', { skip }, async () => {
+  const cells = (...sources: string[]) => notebook(...sources.map((source) => ({ cell_type: 'markdown', metadata: {}, source })));
+  const source = cells('<b>안 닫은 글', '뒤의 target 글', '<u>셋째');
+  const bold = '[data-tag=b]';
+  assert.deepEqual(await marks(source, 'target', 'target', [bold, bold], 'a.ipynb'), [cells('<b>안 닫은 글', '뒤의 <b>target</b> 글', '<u>셋째'), source]);
+  assert.deepEqual(await marks(source, '안', '닫은 글', [bold], 'a.ipynb').then(([after]) => JSON.parse(after).cells[0].source), '안 닫은 글');
 });
 
 // Stretches of a document marked one after another: without the marks the file reads as it did.
@@ -299,7 +415,7 @@ test('HTML of a document stays inside the document', { skip }, async () => {
     '<base href="https://example.invalid/">',
     '<link rel="stylesheet" href="https://example.invalid/a.css">',
     '<iframe src="https://example.invalid/"></iframe><object data="x"></object><embed src="x">',
-    '<form action="https://example.invalid/"><b>양식 글</b><button>보내기</button></form>',
+    '<form action="https://example.invalid/"><b>양식 글</b><button>보내기</button><input name="childNodes"><input name="replaceWith"><input name="parentNode"></form>',
     '<style>#v-viewer { display: none !important } } #v-paper { display: none } p { color: rgb(1, 2, 3) }</style>',
     '<p>본문 글</p>',
   ].join('\n');
@@ -358,7 +474,7 @@ test('lines go with their list item, table row and paragraph, and a lost picture
   await page.until(`document.title === 'a.md'`);
   const began = Date.now();
   const stroke = (text: string) => ({ tool: 'pen', color: '#000', width: 2, opacity: 1, points: [[0, 0], [0.5, 4]], at: { index: -1, text } });
-  await page.run((strokes: unknown[]) => void Object.assign(window, { __hvExport: { column: 700, zoom: 1, strokes } }), ['둘째 문단', '안쪽', '다\n라'].map(stroke));
+  await page.run((strokes: unknown[]) => void Object.assign(window, { __hvExport: { column: 700, zoom: 1, open: [], strokes } }), ['둘째 문단', '안쪽', '다\n라'].map(stroke));
   await page.until(`document.querySelectorAll('.hv-ink-print').length === 3`);
   assert.ok(Date.now() - began < 5000, `${Date.now() - began}ms`);
   const lines = await page.run(() =>
@@ -391,4 +507,19 @@ test('the settings page puts an emptied number back, and all back once the user 
   await page.run(reset);
   await until('all put back', async () => chrome.settings.size === 0);
   await page.close();
+});
+
+test('the side panels of an open document close as the settings are put back', { skip }, async () => {
+  chrome.settings.set('leftOpen', true).set('rightOpen', true).set('fontScale', 1.5);
+  chrome.answer = '되돌리기';
+  const page = await chrome.tab(await chrome.file('a.md', '# 가\n'));
+  const open = `['left', 'right'].map((side) => document.getElementById('v-toggle-' + side).getAttribute('aria-pressed')).join()`;
+  await page.until(`${open} === 'true,true'`);
+  // the settings page stands in the window beside the tab
+  await page.run(`document.body.append(Object.assign(document.createElement('iframe'), { src: '/md/options.html', id: 'options' }))`);
+  await page.until(`document.getElementById('options').contentDocument.getElementById('f-baseFontSize')?.value`);
+  await page.run(`document.getElementById('options').contentDocument.getElementById('reset').click()`);
+  await page.until(`${open} === 'false,false'`);
+  await page.close();
+  chrome.settings.clear();
 });

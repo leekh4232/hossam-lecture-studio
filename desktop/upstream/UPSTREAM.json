@@ -235,6 +235,38 @@
       {
         "file": "static/viewer.html, static/options.html, src/viewer/access.ts, src/viewer/save.ts, src/viewer/main.ts, src/viewer/fonts.ts",
         "why": "「이 브라우저」를 「이 컴퓨터」로, 「확장」과 「크롬」을 앱에 맞는 말로 바꿈"
+      },
+      {
+        "file": "src/worker/engine.ts, static/app.css",
+        "why": "글을 고르거나 형광펜을 칠하는 끌기의 끝이 두 줄 사이의 빈틈에 걸리면 아무것도 고르지 않거나 엉뚱한 글을 고르던 결함(onRows. 첨자가 있는 줄, 비스듬한 워터마크가 있는 쪽, 조금 기운 스캔 글, 줄 간격이 좁은 글도 줄에 맞춤), 펜이나 도형을 양식 칸 위에서 시작하면 그려지지 않던 결함"
+      },
+      {
+        "file": "src/worker/engine.ts",
+        "why": "지운 쪽의 글과 그림, 지운 메모의 글이 태그(StructTreeRoot), 양식(AcroForm), 처음 여는 자리(OpenAction), 답글(IRT)을 거쳐 저장한 파일에 남던 결함(dropGone). 체크 상자와 라디오의 앞 답도 지울 것으로 셈. 저장하는 사이에 지운 것을 잊던 결함(OPENED). 목록에 빈 항목(null)이 든 PDF에서 쪽 지우기, 저장, 열기, 컴퓨터 글꼴의 글 상자 넣기가 실패하던 결함"
+      },
+      {
+        "file": "src/worker/engine.ts",
+        "why": "그림이나 양식의 글을 실행 취소한 뒤 다시 넣으면, mupdf가 없어진 색 공간과 글꼴을 가리켜 그림이 보이지 않고 한글이 빠지던 결함(imageFor, mendFonts). 같은 그림을 여러 번 넣어도 파일에는 한 번만 넣음(images)"
+      },
+      {
+        "file": "src/worker/engine.ts",
+        "why": "규격에 어긋난 PDF: 쪽에 Kids가 있으면 저장에서 쪽을 잃던 결함(leavesOf, holdings가 mupdf가 찾는 쪽도 적음), 칸의 목록에 빠진 상자가 있으면 쪽을 지운 뒤 저장이 실패하던 결함(holdersOf), 쪽에 바로 적힌 모양 없는 메모가 새로 그은 획으로 바뀌던 결함(partAnnots), 쪽 수(Count)를 크게 적은 PDF가 열리지 않던 결함(recount). 리치 텍스트 칸을 채워도 옛 글이 보이던 결함(RV를 지움)"
+      },
+      {
+        "file": "src/viewer/select.ts, src/viewer/markup.ts, src/viewer/edits.ts, src/shared/protocol.ts, src/worker/engine.ts",
+        "why": "형광펜으로 세 번 누르면 줄이 아니라 낱말만 칠해지던 결함: 줄의 칠이 두 번 누름이 칠한 낱말을 대신함(instead). 마지막 변경이 그 낱말의 칠일 때만 대신해 다른 칠을 지우지 않고, 뺀 것으로 치지 않아 서명된 파일에도 덧붙여 저장함(isLastMark, onUndo)"
+      },
+      {
+        "file": "src/worker/engine.ts, src/shared/protocol.ts, src/viewer/save.ts",
+        "why": "전자 서명이 깨지는 저장은 워커가 쓰지 않고 'signed'를 주고 그때 물음(breaksSignature를 없앰). 다른 이름으로 저장에서 원본을 고를 때, 저장하는 순간 파일이 없을 때, 덧붙여 쓰지 못할 때도 물음"
+      },
+      {
+        "file": "src/viewer/select.ts, src/viewer/markup.ts, src/viewer/main.ts",
+        "why": "형광펜으로 두 번·세 번 눌러 고르거나 끈 뒤 워커의 답이 오기 전에 다음 곳을 누르거나 도구·모드를 바꾸거나 문서를 닫으면 칠이 빠지던 결함(cut, finishMarking)"
+      },
+      {
+        "file": "src/viewer/dom.ts",
+        "why": "처리 중인 물음 창에서 Esc를 두 번 누르면 창만 닫혀 단축키와 메뉴가 막히던 결함(Chromium)"
       }
     ],
     "swapped": "src/shared/db.ts: 빌드가 src/platform/db.ts로 바꿔 끼움(scripts/build.mjs, 앱 데이터 폴더 저장소)",
@@ -304,7 +336,47 @@
       {
         "file": "extension/viewer.js, extension/viewer.css, extension/media/page-themes",
         "why": "확장의 PDF 만들기(debugger 인쇄, @page)에만 쓰는 0.1.12의 바뀐 것은 가져오지 않음. 앱의 내보내기는 src/md/export.ts"
-      }
+      },
+      {
+        "file": "extension/viewer.css",
+        "why": "폭 1100px 이하인 창에서 미니맵 · 북마크가 메뉴로 켜도 보이지 않던 결함: 목차처럼 문서 위에 띄움. 원본은 그 단추를 함께 숨김"
+      },
+   {
+    "file": "extension/viewer.js marked, piecesOf, once, keepsShape",
+    "why": "원본에도 있는 결함: 여러 문단에 걸친 <b> 따위를 지울 때 문단마다 복제된 태그의 같은 자리를 거듭 잘라 글이 지워짐. 같은 자리는 한 번만 자르고, 글이 짧아지는 저장은 *, _, ~와 빈칸만 빠질 때 받음"
+   },
+   {
+    "file": "extension/viewer.js rangeOf",
+    "why": "원본에도 있는 결함: 여러 문단에 걸친 태그의 한 문단만 골라 강조하면 앞 문단까지 강조됨"
+   },
+   {
+    "file": "extension/viewer.js sourceSpots, pick",
+    "why": "개체가 아닌 「Q&A;」나 앞부분만 개체인 「&copyleft;」의 글을 강조하면 빈 태그만 들어가던 결함"
+   },
+   {
+    "file": "extension/viewer.js strays",
+    "why": "고른 글에 짝 없는 </u> 따위가 있으면 새로 그은 밑줄이 거기서 끊기던 결함: 그 태그를 함께 지움(주석 안의 것은 둠)"
+   },
+   {
+    "file": "extension/viewer.js parseCells",
+    "why": "원본에도 있는 결함: 노트북의 한 셀에서 닫지 않은 태그가 뒤 셀로 번지고 뒤 셀의 강조를 지우지 못함. 셀마다 따로 읽음(vendor/render.js가 셀에 주는 클래스의 모양으로 나누므로 그것이 바뀌면 함께 고침)"
+   },
+   {
+    "file": "extension/viewer.js confine",
+    "why": "이름이 childNodes나 replaceWith인 입력칸이 든 <form>이 있으면 문서를 그리지 못하던 결함"
+   },
+   {
+    "file": "extension/viewer.js show",
+    "why": "그림이 다 오면 읽던 자리로 되돌릴 때, 그사이 바뀐 앱의 확대(문서의 zoom)를 곱하고, AI가 그린 곳으로 옮긴 뒤(hv-moved, src/md/entry.ts)에는 되돌리지 않음"
+   },
+   {
+    "file": "extension/viewer.js moves",
+    "why": "그림이 오는 동안 앱의 툴바(.hpv), 핀치 확대, 스크롤하지 않는 글쇠(확대, 펜)를 눌러도 읽던 자리로 되돌림"
+   },
+   {
+    "file": "extension/viewer.js marked",
+    "why": "원본에도 있는 결함: 여러 문단에 걸친 태그의 일부 문단을 골라 같은 강조를 넣으면 나머지 문단의 강조가 사라짐. 모든 문단이 골라졌을 때만 옛 태그를 지움"
+   }
     ],
     "taken in part": "v0.1.12 (980d19e): only what fixes a fault in the app was taken from b37cf91..980d19e, the rest of the files stays as in b37cf91. src/, extension/vendor/render.js and extension/settings.js decodePath are as in v0.1.12"
   }

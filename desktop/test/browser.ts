@@ -29,6 +29,13 @@ export async function until<T>(what: string, check: () => Promise<T>, seconds = 
 
 const bodyOf = async (request: IncomingMessage) => Buffer.concat(await request.toArray());
 
+/** A picture 300 wide. */
+export const SVG = (height: number, fill = 'black') => `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="${height}"><rect width="300" height="${height}" fill="${fill}"/></svg>`;
+/** The bytes of a notebook of `cells`. */
+export const notebook = (...cells: object[]) => JSON.stringify({ cells, metadata: {}, nbformat: 4, nbformat_minor: 5 });
+/** Whether the pictures of the document are all in, each an SVG of the above. */
+export const PICTURES = `[...document.querySelectorAll('#v-doc img')].every((img) => img.naturalWidth === 300)`;
+
 export type Page = Awaited<ReturnType<Browser['open']>>;
 
 export class Browser {
@@ -38,7 +45,12 @@ export class Browser {
   asked: string[] = [];
   answer = 'Cancel';
   /** What the page of 「PDF로 내보내기」 told the app last. */
-  told: { error?: string; rects?: unknown[]; paper?: unknown[] } | null = null;
+  told: { error?: string; rects?: [number, number, number, number][]; paper?: [number, number]; scale?: number } | null = null;
+  /** What was handed over to be laid out as a PDF last. */
+  exported: { job: { strokes: { at: { text: string } }[] } } | null = null;
+  /** A command held back until `release`, as a file that is slow to come. */
+  private held: { command: string; until: Promise<void> } | null = null;
+  release = () => {};
   private calls = 0;
   private waiting = new Map<number, { done(result: any): void; fail(error: Error): void }>();
 
@@ -97,6 +109,9 @@ export class Browser {
 
   /** The app's commands (src-tauri/src/), as far as the md viewer needs them. */
   private async invoke(command: string, args: any, body: Buffer): Promise<Buffer | string> {
+    if (command === this.held?.command) await this.held.until;
+    // a page told it is on Windows gives a path with its separators, from after its first
+    const plain = (path: string) => (path.includes('\\') ? `/${path.replaceAll('\\', '/')}` : path);
     switch (command) {
       case 'store_all':
         return JSON.stringify([...this.settings].map(([id, value]) => ({ id, value })));
@@ -107,20 +122,29 @@ export class Browser {
         this.settings.delete(args.id);
         return 'null';
       case 'read_near':
-        if (!args.path.startsWith(dirname(args.doc) + sep)) throw new Error('not in the folder');
-        return readFile(args.path);
+        if (!plain(args.path).startsWith(dirname(plain(args.doc)) + sep)) throw new Error('not in the folder');
+        return readFile(plain(args.path));
       case 'read_file':
-        return readFile(args.path);
+        return readFile(plain(args.path));
       case 'write_file':
         await writeFile(args.path, body);
         return JSON.stringify({ id: '', size: body.length });
       case 'list_fonts':
         return '[]';
+      case 'pick_save':
+        return JSON.stringify(join(this.dir, args.name));
+      case 'export_pdf':
+        this.exported = args;
+        return JSON.stringify('a.pdf');
       case 'message': // the plugin of the system's dialogs
         this.asked.push(args.message);
         return JSON.stringify(this.answer);
     }
     throw new Error(`no command ${command}`);
+  }
+
+  hold(command: string): void {
+    this.held = { command, until: new Promise((done) => (this.release = done)) };
   }
 
   private send(method: string, params: object = {}, sessionId?: string): Promise<any> {
@@ -137,8 +161,8 @@ export class Browser {
     return path;
   }
 
-  /** A page of dist/. `run` takes an expression, or a function and its arguments. */
-  async open(address: string, { width = 1400, height = 800 } = {}) {
+  /** A page of dist/, `first` run in it ahead of its own. `run` takes an expression, or a function and its arguments. */
+  async open(address: string, { width = 1400, height = 800, windows = false } = {}, first = '') {
     const { targetId } = await this.send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await this.send('Target.attachToTarget', { targetId, flatten: true });
     const run = async (code: string | ((...args: any[]) => unknown), ...args: unknown[]): Promise<any> => {
@@ -152,7 +176,8 @@ export class Browser {
     const app = () => {
       const raw = ['read_file', 'read_near'];
       Object.assign(window, {
-        hvShell: { closeSettings() {} },
+        // what the window's page answers a viewer; it hears the rest and does nothing
+        hvShell: new Proxy({ tabs: () => [], recordState: () => ({ phase: 'off' }), castState: () => ({ stage: 'off', viewers: [] }) }, { get: (known, name) => Reflect.get(known, name) ?? (() => {}) }),
         __TAURI_INTERNALS__: {
           invoke: async (command: string, args: any, options?: { headers?: Record<string, string> }) => {
             const bytes = ArrayBuffer.isView(args);
@@ -164,12 +189,31 @@ export class Browser {
         },
       });
     };
-    await this.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${app})()` }, sessionId);
+    await this.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${app})(); ${first}` }, sessionId);
     await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+    if (windows) await this.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36' }, sessionId);
     await this.send('Page.navigate', { url: `http://127.0.0.1:${(this.server.address() as AddressInfo).port}/${address}` }, sessionId);
     return {
       run,
+      /** A press of the left button on the element at `selector`, let go of where it began once `held` is done. */
+      press: async (selector: string, held = async () => {}) => {
+        const [x, y] = await run((what: string) => {
+          const { left, top, width, height } = document.querySelector(what)!.getBoundingClientRect();
+          return [left + Math.min(20, width / 2), top + height / 2];
+        }, selector);
+        const button = (type: string) => this.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, sessionId);
+        await button('mousePressed');
+        await held();
+        await button('mouseReleased');
+      },
       until: (code: string) => until(code, () => run(code).catch(() => false)),
+      /** The page as a PDF, by the commands the app gives WebView2 (src-tauri/src/export.rs). */
+      print: async ({ paper: [paperWidth, paperHeight], scale }: { paper: [number, number]; scale: number }) => {
+        await this.send('Emulation.setEmulatedMedia', { media: 'screen' }, sessionId);
+        const margins = { marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0 };
+        const { data } = await this.send('Page.printToPDF', { printBackground: true, displayHeaderFooter: false, ...margins, scale, preferCSSPageSize: false, paperWidth, paperHeight }, sessionId);
+        return Buffer.from(data, 'base64');
+      },
       close: () => this.send('Target.closeTarget', { targetId }),
     };
   }
@@ -179,6 +223,24 @@ export class Browser {
     const page = await this.open(`md/lesson.html?file=${encodeURIComponent(pathToFileURL(path).href)}`, size);
     await page.until(`document.title === ${JSON.stringify(basename(path))} && !document.body.classList.contains('v-no-doc')`);
     return page;
+  }
+
+  /** The md viewer of a tab, with the app's toolbar and pen, once the document at `path` is drawn. */
+  async tab(path: string, first?: string): Promise<Page> {
+    const page = await this.open(`md/viewer.html?file=${encodeURIComponent(pathToFileURL(path).href)}`, {}, first);
+    await page.until(`document.title === ${JSON.stringify(basename(path))} && !!window.viewerMenu && document.getElementById('v-empty').hidden`);
+    return page;
+  }
+
+  /** The document at `path` laid out as 「PDF로 내보내기」 does with `job` (src/md/export.ts); tells where its pages are. */
+  async laidOut(path: string, job: object, windows = false) {
+    const page = await this.open(`md/export.html?file=${encodeURIComponent(pathToFileURL(path).href)}`, { windows });
+    await page.until(`document.title === ${JSON.stringify(basename(path))}`);
+    this.told = null;
+    await page.run((job: unknown) => void Object.assign(window, { __hvExport: job }), job);
+    const told = (await until('the layout', async () => this.told))!;
+    if (told.error) throw new Error(told.error);
+    return { page, told };
   }
 
   /** Opens a document, runs a function in the page and closes it. */

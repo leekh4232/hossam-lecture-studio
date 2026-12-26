@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { read } from './assets.mjs';
 
 /** 폭 1000, 높이 800인 화면에 문서 하나. [box]가 있으면 가운데에 있는 안쪽 상자 */
-function open({ height, box, held = false, bodyScrolls = false }) {
+function open({ height, box, held = false, bodyScrolls = false, deck = false }) {
   const said = [];
   const heard = {};
   const later = [];
@@ -23,11 +23,11 @@ function open({ height, box, held = false, bodyScrolls = false }) {
   const window = {
     parent, top: parent, innerWidth: 1000, innerHeight: 800, scrollX: 0, scrollY: 0,
     location: { pathname: '/', hash: '', origin: 'https://a.invalid' }, history: { pushState() {}, replaceState() {} },
-    addEventListener: (name, listener) => (heard[name] ??= []).push(listener), setTimeout: (job) => later.push(job), clearInterval() {},
+    addEventListener: (name, listener) => (heard[name] ??= []).push(listener), setTimeout: (job) => later.push(job), clearInterval() {}, queueMicrotask() {},
     ResizeObserver: class { observe() {} },
     MutationObserver: class { constructor(job) { changed.push(job); } observe() {} },
     getComputedStyle: (el) => el.style,
-    document: { scrollingElement: root, documentElement: root, body, querySelector: () => null, getElementById: () => null, addEventListener() {}, elementFromPoint: () => ({ parentElement: inner ?? body, style: {} }) },
+    document: { scrollingElement: root, documentElement: root, body, querySelector: () => (deck ? {} : null), getElementById: () => null, addEventListener() {}, elementFromPoint: () => ({ parentElement: inner ?? body, style: {} }) },
   };
   window.window = window;
   vm.runInNewContext(read('html-bridge.js'), window);
@@ -47,7 +47,7 @@ function open({ height, box, held = false, bodyScrolls = false }) {
   };
   heard.DOMContentLoaded.forEach((listener) => listener());
   const ask = (data) => heard.message.forEach((listener) => listener({ source: parent, data }));
-  return { root, body, inner, page, change, ask };
+  return { root, body, inner, page, change, ask, history: window.history };
 }
 
 test('안쪽 상자를 따라감', () => {
@@ -116,4 +116,11 @@ test('안쪽 상자의 글이 나중에 참', () => {
   assert.equal(page().box[3], 800);
   inner.scrollHeight = 3000;
   assert.deepEqual(change().box, [200, 100, 800, 3000]);
+});
+
+// 여기서 예외가 나면 Slidev의 쪽 이동이 멈춰 빈 화면만 남음
+test('덱이 슬라이드를 그리기 전에 주소를 바꿈', () => {
+  const { history, page } = open({ height: 800, deck: true });
+  history.replaceState({}, '', '/#/1');
+  assert.deepEqual(page(), { box: [0, 0, 1000, 800], part: 0 });
 });

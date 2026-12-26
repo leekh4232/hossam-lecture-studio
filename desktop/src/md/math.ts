@@ -3,7 +3,7 @@
 // makes. What finds, draws and fits them is docs/math/math.js, one file for
 // both editions.
 import katex from 'katex';
-import { copyMath, fitMath, MathText, mathFonts, textOf } from '../../../docs/math/math.js';
+import { copyMath, fitMath, HIDDEN, MathText, mathFonts, textOf } from '../../../docs/math/math.js';
 import * as render from '../../upstream/md-viewer/extension/vendor/render.js';
 
 export { textOf };
@@ -48,9 +48,6 @@ export function renderNotebook(notebook: { cells: Cell[] }, options?: object): s
   return render.renderNotebook({ ...notebook, cells: notebook.cells.map(covered) }, options);
 }
 
-/** A formula covered in a text (MathText.hide). */
-const COVERED = /\ufdd0\s*[\ue000-\uf8ff]\s*[\ue000-\uf8ff](?:\s*\ufdd1)*/g;
-
 /**
  * Cuts the texts of `doc` at their formulas, each piece after a comment of
  * its own that says where in the source its lines start (`t:`, parseMapped of
@@ -63,16 +60,21 @@ function cutAtFormulas(doc: HTMLElement): void {
   while (walker.nextNode()) texts.push(walker.currentNode as Text);
   for (const text of texts) {
     const note = text.previousSibling;
-    const cuts = [...text.data.matchAll(COVERED)].flatMap(({ 0: covered, index }) => [index, index + covered.length]);
+    // by the formula's own place in the source: counted on from the line's
+    // start, an "&amp;" before it would be one letter there
+    const cuts = [...text.data.matchAll(HIDDEN)].flatMap(({ 0: covered, 1: high, 2: low, index }) => {
+      const { start, end } = math.of(high, low);
+      return [{ cut: index, at: start }, { cut: index + covered.length, at: end }];
+    });
     if (!cuts.length || note?.nodeType !== Node.COMMENT_NODE || !(note as Comment).data.startsWith('t:')) continue;
     const starts = (note as Comment).data.slice(2).split(',').map(Number);
     const { data } = text;
     // from the last, so that those before stay where they are
-    for (const cut of cuts.reverse()) {
+    for (const { cut, at } of cuts.reverse()) {
       if (!cut || cut === data.length) continue;
       const before = data.slice(0, cut).split('\n');
       const line = before.length - 1;
-      text.splitText(cut).before(new Comment(`t:${[starts[line] + before[line].length, ...starts.slice(line + 1)].join(',')}`));
+      text.splitText(cut).before(new Comment(`t:${[at, ...starts.slice(line + 1)].join(',')}`));
     }
   }
 }

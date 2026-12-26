@@ -162,7 +162,7 @@ class DocumentFiles(
     }
 
     /** [file]의 글을 끝까지 읽고 닫음. 읽지 못했거나 너무 크면 null */
-    fun readText(file: OpenedFile): String? = readBytes(file, MAX_TEXT_BYTES)?.decodeToString()?.removePrefix("\uFEFF")
+    fun readText(file: OpenedFile): String? = readBytes(file, MAX_TEXT_BYTES)?.asText()
 
     /** [file]을 끝까지 읽고 닫음. 읽지 못했거나 [limit]바이트보다 크면 null */
     fun readBytes(

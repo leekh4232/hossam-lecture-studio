@@ -7,6 +7,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Past, put, putScene, scenesOf } from '../lesson/edit.ts';
 import { button, Edits, listOf, make, type EditsHost } from '../lesson/edits.ts';
 import { isFields } from '../lesson/lesson.ts';
+import { forgetPress } from '../lesson/presses.ts';
 import type { Sentence } from './draft.ts';
 import type { OpenedDraft } from './load.ts';
 
@@ -43,6 +44,16 @@ export class Review extends Edits<ReviewHost> {
     return this.panel.contains(held) && held!.dataset.was !== undefined && held!.value !== held!.dataset.was;
   }
 
+  /** The draft as it is changed here. */
+  get value(): unknown {
+    return this.past.value;
+  }
+
+  /** Whether anything was changed or typed since it was `was`. */
+  changedSince(was: unknown): boolean {
+    return this.typing || this.value !== was;
+  }
+
   /** Takes the file as it was read anew, at the scene it stood at. */
   reread(was: string | undefined): void {
     this.past = new Past(this.host.opened.value);
@@ -57,6 +68,7 @@ export class Review extends Edits<ReviewHost> {
   }
 
   private show(at: number): void {
+    forgetPress();
     this.scene = at;
     this.host.shown(at);
     this.panel.scrollTop = 0;
@@ -122,6 +134,7 @@ export class Review extends Edits<ReviewHost> {
       ...(unsure ? [make('p', { className: 'stale', textContent: `확인 필요: ${unsure}` }), make('div', { className: 'row' }, button('확인함', () => this.change(n, { unsure: undefined })))] : []),
       make('div', { className: 'row' }, ...(this.host.opened.marksOf(this.scene, n).length ? [button('판서 보기', () => {})] : []), button('아래에 문장 더하기', () => this.setSay(all.toSpliced(n + 1, 0, '새 문장'))), button('문장 지우기', () => this.setSay(all.toSpliced(n, 1)), all.length === 1)),
     );
+    card.dataset.key = 'card';
     // also by the button in it, which is there for the keyboard
     card.addEventListener('click', ({ target }) => {
       const pressed = (target as Element).closest('button');
@@ -141,6 +154,7 @@ export class Review extends Edits<ReviewHost> {
       const { errors, warnings, hints } = opened.faultsOf(id);
       const said = [page ? `${page}쪽` : '', changed ? '바뀜' : '', errors.length ? `오류 ${errors.length}` : '', warnings.length ? `경고 ${warnings.length}` : '', hints.length ? `살펴볼 것 ${hints.length}` : '', note ? '부탁' : ''].filter(Boolean).join(' · ');
       const row = make('button', { type: 'button' }, make('b', { textContent: `${at + 1}. ${chapter ?? id}` }), make('span', { textContent: sentences[0]?.text ?? '' }), make('small', { textContent: said }));
+      row.dataset.key = `scene-${id}`;
       row.classList.toggle('wrong', errors.length > 0);
       row.classList.toggle('changed', changed);
       row.setAttribute('aria-current', String(at === this.scene));
