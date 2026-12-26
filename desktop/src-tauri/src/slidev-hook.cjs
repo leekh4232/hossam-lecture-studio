@@ -1,5 +1,5 @@
 // Preloaded into the Slidev server the app starts (`node --require`, slidev.rs),
-// which writes `const HV_BRIDGE = "…";` in front of this file. Five changes to
+// which writes `const HV_BRIDGE = "…";` in front of this file. Six changes to
 // how Slidev runs, none to the deck:
 // - every HTML page the server sends gets the app's bridge first in its head
 //   (html-bridge.js), so the tab's page hears the slide shown, the keys and
@@ -8,6 +8,9 @@
 //   (docs/LESSON.md 「인터넷과 코드」);
 // - every answer says whose server it is (HV_SLIDEV_ID), as another program may
 //   have taken the port before it;
+// - a deck on another drive of Windows than Slidev is known not to have it in its
+//   folder: its path from there does not begin with "..", and Vite would leave
+//   Slidev's own packages as they are, which the page cannot load;
 // - one Vite cache per server, named after its port (HV_SLIDEV_PORT), so two
 //   decks open at once do not overwrite each other's pre-bundled files;
 // - folders with square brackets ("[01] course") still find the deck's
@@ -47,6 +50,7 @@ const hooks = String.raw`export async function load(url, context, nextLoad) {
   if (!result.source) return result
   if (url.includes('/unplugin-vue-components/dist/')) result.source = String(result.source).replace('/[()]/g', '/[()[\\]]/g')
   if (url.includes('/@slidev/cli/dist/') && process.env.HV_SLIDEV_PORT) result.source = String(result.source).replace(/cacheDir: isInstalledGlobally\.value \?[^\n]*/, 'cacheDir: join(options.cliRoot, "node_modules/.vite/hv-port-" + process.env.HV_SLIDEV_PORT)')
+  if (url.includes('/@slidev/cli/dist/')) result.source = String(result.source).replace(/(slash\(relative\(userRoot, \w*nvocationNodeModules\)\))\.startsWith\("\.\."\)/, '/^([.][.]|[a-z]:)/i.test($1)')
   return result
 }`;
 
