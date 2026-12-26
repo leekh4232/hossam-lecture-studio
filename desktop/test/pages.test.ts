@@ -99,6 +99,38 @@ test('lines set close together are selected as mupdf has them', () => {
   for (const [from, to] of [[96, 105], [98, 104], [94, 108]]) assert.equal(dragged([70, from], [200, to]), 'firstlineofwordssecondlineofwords', `${from} ${to}`);
 });
 
+test('a drag beside the words of a line with a small sign selects the line, not the sign', () => {
+  const line = (y: number) => `BT /F1 10 Tf 72 ${y} Td (The value of all x) Tj ET BT /F1 6 Tf 154 ${y - 2} Td (i) Tj ET BT /F1 10 Tf 160 ${y} Td (is given) Tj ET`;
+  assert.ok(engine.open(drawn(`${line(742)} ${line(726)}`)).ok);
+  for (let y = 90; y <= 120; y++) assert.equal(dragged([70, y], [230, y]), 'Thevalueofallxiisgiven', String(y));
+});
+
+test('a slanting watermark leaves the lines over it to a drag between them', () => {
+  const words = ['first line of words', 'second line of words', 'third line of words'];
+  const lines = words.map((line, i) => `BT /F1 10 Tf 72 ${742 - 16 * i} Td (${line}) Tj ET`).join(' ');
+  assert.ok(engine.open(drawn(`BT /F1 60 Tf .707 .707 -.707 .707 200 560 Tm (DRAFT) Tj ET ${lines}`)).ok);
+  for (const [i, line] of words.entries())
+    for (let y = 93; y <= 104; y++) assert.equal(dragged([70, y + 16 * i], [200, y + 16 * i]), line.replace(/\s/g, ''), `${line} ${y}`);
+});
+
+test('a drag along a line of a scanned page that leans a little selects that line', () => {
+  const words = 'a page of a book has many lines and each of them is read in turn, from the first to the last';
+  const lean = Math.tan((0.45 * Math.PI) / 180);
+  const lines = [0, 1, 2].map((i) => `BT /F1 11 Tf 1 ${lean} ${-lean} 1 72 ${700 - 15 * i} Tm (${i} ${words}) Tj ET`).join(' ');
+  assert.ok(engine.open(drawn(lines)).ok);
+  // from within the first words, at every height over the lines and between them
+  const piece = (y: number) => dragged([124, y], [428, y - 304 * lean]);
+  const pieces = [0, 1, 2].map((i) => piece(138 + 15 * i));
+  for (const each of pieces) assert.ok(each.length > 40 && words.replace(/\s/g, '').includes(each), each);
+  for (let y = 132; y <= 174; y += 0.5) assert.ok(pieces.includes(piece(y)), `${y} ${piece(y)}`);
+});
+
+test('a hand that slips a little along lines close together stays on one', () => {
+  const words = ['first line of words', 'second line of words', 'third line of words'];
+  assert.ok(engine.open(drawn(`BT /F1 11 Tf 12 TL 72 742 Td (${words[0]}) Tj (${words[1]}) ' (${words[2]}) ' ET`)).ok);
+  for (let y = 105; y <= 113; y++) for (const slip of [-3, 3]) assert.match(dragged([70, y], [200, y + slip]), /^(first|second|third)lineofwords$/, `${y} ${slip}`);
+});
+
 test('a field on several pages shows one value on all, in one step', () => {
   const file = remade(bookletPdf(3), (doc) => {
     const name = doc.addObject({ FT: 'Tx', T: '(name)', DA: '(/Helv 12 Tf 0 g)' });
@@ -263,6 +295,10 @@ test('a save that would break the signature of a signed file is told of before',
   };
   // over another's change the whole is written; after the file, what is signed stays as it was
   assert.equal(asked(false), 'signed');
+  assert.equal(asked(), 'appended');
+  // the line of a triple click takes nothing out, though the mark of its word goes
+  const mark = (instead?: number) => engine.change({ op: 'mark', page: 0, kind: 'Highlight', rects: [[20, 60, 90, 72]], color: BLACK, instead }).ref!;
+  mark(mark());
   assert.equal(asked(), 'appended');
   engine.change({ op: 'delete', page: 0, ref });
   assert.equal(asked(), 'signed');
@@ -627,12 +663,219 @@ test('an empty place in the list of annotations stops neither a form from openin
 
 test('the line of a triple click takes the place of the word its double click marked', () => {
   assert.ok(engine.open(bookletPdf(1)).ok);
-  const mark = (rect: [number, number, number, number], instead = false) => engine.change({ op: 'mark', page: 0, kind: 'Highlight', rects: [rect], color: BLACK, instead });
+  const mark = (rect: [number, number, number, number], instead?: number) => engine.change({ op: 'mark', page: 0, kind: 'Highlight', rects: [rect], color: BLACK, instead }).ref!;
   const rects = () => engine.overlay(0).annots.filter(({ kind }) => kind === 'Highlight').length;
   mark([72, 400, 200, 412]);
-  mark([80, 140, 110, 152]);
-  mark([72, 140, 400, 152], true);
+  const word = mark([80, 140, 110, 152]);
+  mark([72, 140, 400, 152], word);
   assert.equal(rects(), 2);
   engine.undo(false);
   assert.equal(rects(), 1);
+  // of no other mark: neither once the word's was taken back, nor when another came after it
+  const again = mark([80, 140, 110, 152]);
+  engine.undo(false);
+  mark([72, 140, 400, 152], again);
+  assert.equal(rects(), 2);
+  const third = mark([80, 160, 110, 172]);
+  mark([72, 500, 200, 512]);
+  mark([72, 160, 400, 172], third);
+  assert.equal(rects(), 5);
+});
+
+/** The words of every stream `bytes` keeps, for telling the pages by what is on them. */
+const streams = (bytes: Uint8Array<ArrayBuffer>) => {
+  const doc = new mupdf.PDFDocument(bytes);
+  let words = '';
+  for (let n = 1; n < doc.countObjects(); n++) if (doc.newIndirect(n).isStream()) words += doc.newIndirect(n).readStream().asString();
+  doc.destroy();
+  return words;
+};
+const whole = () => engine.save('keep', false) as Uint8Array<ArrayBuffer>;
+const noted = (contents: string) => engine.change({ op: 'note', page: 0, at: [100, 100], contents, color: BLACK });
+
+test('a page with Kids of its own keeps what is on it in the file saved anew', () => {
+  const odd: Record<string, (page: mupdf.PDFObject) => void> = {
+    'no kids': (page) => page.put('Kids', []),
+    'no Type': (page) => {
+      page.put('Kids', []);
+      page.delete('Type');
+      page.put('MediaBox', [0, 0, 595, 842]);
+    },
+    'its annotations': (page) => page.put('Kids', page.get('Annots')),
+    'an empty place': (page) => page.put('Kids', [null]),
+  };
+  for (const [name, change] of Object.entries(odd)) {
+    const file = remade(bookletPdf(3), (doc) => {
+      const page = doc.findPage(1);
+      page.put('Contents', doc.addStream('% SECOND', {}));
+      page.put('Annots', [doc.addObject({ Type: 'Annot', Subtype: 'Text', Rect: [20, 20, 40, 40], Contents: '(kept)' })]);
+      change(page);
+    });
+    for (const make of [whole, () => engine.extract([0, 1, 2]), () => engine.compress(), () => engine.save('keep', true) as Uint8Array<ArrayBuffer>]) {
+      assert.ok(engine.open(file).ok);
+      noted('new');
+      engine.undo(false);
+      noted('new');
+      const bytes = make();
+      assert.match(streams(bytes), /SECOND/, name);
+      assert.ok(engine.open(bytes).ok);
+      assert.equal(engine.pageRefs().length, 3);
+    }
+  }
+});
+
+test('a box its field does not list keeps the value of the field when a page is deleted', () => {
+  // the field is a box itself on the page deleted, or only holds the boxes
+  for (const isBox of [false, true]) {
+    const file = remade(bookletPdf(3), (doc) => {
+      const field = doc.addObject({ FT: 'Tx', T: '(name)', V: '(kept value)', DA: '(/Helv 12 Tf 0 g)', ...(isBox ? widget([72, 100, 200, 120], { P: doc.findPage(1) }) : {}) });
+      const boxes = [0, 1].map((i) => doc.addObject(widget([72, 200, 200, 220], { Parent: field, P: doc.findPage(i) })));
+      field.put('Kids', [boxes[1]]);
+      doc.findPage(0).put('Annots', [boxes[0]]);
+      doc.findPage(1).put('Annots', isBox ? [boxes[1], field] : [boxes[1]]);
+      doc.getTrailer().get('Root').put('AcroForm', { Fields: [field], DR: { Font: { Helv: doc.addSimpleFont(new mupdf.Font('Helvetica')) } } });
+    });
+    for (const make of [whole, () => engine.snapshot(), () => engine.extract([0, 1])]) {
+      assert.ok(engine.open(file).ok);
+      engine.assemble({ op: 'delete', pages: [1] });
+      assert.ok(engine.open(make()).ok);
+      assert.deepEqual(engine.overlay(0).fields.map(({ kind, value }) => [kind, value]), [['text', 'kept value']], String(isBox));
+      assert.equal(engine.pageRefs().length, 2);
+    }
+  }
+});
+
+test('a list filled in again after an undo keeps the letters of all its options', () => {
+  engine.useKoreanFont(hangul());
+  const file = remade(formPdf(), (doc) => {
+    const list = doc.addObject(widget([72, 400, 200, 480], { FT: 'Ch', T: '(list)', Opt: ['abc', '이영희', '漢字'].map((option) => doc.newString(option)) }));
+    doc.findPage(0).get('Annots').push(list);
+    doc.getTrailer().get('Root', 'AcroForm', 'Fields').push(list);
+  });
+  assert.ok(engine.open(file).ok);
+  const { ref } = engine.overlay(0).fields.find(({ kind }) => kind === 'listbox')!;
+  const fill = () => engine.change({ op: 'field', page: 0, ref, value: '이영희' });
+  fill();
+  const wanted = look();
+  engine.undo(false);
+  fill();
+  assert.equal(look(), wanted);
+  assert.ok(engine.open(whole()).ok);
+  assert.equal(look(), wanted);
+});
+
+test('a picture put in many times is in the file once, and never in place of another', () => {
+  const picture = (seed: number) => {
+    const pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, [0, 0, 120, 120], false);
+    const pixels = pixmap.getPixels();
+    for (let i = 0, x = seed; i < pixels.length; i++) pixels[i] = (x = (x * 48271) % 2147483647) & 255;
+    const png = pixmap.asPNG().slice();
+    pixmap.destroy();
+    return png.buffer as ArrayBuffer;
+  };
+  const [a, b] = [picture(7), picture(11)];
+  const put = (data: ArrayBuffer, at = 100) => engine.change({ op: 'image', page: 0, rect: [at, 500, at + 100, 600], angle: 0, data });
+  const looks = [a, b].map((data) => {
+    assert.ok(engine.open(squaresPdf()).ok);
+    put(data);
+    return look();
+  });
+  assert.notEqual(looks[0], looks[1]);
+  assert.ok(engine.open(squaresPdf()).ok);
+  for (let i = 0; i < 6; i++) put(a, 100 + i);
+  assert.ok(whole().length < a.byteLength * 2);
+  // the number of one an undo took out may go to the other, also in the document opened again by a save
+  for (const between of [() => {}, () => void engine.save(null, false, true)]) {
+    assert.ok(engine.open(squaresPdf()).ok);
+    put(a);
+    engine.undo(false);
+    between();
+    put(b);
+    assert.equal(look(), looks[1]);
+    engine.undo(false);
+    put(a);
+    assert.equal(look(), looks[0]);
+    engine.undo(false);
+    engine.undo(true);
+    assert.equal(look(), looks[0]);
+  }
+});
+
+test('a note or a text box written straight into the page keeps its look when more is drawn', () => {
+  /** The booklet with a note and a text box on each page, written into the page or as objects of their own. */
+  const file = (straight: boolean) =>
+    remade(bookletPdf(2), (doc) => {
+      for (const i of [0, 1]) {
+        const annots = [
+          { Type: 'Annot', Subtype: 'Text', Rect: [300, 700, 320, 720], Contents: '(a note)', Name: 'Note', F: 4 },
+          { Type: 'Annot', Subtype: 'FreeText', Rect: [300, 600, 450, 640], Contents: '(a text box)', DA: '(/Helv 14 Tf 1 0 0 rg)', F: 4 },
+        ];
+        doc.findPage(i).put('Annots', straight ? annots : annots.map((annot) => doc.addObject(annot)));
+      }
+    });
+  const looks = (straight: boolean) => {
+    const seen: string[] = [];
+    const see = () => seen.push(...[0, 1].map((page) => Buffer.from(engine.render(page, 1).pixels).toString('base64')));
+    for (const make of [whole, () => engine.save('keep', true) as Uint8Array<ArrayBuffer>, () => engine.extract([0, 1])]) {
+      assert.ok(engine.open(file(straight)).ok);
+      assert.equal(engine.history().dirty, false);
+      see();
+      for (const y of [40, 60]) engine.change({ op: 'ink', page: 0, strokes: [[[40, y], [90, y + 20], [120, y]]], color: BLACK, width: 3, opacity: 1 });
+      see();
+      assert.ok(engine.open(make()).ok);
+      see();
+    }
+    return seen;
+  };
+  const wanted = looks(false);
+  looks(true).forEach((seen, i) => assert.ok(seen === wanted[i], String(i)));
+});
+
+test('a field of rich text shows what is filled in', () => {
+  const form = (more: object) =>
+    remade(formPdf(), (doc) => {
+      const field = doc.addObject(widget([72, 400, 300, 420], { FT: 'Tx', T: '(rich)', V: '(old words)', ...more }));
+      doc.findPage(0).get('Annots').push(field);
+      doc.getTrailer().get('Root', 'AcroForm', 'Fields').push(field);
+    });
+  const filled = (more: object) => {
+    assert.ok(engine.open(form(more)).ok);
+    const { ref } = engine.overlay(0).fields.find(({ value }) => value === 'old words')!;
+    engine.change({ op: 'field', page: 0, ref, value: 'new words' });
+    return look();
+  };
+  const plain = filled({});
+  const rich = filled({ Ff: 1 << 25, RV: '(<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml"><p>old words</p></body>)' });
+  assert.equal(rich, plain);
+  const bytes = whole();
+  assert.ok(!new TextDecoder('latin1').decode(bytes).includes('<p>old words'));
+  assert.ok(engine.open(bytes).ok);
+  assert.equal(look(), plain);
+});
+
+test('a PDF that tells of more pages than it has opens with those it has', () => {
+  const told = (count: number) => remade(bookletPdf(3), (doc) => doc.getTrailer().get('Root', 'Pages').put('Count', count));
+  for (const count of [5, 4]) {
+    const opened = engine.open(told(count));
+    assert.ok(opened.ok && opened.pages.length === 3);
+    assert.equal(engine.history().dirty, false);
+    noted('new');
+    assert.ok(engine.open(whole()).ok);
+    assert.equal(engine.pageRefs().length, 3);
+    assert.match(engine.pageText(2), /Watering/);
+  }
+  // with a page told of twice, an empty place and a tree that loops
+  const tangled = remade(bookletPdf(3), (doc) => {
+    const pages = doc.getTrailer().get('Root', 'Pages');
+    for (const kid of [doc.findPage(0), doc.newNull(), pages]) pages.get('Kids').push(kid);
+    pages.put('Count', 9);
+  });
+  const opened = engine.open(tangled);
+  assert.ok(opened.ok && opened.pages.length === 4);
+  noted('new');
+  assert.ok(engine.open(whole()).ok);
+  assert.equal(engine.pageRefs().length, 4);
+  assert.ok(engine.open(squaresPdf()).ok);
+  const put = engine.insert(1, told(5), '');
+  assert.ok(put.ok && put.count === 3);
 });

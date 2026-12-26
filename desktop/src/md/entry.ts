@@ -16,6 +16,7 @@ import { Bar, menuHead, menuItem, menuRule } from '../ink/toolbar.ts';
 import { Zoom } from '../ink/zoom.ts';
 import { takeDrops } from '../platform/drop.ts';
 import { shell } from '../platform/shell.ts';
+import { toast } from '../platform/toast.ts';
 import { looksSlidev } from '../slidev/kind.ts';
 import { mdSpace, type Block } from './blocks.ts';
 import { linkOf, pathOf } from './paths.ts';
@@ -167,7 +168,7 @@ function redraw(): void {
     ink.draw();
     // one whose text is only folded away comes back with it
     const now = ink.strokes.filter((s) => !find(s.at as Block)).length;
-    if (now > lost) toast(`판서 ${now}개는 그린 자리의 글이 바뀌어 숨겼습니다`);
+    if (now > lost) toast($('v-toast'), `판서 ${now}개는 그린 자리의 글이 바뀌어 숨겼습니다`);
     lost = now;
   });
 }
@@ -178,13 +179,6 @@ new MutationObserver(redraw).observe(document.documentElement, { attributeFilter
 addEventListener('resize', redraw);
 // a code block or a table scrolled in itself takes what the AI drew on it along
 viewer.addEventListener('scroll', (event) => event.target !== viewer && redraw(), { capture: true, passive: true });
-
-function toast(text: string): void {
-  const el = $('v-toast');
-  el.textContent = text;
-  el.hidden = false;
-  setTimeout(() => (el.hidden = true), 3200);
-}
 
 // A right click on the document shows the tools there, as on a PDF's pages
 // (platform/panel.ts); with text chosen, on a link or a field it stays the
@@ -207,7 +201,7 @@ doc.addEventListener('click', (event) => {
   event.preventDefault();
   const { web, path } = linkOf(href);
   const opened = web ? invoke('open_web', { url: web }) : path ? invoke('open_linked', { doc: docPath, path }) : Promise.reject('파일이나 웹의 주소가 아닙니다');
-  opened.catch((why) => toast(`링크를 열지 못했습니다. ${why}`));
+  opened.catch((why) => toast($('v-toast'), `링크를 열지 못했습니다. ${why}`));
 });
 
 // ---------- Slidev ----------

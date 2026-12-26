@@ -411,11 +411,16 @@ pub fn open_linked(
     store: tauri::State<Store>,
 ) -> Result<(), String> {
     picked.check(&store, &doc)?;
-    let file = crate::files::spelled(&path).ok_or("파일이 없습니다")?;
+    open_found(&app, crate::files::spelled(&path))
+}
+
+/// Opens the file a document links, if it is there and of a kind the app shows.
+pub fn open_found(app: &AppHandle, file: Option<PathBuf>) -> Result<(), String> {
+    let file = file.ok_or("파일이 없습니다")?;
     if !is_document(&file) {
         return Err("이 앱에서 여는 형식이 아닙니다".into());
     }
-    open(&app, file)
+    open(app, file)
 }
 
 /// Puts a document the shell opens in a tab at the top of the recent list,

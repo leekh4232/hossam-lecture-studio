@@ -23,6 +23,7 @@ import { takeDrops } from '../platform/drop.ts';
 import { exportButton, exportPdf } from '../platform/export.ts';
 import { windowsKey } from '../platform/os.ts';
 import { shell } from '../platform/shell.ts';
+import { toast } from '../platform/toast.ts';
 import { DeckClass, type SlidePlace } from './class.ts';
 import { plainPath } from '../md/paths.ts';
 import { OPENING } from '../shell/pages.ts';
@@ -167,7 +168,7 @@ type Said =
   | { kind: 'places'; scale: number; moved: { id: number; rects: Rect[] | null }[] }
   | { kind: 'menu'; x: number; y: number }
   | { kind: 'drag' }
-  | { kind: 'link'; href: string }
+  | { kind: 'link' | 'file'; href: string }
   | { kind: 'went'; how: string; href: string }
   | { kind: 'key'; code: string; key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean };
 
@@ -209,7 +210,9 @@ addEventListener('message', (event: MessageEvent) => {
   } else if (said.kind === 'drag') {
     letThrough();
   } else if (said.kind === 'link') {
-    openWeb(said.href);
+    openLink('open_web', said.href);
+  } else if (said.kind === 'file') {
+    openLink('open_beside', said.href);
   } else if (said.kind === 'key') {
     key(said);
   }
@@ -218,10 +221,10 @@ addEventListener('message', (event: MessageEvent) => {
 /** When a link was last opened. */
 let openedAt = -Infinity;
 /** A press in the page counts here too, for a few seconds: a page may post links without one, or many for one, of which one a second opens. */
-function openWeb(url: string): void {
+function openLink(command: 'open_web' | 'open_beside', url: string): void {
   if (performance.now() - openedAt < 1000 || !navigator.userActivation?.isActive) return;
   openedAt = performance.now();
-  void invoke('open_web', { url });
+  invoke(command, { url }).catch((why) => toast($('toast'), `링크를 열지 못했습니다. ${why}`));
 }
 
 /** A key the page passed on, as a key pressed in this page. */

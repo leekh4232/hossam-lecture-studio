@@ -166,7 +166,7 @@ export class Markup {
   /** A press of the marker on text is on: the text its drag selects is marked when it ends. */
   private marking = false;
   /** The word a double click marked just now, which the line of a triple click takes the place of. */
-  private word: { page: number; at: number } | null = null;
+  private word: { page: number; at: number; made: Promise<Edited | null> } | null = null;
   /** Where the last press was, in the window. */
   private place: Point = [0, 0];
   /** The drawing the last pen line made or joined; the next line of the same `pen` joins it while nothing else changed. */
@@ -288,6 +288,11 @@ export class Markup {
       setWidth();
     });
     scroller.addEventListener('pointerdown', (event) => this.down(event));
+    // after the selection's, which has what the press before selected marked
+    scroller.addEventListener('mousedown', (event) => {
+      if (event.detail < 2) this.word = null;
+    });
+    edits.onUndo = () => (this.word = null);
     scroller.addEventListener('pointermove', (event) => this.moveRing(event));
     scroller.addEventListener('pointerleave', () => this.ring.classList.remove('over'));
     document.addEventListener('keydown', (event) => this.key(event));
@@ -360,7 +365,7 @@ export class Markup {
       // the marker marks the text its drag selected at once; text selected before it was picked is left as it is
       if (!this.marking) return;
       this.marking = false;
-      this.markText(page, rects, selected.mode, this.colorOf('marker'));
+      void this.markText(page, rects, selected.mode);
       this.selection.clear();
       return;
     }
@@ -392,21 +397,24 @@ export class Markup {
     if (this.marking) this.selection.cut();
   }
 
-  /** Marks `rects`, which a drag of the marker selected on `page`, or a double or triple click by `mode`. */
-  private markText(page: number, rects: Rect[], mode: SelectMode, color: Color): void {
-    const { word } = this;
-    const instead = mode === 'lines' && word?.page === page;
-    this.word = mode === 'words' ? { page, at: performance.now() } : null;
-    void this.change({ op: 'mark', page, kind: 'Highlight', rects, color, instead });
+  /** Marks `selected`, which a drag of the marker selected on `page`, or a double or triple click by `mode`. */
+  private markText(page: number, selected: Rect[] | Promise<Rect[]>, mode: SelectMode): Promise<Edited | null> {
+    const { doc } = this;
+    const color = this.colorOf('marker');
+    const word = mode === 'lines' && this.word?.page === page ? this.word : null;
+    const make = async () => {
+      const rects = await selected;
+      const instead = (await word?.made)?.ref;
+      return rects.length && doc === this.doc ? this.make({ op: 'mark', page, kind: 'Highlight', rects, color, instead }) : null;
+    };
+    const made = this.edits.track(make());
+    this.word = mode === 'words' ? { page, at: performance.now(), made } : null;
+    return made;
   }
 
   /** Marks what the marker selected on `page`, taken away before the worker told what it was. */
   async markCut(page: number, selected: Promise<Selection>, mode: SelectMode): Promise<void> {
-    if (!this.on || !this.markingText) return;
-    const { doc } = this;
-    const color = this.colorOf('marker');
-    const rects = await selected.then((selection) => selection.rects).catch(() => []);
-    if (rects.length && doc === this.doc) this.markText(page, rects, mode, color);
+    if (this.on && this.markingText) await this.markText(page, selected.then(({ rects }) => rects).catch(() => []), mode);
   }
 
   // ---------- tools ----------
@@ -703,9 +711,9 @@ export class Markup {
     const [x, y] = this.place;
     this.place = [event.clientX, event.clientY];
     // by the place, not the word's box: a double click between two words marks one it is not on
-    if (this.word?.page !== page || Math.hypot(event.clientX - x, event.clientY - y) > SAME_PLACE) this.word = null;
+    const near = this.word?.page === page && Math.hypot(event.clientX - x, event.clientY - y) <= SAME_PLACE;
     // the third press comes on the mark of the word, which only a later one picks
-    const third = this.markingText && this.word !== null && performance.now() - this.word.at < THIRD_PRESS;
+    const third = this.markingText && near && performance.now() - this.word!.at < THIRD_PRESS;
     if (annot && !third) {
       this.selection.clear();
       const again = this.picked?.annot.ref === ref;

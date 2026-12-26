@@ -17,8 +17,9 @@ use std::sync::Mutex;
 use percent_encoding::{percent_decode_str, utf8_percent_encode, NON_ALPHANUMERIC};
 use sha2::{Digest, Sha256};
 use tauri::http::{header, Request, Response, StatusCode, Uri};
-use tauri::{Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
+use tauri::{AppHandle, Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 
+use crate::docs;
 use crate::files::{self, Picked};
 use crate::store::Store;
 
@@ -90,6 +91,15 @@ pub fn html_open(
     let document = Document { folder, deck };
     opened.0.lock().unwrap().insert(id, document);
     Ok(url)
+}
+
+/// Opens the file at `url`, which an HTML document links and the user pressed,
+/// as one an md links (docs.rs `open_linked`). The URL is of the document's
+/// origin, so the file is in its folder or below.
+#[tauri::command]
+pub fn open_beside(app: AppHandle, url: String, opened: State<Opened>) -> Result<(), String> {
+    let url = url.parse().map_err(|_| "파일의 주소가 아닙니다")?;
+    docs::open_found(&app, file_of(&opened, &url))
 }
 
 /// Whether `page` is one Slidev built, by the meta tag it puts in.
@@ -393,6 +403,15 @@ mod tests {
     }
 
     #[test]
+    fn knows_the_files_the_bridge_leaves_in_place() {
+        let (_, shown) = BRIDGE.split_once(r"const SHOWN = /\.(").unwrap();
+        for ext in shown.split_once(')').unwrap().0.split('|') {
+            let kind = kind_of(Path::new(&format!("a.{ext}")));
+            assert_ne!(kind, "application/octet-stream", "{ext}");
+        }
+    }
+
+    #[test]
     fn keeps_a_document_to_its_own_origin() {
         let folder = std::env::temp_dir().canonicalize().unwrap();
         let file = folder.join(format!("hv-deck-{}.html", std::process::id()));
@@ -412,6 +431,19 @@ mod tests {
         for host in ["bb", "bb.localhost"] {
             assert_eq!(at(format!("hvdoc://{host}/{name}")).as_ref(), Some(&file));
             assert_eq!(at(format!("hvdoc://{host}/3")), None);
+        }
+        // a link's address: with its part, and never out of the folder
+        assert_eq!(
+            at(format!("hvdoc://bb/{name}?a#page=2")).as_ref(),
+            Some(&file)
+        );
+        let above = folder.file_name().unwrap().to_str().unwrap();
+        for out in ["..%2F", "%2e%2e%2f", "x%2F..%2F..%2F", "%2F"] {
+            assert_eq!(
+                at(format!("hvdoc://bb/{out}{above}%2F..%2F..%2Fetc%2Fhosts")),
+                None,
+                "{out}"
+            );
         }
         for url in ["bb/aa/", "localhost/bb/", "localhost/", "cc/"] {
             assert_eq!(at(format!("hvdoc://{url}{name}")), None, "{url}");

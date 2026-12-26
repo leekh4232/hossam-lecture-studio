@@ -7,6 +7,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Past, put, putScene, scenesOf } from '../lesson/edit.ts';
 import { button, Edits, listOf, make, type EditsHost } from '../lesson/edits.ts';
 import { isFields } from '../lesson/lesson.ts';
+import { forgetPress } from '../lesson/presses.ts';
 import type { Sentence } from './draft.ts';
 import type { OpenedDraft } from './load.ts';
 
@@ -67,6 +68,7 @@ export class Review extends Edits<ReviewHost> {
   }
 
   private show(at: number): void {
+    forgetPress();
     this.scene = at;
     this.host.shown(at);
     this.panel.scrollTop = 0;
@@ -132,7 +134,7 @@ export class Review extends Edits<ReviewHost> {
       ...(unsure ? [make('p', { className: 'stale', textContent: `확인 필요: ${unsure}` }), make('div', { className: 'row' }, button('확인함', () => this.change(n, { unsure: undefined })))] : []),
       make('div', { className: 'row' }, ...(this.host.opened.marksOf(this.scene, n).length ? [button('판서 보기', () => {})] : []), button('아래에 문장 더하기', () => this.setSay(all.toSpliced(n + 1, 0, '새 문장'))), button('문장 지우기', () => this.setSay(all.toSpliced(n, 1)), all.length === 1)),
     );
-    card.dataset.key = `card-${n}`;
+    card.dataset.key = 'card';
     // also by the button in it, which is there for the keyboard
     card.addEventListener('click', ({ target }) => {
       const pressed = (target as Element).closest('button');
