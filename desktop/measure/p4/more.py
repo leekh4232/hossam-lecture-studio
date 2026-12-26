@@ -45,6 +45,26 @@ def classdisk():
     a.answer(False); said,path=made(a,30); check('184','디스크가 모자라면 끝내고 저장',said and '디스크 공간이 모자라' in said and path and os.path.exists(path),said); a.kill()
 def classclose():
     a=start(DOC); keep(a); classgo(a); time.sleep(3); a.answer(False); a.close(); q=a.dialog(8); check('179','수업 중 닫기 물음에서 계속 수업',q and '수업을 저장하고 있습니다' in q and a.p.poll() is None,q); time.sleep(1); check('179','수업이 이어짐','저장 중' in (panelnow(a) or ''),panelnow(a)); d=docs(a); n=len(glob.glob(os.path.join(d,'**','lesson.json'),recursive=True)); a.answer(True); a.close(); a.dialog(8) if WIN else 0; check('179','끝내고 닫기',a.gone(25) is not None); check('185','닫으면서 강의를 만듦',len(glob.glob(os.path.join(d,'**','lesson.json'),recursive=True))==n+1); a.kill()
+def deckwhy(a):
+    """why a deck's page stays empty"""
+    log('대상',[(t['type'],t['url'][:150]) for t in targets(9333)]); u=a.js(f"{FR}.querySelector('iframe').src"); log('주소',u); base=re.match(r'https?://[^/]+',u)[0]
+    def get(x):
+        try: r=urllib.request.urlopen(base+x,timeout=40); b=r.read(); return r.status,len(b),b[:300]
+        except Exception as e: return repr(e),getattr(e,'read',lambda: b'')()[:800]
+    for x in ('/','/@vite/client','/@slidev/slides'): log(x,get(x))
+    html=urllib.request.urlopen(base+'/',timeout=40).read().decode('utf8','replace'); log('쪽 끝',html[-900:])
+    for x in re.findall(r'src="(/[^"]+)"',html): log(x,get(x))
+    t=next((t for t in targets(9333) if base.split('//')[1] in t['url'] and t['type']=='iframe'),None) or next(t for t in targets(9333) if t['type']=='page' and 'broadcast' not in t['url']); log('붙음',t['type'],t['url'][:100]); c=CDP(t['webSocketDebuggerUrl']); c.do('Runtime.enable'); c.do('Log.enable'); c.do('Network.enable')
+    if t['type']=='iframe': log('본문',c.js("document.documentElement.outerHTML.slice(0,200)+' ... '+document.body.innerHTML.slice(0,800)")); c.do('Page.reload')
+    else: a.js(f"({FR}.querySelector('iframe').src+='',1)")
+    end=time.time()+25; seen=[]
+    while time.time()<end:
+        try: m=c.recv()
+        except Exception as e: log('끝',repr(e)); break
+        k=m.get('method',''); q=m.get('params',{})
+        if k in('Runtime.exceptionThrown','Log.entryAdded','Runtime.consoleAPICalled','Network.loadingFailed') or k=='Network.responseReceived' and q['response']['status']>=400: seen.append(json.dumps(q,ensure_ascii=False)[:600])
+    for x in seen[:25]: log('본 것',x)
+    c2=CDP(t['webSocketDebuggerUrl']); log('다시 연 뒤',c2.js("document.body.innerHTML.slice(0,600)"),a.js(f"JSON.stringify({FW}.hvRead?.where())"))
 def deck():
     """a Slidev deck, run by the app"""
     top=os.path.join(HERE,'deck'); os.makedirs(top,exist_ok=True); md=os.path.join(top,'slides.md'); open(md,'w',encoding='utf-8').write("---\ntheme: none\ntitle: 시험 덱\n---\n\n# 하나\n\n<v-click>가</v-click>\n\n<v-click>나</v-click>\n\n---\n\n# 둘\n\n---\n\n# 셋\n")
@@ -55,7 +75,7 @@ def deck():
         q=a.js(f"[...{FR}.querySelectorAll('button')].filter(b=>b.checkVisibility()&&/설치|Slidev로 보기|슬라이드로|허락|실행/.test(b.textContent)).map(b=>b.textContent.trim()).join('|')"); 
         if q and asked<8: asked+=1; log('단추',q); a.js(f"([...{FR}.querySelectorAll('button')].find(b=>b.checkVisibility()&&/설치|Slidev로 보기|슬라이드로|허락|실행/.test(b.textContent)).click(),1)")
         d=a.dialog(1); log('물음',d) if d else 0; time.sleep(2)
-    time.sleep(6); shot('deck'); check('182','덱이 열림',a.js(ready),a.js(f"{FR}.body.innerText.slice(0,300)")); ok,t=classgo(a); check('182','덱 수업 시작',ok and '복사' in t,(t,panelnow(a))); time.sleep(1.5)
+    slide=until(lambda: a.js(f"{FW}.hvRead?.where().page"),60); log('첫 슬라이드',slide); 0 if slide or not WIN else deckwhy(a); shot('deck'); check('182','덱이 열림',a.js(ready),a.js(f"{FR}.body.innerText.slice(0,300)")); ok,t=classgo(a); check('182','덱 수업 시작',ok and '복사' in t,(t,panelnow(a))); time.sleep(1.5)
     menu=a.js(f"Object.keys({FW}.viewerMenu||{{}}).join()"); log('메뉴',menu); a.js(f"({FW}.viewerMenu.tool?.('pen'),1)"); time.sleep(.5); stroke(a,True); time.sleep(1); nx=f"({FW}.document.body.dispatchEvent(new ({FW}.KeyboardEvent)('keydown',{{key:'ArrowRight',code:'ArrowRight',bubbles:true,cancelable:true}})),1)"
     for _ in range(3): a.js(nx); time.sleep(1.5)
     log('자리',a.js(f"JSON.stringify({FW}.hvRead?.where())")); stroke(a,True,.6); time.sleep(1.5); a.answer(True); a.js("(document.querySelector('.hv-class [value=end]').click(),1)"); a.dialog(6); a.answer(False); said,path=made(a); check('182','덱 수업이 강의가 됨',path,said)
@@ -135,3 +155,18 @@ def micgone():
     if WIN:
         open_cast(a); s=on_air(a); v=Viewer(s['url']); until(lambda: V(v)['frames']>3,15); check('200','방송 소리',json.loads(v.sound())['peak']>.02); off(); check('200','마이크가 끊기면 알림',until(lambda: cast(a)['mic']=='none' and '끊겨' in cast(a)['notice'],25),cast(a)['notice']); pjs(a,"(document.getElementById('mic').click(),1)"); check('200','없는 마이크 켜기는 까닭을 알림',until(lambda: '켜지 못했습니다' in cast(a)['notice'],10),cast(a)['notice']); on(); time.sleep(3); pjs(a,"(document.getElementById('mic').click(),1)"); check('200','다시 연결한 마이크',until(lambda: cast(a)['mic']=='on' and not cast(a)['notice'],10),cast(a)['notice']); time.sleep(1.5); p=json.loads(v.sound()); check('200','소리가 돌아옴',p['peak']>.02,p); v.close()
     a.kill()
+def ls(d): return sorted((os.path.relpath(os.path.join(r,x),d),os.path.getsize(os.path.join(r,x))) for r,_,n in os.walk(d) for x in n)
+def plays(f):
+    if WIN: return None
+    r=subprocess.run(['ffmpeg','-v','error','-i',f,'-f','null','-','-progress','-','-nostats'],capture_output=True,text=True); t=re.findall(r'out_time=(\S+)',r.stdout); return (t[-1] if t else None),r.stderr[-300:]
+def killed():
+    """the app killed in a recording, in a class and in a video of a lecture"""
+    global OUT
+    a=start(DOC); keep(a); begin(a); st,_=go(a); t0=time.time(); time.sleep(33); s=time.time()-t0; a.kill(); left=ls(OUT); log('녹화',round(s,1),'초에 강제 종료',left); f=newest(); p=plays(f) if f and os.path.getsize(f) else None
+    if WIN: log('윈도우는 끝날 때 색인을 씀',MP(f)['boxes'] if f and os.path.getsize(f) else None)
+    else: check('178','강제로 끝난 녹화가 마지막 조각까지 재생됨',p and p[0]>='00:00:2' and not p[1],(p,s)); check('178','파일 하나만 남음',len(left)==1,left)
+    a=start(DOC); keep(a); d=docs(a); classgo(a); time.sleep(6); a.kill(); log('수업 중 강제 종료 뒤',ls(d)); b=start(DOC); b.answer(False); said,path=made(b,30); left=ls(d); check('186','강제로 끝난 수업이 강의가 되고 조각이 없음',path and not [x for x,_ in left if 'pcm' in x or 'jsonl' in x or '.parts' in x],left)
+    for x,_ in ls(OUT): os.remove(os.path.join(OUT,x))
+    keep(b); asked=b.js(f"(window.hvShell.makeLesson({json.dumps(path)}),1)"); ok=until(lambda: b.js("!!document.querySelector('.hv-pick [value=start]')"),8); b.js("(document.querySelector('.hv-pick [value=start]').click(),1)"); part=until(lambda: ls(OUT),20); b.kill(); left=ls(OUT); log('영상 만들기 중 강제 종료',part,'->',left); check('178','영상의 조각은 하나뿐',len(left)<=1 and all(x.startswith('.hv-lesson-') for x,_ in left),left)
+    for x,_ in left: os.utime(os.path.join(OUT,x),(time.time()-7200,)*2)
+    c=App(EXE,path,**({} if WIN else {'env':ENV})); keep(c); c.js(f"(window.hvShell.makeLesson({json.dumps(path)}),1)"); until(lambda: c.js("!!document.querySelector('.hv-pick [value=start]')"),8); c.js("(document.querySelector('.hv-pick [value=start]').click(),1)"); done=until(lambda: '저장' in (c.js("document.querySelector('.hv-making:not([hidden])')?.innerText") or '') and [x for x,_ in ls(OUT) if x.endswith('.mp4') and not x.startswith('.')],60); left=ls(OUT); log('판',c.js("document.querySelector('.hv-making').innerText"),c.dialog(1)); check('178','다음 영상은 끝까지 만들어지고 앞의 조각이 지워짐',done and not [x for x,_ in left if x.startswith('.')],left); v=[x for x,_ in left if x.endswith('.mp4')]; info=MP(os.path.join(OUT,v[0])) if v else None; check('177','강의 영상의 색인 앞',info and info['boxes'].index('moov')<info['boxes'].index('mdat'),info); c.kill()

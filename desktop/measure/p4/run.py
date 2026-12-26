@@ -9,7 +9,7 @@ ENV={} if WIN else {'HV_TEST_DOCUMENTS':os.environ.get('P4_DOCS') or os.path.joi
 if not WIN: os.makedirs(ENV['HV_TEST_DOCUMENTS'],exist_ok=True)
 N=[0]
 def start(*files):
-    N[0]+=1; mine=os.path.join(HERE,f'p4-{WHAT[0]}{N[0]}.pdf'); shutil.copy(DOC,mine); files=[mine if f==DOC else f for f in files]
+    N[0]+=1; mine=os.path.join(HERE,f'p4-{WHAT[0]}{N[0]}-{int(T0)%100000}.pdf'); shutil.copy(DOC,mine); files=[mine if f==DOC else f for f in files]
     a=App(EXE,*files,**({} if WIN else {'env':ENV})); until(lambda: a.js(f"!!{FR}.querySelector('#pages .page canvas')"),20)
     if WIN: log('앞으로',a.front()==a.main())
     return a

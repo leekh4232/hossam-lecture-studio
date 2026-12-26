@@ -233,4 +233,7 @@ def part(f):
 def finish():
     bad=[r for r in RESULTS if not r[2]]; log('=====',len(RESULTS),'가지 가운데 에러',len(bad),bad)
 def mic(on):
-    r=powershell(f"Get-PnpDevice -Class MEDIA | ? FriendlyName -like '*VB-Audio*' | {'Enable' if on else 'Disable'}-PnpDevice -Confirm:$false; (Get-PnpDevice -Class MEDIA,AudioEndpoint | % {{$_.FriendlyName+' '+$_.Status}}) -join '; '"); time.sleep(1); return r
+    """the computer's sound service gone, which ends every stream, and back with the tone"""
+    if on: r=powershell("Start-Service AudioEndpointBuilder; Start-Service Audiosrv; (Get-Service Audiosrv).Status"); time.sleep(2); subprocess.Popen(['powershell','-c',f"(New-Object Media.SoundPlayer '{os.path.join(HERE,'tone.wav')}').PlayLooping(); Start-Sleep 500"])
+    else: r=powershell("Stop-Service Audiosrv -Force; (Get-Service Audiosrv).Status")
+    time.sleep(1); return r

@@ -1,6 +1,6 @@
 # Not for merge: the recording, a class kept and the broadcast of the built app on a Windows x64 computer.
 name: desktop
-on: { workflow_dispatch: { inputs: { build: { default: "51936852353" } } } }
+on: { workflow_dispatch: { inputs: { build: { default: "51936852353" }, only: { default: "" } } } }
 permissions: { contents: read, actions: read }
 jobs:
   app:
@@ -12,12 +12,16 @@ jobs:
         include:
           - { what: "record keys", sound: 1 }
           - { what: "leaves disk classdisk", sound: 1, disk: 1 }
+          - { what: "killed", sound: 1 }
           - { what: "klass classleft classclose", sound: 1 }
           - { what: "castmain castodd", sound: 1 }
           - { what: "deck", sound: 1 }
           - { what: "classmic micgone", sound: 1 }
           - { what: "record castmain" }
     steps:
+      - if: inputs.only && !contains(inputs.only, matrix.what)
+        run: exit 1
+        shell: bash
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - if: matrix.sound
         shell: pwsh
