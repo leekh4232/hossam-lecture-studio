@@ -56,8 +56,8 @@ export class Board {
     this.ink.draw();
   }
 
-  /** Has the menu bar do `more` here, and the window ask of what `edits` has not saved. */
-  serve(edits: () => (Edits<EditsHost> & { readonly on?: boolean }) | null, more: Record<string, (arg?: string) => unknown>): void {
+  /** Has the menu bar do `more` here, and the window ask of what `edits` has not saved, `first` whether to leave at all. */
+  serve(edits: () => (Edits<EditsHost> & { readonly on?: boolean }) | null, more: Record<string, (arg?: string) => unknown>, first: (asking?: () => void) => Promise<boolean> = async () => true): void {
     /** 실행 취소 of the typing in a field, of the changes, or of the pen. */
     const undo = (redo: boolean) => () => {
       const now = edits();
@@ -66,7 +66,7 @@ export class Board {
       else if (redo) this.ink.redo();
       else this.ink.undo();
     };
-    const leave = async (asking?: () => void) => (await edits()?.leave(asking)) ?? true;
+    const leave = async (asking?: () => void) => (await first(asking)) && ((await edits()?.leave(asking)) ?? true);
     /** 문서 닫기, asking about what is not saved first. */
     const close = async () => (await leave()) && closeDoc();
     serveMenu(this.ink, this.zoom, this.bar, { undo: undo(false), redo: undo(true), save: () => edits()?.save(), close, ...more });

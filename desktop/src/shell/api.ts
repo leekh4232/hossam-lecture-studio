@@ -200,6 +200,8 @@ declare global {
     hvSpeaking?: {
       /** Makes what has no voice in the one the user picked, and then the lecture when all are right. */
       start(): Promise<void>;
+      /** Whether the user is being asked something, as whose voice it is, which opening it anew would take away. */
+      asks(): boolean;
       /** Who gives it its voice, whether nothing goes on that has to end first, how far the computer is while it makes any, whether something waits for the user's answer, and what was last told of; null when it is not shown. */
       now(): { by: 'computer' | 'user'; idle: boolean; making: { done: number; of: number; left_ms: number } | null; waits_for_user: boolean; said: string } | null;
     };
