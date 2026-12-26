@@ -98,6 +98,15 @@ class LessonSavingTest {
     }
 
     @Test
+    fun `a file with the longest name can be saved`() {
+        val file = File(folder.root, "가".repeat(82) + ".lecture")
+        packed("처음").renameTo(file)
+        save(file, "둘째", null)
+        assertEquals("둘째", inside(file, "lesson.json"))
+        assertEquals(listOf(file.name), names())
+    }
+
+    @Test
     fun `a folder that cannot be written to stays`() {
         val file = json("처음")
         folder.root.setWritable(false)

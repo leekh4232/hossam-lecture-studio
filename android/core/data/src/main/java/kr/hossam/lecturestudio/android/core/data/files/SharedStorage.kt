@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
+import android.system.StructStat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -134,6 +135,15 @@ class SharedStorage internal constructor(
         return found.firstOrNull { isSameNode(descriptor, it) } ?: found.filter { hasSameContent(descriptor, it) }.singleOrNull()
     }
 
+    /** 연 두 파일이 같은 파일인지. 저장소를 거치는 길이 다르면 inode가 다르게 보이므로 자리도 봄. 내용은 견주지 않음 */
+    internal fun isSame(
+        a: ParcelFileDescriptor,
+        b: ParcelFileDescriptor,
+    ): Boolean {
+        val place = linkOf(a)?.let(::sharedPath)
+        return isSameNode(a, b) || (place?.startsWith("/storage/") == true && place == linkOf(b)?.let(::sharedPath))
+    }
+
     private fun linkOf(descriptor: ParcelFileDescriptor): String? =
         try {
             Os.readlink("/proc/self/fd/${descriptor.fd}")
@@ -174,9 +184,8 @@ class SharedStorage internal constructor(
             context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
             }
-        } catch (_: SecurityException) {
-            null
-        } catch (_: IllegalArgumentException) {
+        } catch (_: RuntimeException) {
+            // 제공자마다 던지는 예외가 다름
             null
         }
 
@@ -258,12 +267,26 @@ private fun isSameNode(
     file: File,
 ): Boolean =
     try {
-        val opened = Os.fstat(descriptor.fileDescriptor)
-        val found = Os.stat(file.path)
-        OsConstants.S_ISREG(opened.st_mode) && opened.st_dev == found.st_dev && opened.st_ino == found.st_ino
+        isSameNode(Os.fstat(descriptor.fileDescriptor), Os.stat(file.path))
     } catch (_: ErrnoException) {
         false
     }
+
+private fun isSameNode(
+    a: ParcelFileDescriptor,
+    b: ParcelFileDescriptor,
+): Boolean =
+    try {
+        isSameNode(Os.fstat(a.fileDescriptor), Os.fstat(b.fileDescriptor))
+    } catch (_: ErrnoException) {
+        false
+    }
+
+// 번호를 매기지 않는 저장소는 0을 줌
+private fun isSameNode(
+    a: StructStat,
+    b: StructStat,
+) = a.st_ino != 0L && OsConstants.S_ISREG(a.st_mode) && a.st_dev == b.st_dev && a.st_ino == b.st_ino
 
 /**
  * 크기와 내용 전체가 같은지. 저장소를 거치는 길이 다르면 같은 파일도 장치와 inode가 다르게 보임.

@@ -150,11 +150,12 @@ class PdfEngine(
         try {
             if (password == null && document.needsPassword()) return OpenResult.NeedsPassword
             if (!(document as PDFDocument).unlock(password)) return OpenResult.Failed(AppError.WrongPassword)
-            val count = document.countPages()
-            if (count == 0) return OpenResult.Failed(AppError.Broken)
-            // 첫 쪽만 읽고 돌아감. 나머지는 PdfDocument가 뒤에서 읽음
+            document.repairNow()
+            if (document.countPages() == 0) return OpenResult.Failed(AppError.Broken)
+            // 첫 쪽의 크기만 읽고 돌아감. 나머지는 PdfDocument가 뒤에서 읽음
             val first = document.readSheet(0)
-            // xref가 깨졌으면 MuPDF가 파일을 훑어 고쳐 엶. 쪽 수와 첫 쪽을 읽는 동안 고칠 수도 있어 그 뒤에 봄
+            // 적힌 쪽 수가 틀린 파일은 쪽을 처음 읽을 때 MuPDF가 바로잡음. 저장한 뒤의 쪽 수와 견주므로 그 뒤에 셈
+            val count = document.countPages()
             opened = PdfDocument(document, stream, password, count, first, document.wasRepaired())
             return OpenResult.Opened(opened)
         } finally {
@@ -463,7 +464,17 @@ private class PdfDocument(
         return result
     }
 
-    override suspend fun writeTail(tail: File): AppError? = edit { document.saveTail(stream, tail) }
+    override suspend fun countMarks(): Int? {
+        var result: Int? = null
+        edit { result = document.countMarks() }
+        return result
+    }
+
+    override suspend fun writeTail(tail: File): AppError? =
+        edit {
+            checkKept()
+            document.saveTail(stream, tail)
+        }
 
     override suspend fun writeCopy(
         target: File,
@@ -472,6 +483,7 @@ private class PdfDocument(
         onWritten: (Long) -> Unit,
     ): AppError? =
         edit { job ->
+            checkKept()
             check(security == null || access.changeable) { "only the owner changes the passwords" }
             document.saveCopy(stream, target, security, smaller) { written ->
                 // MuPDF 저장에는 Cookie가 없으므로 취소되면 다음 쓰기에서 실패시켜 멈춤
@@ -479,6 +491,9 @@ private class PdfDocument(
                 onWritten(written)
             }
         }
+
+    /** 연 뒤에 엔진이 문서를 다시 만들었으면 그때까지의 변경이 버려졌으므로 쓰지 않음 */
+    private fun checkKept() = check(document.wasRepaired() == repaired) { "the engine rebuilt the document" }
 
     private suspend fun edit(block: (Job) -> Unit): AppError? =
         onEngine { job ->
