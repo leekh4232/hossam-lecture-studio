@@ -64,7 +64,7 @@
 
 ### 웹뷰 문서(md, ipynb)
 
-- 화면 자산: `feature/document/src/main/assets/web/`. `md-viewer/`는 공개 저장소 `leekh4232/hossam-md-viewer`(MIT) 478f9b2의 `extension/`에서 고치지 않고 옮긴 파일. `page.css`는 같은 커밋의 `viewer.css`에서 문서 부분만 옮기고 세피아와 판서, 인쇄 규칙을 더한 것. `page.js`의 글자 크기·표 맞춤·제목 id는 같은 커밋의 `viewer.js`를 옮긴 것
+- 화면 자산: `feature/document/src/main/assets/web/`. `md-viewer/`는 공개 저장소 `leekh4232/hossam-md-viewer`(MIT) 980d19e의 `extension/`에서 고치지 않고 옮긴 파일. `page.css`는 같은 커밋의 `viewer.css`에서 문서 부분만 옮기고 세피아와 판서, 인쇄 규칙을 더한 것. `page.js`의 글자 크기·표 맞춤·제목 id는 같은 커밋의 `viewer.js`를 옮긴 것
 - 웹뷰는 ViewModel이 들고 있음(`WebPage`). 화면을 돌리거나 설정에 다녀와도 같은 웹뷰를 다시 붙여 판서와 실행 취소, 읽던 자리를 지킴
 - 보안
   - 웹뷰의 네트워크·파일·`content://` 접근을 모두 끔. 외부 연결은 「웹뷰의 외부 연결 막기」를 따름
