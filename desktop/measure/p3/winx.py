@@ -1,3 +1,4 @@
+import json
 from suite import *
 SECS.clear()
 def target(m,ms=10):
@@ -20,6 +21,13 @@ def files():
     h=A.dialog(2)
     if h: log('내보낸 뒤 창',A.said(h)); U.PostMessageW(V(h),0x10,0,0); time.sleep(1)
     A.js("S.showTab(S.tabs()[0].id)"); A.menu('인쇄…'); time.sleep(1); b=A.js("$$('.sheet[open] button').map(b=>b.textContent.trim())"); A.js("{setTimeout(()=>[...$$('.sheet[open] button')].find(b=>/^인쇄/.test(b.textContent.trim())).click(),100);return 1}"); time.sleep(6); shot('print'); w=[(cls(h),text(h)) for h in tops(A.p.pid)]; ok(123,len(w)>1 or 'print' in str([t['url'] for t in targets()]),'인쇄 창이 열림',[b,w,[t['url'][:60] for t in targets()]]); press(0x1B); time.sleep(1.5); press(0x1B)
+    A.kill()
+@section
+def probe():
+    A.start(f('b.pdf')); A.shown('b.pdf'); p=A.js("S.tabs()[0].path"); log(p)
+    W_="(h)=>window.__TAURI_INTERNALS__.invoke('write_file',new TextEncoder().encode('%PDF-x'),{headers:h}).then(r=>JSON.stringify(r),e=>'거절 '+e)"
+    for nm,h in (('빈 was',"{path:encodeURIComponent(P),was:''}"),('was 없음',"{path:encodeURIComponent(P)}"),('다른 was',"{path:encodeURIComponent(P),was:'0'}")):
+        log(nm,A.raw("(()=>{const P="+json.dumps(p)+";return ("+W_+")("+h+")})()"))
     A.kill()
 @section
 def panels():
