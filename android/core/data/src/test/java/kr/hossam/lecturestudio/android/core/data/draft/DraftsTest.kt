@@ -46,6 +46,15 @@ class DraftsTest {
         }
 
     @Test
+    fun comparesTimeInSeconds() {
+        val draft = Draft("a", lastModified = 1_798_263_195_000, savedAt = 10)
+        assertTrue(draft.sameTime(1_798_263_195_044))
+        assertTrue(draft.sameTime(null))
+        assertTrue(draft.copy(lastModified = null).sameTime(5))
+        assertFalse(draft.sameTime(1_798_263_196_000))
+    }
+
+    @Test
     fun deleteForgetsEverything() =
         runBlocking {
             drafts.append(Draft("a", lastModified = null, savedAt = 10), "one")
