@@ -931,12 +931,11 @@ class DocumentViewModel(
         val opened = file ?: return
         val fingerprint = fingerprint ?: return
         if (opened.writable || noOriginal || !storage.granted) return
-        val original = withContext(Dispatchers.IO) { files.direct(uri) }
-        if (original == null) {
-            noOriginal = true
-            return
-        }
-        val modified = withContext(Dispatchers.IO) { (files.open(original) as? Outcome.Ok)?.value?.use { it.lastModified } }
+        val (original, modified) =
+            withContext(Dispatchers.IO) { files.saveable(uri) } ?: run {
+                noOriginal = true
+                return
+            }
         // 기다리는 동안 다시 열렸을 수 있음
         if (file !== opened) return
         val moved = OpenedFile(original, opened.descriptor, writable = true, opened.displayName, opened.size, modified)

@@ -67,6 +67,16 @@ class DocumentFilesTest {
         }
     }
 
+    /** 「모든 파일에 대한 접근」을 켜면 넘겨받은 주소 그대로 쓸 수 있게 되는 제공자가 있음 */
+    @Test
+    fun placeThatBecameWritableIsSavedInPlace() {
+        val uri = doc("a.pdf", Document.FLAG_SUPPORTS_WRITE, allowsReadWrite = false)
+        assertNull(files.saveable(uri))
+        provider.docs["a.pdf"] =
+            FakeDocumentsProvider.Doc(provider.docs.getValue("a.pdf").file, Document.FLAG_SUPPORTS_WRITE, allowsReadWrite = true, 42L)
+        assertEquals(uri to 42L, files.saveable(uri))
+    }
+
     @Test
     fun missingSupportsWriteFlagIsNotWritable() {
         files.opened(doc("c.pdf", Document.FLAG_SUPPORTS_DELETE, allowsReadWrite = true)).use { assertFalse(it.writable) }

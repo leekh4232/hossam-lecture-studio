@@ -85,6 +85,15 @@ class DocumentFiles(
         }
     }
 
+    /**
+     * 쓸 수 없는 [uri]로 연 문서를 이제 저장할 수 있는 주소와 그 파일을 고친 때. 실제 자리를 찾지 못해도,
+     * 「모든 파일에 대한 접근」을 켜면 [uri]에 바로 쓸 수 있게 되기도 함(MediaStore). 없으면 null
+     */
+    fun saveable(uri: Uri): Pair<Uri, Long?>? {
+        val place = direct(uri) ?: uri
+        return (open(place) as? Outcome.Ok)?.value?.use { if (it.writable) place to it.lastModified else null }
+    }
+
     /** 실제 자리를 찾았으면 그 주소, 아니면 [uri] 그대로. 주소가 달라도 같은 파일인지 견줄 때 씀 */
     fun real(uri: Uri): Uri {
         if (uri.scheme != ContentResolver.SCHEME_CONTENT || !storage.granted) return uri
@@ -188,7 +197,7 @@ class DocumentFiles(
 
     /**
      * 강의 파일 [uri]에 든 파일들. 묶은 것이면 그 안, lesson.json이나 draft.json이면 든 폴더이고 그 폴더를 읽을 수 없으면 사용자가 고른 [picked].
-     * 둘 다 없으면 null. 앞뒤로 옮겨 다니며 읽을 수 없는 제공자의 파일은 [spare]에 베껴 읽음. 읽을 수 없으면 [LessonException]
+     * 둘 다 없거나 [picked]에 이 파일이 없으면 null. 앞뒤로 옮겨 다니며 읽을 수 없는 제공자의 파일은 [spare]에 베껴 읽음. 읽을 수 없으면 [LessonException]
      */
     fun lesson(
         uri: Uri,
@@ -196,9 +205,10 @@ class DocumentFiles(
         spare: File,
     ): LessonFiles? {
         val opened = (open(uri) as? Outcome.Ok)?.value ?: throw LessonException("파일을 열 수 없습니다. 옮겼거나 지웠는지 확인하세요")
-        if (opened.displayName.substringAfterLast('/') in LessonFiles.UNPACKED) {
-            opened.close()
-            return (folderAround(uri) ?: picked?.let(::folder))?.let(::FolderLesson)
+        val name = opened.displayName.substringAfterLast('/')
+        if (name in LessonFiles.UNPACKED) {
+            val text = readBytes(opened, MAX_TEXT_BYTES)
+            return (folderAround(uri) ?: picked?.let(::folder)?.takeIf { it.holds(name, text) })?.let(::FolderLesson)
         }
         if (opened.descriptor.statSize >= 0) {
             val input = ParcelFileDescriptor.AutoCloseInputStream(opened.descriptor)
@@ -208,6 +218,16 @@ class DocumentFiles(
         if (copyInto(spare, uri) == null) throw LessonException("파일을 읽지 못했습니다")
         return packed(FileInputStream(spare).channel)
     }
+
+    private fun DocumentFolder.holds(
+        name: String,
+        text: ByteArray?,
+    ): Boolean =
+        try {
+            open(listOf(name))?.use { it.readBytes() }?.contentEquals(text) == true
+        } catch (_: IOException) {
+            false
+        }
 
     private fun packed(channel: FileChannel): LessonFiles =
         try {
