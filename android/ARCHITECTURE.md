@@ -198,7 +198,7 @@
 - 형식과 규칙은 저장소의 `docs/LESSON.md`가 먼저임. 같은 입력에 PC판과 같은 결과가 나오게 `desktop/src/lesson/`, `desktop/src/ink/steps.ts`·`drawing.ts`를 옮김
 - 나눈 자리
   - `:core:model`의 `lesson`: `Lesson`(읽기와 검사), `LessonKind`(확장자와 내용으로 가린 문서의 형식), `LessonTimes`(장면·판서·자막의 시각, 멈춤 문제에서 멈출 때, SRT), `Chapters`(챕터 목록 파일), `Marks`·`Steps`(판서의 줄), `TextPlaces`(글자 자리), `PackedLesson`(zip의 상한과 경로). 안드로이드가 없어 단위 시험으로 봄. 판서의 줄은 PC판 코드가 낸 값(`pc-marks.json`)과 견줌
-  - `:engine:lesson`: `OpenedLesson`(연 강의), `LessonPicture`(한 시각의 그림), `QuizSheet`(멈춤 문제의 화면), `LessonSound`(전체의 소리), `LessonPlayer`(재생), `VideoMaker`(영상). 재생과 영상이 같은 그림과 소리를 씀
+  - `:engine:lesson`: `OpenedLesson`(연 강의), `LessonPicture`(한 시각의 그림), `QuizSheet`(멈춤 문제의 화면), `QuizSheets`(그 화면과 수식 그림의 준비), `LessonSound`(전체의 소리), `LessonPlayer`(재생), `VideoMaker`(영상). 재생과 영상이 같은 그림과 소리를 씀
   - `:feature:document`의 `lesson`: 화면, 재생 막대, 멈춤 문제의 누르는 자리(`QuizKeys`), 사람 판서, 영상 만들기의 창과 판, 웹뷰로 그리는 문서(`WebStage`)
 - 장면 편집
   - 고치는 셈은 `:core:model`의 `LessonDraft`(필드 바꾸기, 장면과 판서의 더하기·지우기·옮기기)와 `Aim`(놓은 자리를 `text`나 `area`로 적기). `lesson.json`을 `JsonObject` 그대로 들고 고친 필드만 바꿔 모르는 필드와 차례, 손대지 않은 수를 지킴
@@ -232,6 +232,11 @@
 - 멈춤 문제
   - 문제 화면은 영상의 px로 그리는 그림 하나임. 재생에서는 그 그림의 보기 위에 누르는 자리만 겹쳐, 앱과 영상의 모양이 갈라지지 않음
   - 정답과 설명의 자리까지 재어 처음부터 비워 둠. 정답을 보일 때 문제와 보기가 움직이지 않음
+  - 수식: 규칙은 `docs/MATH.md` 「멈춤 문제」가 먼저임. 글은 `QuizSheet`가 그리고, 수식만 `WebStage`의 앱 안 화면(`quiz.html`)에서 KaTeX로 그림
+    - 검사할 때 수식의 폭과 높이를 재어 줄을 나누고, 정한 자리에 그려 투명한 그림으로 `cache/lesson`에 둠. 재생, 영상, 장면 편집이 같은 그림을 겹침
+    - 웹뷰의 그림에는 투명한 바탕이 없어, 흰 바탕과 검은 바탕에 그린 둘을 견주어 비치는 정도를 셈(`clearOf`)
+    - 여는 표시가 하나도 없는 문제는 웹뷰를 열지 않고 전과 같은 길로 그림
+    - 웹뷰가 그리지 못하면 강의를 막지 않고 적은 글 그대로 보임
   - `LessonPlayer`는 다음에 멈출 때(`LessonTimes.nextStop`)까지만 소리를 냄. 답을 기다리는 동안에는 재생을 받지 않음
   - 고른 답은 `LessonViewModel`에만 두고 그 장면을 떠나면 잊음
 - 음성: `MediaCodec`으로 풀어 48kHz로 바꿈(`Resampler`). 앞뒤로 밀리지 않는 거르개라 소리가 나는 때가 그대로임

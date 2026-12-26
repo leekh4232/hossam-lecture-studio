@@ -1,0 +1,11 @@
+/* 멈춤 문제의 수식. 글은 앱이 그리므로 색만 글과 같게 함(QuizSheet의 INK) */
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.hv-math {
+  position: absolute;
+  white-space: nowrap;
+  color: #1f2937;
+}

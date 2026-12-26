@@ -89,7 +89,7 @@ class QuizTest {
         val (times, chapters) = list(20_000)
         assertEquals("00:00 강의 제목\n01:12 읽는 법\n01:22 끝\n", chapterText(chapters, times.total))
         assertEquals(
-            listOf("[b] 챕터 「읽는 법」이 10초보다 짧습니다. 유튜브가 챕터로 쓰지 않습니다"),
+            listOf("[b] 「읽는 법」 챕터가 10초보다 짧습니다. 유튜브가 챕터로 쓰지 않습니다"),
             told(chapterWarnings(chapters, times.total)),
         )
         assertEquals(

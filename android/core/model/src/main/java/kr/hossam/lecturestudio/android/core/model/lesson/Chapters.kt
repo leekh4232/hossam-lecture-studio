@@ -31,7 +31,7 @@ fun chapterWarnings(
     val ends = chapters.drop(1).map { it.startMs } + total
     val short =
         chapters.zip(ends).filter { (it, end) -> end - it.startMs < LEAST_MS }.map { (it, _) ->
-            Fault(it.scene, "챕터 「${it.title}」이 10초보다 짧습니다. 유튜브가 챕터로 쓰지 않습니다")
+            Fault(it.scene, "「${it.title}」 챕터가 10초보다 짧습니다. 유튜브가 챕터로 쓰지 않습니다")
         }
     return listOfNotNull(few) + short
 }

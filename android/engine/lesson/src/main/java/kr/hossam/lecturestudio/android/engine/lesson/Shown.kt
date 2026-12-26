@@ -155,6 +155,26 @@ interface LessonStage {
         document: StageDocument,
         work: suspend (StageScreen) -> Unit,
     )
+
+    /** 멈춤 문제의 수식을 그릴 [video] 크기의 화면을 열고 [work]를 함. 나머지는 [open]과 같음 */
+    suspend fun openFormulas(
+        video: LessonVideo,
+        work: suspend (FormulaScreen) -> Unit,
+    )
+}
+
+/** 긴 변이 이만큼의 CSS px인 화면. 수식의 자리도 CSS px */
+const val FORMULA_LONG = 1280.0
+
+interface FormulaScreen {
+    /** 글마다 글과 수식으로 나눈 것(quiz.js의 `read`) */
+    suspend fun read(texts: List<String>): String
+
+    /** 읽은 수식을 [spots]에 놓음(quiz.js의 `place`) */
+    suspend fun place(spots: String)
+
+    /** [box] 안의 수식을 투명한 바탕에 영상의 크기로 */
+    suspend fun formulas(box: Box): Bitmap
 }
 
 interface StageScreen {
@@ -173,7 +193,7 @@ private class Drawn(
     val file: File,
 )
 
-private suspend fun save(
+internal suspend fun save(
     picture: Bitmap,
     file: File,
 ) = withContext(Dispatchers.IO) {
