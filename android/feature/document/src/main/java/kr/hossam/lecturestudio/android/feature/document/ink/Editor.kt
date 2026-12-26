@@ -24,7 +24,7 @@ internal sealed interface Editor {
     fun command(): AnnotCommand?
 }
 
-/** 글 상자(S15). [annot]이 null이면 새 글 상자이고 [rect]의 왼쪽 위에서 시작함 */
+/** 글 상자(S15). [annot]이 null이면 새 글 상자이고, [rect]의 왼쪽 위에서 시작해 오른쪽 끝(쪽의 끝)까지 쓸 수 있음 */
 @Stable
 internal class TextEditor(
     override val page: Int,
@@ -47,7 +47,8 @@ internal class TextEditor(
             if (text.isBlank()) return null
             // PDF의 글자는 화면의 글자보다 조금 넓을 수 있음
             val right = rect.left + laidOut.width * 1.06f + ROOM
-            return AnnotCommand.Write(page, rect.copy(right = right, bottom = bottom + ROOM), text, size, color)
+            val box = rect.copy(right = minOf(right, rect.right), bottom = bottom + ROOM)
+            return AnnotCommand.Write(page, box, text, size, color, wrap = right > rect.right)
         }
         if (text.isBlank()) return AnnotCommand.Delete(page, annot.ref)
         val resized = size != annot.textSize

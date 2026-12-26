@@ -2,6 +2,7 @@ package kr.hossam.lecturestudio.android.engine.pdf
 
 import com.artifex.mupdf.fitz.Font
 import com.artifex.mupdf.fitz.PDFAnnotation
+import com.artifex.mupdf.fitz.PDFPage
 import kr.hossam.lecturestudio.android.core.model.FloatRect
 import java.lang.Character.UnicodeScript
 
@@ -10,13 +11,39 @@ internal val PDFAnnotation.textSize: Float get() = defaultAppearance.size.takeIf
 
 /** 이 글 상자의 글이 다 보이게 [rect]를 넓힘. 엔진 스레드에서만 부름 */
 internal fun PDFAnnotation.fitText(
+    page: PDFPage,
     rect: FloatRect,
     wrap: Boolean,
 ): FloatRect =
-    // MuPDF는 글을 테두리 굵기의 두 배만큼 안쪽에 둠
-    fitText(contents.orEmpty(), textSize, rect, pad = 2 * borderWidth, wrap) {
-        helvetica.advanceGlyph(helvetica.encodeCharacter(it))
+    fitTurned(rect, turnsOn(page)) { upright ->
+        // MuPDF는 글을 테두리 굵기의 두 배만큼 안쪽에 둠
+        fitText(contents.orEmpty(), textSize, upright, pad = 2 * borderWidth, wrap) {
+            helvetica.advanceGlyph(helvetica.encodeCharacter(it))
+        }
     }
+
+/** [page]에 보이는 글 상자의 글이 시계 방향으로 돌아간 횟수(90도씩). 쓴 뒤에 쪽을 돌렸으면 0이 아님 */
+internal fun PDFAnnotation.turnsOn(page: PDFPage): Int {
+    val ofPage = page.`object`.getInheritable("Rotate").asInteger()
+    val ofText = `object`.get("Rotate").asInteger()
+    return Math.floorMod(ofPage - ofText, 360) / 90
+}
+
+/** 글이 [turns]번 돌아가 누운 [rect]를 세워 [fit]에 맞춘 뒤 도로 눕힘. 글이 시작하는 모서리는 그대로임 */
+internal fun fitTurned(
+    rect: FloatRect,
+    turns: Int,
+    fit: (FloatRect) -> FloatRect,
+): FloatRect {
+    if (turns == 0) return fit(rect)
+    val lies = turns % 2 == 1
+    val fitted = fit(if (lies) FloatRect(0f, 0f, rect.height, rect.width) else FloatRect(0f, 0f, rect.width, rect.height))
+    val width = if (lies) fitted.height else fitted.width
+    val height = if (lies) fitted.width else fitted.height
+    val left = if (turns == 3) rect.left else rect.right - width
+    val top = if (turns == 1) rect.top else rect.bottom - height
+    return FloatRect(left, top, left + width, top + height)
+}
 
 /** MuPDF가 글 상자의 한글 아닌 글자를 재는 글꼴 */
 private val helvetica by lazy { Font("Helvetica") }

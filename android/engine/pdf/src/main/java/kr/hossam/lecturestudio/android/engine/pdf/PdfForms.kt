@@ -2,6 +2,7 @@ package kr.hossam.lecturestudio.android.engine.pdf
 
 import com.artifex.mupdf.fitz.PDFAnnotation
 import com.artifex.mupdf.fitz.PDFDocument
+import com.artifex.mupdf.fitz.PDFObject
 import com.artifex.mupdf.fitz.PDFPage
 import com.artifex.mupdf.fitz.PDFWidget
 import kr.hossam.lecturestudio.android.engine.api.FieldKind
@@ -9,15 +10,82 @@ import kr.hossam.lecturestudio.android.engine.api.FormField
 
 internal fun PDFPage.formFields(): List<FormField> = widgets.lend { it.mapNotNull(::formField) }
 
-/** 양식 칸 [ref]를 [change]로 바꾸고, 함께 바뀐 칸(같은 이름의 라디오 등)까지 다시 그림 */
-internal fun PDFPage.fillField(
-    pdf: PDFDocument,
+internal fun PDFPage.withField(
     ref: Int,
-    change: (PDFWidget) -> Unit,
-) = widgets.lend { widgets ->
-    change(widgets.first { it.ref == ref && !it.isReadOnly })
+    block: (PDFWidget) -> Unit,
+) = widgets.lend { widgets -> block(widgets.first { it.ref == ref && !it.isReadOnly }) }
+
+/** 값이 바뀐 칸(같은 이름의 라디오 등)을 다시 그림 */
+internal fun PDFPage.updateFields(pdf: PDFDocument) {
     update()
-    widgets.forEach { KoreanFont.addWidths(pdf, it) }
+    widgets.lend { widgets -> widgets.forEach { KoreanFont.addWidths(pdf, it) } }
+}
+
+/** [page]의 칸 [ref]와 이름이 같아 값이 함께 바뀌는 칸이 있는 다른 쪽들 */
+internal fun PDFDocument.pagesSharing(
+    page: Int,
+    ref: Int,
+): List<Int> {
+    val shared = HashSet<Int>()
+    walk(fieldHead(page, ref)) { item ->
+        shared += item.asIndirect()
+        // 이름이 따로 있으면 다른 양식 칸
+        item.get("Kids").items().filter { it.get("T").isNull }
+    }
+    // 묶이지 않은 칸
+    if (shared.size == 1) return emptyList()
+    return (0 until countPages()).filter { other ->
+        other != page && findPage(other).get("Annots").items().any { it.asIndirect() in shared }
+    }
+}
+
+/** [page]의 칸 [ref]에 채웠거나 고른 것이 있는지 */
+internal fun PDFDocument.isFilled(
+    page: Int,
+    ref: Int,
+): Boolean {
+    val value = fieldHead(page, ref).get("V")
+    return when {
+        value.isName -> value.asName() != "Off"
+        value.isString -> value.asString().isNotEmpty()
+        else -> !value.isNull
+    }
+}
+
+private fun PDFDocument.fieldHead(
+    page: Int,
+    ref: Int,
+) = findPage(page)
+    .get("Annots")
+    .items()
+    .first { it.asIndirect() == ref }
+    .fieldHead()
+
+/** 이름과 값이 적히는 객체. 이름이 같은 칸이 여럿이면 그 묶음의 머리(MuPDF의 `find_head_of_field_group`) */
+private fun PDFObject.fieldHead(): PDFObject {
+    var head = this
+    // 깨진 파일은 돌고 돌 수 있음
+    repeat(DEEPEST) { if (head.get("T").isNull && head.get("Parent").isDictionary) head = head.get("Parent") }
+    return head
+}
+
+/** 고르기 칸의 [내보내기 값, 보이는 글]. 하나만 적힌 항목은 둘이 같으므로 뺌 */
+private val PDFWidget.exports: List<Pair<String, String>>
+    get() =
+        `object`
+            .getInheritable("Opt")
+            .items()
+            .filter { it.isArray && it.size() == 2 }
+            .map { it.get(0).asString() to it.get(1).asString() }
+
+/**
+ * 고르기 칸에 보이는 글을 넣은 뒤 `/V`를 그 내보내기 값으로 바꿈. MuPDF는 `/V`에 적힌 것을 그대로 그리므로 보이는 글로
+ * 그린 다음에 부름
+ */
+internal fun PDFWidget.keepExportValue() {
+    if (!isChoice) return
+    val export = exports.firstOrNull { (_, shown) -> shown == value }?.first ?: return
+    `object`.fieldHead().put("V", export)
 }
 
 /** 채울 수 없는 칸(누름 단추, 전자 서명, 읽기 전용, 숨김)이면 null */
@@ -38,7 +106,7 @@ private fun formField(widget: PDFWidget): FormField? {
         kind = kind,
         rect = widget.bounds.toFloatRect(),
         label = widget.label.orEmpty(),
-        value = widget.value.orEmpty(),
+        value = widget.shownValue(),
         options = if (widget.isChoice) widget.options.orEmpty().toList() else emptyList(),
         multiline = isText && widget.isMultiline,
         password = isText && widget.isPassword,
@@ -46,6 +114,16 @@ private fun formField(widget: PDFWidget): FormField? {
         textSize = if (isText) widget.defaultAppearance.size else 0f,
     )
 }
+
+/** 칸에 보이는 글. 고르기 칸의 `/V`에는 내보내기 값이 적힘 */
+private fun PDFWidget.shownValue(): String {
+    val value = value.orEmpty()
+    if (!isChoice) return value
+    return exports.firstOrNull { (export, _) -> export == value }?.second ?: value
+}
+
+/** 양식 칸이 묶이는 깊이의 상한 */
+private const val DEEPEST = 32
 
 /** 쪽에서 받은 주석이나 양식 칸을 빌려 주고 다 쓰면 놓음 */
 internal inline fun <T : PDFAnnotation, R> Array<T>?.lend(block: (List<T>) -> R): R {

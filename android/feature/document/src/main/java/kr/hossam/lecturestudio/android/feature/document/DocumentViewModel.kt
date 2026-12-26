@@ -3,6 +3,9 @@ package kr.hossam.lecturestudio.android.feature.document
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -1375,6 +1378,9 @@ class DocumentViewModel(
         if (stored.page < 0) return keepNew(newBookmarks.filter { it.page != stored.page })
         writing { bookmarks.delete(stored) }
     }
+
+    /** 이름을 고치는 북마크. 이름은 지금까지 쓴 것이고, 화면을 돌려도 남게 여기에 둠 */
+    internal var renaming by mutableStateOf<Bookmark?>(null)
 
     fun renameBookmark(
         bookmark: Bookmark,

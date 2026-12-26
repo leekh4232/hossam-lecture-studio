@@ -3,6 +3,7 @@ package kr.hossam.lecturestudio.android.core.model.lesson
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.text.Normalizer
 
 class TextPlacesTest {
     /** 글자마다 너비 10인 줄들. 줄의 높이는 20 */
@@ -25,6 +26,17 @@ class TextPlacesTest {
     fun `a joined letter is what it stands for`() {
         assertEquals(1, textPlaces(page("ﬁle"), "file").size)
         assertEquals(2, textPlaces(page("aXa"), "a").size)
+    }
+
+    @Test
+    fun `letters written apart are one letter`() {
+        // ㅎ, ㅏ, ㄴ, ㄱ, ㅡ, ㄹ이 따로 놓인 「한글」
+        val apart = Normalizer.normalize("한글 표", Normalizer.Form.NFD)
+        assertEquals(listOf(listOf(Box(0.0, 0.0, 60.0, 20.0))), textPlaces(page(apart), "한글").map { it.boxes })
+        assertEquals(listOf(listOf(Box(30.0, 0.0, 60.0, 20.0))), textPlaces(page(apart), "글").map { it.boxes })
+        // 「하」는 「한」이 아님
+        assertEquals(0, textPlaces(page(apart), "하").size)
+        assertEquals(1, textPlaces(page("cafe\u0301"), "caf\u00e9").size)
     }
 
     @Test

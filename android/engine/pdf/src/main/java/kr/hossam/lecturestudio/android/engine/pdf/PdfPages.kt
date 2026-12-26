@@ -20,6 +20,12 @@ internal fun isPageStep(name: String?) = name?.startsWith(PAGE_STEP) == true
 /** 실행 취소하지 않은 쪽 바꾸기가 있는지 */
 internal fun PDFDocument.hasPageSteps() = (0 until undoRedoPosition()).any { isPageStep(undoRedoStep(it)) }
 
+/** 있던 글이나 판서를 없애거나 바꾼 저널 단계의 이름은 이것으로 시작함 */
+internal const val CUT_STEP = "cut "
+
+/** 실행 취소하지 않은, 있던 것을 없애거나 바꾼 단계가 있는지 */
+internal fun PDFDocument.hasCutSteps() = (0 until undoRedoPosition()).any { undoRedoStep(it).startsWith(CUT_STEP) }
+
 /** [command]를 저널 한 단계로 함 */
 internal fun PDFDocument.changePages(command: PageCommand) =
     when (command) {
@@ -172,7 +178,7 @@ internal fun PDFDocument.dropDeadDests() =
 private fun placeIn(dest: PDFObject): PDFObject = if (dest.isDictionary) dest.get("D") else dest
 
 /** [first]부터 [visit]가 돌려준 사전으로 이어 감. 깨진 파일은 돌고 돌 수 있어 한 번씩만 봄 */
-private fun walk(
+internal fun walk(
     first: PDFObject,
     visit: (PDFObject) -> List<PDFObject>,
 ) {

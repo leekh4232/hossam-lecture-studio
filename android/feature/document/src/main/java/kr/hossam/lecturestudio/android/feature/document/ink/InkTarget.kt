@@ -3,7 +3,6 @@ package kr.hossam.lecturestudio.android.feature.document.ink
 import androidx.compose.ui.geometry.Offset
 import kr.hossam.lecturestudio.android.core.data.settings.Settings
 import kr.hossam.lecturestudio.android.core.model.CanvasView
-import kr.hossam.lecturestudio.android.core.model.InkStyle
 import kr.hossam.lecturestudio.android.core.model.InkTool
 import kr.hossam.lecturestudio.android.core.model.Pt
 
@@ -25,9 +24,6 @@ internal interface InkTarget {
 
     /** 긋거나 지우는 중인지. 판서 층이 알려 주고, 문서 위에 겹쳐 뜬 도구가 이것을 보고 비킴 */
     var drawing: Boolean
-
-    /** [tool]로 그을 선의 모양. 긋지 않는 도구면 null */
-    fun styleOf(tool: InkTool): InkStyle?
 
     /** 떨림 [jitter] px보다 작은 움직임은 다듬음. 그을 수 없는 자리면 null */
     fun begin(
@@ -90,11 +86,11 @@ internal class PageInkTarget(
     override val options get() = session.options
     override val held get() = session.held
     override val pxPerPt get() = session.canvas.pxPerPt
-    override val hasPanel get() = true
+
+    // 발표하는 동안에는 판이 뜨지 않으므로, 손가락을 대고 잠시 멈춰도 긋던 획을 버리지 않게 함
+    override val hasPanel get() = session.presenting == null
     override val hasPenKinds get() = true
     override var drawing by session::drawing
-
-    override fun styleOf(tool: InkTool) = session.styleOf(tool)
 
     override fun begin(
         tool: InkTool,
