@@ -16,7 +16,7 @@ import { answerLesson, type LessonAsk } from './lesson.ts';
 import { pagesOf } from './pages.ts';
 
 /** A tab as this needs it: its viewer, its frame, and the file it shows, not read yet while `loading`; `asleep` reads one its tab was not shown with yet (main.ts). */
-export type McpTab = { view: string; frame: HTMLIFrameElement; name: string | null; path: string | null; loading: boolean; asleep: (() => void) | null };
+export type McpTab = { view: string; frame: HTMLIFrameElement; name: string | null; path: string | null; loading: boolean; failed: boolean; asleep: (() => void) | null };
 type Ask = { id: number; ask: 'now' | 'read' | 'selection' | 'tabs' | 'go' | 'draw' | 'erase' | 'stop'; tab?: number | null; pages?: string | null; to?: string | null; page?: number | null; pictures?: boolean; script?: Script; ids?: string[] | null };
 
 /** The pictures read at most, and the smallest that can hold a line of text, in pixels. */
@@ -30,6 +30,8 @@ const READ_WAIT = 10_000;
 
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const readOf = (tab: McpTab): Read | undefined => (tab.asleep ? undefined : (tab.frame.contentWindow as Window | null)?.hvRead);
+/** Whether its document is still being read; a PDF's viewer tells its name before its pages are there. */
+const opens = (tab: McpTab) => tab.loading || (tab.view === 'pdf' && !tab.failed && readOf(tab)?.where().pages === null);
 const drawOf = (tab: McpTab): Draw | undefined => (tab.frame.contentWindow as Window | null)?.hvDraw;
 
 /** What a tab's document is, in words. */
@@ -62,7 +64,7 @@ async function answerTo(ask: Ask | LessonAsk | DraftAsk, tabs: McpTab[], shown: 
   if (!tab?.path) throw new Error(ask.tab ? `${ask.tab}번 탭이 없습니다` : '보이는 문서가 없습니다');
   if (tab.asleep) {
     tab.asleep();
-    for (let waited = 0; tab.loading && waited < READ_WAIT; waited += 50) await pause(50);
+    for (let waited = 0; opens(tab) && waited < READ_WAIT; waited += 50) await pause(50);
   }
   const read = readOf(tab);
   if (!read) throw new Error('문서가 아직 열리는 중입니다');
