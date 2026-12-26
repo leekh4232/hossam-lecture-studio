@@ -957,15 +957,17 @@ object-src 'none';
 
 ### 강의 파일
 
+- 파일 찾기와 읽기(`src-tauri/src/lesson/mod.rs`): 적힌 이름의 한글이 어느 꼴이든 찾고(`file_beside`, `files::spelled`), 찾은 뒤에 강의 폴더 밖을 가리키는 링크를 막음. json은 맨 앞의 BOM을 빼고 읽음(`json_of`)
 - 시각 계산은 `src/lesson/lesson.ts` 한 곳. 재생(`player.ts`)과 영상(`src/shell/lesson.ts`)이 같은 `Picture.draw(t)`로 그림
 - 그리는 방법: PDF 쪽(mupdf 작업자의 `ImageBitmap`)과 판서를 캔버스에 바로 그리고 RGBA로 Rust에 넘김. 창 없는 WKWebView에서 잰 값은 그리기와 꺼내기 3.6ms, 넘기기 2.3ms, 웹뷰 스냅샷은 12ms 이상(1920×1080 한 장)
 - 초안(`draft.json`)
   - `src/draft/draft.ts`의 `readDraft`가 초안을 「음성 길이를 글자로 어림한 `lesson.json`」으로 바꿔 `lesson.ts`의 `read`에 넘김. 검사, 시각 계산, 판서 찾기는 강의 파일의 것을 그대로 씀
   - `src/draft/load.ts`의 `OpenedDraft`는 `load.ts`의 `Opened`를 이어받아 읽는 파일과 읽는 방법만 바꿈
   - 대본 확인 화면은 `draft.html`과 `src/draft/entry.ts`, 문장 판은 `src/draft/review.ts`. 되돌리기·저장·입력 칸은 `src/lesson/edits.ts`(`Edits`), 펜·확대·툴바는 `src/lesson/board.ts`(`Board`), 모양은 `lesson.css`로 강의 재생 탭과 함께 씀
+  - 편집 판을 다시 그릴 때 입력 중인 칸은 페이지에서 떼지 않고 둘레만 바꿈(`edits.ts`의 `putAround`). 잠깐이라도 떼면 조합 중인 한글과 커서 자리를 잃음
   - 화면은 2초마다 `draft.json`의 내용과 문서 파일의 크기·고친 때(`draft_glance`)를 보고, 두 번 이어 같은 상태일 때만 다시 읽음. 쓰는 중인 파일을 읽지 않기 위함
   - 승인은 `src-tauri/src/lesson/approve.rs`가 앱 자료 폴더의 `approvals/<초안 경로의 SHA-256>.json`에 적음. 승인한 `draft.json`의 글, 문서 파일들의 SHA-256, 승인한 때가 듦. `draft_approve`는 화면이 보인 내용과 디스크의 내용이 다르면 적지 않음
-  - 무엇이 바뀌었는지는 `src/draft/approval.ts`의 `changesSince`가 아는 필드만 견주어 계산함. 필드의 차례, 부탁, 모르는 필드로는 승인이 풀리지 않음
+  - 무엇이 바뀌었는지는 `src/draft/approval.ts`의 `changesSince`가 아는 필드만 견주어 계산함. 필드의 차례, 부탁, 모르는 필드로는 승인이 풀리지 않음. 오류가 있는 초안은 견준 결과와 관계없이 승인된 것으로 보지 않음(`OpenedDraft.approved`). 음성 만들기를 시작할 때 화면이 이것을 다시 봄
   - 초안의 글은 `textContent`와 입력 칸의 값으로만 넣고 html로 해석하지 않음
   - 「강의 만들기」의 창은 `src/shell/begin.ts`, 폴더와 빈 초안은 `src-tauri/src/lesson/begin.rs`. 폴더 만들기와 문서 복사는 수업 저장의 `class.rs` `make_folder`를 함께 씀
   - 문장마다 음성을 주는 화면의 공통 부분은 `src/draft/voicing.ts`(문장, 듣기, 목록, 강의 만들기), 읽어 녹음하는 것은 `reader.ts`, 컴퓨터가 만드는 것은 `speaker.ts`, 길 고르기는 `pick.ts`
@@ -974,6 +976,8 @@ object-src 'none';
   - 대본 녹음은 `src/draft/reader.ts`(화면)와 `src-tauri/src/lesson/voice.rs`(문장의 파일, 다듬기, 묶기). 소리는 수업 저장과 같은 `record/tape.rs`의 `Tape`로 받음
     - 묶는 쪽은 문장의 파일과 쓸 구간만 받고, 어디서 온 음성인지 모름. 파일 이름의 종류가 같은 것끼리 소리 크기를 먼저 맞출 뿐임. 시각은 `src/draft/voice.ts`의 `lectureOf`가 `readDraft`에 실제 길이를 넘겨 계산함
     - 장면의 음성은 `audio/.parts/making/`에 모두 만든 뒤 옮기고 `lesson.json`을 씀. 장면마다 만든 때의 초안, 강의의 장면, 문장의 음성은 `audio/.parts/made.json`에 남김
+    - `made.json`은 음성과 함께 옮기고 `lesson.json`은 맨 마지막에 씀. 하나라도 실패하면 음성과 `made.json`을 모두 전의 것으로 되돌림. 강의와 기록이 어긋나면 다음에 만들 때 판서 시각을 두 번 옮기기 때문임. 실패해도 `making/`은 비우고, 되돌리지 못한 전의 파일만 `.before`로 남김
+    - 녹음 테이프 `audio/.parts/reading.pcm`은 `Reading`이 버려질 때 지워짐(`TapeFile`). 화면을 닫을 때, 다른 녹음이 마이크를 가져갈 때, 앱이 끝날 때(`end_work`)가 모두 같은 길임
     - 다시 만들 때 무엇을 남길지는 `src/draft/remake.ts`의 `remade`가 `made.json`, 지금의 `lesson.json`, 초안을 견주어 정함. 근거와 확인 표시만 바뀐 것은 바뀐 것으로 치지 않음
     - 이미 있는 `lesson.json`은 읽은 때의 내용과 같을 때만 `save.rs`의 저장 규칙으로 바꿈
     - 이어서 녹음은 화면이 넘긴 때(`voice_mark`)만 적고, 자르기(`voice_cut`)는 다음 문장을 읽는 동안 차례로 함. 한 문장의 끝이 다음 문장의 시작이 됨
@@ -1030,7 +1034,7 @@ object-src 'none';
 - 같은 실행 파일을 `--voice`로 하나 더 켜서 그 프로세스에서만 모델을 엶. 모델이 쓰는 몇 GB가 끝나면 바로 돌아오고, 멈추기는 그 프로세스를 끝내는 것이며, 도구가 죽어도 앱의 저장하지 않은 작업은 남음
 - 표준 입출력으로 한 줄에 JSON 하나씩 주고받음. 첫 줄은 모델 세 파일, 온도, 목소리이고 답은 `{"ready":true}`. 다음 줄부터 문장, 씨앗, 길이의 상한, 쓸 파일이고 답은 `{"endless":…,"heard":…}`. 안 되면 `{"error":…}`
 - `endless`: 상한까지 가서 끊긴 것. 끝나지 않는 문장으로 보고 버리며, 받아쓰지 않음
-- 앱은 `speech/tool.rs`에서 이 프로세스를 하나만 둠. 문장마다 켜지 않고 이어 쓰며, 1분 동안 쓰지 않거나 목소리가 바뀌거나 멈추거나 앱이 끝나면 끝냄. Windows에서는 낮은 우선순위로 켬
+- 앱은 `speech/tool.rs`에서 이 프로세스를 하나만 둠. 문장마다 켜지 않고 이어 쓰며, 1분 동안 쓰지 않거나 목소리가 바뀌거나 멈추거나 앱이 끝나면 끝냄. 모델을 열지 못했거나 밖에서 끝난 프로세스에는 다시 묻지 않고 새로 켬. Windows에서는 낮은 우선순위로 켬
 - 도구의 기록(log)에는 읽는 문장이 들어 있어 어디에도 남기지 않음
 - 도구는 24kHz, 앱의 음성 파일은 48kHz라 드나들 때 `src-tauri/src/speech/mod.rs`에서 바꿈
 
@@ -1053,3 +1057,4 @@ object-src 'none';
 - macOS는 Metal, Windows는 CPU만 씀. Windows x64는 AVX2, FMA, F16C, BMI2가 있는 CPU(2013년 무렵 뒤)가 있어야 하고, 없으면 음성 만들기만 안 된다고 알림. 앱은 그대로 켜짐
 - Windows에서 Visual C++ 실행 라이브러리를 프로그램 안에 넣음(`/MT`). 자동 빌드가 만든 프로그램에 `msvcp140`이 없는지, `--voice`가 답하는지 확인함
 - `cmake` 크레이트는 Visual Studio로 빌드할 때 CMake의 최적화 깃발을 빼므로 `/O2`를 직접 넣음. 빼면 도구가 최적화 없이 만들어짐
+- Windows는 `GGML_LLAMAFILE`을 켬. 받아쓰기를 CPU로 하므로 같은 소리가 38초에서 29초로 줄고 받아쓴 글은 같음(2026-12-26 측정). 맥은 그래픽으로 하므로 켜지 않음

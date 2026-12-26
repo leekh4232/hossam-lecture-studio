@@ -116,7 +116,7 @@
 - 묶지 않는 것: `draft.json`, `draft.before-edit.json`, `lesson.json`, `lesson.before-edit.json`, `audio/`, `recording/`, `.lecture` 파일, 숨김 파일과 폴더, `node_modules/`. 음성과 강의를 만드는 일로는 승인이 풀리지 않아야 함
 - 심볼릭 링크는 따라가지 않고, 링크가 가리키는 곳의 글만 묶음
 - 초안이나 문서가 승인한 것과 다르면 승인은 풀림. 다음 확인에서는 바뀐 장면만 표시하고, 바뀐 장면만 볼 수 있음
-- 승인이 풀리는 것: `title`, `document`, `video`, 문서와 그 옆 파일, 문장이 가리키는 `sources`, 장면의 차례, `note`를 뺀 장면의 아는 필드
+- 승인이 풀리는 것: `title`, `document`, `video`, 문서와 그 옆 파일, 문장이 가리키는 `sources`, 장면의 차례, `note`를 뺀 장면의 아는 필드, 오류가 생김, `id`가 없거나 겹치는 장면이 생김
 - 표시하는 곳: 문서나 옆 파일이 바뀌면 모든 장면, `sources`가 바뀌면 그것을 가리키는 장면, 차례가 바뀌면 옮긴 장면. `title`과 `video`가 바뀐 것과 없앤 장면은 맨 위
 - 풀리지 않는 것: 필드의 차례, json의 공백, `about`, `note`, 모르는 필드, 아무 문장도 가리키지 않는 `sources`
 - 강의 폴더를 옮기거나 다른 컴퓨터로 가져가면 다시 승인함

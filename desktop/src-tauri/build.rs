@@ -83,7 +83,9 @@ fn voice() {
             .static_crt(true)
             .define("CMAKE_MSVC_RUNTIME_LIBRARY", "MultiThreaded")
             .define("CMAKE_C_FLAGS_RELEASE", "/O2 /Ob2 /DNDEBUG /MP")
-            .define("CMAKE_CXX_FLAGS_RELEASE", "/O2 /Ob2 /DNDEBUG /MP /EHsc");
+            .define("CMAKE_CXX_FLAGS_RELEASE", "/O2 /Ob2 /DNDEBUG /MP /EHsc")
+            // hears a quarter faster on the processor, which a Mac does by its graphics
+            .define("GGML_LLAMAFILE", "ON");
     }
     let built = config
         // slow without: a debug build of the app has the same engine

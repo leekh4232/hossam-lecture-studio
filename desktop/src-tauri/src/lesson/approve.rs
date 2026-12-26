@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::State;
 
-use super::{file_beside, is_packed, read_beside, save, DRAFT, LESSON, MOST, MOST_FILES};
+use super::{file_beside, is_packed, json_of, read_beside, save, DRAFT, LESSON, MOST, MOST_FILES};
 use crate::class::{is_hidden, is_left_out};
 use crate::files::{self, Picked};
 use crate::store::Store;
@@ -138,8 +138,7 @@ fn whole(path: &Path, made: &[&Path]) -> Result<Vec<Entry>, String> {
         let meta = path.metadata().map_err(unread)?;
         return Ok(vec![(String::new(), path.into(), meta)]);
     }
-    let lesson: serde_json::Value =
-        serde_json::from_slice(&read_beside(path, LESSON)?).map_err(|e| e.to_string())?;
+    let lesson = json_of(&read_beside(path, LESSON)?).map_err(|e| e.to_string())?;
     let mut all = parts(path, lesson["document"].as_str().unwrap_or_default())?;
     all.retain(|(_, file, _)| !made.iter().any(|made| files::real(file) == **made));
     let scenes = lesson["scenes"].as_array().into_iter().flatten();
@@ -173,7 +172,7 @@ fn glance_of(all: Vec<Entry>) -> String {
 /// What the draft.json at `path` has, and the document it names.
 fn draft_at(path: &Path) -> Result<(String, Option<String>), String> {
     let text = String::from_utf8(read_beside(path, DRAFT)?).map_err(|e| e.to_string())?;
-    let draft: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let draft = json_of(text.as_bytes()).unwrap_or_default();
     let document = draft["document"].as_str().map(str::to_owned);
     Ok((text, document))
 }
@@ -232,7 +231,8 @@ fn approve(root: &Path, path: &Path, stamp: &str, files: &str) -> Result<bool, S
     let approval = Approval {
         path: path.clone(),
         at: now(),
-        draft,
+        // which the page compares, and reads as JSON
+        draft: draft.trim_start_matches('\u{feff}').into(),
         files: files.into(),
     };
     let to = kept(root, FOLDER, path);
@@ -429,5 +429,24 @@ mod tests {
         ] {
             assert!(open_source(url.into()).is_err(), "{url}");
         }
+    }
+
+    #[test]
+    fn a_file_behind_a_mark_of_windows_is_read_as_any() {
+        let draft = r#"{"document":"a.pdf"}"#;
+        let (top, root, path) = lecture("approve-bom", &format!("\u{feff}{draft}"), &["a.pdf"]);
+        let stamp = save::stamp_of_text(&std::fs::read(&path).unwrap());
+        let files = standing(&root, &path).unwrap().files.unwrap();
+        assert!(approve(&root, &path, &stamp, &files).unwrap());
+        assert!(is_still(&root, &path, &stamp, &files).unwrap());
+        // the page reads it as JSON
+        assert_eq!(
+            standing(&root, &path).unwrap().approval.unwrap().draft,
+            draft
+        );
+        let lesson = path.with_file_name(LESSON);
+        std::fs::write(&lesson, format!("\u{feff}{draft}")).unwrap();
+        assert!(seal_whole(&lesson, &[]).is_ok());
+        std::fs::remove_dir_all(top).unwrap();
     }
 }

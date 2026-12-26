@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { changesSince } from '../src/draft/approval.ts';
+import { OpenedDraft } from '../src/draft/load.ts';
 
 const scene = (id: string, more: object = {}) => ({ id, page: 1, say: ['말', { say: '숫자는 삼', text: '숫자는 3', sources: ['a'] }], steps: [{ do: 'box', target: { text: '말' }, on: '말' }], ...more });
 const draft = (more: object = {}) => ({ format: 'hossam-lecture-draft', version: 1, title: '강의', document: 'a.pdf', about: { topic: '주제' }, sources: [{ id: 'a', title: '자료' }, { id: 'b', title: '안 쓴 자료' }], scenes: ['s1', 's2', 's3', 's4'].map((id) => scene(id)), ...more });
@@ -43,4 +44,20 @@ test('scenes that came, went and moved', () => {
   assert.deepEqual(inOrder('s2', 's3', 's4', 's1'), [0, 's1']);
   assert.deepEqual(since(draft({ scenes: [] })), [4, '']);
   assert.deepEqual(since(3), [6, '']);
+});
+
+test('a scene of no id, or of one that another has, is not what was approved', () => {
+  const all = draft().scenes;
+  const { id: _, ...unnamed } = scene('x', { say: ['승인하지 않은 말'] });
+  assert.deepEqual(since(draft({ scenes: [...all, unnamed] })), [1, '']);
+  assert.deepEqual(since(draft({ scenes: [scene('s1', { say: ['승인하지 않은 말'] }), ...all] })), [1, '']);
+  assert.deepEqual(since(draft({ scenes: [...all, 1] })), [1, '']);
+});
+
+test('a draft with errors is not approved, but for its code that waits for a leave', () => {
+  const approvedWith = (errors: number, asks = false) => {
+    const opened = Object.assign(Object.create(OpenedDraft.prototype) as OpenedDraft, { asks, errors: Array.from({ length: errors }, () => ({ scene: null, message: '' })), changes: { whole: [], scenes: new Set<string>() } });
+    return opened.approved;
+  };
+  assert.deepEqual([approvedWith(0), approvedWith(1), approvedWith(1, true), approvedWith(2, true)], [true, false, true, false]);
 });

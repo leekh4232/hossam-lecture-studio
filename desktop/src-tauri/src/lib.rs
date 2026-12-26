@@ -122,6 +122,7 @@ fn end_work(app: &tauri::AppHandle) {
     feedback::settle_on_exit(app);
     lesson::cancel_on_exit(app);
     class::end_on_exit(app);
+    app.state::<lesson::voice::Readings>().end();
     slidev::stop_all(app);
     app.state::<speech::tool::Tool>().stop();
     broadcast::end_on_exit(app);

@@ -50,11 +50,6 @@ export class Speaker extends Voicing {
     return going && { done: going.all - going.left.length, of: going.all, left_ms: Math.round(this.leftOf(going)) };
   }
 
-  /** What went wrong last, as it is shown. */
-  get said(): string {
-    return this.notice;
-  }
-
   private lengthOf({ scene, n }: Place): number {
     return this.host.opened.draft!.scenes[scene].sentences[n].length;
   }
@@ -142,7 +137,7 @@ export class Speaker extends Voicing {
     R: this.replay,
     ArrowRight: () => this.go(this.next(1)),
     ArrowLeft: () => this.go(this.next(-1)),
-    Escape: () => (this.going ? this.halt() : this.idle && this.host.close()),
+    Escape: () => (this.going ? this.halt() : this.idle && this.host.close(this)),
   };
 
   protected override labelOf(place: Place): string {

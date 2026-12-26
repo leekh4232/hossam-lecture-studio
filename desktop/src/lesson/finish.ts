@@ -59,9 +59,12 @@ export class Finish {
   private saving: Promise<void> | null = null;
   /** Whether something was typed since it was last written. */
   private dirty = false;
+  /** Whether what is typed could not be written. */
+  private failed = false;
 
   private readonly said = make('span', { role: 'status' });
   private readonly again = button('영상 다시 만들기…', () => this.host.make());
+  private readonly retry = button('다시 저장', () => this.typed());
   private readonly approval = button('승인…', () => void this.approve().catch(fail('승인하지 못했습니다')));
   private readonly video = make('video', { controls: true, playsInline: true, preload: 'auto' });
   private readonly found = make('div');
@@ -88,7 +91,7 @@ export class Finish {
       button('유튜브에 올리기…', () => void this.upload().catch(fail('올리기 창을 열지 못했습니다'))),
     ];
     box.append(
-      make('div', { className: 'head' }, button('강의로 돌아가기', () => this.hide()), this.said, this.again, this.approval),
+      make('div', { className: 'head' }, button('강의로 돌아가기', () => this.hide()), this.said, this.retry, this.again, this.approval),
       make(
         'div',
         { className: 'watch' },
@@ -152,6 +155,7 @@ export class Finish {
       Object.assign(this.title, { value: title });
       Object.assign(this.description, { value: description });
       this.text = finished.about;
+      this.failed = false;
     }
     this.render();
   }
@@ -175,9 +179,14 @@ export class Finish {
     // not what was approved, nor what can be until it is read
     Object.assign(this.finished!, { approved: false, files: null });
     this.dirty = true;
+    this.failed = false;
     this.render();
     this.saving ??= this.save()
-      .catch(fail('저장하지 못했습니다'))
+      .catch((error) => {
+        this.failed = true;
+        this.render();
+        fail('저장하지 못했습니다')(error);
+      })
       .finally(() => (this.saving = null));
   }
 
@@ -223,6 +232,7 @@ export class Finish {
 
   /** What there is to do before it is approved, or that it is. */
   private stateOf({ wrong, same, redo, approved, approved_at, files }: Finished, faults: string[]): string {
+    if (this.failed) return '제목과 설명을 저장하지 못했습니다';
     if (wrong) return `${wrong}. 영상을 다시 만드세요`;
     if (same === false) return '영상을 만든 뒤 강의가 바뀌었습니다. 영상을 다시 만드세요';
     if (same === null) return '영상을 만드는 동안 강의가 바뀌었거나, 강의 폴더가 너무 커서 견줄 수 없습니다. 강의에 쓰는 파일만 두고 영상을 다시 만드세요';
@@ -241,8 +251,9 @@ export class Finish {
     const { made, same, redo, approved, files, video_is, cover_is } = finished;
     this.said.textContent = this.stateOf(finished, faults);
     this.again.hidden = same === true && !finished.wrong;
+    this.retry.hidden = !this.failed;
     this.approval.hidden = approved;
-    this.approval.disabled = !same || !files || faults.length > 0 || redo.length > 0;
+    this.approval.disabled = this.failed || !same || !files || faults.length > 0 || redo.length > 0;
 
     const show = (el: HTMLVideoElement | HTMLImageElement, file: string, state: string) => {
       const src = `${convertFileSrc(file)}?${encodeURIComponent(state)}`;

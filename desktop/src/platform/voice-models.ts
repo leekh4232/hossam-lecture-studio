@@ -34,7 +34,9 @@ export async function lacksOf(voice: Computer): Promise<string> {
   const [{ models }, { lasts }] = await Promise.all([invoke<VoiceModels>('voice_models'), invoke<OwnVoice>('voice_own')]);
   const absent = models.filter(({ id, ready }) => !ready && (id === voice || id === 'hear'));
   const size = absent.reduce((sum, { size, have }) => sum + size - have, 0);
-  const lacks = [size && `모델 받기(${gigabytes(size)})`, voice === 'own' && lasts === null && '내 목소리 녹음'].filter(Boolean);
+  // got, but stopped before it was made into what the computer uses
+  const toGet = size ? `모델 받기(${gigabytes(size)})` : '받은 모델 마저 바꾸기(「이어받기」)';
+  const lacks = [absent.length && toGet, voice === 'own' && lasts === null && '내 목소리 녹음'].filter(Boolean);
   return lacks.length ? `설정 「음성」에서 먼저 할 일: ${lacks.join(', ')}` : '';
 }
 

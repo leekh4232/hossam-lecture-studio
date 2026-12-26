@@ -119,7 +119,7 @@ function tell(): void {
   const box = $('standing');
   box.hidden = !approval;
   if (approval) {
-    box.querySelector('span')!.textContent = approved ? `${timeOf(approval.at)}에 승인했습니다.` : `${timeOf(approval.at)}에 승인한 뒤 바뀌어 다시 승인해야 합니다. 바뀐 장면 ${changes!.scenes.size}개`;
+    box.querySelector('span')!.textContent = approved ? `${timeOf(approval.at)}에 승인했습니다.` : `${timeOf(approval.at)}에 승인한 뒤 ${errors.length ? '오류가 생겨 고친 뒤' : '바뀌어'} 다시 승인해야 합니다. 바뀐 장면 ${changes!.scenes.size}개`;
     fill(box.querySelector('ul')!, changes!.whole);
     box.querySelector('label')!.hidden = !changes!.scenes.size;
     if (!changes!.scenes.size && review?.onlyChanged) only(false);
@@ -186,7 +186,9 @@ const voicingHost = {
   },
   shown: (at: number) => void draw(at),
   changed: tell,
-  close: closeVoicing,
+  close: (which: Voicing) => {
+    if (voicing === which) closeVoicing();
+  },
   unsaved: (lesson: string) => shell.tabs().some((tab) => tab.path === lesson && tab.dirty),
   made: (lesson: string) => shell.reopen(lesson),
   open: (lesson: string) => shell.openFile(lesson),
@@ -254,6 +256,7 @@ $('make').addEventListener('click', () => void voicing?.make());
 
 window.hvVoiceAgain = async (id) => {
   await window.hvDraft;
+  if (opened!.asks) return void choose('문서의 코드를 먼저 허락하세요', '이 초안의 문서는 허락한 뒤에 열립니다. 「허락하고 열기」를 누른 뒤 강의 탭에서 다시 하세요.', ['확인']);
   const scene = opened?.draft?.scenes.findIndex((each) => each.id === id) ?? -1;
   if (scene < 0) return void choose('초안에 없는 장면입니다', `장면 「${id}」은(는) 강의에만 있어 음성을 새로 만들 수 없습니다. 강의의 장면 편집에서 고치세요.`, ['확인']);
   if (voicing && !voicing.idle) return void choose('음성을 만드는 중입니다', '멈추거나 끝난 뒤에 이 장면을 고치세요.', ['확인']);
@@ -267,6 +270,9 @@ window.hvVoiceAgain = async (id) => {
 };
 window.hvSpeaking = {
   async start() {
+    if (opened!.asks) throw new Error('이 초안의 문서는 코드가 실행되는 것이라 사용자의 허락을 기다립니다. 앱에 열어 두었으니 「허락하고 열기」를 눌러 달라고 한 뒤 다시 하세요');
+    // it may have changed since it was found approved
+    if (!opened!.approved) throw new Error('그 사이에 초안이나 문서가 바뀌어 음성을 만들지 않았습니다. 사용자가 대본 확인 화면에서 바뀐 곳을 보고 다시 승인해야 합니다');
     if (voicing) throw new Error('사용자가 앱에서 이 초안의 음성을 만들고 있습니다');
     if (!(await readPick())) throw new Error('고른 목소리가 없습니다');
     const speaker = await speak();
@@ -275,7 +281,14 @@ window.hvSpeaking = {
       if (right && voicing === speaker) void speaker.make(true);
     });
   },
-  now: () => voicing instanceof Speaker ? { making: voicing.progress, waits_for_user: !!document.querySelector('dialog[open]'), said: voicing.said } : null,
+  now: () =>
+    voicing && {
+      by: voicing instanceof Speaker ? 'computer' : 'user',
+      idle: voicing.idle,
+      making: voicing instanceof Speaker ? voicing.progress : null,
+      waits_for_user: !!document.querySelector('dialog[open]'),
+      said: voicing.said,
+    },
 };
 
 // ---------- the AI ----------

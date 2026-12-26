@@ -54,6 +54,31 @@ export const timeOf = (at: number) => new Date(at).toLocaleString('ko-KR', { dat
 /** A list of `lines`, as text alone. */
 export const listOf = (className: string, lines: string[]) => make('ul', { className }, ...lines.map((textContent) => make('li', { textContent })));
 
+/**
+ * Puts `nodes` in `panel` but for `again`, one of them or in one, in whose
+ * place `held` stays: taken out of the page even for a moment, it would lose
+ * the letter being composed in it and where its cursor is. False when the two
+ * do not lie alike, with nothing done.
+ */
+export function putAround(panel: Element, nodes: Element, held: Element, again: Element): boolean {
+  const pathOf = (el: Element, top: Element) => {
+    const path = [];
+    for (let at = el; at !== top; at = at.parentElement!) path.unshift(at);
+    return path;
+  };
+  const [was, now] = [pathOf(held, panel), pathOf(again, nodes)];
+  if (was.length !== now.length || was.some(({ tagName }, i) => tagName !== now[i].tagName)) return false;
+  was.forEach((el, i) => {
+    for (const other of [...el.parentNode!.childNodes]) if (other !== el) other.remove();
+    const all = [...now[i].parentNode!.childNodes];
+    const at = all.indexOf(now[i]);
+    el.before(...all.slice(0, at));
+    el.after(...all.slice(at + 1));
+    el.className = now[i].className;
+  });
+  return true;
+}
+
 /** What a screen gives what changes its file. */
 export type EditsHost = {
   opened: Opened;
@@ -73,6 +98,10 @@ export abstract class Edits<Host extends EditsHost> {
   /** What the user calls the file. */
   protected readonly called: string = '강의 파일';
   private showing = false;
+  /** The field the focus goes to while the one left is taken. */
+  private next: Element | null = null;
+  /** What each field had, and what takes what is typed in it. */
+  private readonly takes = new WeakMap<Element, { was: string; take: (now: string) => void }>();
   /** Settles when the save going on, and those waiting for it, are done. */
   private saving: Promise<unknown> = Promise.resolve();
 
@@ -195,33 +224,44 @@ export abstract class Edits<Host extends EditsHost> {
     const el = rows ? make('textarea', { rows, value: was }) : make('input', { value: was, ...rest });
     el.dataset.key = key;
     el.dataset.was = was;
-    el.addEventListener(rest.type === 'color' ? 'change' : 'focusout', () => {
+    this.takes.set(el, { was, take });
+    el.addEventListener(rest.type === 'color' ? 'change' : 'focusout', (event) => {
       if (this.showing) return;
-      if (el.value !== was) take(el.value);
-      else this.host.changed(this.dirty);
+      // those of the field it stayed in place of (`fill`)
+      const { was, take } = this.takes.get(el)!;
+      if (el.value === was) return this.host.changed(this.dirty);
+      this.next = (event as FocusEvent).relatedTarget as Element | null;
+      take(el.value);
+      this.next = null;
     });
     if (!rows) el.addEventListener('keydown', (event) => (event as KeyboardEvent).key === 'Enter' && !isComposing(event as KeyboardEvent) && el.blur());
     return make('label', {}, label, el);
   }
 
-  /** Puts `nodes` in the panel. */
+  /** Puts `nodes` in the panel. What is being typed goes on, also over a check that ends. */
   protected fill(...nodes: Node[]): void {
-    const { activeElement: held } = document;
-    const keyed = () => [...this.panel.querySelectorAll<HTMLInputElement>('[data-key]')];
-    const typing = keyed().find((el) => el === held);
+    const { panel, takes } = this;
+    const fresh = make('div', {}, ...nodes);
+    const keyed = (top: Element) => [...top.querySelectorAll<HTMLInputElement>('[data-key]')];
+    const held = keyed(panel).find((el) => el === document.activeElement || (el === this.next && takes.has(el)));
     // which of those of its key
-    const nth = keyed().filter((el) => el.dataset.key === typing?.dataset.key).indexOf(typing!);
-    const { scrollTop } = this.panel;
+    const alike = (top: Element) => keyed(top).filter((el) => el.dataset.key === held?.dataset.key);
+    const again = held && alike(fresh)[alike(panel).indexOf(held)];
+    const field = again && takes.get(again);
+    const { scrollTop } = panel;
     this.showing = true;
-    this.panel.replaceChildren(...nodes);
-    // what is typed in the next field goes on over a check that ends
-    const again = typing && keyed().filter((el) => el.dataset.key === typing.dataset.key)[nth];
-    if (again) {
-      again.focus();
-      if (again.matches('input:not([type=checkbox]), textarea')) again.value = typing.value;
+    if (field && putAround(panel, fresh, held, again)) {
+      // set only when it is another, as that moves the cursor
+      if (held.value === held.dataset.was && held.value !== field.was) held.value = field.was;
+      held.dataset.was = field.was;
+      takes.set(held, field);
+    } else {
+      panel.replaceChildren(...fresh.childNodes);
+      again?.focus();
+      if (field) again!.value = held!.value;
     }
     this.showing = false;
-    this.panel.scrollTop = scrollTop;
+    panel.scrollTop = scrollTop;
   }
 
   abstract undo(redo: boolean): void;
