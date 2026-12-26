@@ -29,7 +29,7 @@
 | `:feature:settings` | 안드로이드 라이브러리 | 설정 S31~S32 | `:core:ui`, `:core:data` |
 | `:feature:explorer` | 안드로이드 라이브러리 | 폴더 트리로 파일 열기 | `:core:ui`, `:core:data` |
 | `:feature:record` | 안드로이드 라이브러리 | 영상 녹화: 시작 창과 카운트다운, 앞쪽 서비스와 알림, 문서 자리 자르기, 코덱. 수업 저장의 녹음, 서비스, 창 | `:core:ui`, `:core:data`, `:core:media` |
-| `:feature:update` | 안드로이드 라이브러리 | 자동 업데이트: GitHub 릴리스 확인, 받기와 검사, 시스템 설치, 알림 창 | `:core:ui`, `:core:data` |
+| `:feature:update` | 안드로이드 라이브러리 | 자동 업데이트: GitHub 릴리스의 `latest.json` 확인, 받기와 검사, 시스템 설치, 알림 창 | `:core:ui`, `:core:data` |
 | `:feature:feedback` | 안드로이드 라이브러리 | 불편한 점 보내기: GitHub 기기 로그인, 토큰 보관, 이슈 등록, 화면 | `:core:ui` |
 
 - 문서 화면을 기능별 모듈로 더 쪼개지 않음. 보기·메모·쪽·발표가 열린 문서 하나(`DocumentSession`)를 함께 쓰므로 나누면 모듈 사이 인터페이스만 늘어남
@@ -64,7 +64,7 @@
 
 ### 웹뷰 문서(md, ipynb)
 
-- 화면 자산: `feature/document/src/main/assets/web/`. `md-viewer/`는 공개 저장소 `leekh4232/hossam-md-viewer`(MIT) 478f9b2의 `extension/`에서 고치지 않고 옮긴 파일. `page.css`는 같은 커밋의 `viewer.css`에서 문서 부분만 옮기고 세피아와 판서, 인쇄 규칙을 더한 것. `page.js`의 글자 크기·표 맞춤·제목 id는 같은 커밋의 `viewer.js`를 옮긴 것
+- 화면 자산: `feature/document/src/main/assets/web/`. `md-viewer/`는 공개 저장소 `leekh4232/hossam-md-viewer`(MIT) 980d19e의 `extension/`에서 고치지 않고 옮긴 파일. `page.css`는 같은 커밋의 `viewer.css`에서 문서 부분만 옮기고 세피아와 판서, 인쇄 규칙을 더한 것. `page.js`의 글자 크기·표 맞춤·제목 id는 같은 커밋의 `viewer.js`를 옮긴 것
 - 웹뷰는 ViewModel이 들고 있음(`WebPage`). 화면을 돌리거나 설정에 다녀와도 같은 웹뷰를 다시 붙여 판서와 실행 취소, 읽던 자리를 지킴
 - 보안
   - 웹뷰의 네트워크·파일·`content://` 접근을 모두 끔. 외부 연결은 「웹뷰의 외부 연결 막기」를 따름
@@ -273,8 +273,9 @@
 ### 자동 업데이트
 
 - 모듈 `:feature:update`. 권한(`INTERNET`, `REQUEST_INSTALL_PACKAGES`)과 결과를 받는 `InstallReceiver`의 선언도 이 모듈의 매니페스트에 둠. 앱에 하나인 `Updater`(`AppContainer`가 만듦)가 상태를 가지고 `UpdateDialogs`가 그 상태를 창으로 보임
-- 확인: PC판과 저장소를 함께 쓰므로 `releases/latest`를 쓰지 않음. 릴리스 목록(최근 100개)에서 태그가 `android-v0.2.0` 꼴인 정식 릴리스만 골라 가장 높은 판이 `versionName`보다 높으면 알림. PC판의 태그와 미리 보기 판은 건너뜀. 앱을 켤 때는 하루 한 번까지(실패한 것도 한 번으로 셈), 새 판이 있을 때만 알림. 「새 판 확인」을 누르면 결과나 까닭을 늘 알림. 실패 창의 제목은 확인, 받기, 설치 가운데 멈춘 단계를 따름. Android판 릴리스가 없으면 새 판이 없는 것으로 봄. 한계: Android판을 낸 뒤 다른 릴리스가 100개 넘게 나오면 찾지 못함
-- 받기: 릴리스에 `.apk`가 하나이고 `size`와 `digest`(sha256)가 있어야 함. 앱 캐시의 `update` 폴더에 받고, 끝나거나 취소하면 지움. 앱이 꺼져 남은 파일은 다음에 켤 때 지움
+- 확인: PC판과 같은 방식으로, 미리 보기 릴리스 `android-updater`에 올린 `latest.json` 하나(`https://github.com/leekh4232/hossam-lecture-studio/releases/download/android-updater/latest.json`)를 읽어 그 판이 `versionName`보다 높으면 알림. PC판과 저장소를 함께 쓰므로 `releases/latest`는 쓰지 않음. GitHub API도 쓰지 않음. 로그인 없는 API는 인터넷 주소마다 시간당 60번뿐이라 여러 기기가 한 주소를 쓰는 교실에서 막힘. 앱을 켤 때는 하루 한 번까지(실패한 것도 한 번으로 셈), 새 판이 있을 때만 알림. 「새 판 확인」을 누르면 결과나 까닭을 늘 알림. 실패 창의 제목은 확인, 받기, 설치 가운데 멈춘 단계를 따름. 파일이 아직 없으면(404) 새 판이 없는 것으로 보고, 403, 429, 5xx는 「잠시 뒤에 다시」로 알림
+- `latest.json`: `version`, `versionCode`, `notes`(바뀐 것), `url`(APK), `size`, `sha256`(소문자 16진수). `tools/make_latest_json.py`가 정식 서명한 APK에서 만들고 앱의 읽는 규칙에 맞는지 봄. `versionCode`는 다음 판을 낼 때 견주려고 적은 것이고, 앱은 받은 APK에서 직접 읽음
+- 받기: `url`은 이 저장소의 `android-v<그 판>` 릴리스에 있는 `.apk`여야 함. 아니거나 `size`, `sha256`이 없으면 받지 않음. 앱 캐시의 `update` 폴더에 받고, 끝나거나 취소하면 지움. 앱이 꺼져 남은 파일은 다음에 켤 때 지움
 - 검사(하나라도 다르면 지우고 알림): 크기, sha256, 앱 ID, 지금보다 높은 versionCode, 같은 서명
 - 설치: `PackageInstaller` 세션에 담아 넘기고 시스템 설치 창을 띄움. 「알 수 없는 앱 설치」 허락이 없으면 그 설정 화면으로 보내고, 돌아오면 이어서 함. 앱이 뒤에 있는 동안에는 시스템이 설치 창을 막으므로, 앱의 창에 「설치 창 열기」를 두어 돌아와서 엶
 - 막는 때: 저장하지 않은 변경이나 되살릴 수 없는 판서가 있는 문서, 녹화 중. 받기 전과 설치 창을 띄우기 직전에 봄. md, ipynb, html의 판서는 저장할 수 없으므로 내보내고 문서를 닫아야 함
@@ -382,7 +383,7 @@
   - Room, kotlinx.serialization, Ink는 라이브러리의 자체 규칙을 씀. `@JavascriptInterface`는 AGP의 기본 규칙이 남김. 서비스와 리시버는 매니페스트에서 AGP가 규칙을 만듦
 - 서명 키는 저장소에 넣지 않음. `~/.hossam-lecture-studio-android/`의 `release.p12`와 `signing.properties`를 읽어 서명하고, 없으면 서명 없이 빌드함(GitHub Actions). 이 앱만의 키이며 옛 앱의 키와 다름(2026-12-25에 만듦). 키를 잃으면 설치된 앱을 업데이트할 수 없음
 - 판 번호: `versionName`은 숫자 셋(`0.2.0`)이고 릴리스 태그는 앞에 `android-v`를 붙임(`android-v0.2.0`). `versionCode`는 1에서 시작해 APK를 밖에 내줄 때마다 1씩 올리고, 줄이거나 다시 쓰지 않음. 둘 가운데 하나라도 올리지 않으면 앱이 새 판으로 받지 않음
-- 릴리스에는 정식 서명한 APK를 하나만 올림. 둘 이상이면 앱이 어느 것을 받을지 몰라 받지 않음
+- 릴리스에는 정식 서명한 APK를 하나만 올리고, 그 APK로 만든 `latest.json`을 `android-updater`에 올림(차례는 README 「릴리스」)
 
 ### 매니페스트
 
@@ -1572,7 +1573,7 @@ MotionEvent(S펜) → InkInputRouter(거르기) → InProgressStrokesView.startS
 - 강의 파일: 태블릿의 웹뷰로 그린 화면(그리는 시간, 메모리), 안드로이드 10~14의 가상 화면, 실제로 들리는 소리와 그림의 어긋남, 태블릿의 압축기가 그림을 받는 방식과 걸리는 시간, 안드로이드 14 이하의 서비스, 안드로이드 15부터 있는 하루 시간 제한에 닿았을 때, 안드로이드 10의 자막 저장 자리
 - 수업 저장: 실제로 녹음한 소리와 판서의 어긋남, 수업 중에 온 전화, 유선·USB 마이크를 꽂고 뺄 때, 한 시간 넘는 수업의 발열과 마무리 시간, 제조사의 절전 기능이 녹음을 멈추는지, 안드로이드 10의 저장, 실제 백업에서 빠지는 것
 - 탭: 앱이 죽은 뒤 되살리기, 탭 10개의 메모리
-- 새 판 확인과 설치: 릴리스가 아직 없어 받기와 설치를 보지 못함
+- 새 판 확인과 설치: 에뮬레이터에서 임시 키로 서명한 두 판과 로컬 서버로 확인, 받기, 설치를 봄(2026-12-26). 릴리스가 아직 없어 실제 GitHub와 태블릿에서는 보지 못함
 - 불편한 점 보내기: 실제 GitHub 로그인과 새 저장소의 이슈 등록, Android Keystore, 브라우저에 오래 다녀올 때 시스템이 앱의 연결을 막는지
 - Material 3 adaptive, Lifecycle, DataStore의 최소 SDK(29보다 높지는 않을 것임, 추정), 플레이 콘솔에서 휴대폰을 빼는 방법
 

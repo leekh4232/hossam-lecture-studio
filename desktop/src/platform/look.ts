@@ -95,12 +95,16 @@ export function follow(root: HTMLElement, { frame = false }: Options = {}): void
         const label = name ?? '새 탭';
         const tab = Object.assign(document.createElement('div'), { className: 'tab', title: path ?? label, tabIndex: 0 });
         tab.dataset.tab = String(id);
+        // drawn anew as the field typed in is left by a press on it (src/lesson/presses.ts)
+        tab.dataset.key = `tab-${id}`;
         tab.setAttribute('role', 'tab');
         tab.setAttribute('aria-selected', String(shown));
         tab.setAttribute('aria-label', dirty ? `${label}, 저장하지 않은 변경 있음` : label);
         tab.append(Object.assign(span('name'), { textContent: label }));
         if (dirty) tab.append(Object.assign(span('dot-dirty'), { title: '저장하지 않은 변경' }));
-        tab.append(button('', 'x', '탭 닫기', () => shell.closeTab(id), 'x'));
+        const close = button('', 'x', '탭 닫기', () => shell.closeTab(id), 'x');
+        close.dataset.key = `close-${id}`;
+        tab.append(close);
         return tab;
       }),
     );

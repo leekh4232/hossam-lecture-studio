@@ -1,11 +1,9 @@
 package kr.hossam.lecturestudio.android.feature.update
 
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.longOrNull
 import java.io.IOException
 import java.net.URI
 import java.net.URISyntaxException
@@ -34,7 +32,7 @@ data class Version(
 /** GitHub 릴리스 하나와 그 안의 APK */
 data class Release(
     val version: Version,
-    /** 바뀐 것. 릴리스에 적은 글 그대로 */
+    /** 바뀐 것. `latest.json`에 적은 글 그대로 */
     val notes: String,
     val url: URI,
     val size: Long,
@@ -55,7 +53,7 @@ enum class UpdateProblem {
     /** 받다가 끊겼거나 저장 공간이 모자람 */
     DOWNLOAD,
 
-    /** 크기나 sha256이 릴리스와 다름 */
+    /** 크기나 sha256이 `latest.json`과 다름 */
     DAMAGED,
 
     /** 이 앱의 새 판이 아님(앱 ID, versionCode, 서명) */
@@ -68,43 +66,33 @@ internal class UpdateException(
 ) : IOException(problem.name)
 
 /**
- * 릴리스 목록에서 Android판의 가장 새 릴리스를 읽음. 없으면 null. PC판, 미리 보기 판, 판 번호가 아닌 태그는 건너뜀.
- * 고른 릴리스에 APK가 하나가 아니거나 `digest`가 없으면 [UpdateProblem.RELEASE]
+ * `tools/make_latest_json.py`가 만든 `latest.json`을 읽음. 모르는 항목은 건너뜀.
+ * APK가 이 저장소의 그 판 릴리스에 있지 않거나 빠진 것이 있으면 [UpdateProblem.RELEASE]
  */
-internal fun readLatest(json: String): Release? {
-    val releases =
+internal fun readLatest(json: String): Release {
+    val latest =
         try {
-            Json.parseToJsonElement(json) as? JsonArray
+            Json.parseToJsonElement(json) as? JsonObject
         } catch (_: IllegalArgumentException) {
             null
-        } ?: throw UpdateException(UpdateProblem.RELEASE)
-    return releases
-        .filterIsInstance<JsonObject>()
-        .filter { it.text("prerelease") != "true" }
-        .mapNotNull { release -> release.text("tag_name")?.let(::versionOfTag)?.let { it to release } }
-        .maxByOrNull { (version) -> version }
-        ?.let { (version, release) -> readRelease(version, release) }
+        }
+    val version = latest?.text("version")?.let(Version::of)
+    val url = latest?.text("url")?.takeIf { version != null && isApkOf(version, it) }
+    val size = latest?.text("size")?.toLongOrNull()?.takeIf { it in 1..MAX_APK }
+    val sha256 = latest?.text("sha256")?.takeIf(SHA256::matches)
+    if (version == null || url == null || size == null || sha256 == null) throw UpdateException(UpdateProblem.RELEASE)
+    return Release(version, latest.text("notes").orEmpty().trim(), URI(url), size, sha256)
 }
 
-/** Android판의 태그 「android-v0.2.0」의 판 번호. 다른 태그는 null */
-private fun versionOfTag(tag: String): Version? = if (tag.startsWith(TAG)) Version.of(tag.removePrefix(TAG)) else null
-
-private const val TAG = "android-v"
-
-private fun readRelease(
+private fun isApkOf(
     version: Version,
-    release: JsonObject,
-): Release {
-    val apk =
-        (release["assets"] as? JsonArray)
-            ?.filterIsInstance<JsonObject>()
-            ?.singleOrNull { it.text("name")?.endsWith(".apk") == true }
-    val url = apk?.text("browser_download_url")?.let(::uriOf)?.takeIf(::isAllowed)
-    val size = (apk?.get("size") as? JsonPrimitive)?.longOrNull?.takeIf { it in 1..MAX_APK }
-    val sha256 = apk?.text("digest")?.let { SHA256.matchEntire(it) }?.run { groupValues[1].lowercase() }
-    if (url == null || size == null || sha256 == null) throw UpdateException(UpdateProblem.RELEASE)
-    return Release(version, release.text("body").orEmpty().trim(), url, size, sha256)
+    url: String,
+): Boolean {
+    val folder = "$DOWNLOADS/android-v$version/"
+    return url.startsWith(folder) && APK_NAME.matches(url.removePrefix(folder))
 }
+
+internal const val DOWNLOADS = "https://github.com/leekh4232/hossam-lecture-studio/releases/download"
 
 private fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
 
@@ -121,13 +109,13 @@ internal fun isAllowed(uri: URI): Boolean =
 
 private val HOSTS =
     setOf(
-        "api.github.com",
         "github.com",
         // GitHub가 릴리스 파일을 내려 주는 곳
         "release-assets.githubusercontent.com",
         "objects.githubusercontent.com",
     )
-private val SHA256 = Regex("sha256:([0-9a-fA-F]{64})")
+private val SHA256 = Regex("[0-9a-f]{64}")
+private val APK_NAME = Regex("[A-Za-z0-9._-]+\\.apk")
 private const val MAX_APK = 500L * 1024 * 1024
 
 /** 켤 때의 확인은 하루 한 번까지. 시계를 뒤로 돌렸으면 다시 확인함 */

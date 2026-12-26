@@ -74,7 +74,7 @@ export function svgOf(lines: Line[], width: number, height: number): string {
     .join('');
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" class="hv-ink-print" viewBox="0 0 ${round(width)} ${round(height)}" ` +
-    `style="position:absolute;left:0;top:0;width:${round(width)}px;height:${round(height)}px;overflow:visible;pointer-events:none;z-index:5" ` +
+    `style="position:absolute;left:0;top:0;width:${round(width)}px;height:${round(height)}px;max-width:none;overflow:visible;pointer-events:none;z-index:5" ` +
     `fill="none" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`
   );
 }

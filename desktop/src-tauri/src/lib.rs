@@ -159,6 +159,7 @@ macro_rules! commands {
             files::read_file,
             files::read_near,
             html::html_open,
+            html::open_beside,
             slidev::slidev_find,
             slidev::slidev_start,
             slidev::slidev_stop,

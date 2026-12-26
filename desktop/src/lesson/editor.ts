@@ -10,6 +10,7 @@ import { addStep, aimAt, dropChoice, dropScene, dropStep, moveScene, moveStroke,
 import { button, Edits, listOf, make, type EditsHost } from './edits.ts';
 import { drawnAt, faultLine, type Act, type Mark, type Timed } from './lesson.ts';
 import type { Picture } from './picture.ts';
+import { forgetPress } from './presses.ts';
 import { strokeBox, THICKEST } from './stroke.ts';
 
 const NAMES: Record<Shape | 'ink' | 'erase', string> = { highlight: '형광펜', underline: '밑줄', circle: '동그라미', box: '네모', arrow: '화살표', ink: '손으로 쓴 판서', erase: '지우기' };
@@ -29,6 +30,8 @@ export type Host = EditsHost & {
 };
 
 type Drag = { from: Point; to: Point; rects: Rect[]; corner: number | null; free: boolean; moved: boolean };
+/** A press over the picture that waits for what was typed to be checked: where it went, and whether it is let go of. */
+type Press = { moved: PointerEvent | null; up: boolean };
 
 export class Editor extends Edits<Host> {
   private readonly layer: HTMLElement;
@@ -40,6 +43,7 @@ export class Editor extends Edits<Host> {
   /** What a drag over the picture draws anew. */
   private tool: Shape | null = null;
   private drag: Drag | null = null;
+  private press: Press | null = null;
 
   constructor(host: Host, panel: HTMLElement, layer: HTMLElement) {
     super(host, panel);
@@ -56,7 +60,7 @@ export class Editor extends Edits<Host> {
 
   show(on: boolean): void {
     this.flush();
-    Object.assign(this, { open: on, tool: null, picked: null, drag: null, notice: '' });
+    Object.assign(this, { open: on, tool: null, picked: null, drag: null, press: null, notice: '' });
     this.panel.hidden = this.layer.hidden = !on;
     if (on) this.host.pause();
     this.render();
@@ -66,9 +70,10 @@ export class Editor extends Edits<Host> {
   follow(at: number): void {
     if (this.checking) return;
     if (at !== this.scene) {
+      forgetPress();
       this.flush();
       // what is dragged is of the scene before
-      Object.assign(this, { scene: at, picked: null, drag: null, notice: '' });
+      Object.assign(this, { scene: at, picked: null, drag: null, press: null, notice: '' });
       this.render();
     } else this.outline();
   }
@@ -77,7 +82,7 @@ export class Editor extends Edits<Host> {
     this.flush();
     if (!this.past.undo(redo)) return;
     // what is dragged may be gone
-    this.picked = this.drag = null;
+    this.picked = this.drag = this.press = null;
     this.changed(this.scene);
   }
 
@@ -137,15 +142,16 @@ export class Editor extends Edits<Host> {
   }
 
   private drop(n: number): void {
-    this.picked = this.drag = null;
+    this.picked = this.drag = this.press = null;
     this.set(dropStep(this.past.value, this.scene, n));
   }
 
-  /** Picks step `n`, going to where all of it is drawn when it does not show. */
+  /** Picks step `n`, going to where all of it is drawn, or as good as all where its scene ends with it. */
   private pick(n: number | null): void {
     Object.assign(this, { picked: n, tool: null, notice: '' });
     const mark = this.markOf(n);
-    if (mark && drawnAt(mark, this.host.now()) !== 1) this.host.seek(mark.begin + mark.duration);
+    const { start, length } = this.timed;
+    if (mark && drawnAt(mark, this.host.now()) !== 1) this.host.seek(Math.min(mark.begin + mark.duration, start + length - 1));
     this.render();
   }
 
@@ -178,11 +184,26 @@ export class Editor extends Edits<Host> {
 
   private down(event: PointerEvent): void {
     this.flush();
-    const point = this.pointOf(event);
-    if (!point || event.button || this.checking) return;
+    if (!this.host.picture.frame || event.button) return;
     event.preventDefault();
     this.host.pause();
     this.layer.setPointerCapture(event.pointerId);
+    if (!this.checking) return this.hold(event);
+    const press: Press = { moved: null, up: false };
+    this.press = press;
+    void this.checking.then(() => {
+      if (this.press !== press) return;
+      this.press = null;
+      this.hold(event);
+      if (press.moved) this.move(press.moved);
+      if (press.up) void this.up();
+    });
+  }
+
+  /** Begins what a press over the picture does. */
+  private hold(event: PointerEvent): void {
+    const point = this.pointOf(event);
+    if (!point) return;
     const corner = (event.target as HTMLElement).dataset.corner;
     const held = this.markOf(this.picked);
     if (corner !== undefined && held) {
@@ -194,11 +215,12 @@ export class Editor extends Edits<Host> {
       const n = mark ? this.steps.indexOf(mark.step) : -1;
       this.pick(n < 0 ? null : n);
       if (mark && n < 0) this.tell('앞 장면에서 이어진 판서입니다. 그 장면에서 고치세요');
-      else if (mark) this.drag = { from: point, to: point, rects: this.rectsOf(mark), corner: null, free: event.altKey, moved: false };
+      else if (mark && this.picked === n) this.drag = { from: point, to: point, rects: this.rectsOf(mark), corner: null, free: event.altKey, moved: false };
     }
   }
 
   private move(event: PointerEvent): void {
+    if (this.press && !this.press.up) this.press.moved = event;
     const { drag } = this;
     const point = drag && this.pointOf(event);
     if (!point) return;
@@ -218,11 +240,12 @@ export class Editor extends Edits<Host> {
   }
 
   private cancel(): void {
-    this.drag = null;
+    this.drag = this.press = null;
     this.outline();
   }
 
   private async up(): Promise<void> {
+    if (this.press) this.press.up = true;
     const { drag, tool, picked, scene } = this;
     this.drag = null;
     if (!drag || (!drag.moved && !tool)) return this.outline();
@@ -295,13 +318,6 @@ export class Editor extends Edits<Host> {
     return this.field(key, `${label} (ms)`, was === undefined ? '' : String(was), (now) => (now === '' && must ? this.render() : take(now === '' ? undefined : Math.round(Number(now)))), props);
   }
 
-  private pickOf<T extends string>(key: string, label: string, was: T, all: Record<T, string>, take: (now: T) => void): HTMLElement {
-    const el = make('select', {}, ...Object.entries<string>(all).map(([value, name]) => new Option(name, value, false, value === was)));
-    el.dataset.key = key;
-    el.addEventListener('change', () => take(el.value as T));
-    return make('label', {}, label, el);
-  }
-
   protected override render(): void {
     if (!this.open) return;
     this.fill(...this.head(), ...this.marks(), ...this.fields(), ...this.quiz());
@@ -333,6 +349,8 @@ export class Editor extends Edits<Host> {
     });
     const list = steps.map((step, n) => {
       const el = button(`${n + 1}. ${this.nameOf(step)}`, () => this.pick(picked === n ? null : n));
+      // its name changes with its time and its text
+      el.dataset.key = 'step';
       el.ariaPressed = String(picked === n);
       return make('li', {}, el);
     });
@@ -365,7 +383,10 @@ export class Editor extends Edits<Host> {
     else if (ink) rest.push(make('p', { textContent: '한 번에 나타나는 획이라 그리는 시간을 바꾸지 못합니다' }));
     else if (step.do !== 'erase') rest.push(this.time('duration_ms', '그리는 시간', step.duration_ms, (duration_ms) => change({ duration_ms }), '알맞게'));
     const now = Math.max(0, Math.round(this.host.now() - this.timed.voice));
-    rest.push(make('div', { className: 'row' }, button(`지금 시각(${now}ms)에 시작`, () => start(now)), button('판서 지우기', () => this.drop(n))));
+    const from = button(`지금 시각(${now}ms)에 시작`, () => start(now));
+    // the time in it changes
+    from.dataset.key = 'now';
+    rest.push(make('div', { className: 'row' }, from, button('판서 지우기', () => this.drop(n))));
     return make('div', { className: 'picked' }, ...rest);
   }
 
