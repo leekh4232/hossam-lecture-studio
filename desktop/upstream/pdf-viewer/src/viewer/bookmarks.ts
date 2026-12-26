@@ -3,6 +3,7 @@
 // object number, so it follows the page when pages move, and hides while its
 // page is deleted; it is kept by page number under the fingerprint of the
 // file. A double click renames one, and dragging puts the list in order.
+import { isComposing } from '../shared/composing.ts';
 import { bookmarksOf, keepBookmarks } from '../shared/kept.ts';
 import { icon } from './dom.ts';
 import type { PdfWorker } from './worker-client.ts';
@@ -166,7 +167,7 @@ export class Bookmarks {
     input.setAttribute('aria-label', '북마크 이름');
     let keep = true;
     input.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' && event.key !== 'Escape') return;
+      if (isComposing(event) || (event.key !== 'Enter' && event.key !== 'Escape')) return;
       keep = event.key === 'Enter';
       input.blur();
     });

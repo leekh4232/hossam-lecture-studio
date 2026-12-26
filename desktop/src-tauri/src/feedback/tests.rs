@@ -134,6 +134,7 @@ fn folder() -> PathBuf {
 fn written() -> Arc<Feedback> {
     let feedback = Arc::new(Feedback::new(folder(), "1.2.3", |_| {}));
     feedback.written(" 제목 ".into(), "내용\n".into());
+    feedback.settle();
     feedback
 }
 
@@ -473,4 +474,23 @@ fn one_process_renews_at_a_time() {
     let other = File::options().write(true).open(path).unwrap();
     assert!(other.try_lock().is_err());
     drop(held);
+}
+
+#[test]
+fn the_last_letters_are_kept_as_the_window_closes() {
+    let feedback = written();
+    // one keeping follows for all that is written until then
+    assert!(feedback.written("제목".into(), "내용을 ".into()));
+    assert!(!feedback.written("제목".into(), "내용을 더".into()));
+    assert_eq!(kept(&feedback).unwrap().body, "내용\n");
+    feedback.settle();
+    assert_eq!(kept(&feedback).unwrap().body, "내용을 더");
+    // emptied, nothing is left; what is being sent stays as it is
+    assert!(feedback.written(String::new(), String::new()));
+    feedback.settle();
+    assert!(kept(&feedback).is_none());
+    feedback.written("제목".into(), String::new());
+    feedback.begin(false).unwrap();
+    assert!(!feedback.written("다른 제목".into(), String::new()));
+    assert_eq!(feedback.inner.lock().unwrap().draft.title, "제목");
 }

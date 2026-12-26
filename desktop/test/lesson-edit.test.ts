@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Rect } from '../upstream/pdf-viewer/src/shared/protocol.ts';
-import { addStep, aimAt, areaIn, dropScene, dropStep, moveScene, moveStroke, Past, phraseAt, putScene, putStep, putText, scenesOf, timeStroke, written } from '../src/lesson/edit.ts';
-import type { Act, Scene } from '../src/lesson/lesson.ts';
+import { addStep, aimAt, areaIn, dropChoice, dropScene, dropStep, moveScene, moveStroke, Past, phraseAt, putScene, putStep, putText, scenesOf, timeStroke, written } from '../src/lesson/edit.ts';
+import { faultLine, read, type Act, type Scene } from '../src/lesson/lesson.ts';
 import type { Shown, Word } from '../src/lesson/load.ts';
 import type { Stroke } from '../src/lesson/stroke.ts';
 
@@ -143,4 +143,16 @@ test('a stroke written faster has its points sooner, and never goes before it is
   const stroke = { start_ms: 100, duration_ms: 200, end_ms: 350, points: [[0.12345, 0, 0], [0, 0, 55], [0, 0, 200]] } as unknown as Stroke;
   assert.deepEqual(timeStroke(stroke, { duration_ms: 100 }), { start_ms: 100, duration_ms: 100, points: [[0.12345, 0, 0], [0, 0, 28], [0, 0, 100]], end_ms: 350 });
   assert.deepEqual(timeStroke(stroke, { start_ms: 900 }), { start_ms: 900, end_ms: 1100 });
+});
+
+test('a choice taken away leaves the answer the one it was, or none', () => {
+  const quiz = { question: '?', choices: ['a', 'b', 'c'], answer: 2, explain: 'b' };
+  assert.deepEqual(dropChoice(quiz, 0), { ...quiz, choices: ['b', 'c'], answer: 1 });
+  assert.deepEqual(dropChoice(quiz, 2), { ...quiz, choices: ['a', 'b'], answer: 2 });
+  const unanswered = dropChoice(quiz, 1);
+  assert.deepEqual(unanswered, { question: '?', choices: ['a', 'c'], explain: 'b' });
+  assert.deepEqual(dropChoice({ ...unanswered, choices: ['a', 'c', 'd'] }, 0), { question: '?', choices: ['c', 'd'], explain: 'b' });
+  // the lecture is not saved so (editor.ts `refuses`)
+  const { errors } = read({ format: 'hossam-lecture', version: 1, title: '강의', document: 'a.pdf', scenes: [{ id: 's1', text: '가', quiz: unanswered }] });
+  assert.match(errors.map(faultLine).join(), /answer/);
 });

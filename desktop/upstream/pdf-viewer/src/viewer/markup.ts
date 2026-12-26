@@ -9,6 +9,7 @@
 // only boxes that take the clicks, and a sketch of a line or a shape being
 // drawn until the picture shows it. Every change goes through Edits, which
 // has the pages it changed read again here.
+import { isComposing } from '../shared/composing.ts';
 import { smooth } from '../shared/ink.ts';
 import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type Font, type MarkKind, type Picture, type Point, type Rect, type ShapeKind } from '../shared/protocol.ts';
 import { whenLabel } from '../shared/recent.ts';
@@ -1292,7 +1293,7 @@ export class Markup {
    * mode ⌘X cuts the picked picture, and ⌘V puts the one cut last in again.
    */
   private key(event: KeyboardEvent): void {
-    if (!this.doc) return;
+    if (!this.doc || isComposing(event)) return;
     if (event.key === 'Escape') {
       // under a sheet or a menu the press is theirs, which taking it here would keep open
       if ((!this.editor && !this.picked) || document.querySelector('.sheet[open], :popover-open')) return;

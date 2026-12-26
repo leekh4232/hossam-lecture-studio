@@ -264,7 +264,7 @@ export class Ink {
 
   /** The keys of 「단축키」 for the tools and colors, as the PDF viewer takes them. */
   private key(event: KeyboardEvent): void {
-    if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || window.hvTakes?.(event)) return;
     if ((event.target as Element).closest?.('input, textarea, select, [contenteditable]')) return;
     if (this.press(event.code)) event.preventDefault();
   }

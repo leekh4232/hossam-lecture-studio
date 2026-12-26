@@ -5,6 +5,7 @@
 // anew with each change while what is being typed goes on.
 import { invoke } from '@tauri-apps/api/core';
 import { message } from '@tauri-apps/plugin-dialog';
+import { isComposing } from '../../upstream/pdf-viewer/src/shared/composing.ts';
 import { Past, written } from './edit.ts';
 import type { Opened } from './load.ts';
 
@@ -190,7 +191,7 @@ export abstract class Edits<Host extends EditsHost> {
       if (el.value !== was) take(el.value);
       else this.host.changed(this.dirty);
     });
-    if (!rows) el.addEventListener('keydown', (event) => (event as KeyboardEvent).key === 'Enter' && el.blur());
+    if (!rows) el.addEventListener('keydown', (event) => (event as KeyboardEvent).key === 'Enter' && !isComposing(event as KeyboardEvent) && el.blur());
     return make('label', {}, label, el);
   }
 

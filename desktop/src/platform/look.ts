@@ -87,6 +87,7 @@ export function follow(root: HTMLElement, { frame = false }: Options = {}): void
 
   function drawTabs(): void {
     const list = shell.tabs();
+    const focused = (document.activeElement?.closest('.tab') as HTMLElement | null)?.dataset.tab;
     root.toggleAttribute('data-single', list.length < 2);
     tabs.replaceChildren(
       ...(list.length < 2 ? [] : list).map(({ id, name, path, dirty, shown }) => {
@@ -95,12 +96,15 @@ export function follow(root: HTMLElement, { frame = false }: Options = {}): void
         tab.dataset.tab = String(id);
         tab.setAttribute('role', 'tab');
         tab.setAttribute('aria-selected', String(shown));
+        tab.setAttribute('aria-label', dirty ? `${label}, 저장하지 않은 변경 있음` : label);
         tab.append(Object.assign(span('name'), { textContent: label }));
         if (dirty) tab.append(Object.assign(span('dot-dirty'), { title: '저장하지 않은 변경' }));
         tab.append(button('', 'x', '탭 닫기', () => shell.closeTab(id), 'x'));
         return tab;
       }),
     );
+    // drawn anew under the keyboard, as another document changes
+    if (focused) tabs.querySelector<HTMLElement>(`[data-tab="${focused}"]`)?.focus();
     // by scrolling the row alone: scrollIntoView would scroll the page too
     const shown = tabs.querySelector<HTMLElement>('[aria-selected=true]');
     if (shown) tabs.scrollLeft = shown.offsetLeft - (tabs.clientWidth - shown.offsetWidth) / 2;
@@ -110,7 +114,17 @@ export function follow(root: HTMLElement, { frame = false }: Options = {}): void
     if (tab && !(event.target as Element).closest('.x')) shell.showTab(Number(tab.dataset.tab));
   };
   tabs.addEventListener('click', pickTab);
-  tabs.addEventListener('keydown', (event) => event.key === 'Enter' && pickTab(event));
+  // the arrows go from tab to tab, Enter and Space show the one gone to
+  tabs.addEventListener('keydown', (event) => {
+    const tab = event.target as HTMLElement;
+    if (!tab.matches('.tab') || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Enter' || event.key === ' ') pickTab(event);
+    else if (event.key === 'ArrowLeft') (tab.previousElementSibling as HTMLElement | null)?.focus();
+    else if (event.key === 'ArrowRight') (tab.nextElementSibling as HTMLElement | null)?.focus();
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
   // a row that does not fit scrolls sideways with the wheel
   for (const row of [tabs, strip]) {
     row.addEventListener('wheel', (event) => {
@@ -135,9 +149,19 @@ export function follow(root: HTMLElement, { frame = false }: Options = {}): void
     fold.setAttribute('aria-label', fold.title);
     fold.setAttribute('aria-expanded', String(!folded));
   }
+  /** Has the pencil case no wider than the window, by its size: its pens stand out over it, so it cannot scroll. */
+  const fit = () => {
+    strip.style.removeProperty('--fit');
+    const wide = strip.offsetWidth / innerWidth;
+    if (root.dataset.look === 'case' && wide > 1) strip.style.setProperty('--fit', String(Math.floor(1000 / wide) / 1000));
+  };
+  // also as the tool picked brings its colors and widths
+  new ResizeObserver(fit).observe(strip);
+  addEventListener('resize', fit);
   window.hvLook = () => {
     show();
     drawTabs();
+    fit();
   };
   new MutationObserver(show).observe(root, { attributeFilter: ['data-present'] });
   new MutationObserver(show).observe(kit, { attributeFilter: ['hidden'] });

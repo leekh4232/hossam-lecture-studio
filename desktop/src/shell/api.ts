@@ -192,6 +192,8 @@ declare global {
     hvDraft?: Promise<OpenedDraft>;
     /** Shows where scene `id` of it is given another voice, or its script when it is not approved. */
     hvVoiceAgain?(id: string): Promise<void>;
+    /** Whether the page takes a key itself now, ahead of the pens' and the recording's of 「단축키」: its voice being made, a question that waits. */
+    hvTakes?(event: KeyboardEvent): boolean;
     /** Its voice made by the computer, as the app's MCP has it made. */
     hvSpeaking?: {
       /** Makes what has no voice in the one the user picked, and then the lecture when all are right. */
