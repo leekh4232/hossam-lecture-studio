@@ -47,6 +47,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import kr.hossam.lecturestudio.android.core.model.FloatRect
 import kr.hossam.lecturestudio.android.core.model.ReadTheme
 import kr.hossam.lecturestudio.android.core.ui.R
+import kr.hossam.lecturestudio.android.core.ui.openManual
 import kr.hossam.lecturestudio.android.engine.api.OpenDocument
 import kr.hossam.lecturestudio.android.feature.document.DocumentViewModel
 import kr.hossam.lecturestudio.android.feature.document.ink.InkSession
@@ -312,6 +314,13 @@ internal fun MenuItem(
         },
         leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
     )
+}
+
+/** 「더 보기」의 「도움말」 */
+@Composable
+internal fun HelpItem(close: () -> Unit) {
+    val context = LocalContext.current
+    MenuItem(R.drawable.ic_help, stringResource(R.string.action_help), close, onClick = context::openManual)
 }
 
 /** 작은 쪽 하나. 칸이 보일 때 그리기 시작하고, 스크롤로 벗어나면 그리던 일을 취소함 */

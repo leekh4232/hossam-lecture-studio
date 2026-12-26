@@ -92,6 +92,7 @@ import kr.hossam.lecturestudio.android.feature.document.look.DocumentBars
 import kr.hossam.lecturestudio.android.feature.document.look.Floats
 import kr.hossam.lecturestudio.android.feature.document.look.clearOf
 import kr.hossam.lecturestudio.android.feature.document.look.lowers
+import kr.hossam.lecturestudio.android.feature.document.organize.HelpItem
 import kr.hossam.lecturestudio.android.feature.document.organize.MenuItem
 import kr.hossam.lecturestudio.android.feature.document.save.DocumentEvent
 
@@ -344,6 +345,7 @@ private fun MoreMenu(
         MenuItem(R.drawable.ic_close, stringResource(R.string.close_document), close) { viewModel.leave(null) }
         HorizontalDivider()
         MenuItem(R.drawable.ic_settings, stringResource(R.string.action_settings), close, onClick = host.onSettings)
+        HelpItem(close)
         MenuItem(R.drawable.ic_feedback, stringResource(R.string.fb_title), close, onClick = host.onFeedback)
     }
 }

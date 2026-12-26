@@ -82,6 +82,7 @@ import kr.hossam.lecturestudio.android.feature.document.look.Floats
 import kr.hossam.lecturestudio.android.feature.document.look.SideItem
 import kr.hossam.lecturestudio.android.feature.document.look.clearOf
 import kr.hossam.lecturestudio.android.feature.document.look.lowers
+import kr.hossam.lecturestudio.android.feature.document.organize.HelpItem
 import kr.hossam.lecturestudio.android.feature.document.organize.MenuItem
 import kr.hossam.lecturestudio.android.feature.document.present.HideSystemBars
 import kr.hossam.lecturestudio.android.feature.document.present.StageBar
@@ -385,6 +386,7 @@ private fun MoreMenu(
             MenuItem(R.drawable.ic_close, stringResource(R.string.close_document), close) { viewModel.leave(null) }
             HorizontalDivider()
             MenuItem(R.drawable.ic_settings, stringResource(R.string.action_settings), close, onClick = host.onSettings)
+            HelpItem(close)
             MenuItem(R.drawable.ic_feedback, stringResource(R.string.fb_title), close, onClick = host.onFeedback)
             // html은 문서가 적은 모양 그대로 보임
             if (viewModel.html == null) {

@@ -120,6 +120,7 @@ import kr.hossam.lecturestudio.android.feature.document.look.PageFilm
 import kr.hossam.lecturestudio.android.feature.document.look.PageKey
 import kr.hossam.lecturestudio.android.feature.document.look.SideItem
 import kr.hossam.lecturestudio.android.feature.document.look.lowers
+import kr.hossam.lecturestudio.android.feature.document.organize.HelpItem
 import kr.hossam.lecturestudio.android.feature.document.organize.InsertRequest
 import kr.hossam.lecturestudio.android.feature.document.organize.MenuItem
 import kr.hossam.lecturestudio.android.feature.document.organize.OrganizePane
@@ -719,6 +720,7 @@ private fun MoreMenu(
             MenuItem(R.drawable.ic_close, stringResource(R.string.close_document), close) { viewModel.leave(null) }
             HorizontalDivider()
             MenuItem(R.drawable.ic_settings, stringResource(R.string.action_settings), close, onClick = host.onSettings)
+            HelpItem(close)
             MenuItem(R.drawable.ic_feedback, stringResource(R.string.fb_title), close, onClick = host.onFeedback)
             for (row in PageLayout.entries.chunked(2)) {
                 Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(6.dp)) {
