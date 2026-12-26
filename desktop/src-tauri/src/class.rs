@@ -21,7 +21,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::awake::Awake;
 use crate::docs::MAIN;
 use crate::files::{body, header, replace, Picked};
-use crate::lesson::{LESSON, MOST};
+use crate::lesson::{DRAFT, LESSON, MOST};
 use crate::record;
 use crate::record::tape::{cut, listen, Ear, Microphone, Tape, BYTES, FRAMES};
 use crate::store::Store;
@@ -32,7 +32,8 @@ const FOLDER: &str = "Hossam Lecture Studio";
 const PARTS: &str = "recording";
 const SOUND: &str = "sound.pcm";
 const NOTES: &str = "notes.jsonl";
-/// The folders of the classes not yet made into their lectures, in the app's data folder.
+/// The folders of the classes not yet made into their lectures, and of the
+/// lectures being made, in the app's data folder.
 const LEFT: &str = "class.json";
 /// The folder of a deck's files in the lecture's.
 pub const DECK: &str = "deck";
@@ -132,8 +133,8 @@ pub fn class_begin(
     if let Some(deck) = &deck {
         picked.check(&store, deck)?;
     }
-    let made = |folder: &Path| std::fs::create_dir(folder.join(PARTS));
-    let folder = make_folder(&documents(&app)?, &title, deck.as_deref(), true, made)?;
+    let documents = documents(&app)?;
+    let folder = make_folder(store.root(), &documents, &title, deck.as_deref(), true)?;
     let document = match deck {
         Some(_) => format!("{DECK}/{name}"),
         None => name,
@@ -143,13 +144,14 @@ pub fn class_begin(
 
 /// Makes a new folder for the lecture `title` in `documents`, with the document
 /// at `beside` copied into its `DECK`, with its own folder when it needs that
-/// (`calls_files`), and what `rest` puts there; nothing is left of one that failed.
+/// (`calls_files`); nothing is left of one that failed. It has its `PARTS` and
+/// is one of those left from the start, as the copy may be cut off (`class_left`).
 pub fn make_folder(
+    root: &Path,
     documents: &Path,
     title: &str,
     beside: Option<&Path>,
     slides: bool,
-    rest: impl FnOnce(&Path) -> io::Result<()>,
 ) -> Result<PathBuf, String> {
     let top = documents.join(FOLDER);
     // looked at before anything is made
@@ -165,6 +167,8 @@ pub fn make_folder(
     }
     let folder = unused(&top, title).map_err(why)?;
     let made = || -> io::Result<()> {
+        std::fs::create_dir(folder.join(PARTS))?;
+        change_left(root, |left| left.push(folder.clone()))?;
         if let Some(from) = beside.and_then(Path::parent) {
             for file in &files {
                 let to = folder.join(DECK).join(file);
@@ -172,13 +176,25 @@ pub fn make_folder(
                 std::fs::copy(from.join(file), to)?;
             }
         }
-        rest(&folder)
+        Ok(())
     };
     if let Err(e) = made() {
-        let _ = remove(&folder);
+        drop_folder(root, &folder);
         return Err(why(e));
     }
     Ok(folder)
+}
+
+/// Removes a folder `make_folder` made, for what did not come of it.
+pub fn drop_folder(root: &Path, folder: &Path) {
+    let _ = remove(folder);
+    forget(root, folder);
+}
+
+/// Lets go of a folder `make_folder` made, whose lecture is whole.
+pub fn made_whole(root: &Path, folder: &Path) {
+    forget(root, folder);
+    let _ = remove(&folder.join(PARTS));
 }
 
 /// The system's 문서, or the automatic run's own (HV_TEST_DOCUMENTS).
@@ -320,7 +336,6 @@ pub fn class_go(
     folder: PathBuf,
     head: String,
     microphone: Microphone,
-    store: State<Store>,
 ) -> Result<(), String> {
     let parts = folder.join(PARTS);
     let why = |e: io::Error| format!("수업을 저장할 파일을 만들지 못했습니다: {e}");
@@ -329,7 +344,6 @@ pub fn class_go(
     writeln!(notes, "{head}").map_err(why)?;
     let tape = Arc::new(Mutex::new(Tape::new(sound, &microphone)));
     let ear = listen(&microphone, &tape)?;
-    change_left(store.root(), |left| left.push(folder.clone())).map_err(why)?;
     let over = Arc::new(AtomicBool::new(false));
     tape.lock().unwrap().go(Instant::now());
     watch(app.clone(), folder.clone(), tape.clone(), over.clone());
@@ -515,20 +529,43 @@ fn forget(root: &Path, folder: &Path) {
     let _ = change_left(root, |left| left.retain(|one| one != folder));
 }
 
-/// The folders of the classes ended and not yet made into their lectures, also those of an app cut off.
+/// Whether nothing of a class was heard into `folder`: it was cut off while it was being made.
+fn is_unheard(folder: &Path) -> bool {
+    let sound = std::fs::metadata(folder.join(PARTS).join(SOUND));
+    sound.map_or(true, |sound| sound.len() == 0)
+}
+
+/// The folders of the classes ended and not yet made into their lectures, also
+/// those of an app cut off; one cut off before its class began is removed.
 #[tauri::command(async)]
 pub fn class_left(app: AppHandle, store: State<Store>) -> Result<Vec<PathBuf>, String> {
     let mut left = left_in(store.root())
         .map_err(|e| format!("끝내지 못한 수업의 목록을 읽지 못했습니다: {e}"))?;
-    left.retain(|folder| {
-        let is_there = folder.join(PARTS).is_dir();
-        // moved or thrown away by the user since, and not on a disk that is away
-        if !is_there && folder.parent().is_some_and(Path::is_dir) {
-            forget(store.root(), folder);
-        }
-        is_there && !is_going(&app, folder)
-    });
+    left.retain(|folder| !is_going(&app, folder) && is_to_finish(store.root(), folder));
     Ok(left)
+}
+
+/// Whether there is a class to finish in `folder`, one of those left; the others are let go of.
+fn is_to_finish(root: &Path, folder: &Path) -> bool {
+    if !folder.join(PARTS).is_dir() {
+        // moved or thrown away by the user since, and not on a disk that is away
+        if folder.parent().is_some_and(Path::is_dir) {
+            forget(root, folder);
+        }
+        return false;
+    }
+    if !is_unheard(folder) {
+        return true;
+    }
+    if [LESSON, DRAFT]
+        .iter()
+        .any(|made| folder.join(made).exists())
+    {
+        made_whole(root, folder);
+    } else {
+        drop_folder(root, folder);
+    }
+    false
 }
 
 /// Whether the class in `folder` is one of those left.
@@ -582,8 +619,7 @@ pub fn class_finish(
     let _awake = Awake::keep(&app);
     let made = finish(&folder, &lesson, &cuts)
         .map_err(|e| format!("강의로 마무리하지 못했습니다: {e}\n\n{}", folder.display()))?;
-    forget(store.root(), &folder);
-    let _ = remove(&folder.join(PARTS));
+    made_whole(store.root(), &folder);
     let made = crate::files::real(&made);
     picked.allow(&made);
     Ok(made)
@@ -604,9 +640,8 @@ fn finish(folder: &Path, lesson: &str, cuts: &[Cut]) -> io::Result<PathBuf> {
 /// Lets go of the folder of a class that did not start: one with no sound at all.
 #[tauri::command(async)]
 pub fn class_drop(folder: PathBuf, app: AppHandle, store: State<Store>) -> Result<(), String> {
-    let parts = folder.join(PARTS);
-    let empty = std::fs::metadata(parts.join(SOUND)).map_or(true, |sound| sound.len() == 0);
-    if is_going(&app, &folder) || !parts.is_dir() || !empty || folder.join(LESSON).exists() {
+    let made = !folder.join(PARTS).is_dir() || folder.join(LESSON).exists();
+    if is_going(&app, &folder) || made || !is_unheard(&folder) {
         return Err("not a class that did not start".into());
     }
     forget(store.root(), &folder);
@@ -681,6 +716,30 @@ mod tests {
         assert_eq!(left_in(&root).unwrap(), [b]);
         std::fs::write(root.join(LEFT), "\"수업\"").unwrap();
         assert_eq!(left_in(&root).unwrap(), [a]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_folder_cut_off_while_it_was_made_is_removed() {
+        let root = empty("cut-off");
+        let made = |title: &str| make_folder(&root, &root, title, None, false).unwrap();
+        let [copying, heard, drafted] = ["복사", "수업", "초안"].map(made);
+        assert_eq!(left_in(&root).unwrap().len(), 3);
+        std::fs::create_dir(copying.join(DECK)).unwrap();
+        std::fs::write(copying.join(DECK).join("half.png"), "x").unwrap();
+        std::fs::write(heard.join(PARTS).join(SOUND), "xx").unwrap();
+        std::fs::write(drafted.join(DRAFT), "{}").unwrap();
+        assert!(!is_to_finish(&root, &copying) && !copying.exists());
+        assert!(is_to_finish(&root, &heard));
+        // whole but for the last step: what the user has of it stays
+        assert!(!is_to_finish(&root, &drafted));
+        assert!(drafted.join(DRAFT).exists() && !drafted.join(PARTS).exists());
+        assert_eq!(left_in(&root).unwrap(), [heard]);
+        // one the deck cannot be copied into leaves nothing
+        let gone = root.join("gone/a.pdf");
+        assert!(make_folder(&root, &root, "없음", Some(&gone), false).is_err());
+        assert!(!root.join(FOLDER).join("없음").exists());
+        assert_eq!(left_in(&root).unwrap().len(), 1);
         std::fs::remove_dir_all(root).unwrap();
     }
 

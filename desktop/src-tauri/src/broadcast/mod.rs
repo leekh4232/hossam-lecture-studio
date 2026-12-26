@@ -14,6 +14,7 @@ pub mod access;
 mod audio;
 mod http;
 mod rtc;
+mod slot;
 
 #[cfg(target_os = "macos")]
 mod mac;
@@ -38,10 +39,13 @@ use str0m::crypto::CryptoProvider;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::awake::Lit;
 use crate::store::Store;
 
 use access::{Access, Subnet, Tried, MAX_VIEWERS};
+use audio::{Ear, Sound};
 use rtc::{FromRtc, ToRtc};
+use slot::{Slot, Turn};
 
 /// The TCP port of the viewer page and the UDP port of WebRTC, the same and
 /// fixed, so that a firewall rule is simple.
@@ -131,6 +135,25 @@ pub struct State {
     /// The system's settings `error` points to ("screen"), opened by a button beside it.
     pub settings: String,
     pub serial: u64,
+    /// Whether anyone's browser ever connected: the network lets viewers in.
+    #[serde(skip)]
+    came: bool,
+}
+
+impl State {
+    /// The browser of viewer `id` connected.
+    fn joined(&mut self, id: u32) {
+        self.came = true;
+        self.nobody = false;
+        if let Some(viewer) = self.viewers.iter_mut().find(|v| v.id == id) {
+            viewer.watching = true;
+        }
+    }
+
+    /// Whether nobody came in all of `on`, the time it has been on; not told of again.
+    fn nobody_came(&self, on: Duration) -> bool {
+        on >= NOBODY_FOR && !self.came && !self.nobody && self.viewers.is_empty()
+    }
 }
 
 /// What the broadcast window offers to pick before it starts.
@@ -244,13 +267,14 @@ pub struct Options {
 }
 
 /// A running capture and encoder of a system (win.rs, mac.rs).
-pub trait Engine: Send {
-    /// Sends black in place of the screen, or the screen again.
-    fn black(&mut self, on: bool);
-    /// Captures `target` from now on, after the one before went away.
-    fn retarget(&mut self, target: &Target) -> Result<(), String>;
-    /// Stops the capture first, then the encoder.
-    fn stop(self: Box<Self>);
+pub trait Engine: Send + Sync {
+    /// Sends black in place of the screen, or the screen again; does not wait.
+    fn black(&self, on: bool);
+    /// Captures `target` from now on, after the one before went away; it
+    /// waits for the system, up to several seconds.
+    fn retarget(&self, target: &Target) -> Result<(), String>;
+    /// Stops the capture first, then the encoder. A `retarget` meanwhile fails.
+    fn stop(&self);
 }
 
 /// Where an engine's encoded picture goes, and the app to tell.
@@ -348,8 +372,8 @@ impl Hub {
 /// A broadcast's running parts, stopped in the order of ARCHITECTURE 「실패 처리」.
 struct Live {
     hub: Arc<Hub>,
-    engine: Option<Box<dyn Engine>>,
-    mic: Option<Stop>,
+    engine: Option<Arc<dyn Engine>>,
+    mic: Option<Mic>,
     sound_on: Arc<AtomicBool>,
     server: Option<http::Server>,
     rtc: Option<JoinHandle<()>>,
@@ -359,6 +383,23 @@ struct Live {
     started: Instant,
     /// What the viewers' pages were last told.
     said: String,
+    /// The screen broadcast stays on while the user only talks.
+    _lit: Lit,
+}
+
+/// The microphone open for a broadcast.
+struct Mic {
+    sound: Arc<Sound>,
+    stop: Stop,
+}
+
+impl Mic {
+    /// `into` as `Sound::new` has it.
+    fn open(to_rtc: Sender<ToRtc>, on: Arc<AtomicBool>, into: Duration) -> Result<Self, String> {
+        let sound = Arc::new(Sound::new(to_rtc, on, into)?);
+        let stop = engine::mic_start(sound.clone())?;
+        Ok(Self { sound, stop })
+    }
 }
 
 impl Live {
@@ -370,7 +411,7 @@ impl Live {
             engine.stop();
         }
         if let Some(mic) = self.mic.take() {
-            mic();
+            (mic.stop)();
         }
         let _ = self.hub.to_rtc.send(ToRtc::Stop);
         if let Some(rtc) = self.rtc.take() {
@@ -386,9 +427,21 @@ impl Live {
 #[derive(Default)]
 pub struct Broadcaster {
     state: Mutex<State>,
-    live: Mutex<Option<Live>>,
-    /// Asked to stop while starting.
-    cancelled: AtomicBool,
+    live: Slot<Live>,
+}
+
+/// The engine of the broadcast now, to be called without its lock.
+fn engine_now(app: &AppHandle) -> Option<Arc<dyn Engine>> {
+    let broadcaster = app.state::<Broadcaster>();
+    let live = broadcaster.live.lock();
+    live.as_ref()?.engine.clone()
+}
+
+/// Lets go of a broadcast on a thread of its own, which quitting waits for.
+fn end(app: &AppHandle, live: Option<Live>) {
+    if let Some(live) = live {
+        app.state::<Broadcaster>().live.end(|| live.end());
+    }
 }
 
 pub fn state(app: &AppHandle) -> State {
@@ -434,7 +487,7 @@ fn tell_viewers(app: &AppHandle, state: &State) {
     })
     .to_string();
     let broadcaster = app.state::<Broadcaster>();
-    let mut live = broadcaster.live.lock().unwrap();
+    let mut live = broadcaster.live.lock();
     if let Some(live) = live.as_mut().filter(|live| live.said != said) {
         live.said = said.clone();
         let _ = live.hub.to_rtc.send(ToRtc::Say(said));
@@ -480,12 +533,14 @@ fn show_panel(app: &AppHandle) {
     // made on a thread of its own: making a window in a command or a menu's handler deadlocks on Windows (docs.rs)
     let app = app.clone();
     std::thread::spawn(move || {
-        let made = WebviewWindowBuilder::new(&app, PANEL, WebviewUrl::App("broadcast.html".into()))
-            .title("화면 방송")
-            .inner_size(460.0, 680.0)
-            .min_inner_size(380.0, 480.0)
-            .build();
-        match made {
+        let builder =
+            WebviewWindowBuilder::new(&app, PANEL, WebviewUrl::App("broadcast.html".into()))
+                .title("화면 방송")
+                .inner_size(460.0, 680.0)
+                .min_inner_size(380.0, 480.0);
+        #[cfg(windows)]
+        let builder = crate::docs::windows_webview(builder);
+        match builder.build() {
             Ok(panel) => engine::exclude(&panel),
             Err(e) => eprintln!("cannot open the broadcast window: {e}"),
         }
@@ -508,8 +563,12 @@ pub fn follow_full_screen(app: &AppHandle) {
         (true, None) if !BADGE_OPENING.swap(true, Ordering::Relaxed) => {
             let app = app.clone();
             std::thread::spawn(move || {
-                open_badge(&app);
+                let made = open_badge(&app);
                 BADGE_OPENING.store(false, Ordering::Relaxed);
+                // what it is shown for may have ended while it was being made
+                if made {
+                    follow_full_screen(&app);
+                }
             });
         }
         (false, Some(badge)) => {
@@ -519,9 +578,10 @@ pub fn follow_full_screen(app: &AppHandle) {
     }
 }
 
-fn open_badge(app: &AppHandle) {
+/// Makes the badge; whether it is there.
+fn open_badge(app: &AppHandle) -> bool {
     let Some(main) = app.get_webview_window(crate::docs::MAIN) else {
-        return;
+        return false;
     };
     let (w, h) = (230.0, 48.0);
     let mut builder =
@@ -540,19 +600,39 @@ fn open_badge(app: &AppHandle) {
         let size = monitor.size().to_logical::<f64>(scale);
         builder = builder.position(at.x + size.width - w - 16.0, at.y + 16.0);
     }
+    #[cfg(windows)]
+    let builder = crate::docs::windows_webview(builder);
     match builder.build() {
-        Ok(badge) => engine::exclude(&badge),
-        Err(e) => eprintln!("cannot open the broadcast badge: {e}"),
+        Ok(badge) => {
+            engine::exclude(&badge);
+            true
+        }
+        Err(e) => {
+            eprintln!("cannot open the broadcast badge: {e}");
+            false
+        }
     }
 }
 
 /// Closes the broadcast window and the badge, as the broadcast ends or the
 /// document window closes (the app ends only when no window is left).
 pub fn close_windows(app: &AppHandle) {
-    for label in [PANEL, BADGE] {
+    close(app, &[PANEL, BADGE]);
+}
+
+fn close(app: &AppHandle, labels: &[&str]) {
+    for label in labels {
         if let Some(window) = app.get_webview_window(label) {
             let _ = window.close();
         }
+    }
+}
+
+/// Shows the broadcast window for what happened by itself, unless the
+/// document window is gone (it would keep the app from ending).
+fn show_what_happened(app: &AppHandle) {
+    if app.get_webview_window(crate::docs::MAIN).is_some() {
+        show_panel(app);
     }
 }
 
@@ -584,15 +664,10 @@ pub fn panel(app: &AppHandle) {
 }
 
 fn pause(app: &AppHandle, paused: bool) {
-    let broadcaster = app.state::<Broadcaster>();
-    {
-        let mut live = broadcaster.live.lock().unwrap();
-        let Some(live) = live.as_mut() else { return };
-        let lost = state(app).lost;
-        if let Some(engine) = live.engine.as_mut() {
-            engine.black(paused || lost);
-        }
-    }
+    let Some(engine) = engine_now(app) else {
+        return;
+    };
+    engine.black(paused || state(app).lost);
     update(app, |s| s.paused = paused);
     set_sound(app);
 }
@@ -600,70 +675,63 @@ fn pause(app: &AppHandle, paused: bool) {
 /// Lets the microphone's sound out or not, as the state says.
 fn set_sound(app: &AppHandle) {
     let flows = sound_flows(&state(app));
-    if let Some(live) = app.state::<Broadcaster>().live.lock().unwrap().as_ref() {
+    if let Some(live) = app.state::<Broadcaster>().live.lock().as_ref() {
         live.sound_on.store(flows, Ordering::Relaxed);
     }
 }
 
-/// Stops the broadcast, `why` when it ends by itself; the stage goes back to
-/// off within STOP_WITHIN whatever is left.
+/// Stops the broadcast, `why` when it ends by itself, which the broadcast
+/// window then shows; the stage goes back to off within STOP_WITHIN whatever is left.
 fn stop(app: &AppHandle, why: Option<String>) {
     let broadcaster = app.state::<Broadcaster>();
     // seen and changed under the state's lock, as the start's turning on is (P7 4)
     let mut was = Stage::Off;
     update_if(app, |s| {
         was = s.stage;
-        if was == Stage::Starting {
-            // the start sees it and undoes what it made
-            broadcaster.cancelled.store(true, Ordering::Relaxed);
-        }
         let going = matches!(was, Stage::Starting | Stage::On);
         if going {
             s.stage = Stage::Stopping;
         }
         going
     });
-    if was != Stage::On {
-        return;
-    }
-    let live = broadcaster.live.lock().unwrap().take();
-    let (done, ended) = mpsc::channel();
-    if let Some(live) = live {
-        std::thread::spawn(move || {
-            live.end();
-            let _ = done.send(());
-        });
-    } else {
-        let _ = done.send(());
+    match was {
+        // the start sees it, undoes what it is making and goes back to off
+        Stage::Starting => return end(app, broadcaster.live.give_up()),
+        Stage::On => end(app, broadcaster.live.give_up()),
+        Stage::Off | Stage::Stopping => return,
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        let late = ended.recv_timeout(STOP_WITHIN).is_err();
-        let error = if late {
-            Some("방송을 완전히 정리하지 못했습니다. 문제가 계속되면 앱을 다시 켜세요".to_string())
-        } else {
+        let ended = app.state::<Broadcaster>().live.wait_ended(STOP_WITHIN);
+        let error = if ended {
             why
+        } else {
+            Some("방송을 완전히 정리하지 못했습니다. 문제가 계속되면 앱을 다시 켜세요".to_string())
         };
-        close_windows(&app);
+        close(
+            &app,
+            if error.is_some() {
+                &[BADGE]
+            } else {
+                &[PANEL, BADGE]
+            },
+        );
+        let failed = error.is_some();
         reset(&app, error.unwrap_or_default());
+        if failed {
+            show_what_happened(&app);
+        }
     });
 }
 
-/// Ends a broadcast as the app quits.
+/// Ends a broadcast as the app quits, also one being ended already, so that
+/// the viewers are told it is over.
 pub fn end_on_exit(app: &AppHandle) {
     let Some(broadcaster) = app.try_state::<Broadcaster>() else {
         return;
     };
-    broadcaster.cancelled.store(true, Ordering::Relaxed);
-    let live = broadcaster.live.lock().unwrap().take();
-    if let Some(live) = live {
-        let (done, ended) = mpsc::channel();
-        std::thread::spawn(move || {
-            live.end();
-            let _ = done.send(());
-        });
-        let _ = ended.recv_timeout(STOP_WITHIN);
-    }
+    end(app, broadcaster.live.give_up());
+    broadcaster.live.wait_ended(STOP_WITHIN);
 }
 
 /// What an engine told, from its own thread; handled on another, as it
@@ -676,18 +744,13 @@ pub fn happened(app: &AppHandle, what: Happened) {
 fn told(app: &AppHandle, what: Happened) {
     match what {
         Happened::Lost => {
-            if let Some(engine) = app
-                .state::<Broadcaster>()
-                .live
-                .lock()
-                .unwrap()
-                .as_mut()
-                .and_then(|l| l.engine.as_mut())
-            {
-                engine.black(true);
-            }
+            let Some(engine) = engine_now(app) else {
+                return;
+            };
+            engine.black(true);
             update(app, |s| s.lost = true);
             set_sound(app);
+            show_what_happened(app);
         }
         Happened::Minimized(minimized) => update(app, |s| s.minimized = minimized),
         Happened::Failed(why) => stop(
@@ -721,15 +784,15 @@ fn qr_svg(text: &str) -> String {
 /// Starts a broadcast of `options` from the window `window`, on a thread of
 /// its own; the state follows. Only from off.
 fn start(app: &AppHandle, window: Option<WebviewWindow>, options: Options) {
-    {
+    let turn = {
         let broadcaster = app.state::<Broadcaster>();
         let mut now = broadcaster.state.lock().unwrap();
         if now.stage != Stage::Off {
             return;
         }
         now.stage = Stage::Starting;
-        broadcaster.cancelled.store(false, Ordering::Relaxed);
-    }
+        broadcaster.live.begin()
+    };
     update(app, |s| {
         s.error.clear();
         s.settings.clear();
@@ -746,9 +809,9 @@ fn start(app: &AppHandle, window: Option<WebviewWindow>, options: Options) {
         }
         let (done, finished) = mpsc::channel();
         {
-            let app = app.clone();
+            let (app, turn) = (app.clone(), turn.clone());
             std::thread::spawn(move || {
-                let _ = done.send(begin(&app, window, options));
+                let _ = done.send(begin(&app, &turn, window, options));
             });
         }
         let broadcaster = app.state::<Broadcaster>();
@@ -756,7 +819,7 @@ fn start(app: &AppHandle, window: Option<WebviewWindow>, options: Options) {
             Ok(result) => (result, false),
             Err(_) => {
                 // the start goes on by itself and undoes what it made when it sees this
-                broadcaster.cancelled.store(true, Ordering::Relaxed);
+                end(&app, broadcaster.live.give_up());
                 (
                     Err("방송 시작이 10초 안에 끝나지 않았습니다. 다시 시작해 보세요".into()),
                     true,
@@ -765,7 +828,7 @@ fn start(app: &AppHandle, window: Option<WebviewWindow>, options: Options) {
         };
         // a start stopped on purpose failed for that, which is no error to show
         let result = result.map_err(|e| {
-            if late || !broadcaster.cancelled.load(Ordering::Relaxed) {
+            if late || !turn.is_over() {
                 e
             } else {
                 String::new()
@@ -775,8 +838,7 @@ fn start(app: &AppHandle, window: Option<WebviewWindow>, options: Options) {
             Ok(()) => {
                 // on only while still starting, under the state's lock as a stop is (P7 4)
                 let on = update_if(&app, |s| {
-                    let on = s.stage == Stage::Starting
-                        && !broadcaster.cancelled.load(Ordering::Relaxed);
+                    let on = s.stage == Stage::Starting && !turn.is_over();
                     if on {
                         s.stage = Stage::On;
                     }
@@ -787,9 +849,8 @@ fn start(app: &AppHandle, window: Option<WebviewWindow>, options: Options) {
                     return;
                 }
                 // cancelled as it started
-                if let Some(live) = broadcaster.live.lock().unwrap().take() {
-                    live.end();
-                }
+                end(&app, broadcaster.live.give_up());
+                broadcaster.live.wait_ended(STOP_WITHIN);
                 close_windows(&app);
                 reset(&app, String::new());
             }
@@ -827,8 +888,12 @@ fn permit_screen(app: &AppHandle) -> bool {
 
 /// The start itself: the sockets, the viewer page and WebRTC, the capture
 /// and its encoder, then the microphone; on any failure what was made is undone.
-fn begin(app: &AppHandle, window: Option<WebviewWindow>, options: Options) -> Result<(), String> {
-    let cancelled = || app.state::<Broadcaster>().cancelled.load(Ordering::Relaxed);
+fn begin(
+    app: &AppHandle,
+    turn: &Turn,
+    window: Option<WebviewWindow>,
+    options: Options,
+) -> Result<(), String> {
     let adapter = engine::adapters()
         .into_iter()
         .find(|a| a.address == options.adapter)
@@ -867,12 +932,7 @@ fn begin(app: &AppHandle, window: Option<WebviewWindow>, options: Options) -> Re
         let (app, want_key) = (app.clone(), want_key.clone());
         std::thread::spawn(move || {
             rtc::run(udp, subnet, inbox, |told| match told {
-                FromRtc::Joined(id) => update(&app, |s| {
-                    s.nobody = false;
-                    if let Some(v) = s.viewers.iter_mut().find(|v| v.id == id) {
-                        v.watching = true;
-                    }
-                }),
+                FromRtc::Joined(id) => update(&app, |s| s.joined(id)),
                 FromRtc::Left(id) => update(&app, |s| s.viewers.retain(|v| v.id != id)),
                 FromRtc::WantsKey => want_key.store(true, Ordering::Relaxed),
             })
@@ -890,10 +950,11 @@ fn begin(app: &AppHandle, window: Option<WebviewWindow>, options: Options) -> Re
         adapter: adapter.address,
         started: Instant::now(),
         said: String::new(),
+        _lit: Lit::keep(),
     };
     let made = (|| {
         live.server = Some(http::serve(tcp, hub.clone())?);
-        if cancelled() {
+        if turn.is_over() {
             return Err("방송 시작을 멈췄습니다".to_string());
         }
         let out = Out {
@@ -908,10 +969,9 @@ fn begin(app: &AppHandle, window: Option<WebviewWindow>, options: Options) -> Re
             out,
         )?);
         // no microphone, or not allowed: the broadcast goes on without sound (owner, 결정 12)
-        let sound = audio::Sound::new(to_rtc.clone(), sound_on.clone())?;
-        let mic = match engine::mic_start(Arc::new(sound)) {
-            Ok(stop) => {
-                live.mic = Some(stop);
+        let mic = match Mic::open(to_rtc.clone(), sound_on.clone(), live.started.elapsed()) {
+            Ok(mic) => {
+                live.mic = Some(mic);
                 "on"
             }
             Err(why) => {
@@ -928,18 +988,15 @@ fn begin(app: &AppHandle, window: Option<WebviewWindow>, options: Options) -> Re
             return Err(why);
         }
     };
-    {
-        let broadcaster = app.state::<Broadcaster>();
-        let mut slot = broadcaster.live.lock().unwrap();
-        if cancelled() {
-            // given up on while it started (10 seconds past, or stopped)
-            drop(slot);
-            live.end();
-            return Err("방송 시작을 멈췄습니다".into());
-        }
-        *slot = Some(live);
+    if let Err(live) = app.state::<Broadcaster>().live.put(turn, live) {
+        // given up on while it started (10 seconds past, or stopped)
+        live.end();
+        return Err("방송 시작을 멈췄습니다".into());
     }
-    update(app, |s| {
+    update_if(app, |s| {
+        if turn.is_over() {
+            return false;
+        }
         s.address = format!("http://{}:{PORT}/", adapter.address);
         s.url = url;
         s.code = code;
@@ -949,18 +1006,19 @@ fn begin(app: &AppHandle, window: Option<WebviewWindow>, options: Options) -> Re
         if mic == "none" {
             s.notice = "마이크를 찾지 못했거나 마이크 권한이 없어 소리 없이 방송합니다".into();
         }
+        true
     });
     set_sound(app);
     Ok(())
 }
 
-/// While the broadcast is on: the adapter still there, and someone come within the first minute.
+/// While the broadcast is on: the adapter still there, the microphone still
+/// heard, and someone come within the first minute.
 fn watch(app: &AppHandle) {
     let Some((over, adapter, started)) = app
         .state::<Broadcaster>()
         .live
         .lock()
-        .unwrap()
         .as_ref()
         .map(|l| (l.over.clone(), l.adapter, l.started))
     else {
@@ -968,7 +1026,6 @@ fn watch(app: &AppHandle) {
     };
     let app = app.clone();
     std::thread::spawn(move || {
-        let mut told_nobody = false;
         while !over.load(Ordering::Relaxed) {
             std::thread::sleep(WATCH_EVERY);
             if over.load(Ordering::Relaxed) {
@@ -981,13 +1038,82 @@ fn watch(app: &AppHandle) {
                 );
                 return;
             }
-            let now = state(&app);
-            if !told_nobody && started.elapsed() >= NOBODY_FOR && now.viewers.is_empty() {
-                told_nobody = true;
+            look_after_mic(&app);
+            if state(&app).nobody_came(started.elapsed()) {
                 update(&app, |s| s.nobody = true);
             }
         }
     });
+}
+
+/// The microphone is opened by one at a time: the start's watch, or the user's press.
+static MIC_OPENING: Mutex<()> = Mutex::new(());
+
+/// Opens a microphone gone silent once more, which one plugged in again or
+/// another default needs, and tells of one that does not come back.
+fn look_after_mic(app: &AppHandle) {
+    let _opening = MIC_OPENING.lock().unwrap();
+    let ear = {
+        let broadcaster = app.state::<Broadcaster>();
+        let live = broadcaster.live.lock();
+        let mic = live.as_ref().and_then(|live| live.mic.as_ref());
+        mic.map(|mic| mic.sound.ear(Instant::now()))
+    };
+    let gone = match ear {
+        None | Some(Ear::Hears) => false,
+        Some(Ear::Silent) => open_mic(app).is_err(),
+        Some(Ear::Gone) => true,
+    };
+    if gone {
+        close_mic(app);
+        update_if(app, |s| {
+            let on = s.stage == Stage::On;
+            if on {
+                s.mic = "none".into();
+                s.notice = "마이크 소리가 끊겨 소리 없이 방송합니다. 마이크를 연결한 뒤 「마이크 켜기」를 누르세요".into();
+            }
+            on
+        });
+        set_sound(app);
+    }
+}
+
+/// Lets go of the broadcast's microphone, not under the lock, as it waits for the system.
+fn close_mic(app: &AppHandle) {
+    let mic = {
+        let broadcaster = app.state::<Broadcaster>();
+        let mut live = broadcaster.live.lock();
+        live.as_mut().and_then(|live| live.mic.take())
+    };
+    if let Some(mic) = mic {
+        (mic.stop)();
+    }
+}
+
+/// Opens the microphone anew for the broadcast now, in place of the one before.
+fn open_mic(app: &AppHandle) -> Result<(), String> {
+    close_mic(app);
+    let broadcaster = app.state::<Broadcaster>();
+    let (over, to_rtc, sound_on, started) = {
+        let live = broadcaster.live.lock();
+        let live = live.as_ref().ok_or("방송하고 있지 않습니다")?;
+        (
+            live.over.clone(),
+            live.hub.to_rtc.clone(),
+            live.sound_on.clone(),
+            live.started,
+        )
+    };
+    let mic = Mic::open(to_rtc, sound_on, started.elapsed())?;
+    let mut live = broadcaster.live.lock();
+    if let Some(live) = live.as_mut().filter(|live| Arc::ptr_eq(&live.over, &over)) {
+        live.mic = Some(mic);
+        return Ok(());
+    }
+    // the broadcast ended meanwhile
+    drop(live);
+    (mic.stop)();
+    Err("방송이 끝났습니다".into())
 }
 
 // ---------- commands ----------
@@ -1071,28 +1197,18 @@ pub fn broadcast_pause(app: AppHandle, paused: bool) {
 /// The microphone on or off; on again tries to open it when there was none.
 #[tauri::command]
 pub async fn broadcast_mic(app: AppHandle, on: bool) {
+    // a press while the one before still opens it finds it open
+    let _opening = MIC_OPENING.lock().unwrap();
     let now = state(&app);
     if now.stage != Stage::On {
         return;
     }
     if on && now.mic == "none" {
-        let opened = {
-            let broadcaster = app.state::<Broadcaster>();
-            let live = broadcaster.live.lock().unwrap();
-            let Some(live) = live.as_ref() else { return };
-            audio::Sound::new(live.hub.to_rtc.clone(), live.sound_on.clone())
-                .and_then(|sound| engine::mic_start(Arc::new(sound)))
-        };
-        match opened {
-            Ok(mic) => {
-                if let Some(live) = app.state::<Broadcaster>().live.lock().unwrap().as_mut() {
-                    live.mic = Some(mic);
-                }
-                update(&app, |s| {
-                    s.mic = "on".into();
-                    s.notice.clear();
-                });
-            }
+        match open_mic(&app) {
+            Ok(()) => update(&app, |s| {
+                s.mic = "on".into();
+                s.notice.clear();
+            }),
             Err(why) => update(&app, |s| {
                 s.notice = format!("마이크를 켜지 못했습니다. {why}")
             }),
@@ -1105,7 +1221,7 @@ pub async fn broadcast_mic(app: AppHandle, on: bool) {
 
 #[tauri::command]
 pub fn broadcast_kick(app: AppHandle, id: u32) {
-    if let Some(live) = app.state::<Broadcaster>().live.lock().unwrap().as_ref() {
+    if let Some(live) = app.state::<Broadcaster>().live.lock().as_ref() {
         let _ = live.hub.to_rtc.send(ToRtc::Kick(id));
     }
 }
@@ -1113,20 +1229,18 @@ pub fn broadcast_kick(app: AppHandle, id: u32) {
 /// Another window or monitor, after the one broadcast went away.
 #[tauri::command]
 pub async fn broadcast_retarget(app: AppHandle, target: Target) -> Result<(), String> {
-    {
-        let broadcaster = app.state::<Broadcaster>();
-        let mut live = broadcaster.live.lock().unwrap();
-        let engine = live
-            .as_mut()
-            .and_then(|l| l.engine.as_mut())
-            .ok_or("방송하고 있지 않습니다")?;
-        engine.retarget(&target)?;
-        engine.black(state(&app).paused);
-    }
-    update(&app, |s| {
-        s.lost = false;
-        s.minimized = false;
-        s.scope = target.scope.clone();
+    // not under the broadcast's lock: the viewers coming and going, a pause and the end take it
+    let engine = engine_now(&app).ok_or("방송하고 있지 않습니다")?;
+    engine.retarget(&target)?;
+    engine.black(state(&app).paused);
+    update_if(&app, |s| {
+        let on = s.stage == Stage::On;
+        if on {
+            s.lost = false;
+            s.minimized = false;
+            s.scope = target.scope.clone();
+        }
+        on
     });
     set_sound(&app);
     Ok(())
@@ -1150,4 +1264,26 @@ pub fn broadcast_dismiss(app: AppHandle) {
         s.error.clear();
         s.notice.clear();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_came_is_not_said_once_someone_did() {
+        let mut state = State::default();
+        assert!(!state.nobody_came(NOBODY_FOR / 2));
+        assert!(state.nobody_came(NOBODY_FOR));
+        state.viewers.push(Viewer {
+            id: 7,
+            address: "192.168.0.7".into(),
+            since: 0,
+            watching: false,
+        });
+        state.joined(7);
+        assert!(state.viewers[0].watching);
+        state.viewers.clear();
+        assert!(!state.nobody_came(NOBODY_FOR * 9));
+    }
 }

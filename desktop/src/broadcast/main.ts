@@ -10,6 +10,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { castLabel, type CastState } from '../platform/broadcast-state.ts';
 import { windowsKey } from '../platform/os.ts';
+import { fill, redraw } from './keep.ts';
 
 type Monitor = { id: string; name: string; primary: boolean };
 type Adapter = { name: string; address: string; prefix: number; public: boolean };
@@ -40,22 +41,19 @@ function badge(): void {
 
 let choices: Choices | null = null;
 
-async function readChoices(): Promise<void> {
+/** Reads what there is to pick from again, what was picked staying so; whether another monitor is picked now, as that one is gone. */
+async function readChoices(): Promise<boolean> {
   choices = await invoke<Choices>('broadcast_choices');
-  const monitor = $<HTMLSelectElement>('monitor');
-  const again = $<HTMLSelectElement>('retarget-monitor');
-  for (const select of [monitor, again]) {
-    select.replaceChildren(...choices.monitors.map((m) => new Option(m.name, m.id, false, m.id === choices!.currentMonitor)));
-  }
-  const adapter = $<HTMLSelectElement>('adapter');
-  adapter.replaceChildren(...choices.adapters.map((a) => new Option(`${a.name} (${a.address})`, a.address)));
-  $('no-adapter').hidden = choices.adapters.length > 0;
-  const quality = $<HTMLSelectElement>('quality');
-  quality.replaceChildren(
-    ...choices.qualities.map((q, i) => new Option(`${q.height}p ${q.fps}fps${i === 0 ? ' (권장)' : ''}`, `${q.height}/${q.fps}`)),
-  );
-  quality.value = `${choices.quality.height}/${choices.quality.fps}`;
+  const { monitors, currentMonitor, adapters, qualities, quality } = choices;
+  const screens = monitors.map(({ id, name }) => ({ value: id, text: name }));
+  fill($('retarget-monitor'), screens, currentMonitor);
+  const moved = fill($('monitor'), screens, currentMonitor);
+  fill($('adapter'), adapters.map(({ name, address }) => ({ value: address, text: `${name} (${address})` })));
+  $('no-adapter').hidden = adapters.length > 0;
+  const sizeOf = ({ height, fps }: Quality) => `${height}/${fps}`;
+  fill($('quality'), qualities.map((q, i) => ({ value: sizeOf(q), text: `${q.height}p ${q.fps}fps${i === 0 ? ' (권장)' : ''}` })), sizeOf(quality));
   showPublic();
+  return moved;
 }
 
 const scope = () => (document.querySelector<HTMLInputElement>('input[name=scope]:checked')?.value ?? 'window');
@@ -136,24 +134,17 @@ function showLive(now: CastState): void {
   if (now.minimized) notes.push('<div class="note warn">방송하는 창이 최소화되어 화면이 멈췄습니다. 창을 다시 띄우세요.</div>');
   if (now.mic === 'none') notes.push(`<div class="note warn">마이크를 찾지 못했거나 권한이 없어 소리 없이 방송합니다.${settingsButton('마이크 설정 열기', 'mic')}</div>`);
   if (now.notice) notes.push(`<div class="note">${escape(now.notice)}<br><button type="button" data-dismiss>닫기</button></div>`);
-  $('notes').innerHTML = notes.join('');
+  redraw($('notes'), notes.join(''));
   $('lost').hidden = !now.lost;
 
   const list = $('viewers');
   $('viewers-title').textContent = `시청자 ${now.viewers.length}명 (최대 30명)`;
-  if (!now.viewers.length) {
-    list.innerHTML = '<li class="empty">아직 아무도 들어오지 않았습니다</li>';
-  } else {
-    list.innerHTML = now.viewers
-      .map((v) => {
-        const since = new Date(v.since).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
-        return `<li><span>${escape(v.address)} <span class="muted">${since}${v.watching ? '' : ' · 연결 중'}</span></span><button type="button" class="small" data-kick="${v.id}">끊기</button></li>`;
-      })
-      .join('');
-  }
-  const mic = $<HTMLButtonElement>('mic');
-  mic.disabled = now.mic === 'none';
-  mic.textContent = now.mic === 'on' ? '마이크 끄기' : '마이크 켜기';
+  const rows = now.viewers.map((v) => {
+    const since = new Date(v.since).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+    return `<li><span>${escape(v.address)} <span class="muted">${since}${v.watching ? '' : ' · 연결 중'}</span></span><button type="button" class="small" data-kick="${v.id}">끊기</button></li>`;
+  });
+  redraw(list, rows.join('') || '<li class="empty">지금 들어온 시청자가 없습니다</li>');
+  $('mic').textContent = now.mic === 'on' ? '마이크 끄기' : '마이크 켜기';
   $('pause').textContent = now.paused ? '다시 내보내기' : '일시 정지';
 }
 
@@ -161,6 +152,7 @@ function showLive(now: CastState): void {
 
 function show(now: CastState): void {
   const was = state?.stage;
+  const gone = now.lost && !state?.lost;
   state = now;
   $('start').hidden = now.stage !== 'off';
   $('busy').hidden = now.stage !== 'starting' && now.stage !== 'stopping';
@@ -173,6 +165,11 @@ function show(now: CastState): void {
     if (was !== 'off') void (was ? readChoices().then(preview) : preview());
   }
   if (now.stage === 'on') showLive(now);
+  // the monitor there no longer goes from the list, and one come since is in it
+  if (gone) {
+    $('retarget-error').textContent = '';
+    void readChoices();
+  }
 }
 
 /** Shows the app's state as it changes, the newer only. */
@@ -201,19 +198,30 @@ function panel(): void {
   $('cancel').addEventListener('click', () => void win.close());
   $('stop').addEventListener('click', () => void invoke('broadcast_stop'));
   $('pause').addEventListener('click', () => void invoke('broadcast_pause', { paused: !state?.paused }));
-  $('mic').addEventListener('click', () => void invoke('broadcast_mic', { on: state?.mic !== 'on' }));
+  $('mic').addEventListener('click', async () => {
+    // opening one takes a while
+    const mic = $<HTMLButtonElement>('mic');
+    mic.disabled = true;
+    await invoke('broadcast_mic', { on: state?.mic !== 'on' }).finally(() => (mic.disabled = false));
+    if (document.activeElement === document.body) mic.focus();
+  });
   $('retarget-scope').addEventListener('change', () => {
     $('retarget-monitor').hidden = $<HTMLSelectElement>('retarget-scope').value !== 'display';
   });
   $('retarget').addEventListener('click', async () => {
     const picked = $<HTMLSelectElement>('retarget-scope').value;
+    $('retarget-error').textContent = '';
     try {
       await invoke('broadcast_retarget', {
         target: { scope: picked, monitor: picked === 'display' ? $<HTMLSelectElement>('retarget-monitor').value : '' },
       });
     } catch (error) {
-      $('notes').insertAdjacentHTML('beforeend', `<div class="note error">${escape(String(error))}</div>`);
+      $('retarget-error').textContent = String(error);
     }
+  });
+  // a monitor or a network come or gone while the window was behind
+  addEventListener('focus', async () => {
+    if ((state?.stage === 'off' || state?.lost) && (await readChoices()) && scope() === 'display') void preview();
   });
   // Ctrl+Shift+B and H, which Windows' web view keeps from the menu, as the document windows take them
   document.addEventListener('keydown', (event) => {

@@ -9,8 +9,8 @@ export const REC_INFO = 'rec-info';
 export type RecControl = 'ask' | 'pause' | 'stop';
 
 export type RecState = {
-  /** counting: the 3·2·1 before the file starts. */
-  phase: 'idle' | 'counting' | 'recording' | 'paused';
+  /** counting: the 3·2·1 before the file starts; ending: its file is being closed. */
+  phase: 'idle' | 'counting' | 'recording' | 'paused' | 'ending';
   /** Date.now() as it started, the time paused before, and the start of the pause now. */
   since: number;
   paused: number;
@@ -59,7 +59,10 @@ export const dbfs = (level: number) => (level > 0 ? 20 * Math.log10(level) : -60
 export const meterWidth = (db: number) => `${Math.min(100, Math.max(0, ((db + 60) / 60) * 100))}%`;
 
 /** The names of the two buttons now, as the toolbar, the panel and the menu say them. */
-export const recordName = ({ phase }: RecState) => (phase === 'idle' ? '녹화 시작' : phase === 'counting' ? '녹화 취소' : '녹화 끝');
+const RECORD_NAMES = { idle: '녹화 시작', counting: '녹화 취소', recording: '녹화 끝', paused: '녹화 끝', ending: '녹화 저장 중' };
+export const recordName = ({ phase }: RecState) => RECORD_NAMES[phase];
+/** Whether 녹화 시작·끝 does anything now. */
+export const recordable = ({ supported, phase }: RecState) => supported && phase !== 'ending';
 export const pauseName = ({ phase }: RecState) => (phase === 'paused' ? '녹화 다시 시작' : '녹화 일시 정지');
 /** Whether pausing does anything now. */
 export const pausable = ({ phase }: RecState) => phase === 'recording' || phase === 'paused';

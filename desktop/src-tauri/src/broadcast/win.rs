@@ -13,13 +13,12 @@ use std::ffi::c_void;
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use tauri::WebviewWindow;
-use windows::core::{IInspectable, BOOL};
-use windows::Foundation::TypedEventHandler;
+use windows::core::BOOL;
 use windows::Graphics::Capture::GraphicsCaptureItem;
 use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
@@ -39,9 +38,7 @@ use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 use windows::Win32::UI::WindowsAndMessaging::{IsIconic, MONITORINFOF_PRIMARY};
 
-use crate::capture::win::{
-    com, each_packet, hwnd, item, item_of_monitor, open_sound, Picture, ACCESS_DENIED,
-};
+use crate::capture::win::{com, hwnd, item, item_of_monitor, Opened, Picture, ACCESS_DENIED};
 use crate::record::{convert, Source};
 
 use super::audio::Sound;
@@ -240,31 +237,31 @@ pub fn mic_start(sound: Arc<Sound>) -> Result<Stop, String> {
         let stop = stop.clone();
         std::thread::spawn(move || {
             com();
-            let (client, capture, channels, rate, float) = match unsafe {
-                open_sound(Source::Mic, "")
-            } {
+            let open = match unsafe { Opened::new(Source::Mic, "") } {
                 Ok(open) => {
                     let _ = told.send(Ok(()));
                     open
                 }
                 Err(e) => {
                     let _ = told.send(Err(if e.code().0 == ACCESS_DENIED {
-                            "마이크가 꺼져 있습니다. Windows 설정 > 개인 정보 및 보안 > 마이크에서 켜세요".to_string()
-                        } else {
-                            format!("마이크를 열지 못했습니다: {}", e.message())
-                        }));
+                        "마이크가 꺼져 있습니다. Windows 설정 > 개인 정보 및 보안 > 마이크에서 켜세요"
+                            .to_string()
+                    } else {
+                        format!("마이크를 열지 못했습니다: {}", e.message())
+                    }));
                     return;
                 }
             };
+            // one gone gives nothing more, which mod.rs sees (`watch`)
             while !stop.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(10));
-                unsafe {
-                    each_packet(&capture, channels, float, |samples, _| {
-                        sound.hear(samples, channels, rate)
-                    })
+                let read = unsafe {
+                    open.each_packet(|samples, _| sound.hear(samples, open.channels, open.rate))
                 };
+                if read.is_err() {
+                    return;
+                }
             }
-            let _ = unsafe { client.Stop() };
         })
     };
     match opened.recv() {
@@ -299,7 +296,7 @@ pub fn preview(window: Option<&WebviewWindow>, target: &Target) -> Result<Vec<u8
     let hwnd = window.map(hwnd).transpose()?;
     com();
     let item = target_item(hwnd, target)?;
-    let mut picture = unsafe { Picture::new(&item, false) }
+    let mut picture = unsafe { Picture::new(item, false) }
         .map_err(|e| format!("화면을 잡지 못했습니다: {}", e.message()))?;
     let (w, h) = PREVIEW;
     unsafe {
@@ -333,13 +330,8 @@ unsafe fn first<T>(
     }
 }
 
-/// A capture of the window or a monitor, and whether what it captures went away.
-struct Capture {
-    picture: Picture,
-    item: GraphicsCaptureItem,
-    token: i64,
-    closed: Arc<AtomicBool>,
-}
+/// A capture of the window or a monitor, as pictures of the broadcast's size.
+struct Capture(Picture);
 
 impl Capture {
     /// The capture of `target`: monitor `target.monitor`, else the window `hwnd` or its monitor.
@@ -348,32 +340,16 @@ impl Capture {
     /// On a thread that called `com`.
     unsafe fn new(hwnd: Option<isize>, target: &Target) -> Result<Self, String> {
         let item = target_item(hwnd, target)?;
-        let closed = Arc::new(AtomicBool::new(false));
-        let token = {
-            let closed = closed.clone();
-            item.Closed(
-                &TypedEventHandler::<GraphicsCaptureItem, IInspectable>::new(move |_, _| {
-                    closed.store(true, Ordering::Relaxed);
-                    Ok(())
-                }),
-            )
-        }
-        .map_err(|e| format!("화면을 잡지 못했습니다: {}", e.message()))?;
         // the yellow border stays: it shows what is broadcast
-        let picture = unsafe { Picture::new(&item, true) }
-            .map_err(|e| format!("화면 캡처를 시작하지 못했습니다: {}", e.message()))?;
-        Ok(Self {
-            picture,
-            item,
-            token,
-            closed,
-        })
+        unsafe { Picture::new(item, true) }
+            .map(Self)
+            .map_err(|e| format!("화면 캡처를 시작하지 못했습니다: {}", e.message()))
     }
 
     /// The newest picture as NV12 of `w`×`h`, if there is a new one.
     unsafe fn frame(&mut self, w: usize, h: usize) -> windows::core::Result<Option<Vec<u8>>> {
         unsafe {
-            let newest = self.picture.newest(|bgra, width, height, pitch| {
+            let newest = self.0.newest(|bgra, width, height, pitch| {
                 convert::bgra_to_nv12_boxed(bgra, width, height, pitch, w, h)
             })?;
             Ok(newest.map(|(picture, _)| picture))
@@ -383,16 +359,10 @@ impl Capture {
     /// The first picture, within `FIRST_FRAME`.
     unsafe fn first(&mut self, w: usize, h: usize) -> Result<Vec<u8>, String> {
         unsafe {
-            first(&mut self.picture, |bgra, width, height, pitch| {
+            first(&mut self.0, |bgra, width, height, pitch| {
                 convert::bgra_to_nv12_boxed(bgra, width, height, pitch, w, h)
             })
         }
-    }
-}
-
-impl Drop for Capture {
-    fn drop(&mut self) {
-        let _ = self.item.RemoveClosed(self.token);
     }
 }
 
@@ -405,15 +375,15 @@ enum Order {
 /// The running broadcast's capture and encoder, on their thread.
 struct Win {
     orders: Sender<Order>,
-    thread: Option<JoinHandle<()>>,
+    thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Engine for Win {
-    fn black(&mut self, on: bool) {
+    fn black(&self, on: bool) {
         let _ = self.orders.send(Order::Black(on));
     }
 
-    fn retarget(&mut self, target: &Target) -> Result<(), String> {
+    fn retarget(&self, target: &Target) -> Result<(), String> {
         let (reply, replied) = mpsc::channel();
         self.orders
             .send(Order::Retarget(target.clone(), reply))
@@ -423,9 +393,9 @@ impl Engine for Win {
             .unwrap_or_else(|_| Err("화면을 다시 잡지 못했습니다".into()))
     }
 
-    fn stop(mut self: Box<Self>) {
+    fn stop(&self) {
         let _ = self.orders.send(Order::Stop);
-        if let Some(thread) = self.thread.take() {
+        if let Some(thread) = self.thread.lock().unwrap().take() {
             let _ = thread.join();
         }
     }
@@ -437,7 +407,7 @@ pub fn start(
     target: &Target,
     quality: Quality,
     out: Out,
-) -> Result<Box<dyn Engine>, String> {
+) -> Result<Arc<dyn Engine>, String> {
     let hwnd = window.map(hwnd).transpose()?;
     let (orders, inbox) = mpsc::channel();
     let (ready, started) = mpsc::channel();
@@ -452,9 +422,9 @@ pub fn start(
         let _ = unsafe { MFShutdown() };
     });
     match started.recv() {
-        Ok(Ok(())) => Ok(Box::new(Win {
+        Ok(Ok(())) => Ok(Arc::new(Win {
             orders,
-            thread: Some(thread),
+            thread: Mutex::new(Some(thread)),
         })),
         Ok(Err(why)) => {
             let _ = thread.join();
@@ -535,10 +505,7 @@ unsafe fn video(
                 Err(TryRecvError::Empty) => break,
             }
         }
-        if capture
-            .as_ref()
-            .is_some_and(|c| c.closed.load(Ordering::Relaxed))
-        {
+        if capture.as_ref().is_some_and(|c| c.0.is_closed()) {
             capture = None;
             tell(Happened::Lost);
         }

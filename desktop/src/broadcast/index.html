@@ -68,7 +68,7 @@
       <div class="muted" id="preview-note" hidden></div>
       <h2>네트워크</h2>
       <select id="adapter" aria-label="네트워크"></select>
-      <div class="note warn" id="no-adapter" hidden>LAN에 연결되어 있지 않습니다. 네트워크에 연결한 뒤 이 창을 다시 여세요.</div>
+      <div class="note warn" id="no-adapter" hidden>LAN에 연결되어 있지 않습니다. 네트워크에 연결한 뒤 이 창을 다시 누르면 목록이 나옵니다.</div>
       <div class="note warn" id="public-warn" hidden>이 네트워크는 공용으로 잡혀 있어 시청자가 들어오지 못할 수 있습니다.<br><button type="button" data-settings="network">네트워크 설정 열기</button></div>
       <h2>화질</h2>
       <select id="quality" aria-label="화질"></select>
@@ -101,6 +101,7 @@
           <select id="retarget-monitor" aria-label="모니터" hidden></select>
           <button type="button" id="retarget">다시 내보내기</button>
         </div>
+        <div id="retarget-error" role="alert"></div>
       </div>
       <h2 id="viewers-title">시청자</h2>
       <ul class="viewers" id="viewers"></ul>

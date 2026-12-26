@@ -22,12 +22,14 @@ import VideoToolbox
 public typealias HvAudio = @convention(c) (UnsafeMutableRawPointer?, Int32, UnsafePointer<Float>?, Int32, Int32, Int32, Int64) -> Void
 public typealias HvEvent = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?) -> Void
 
-/// Sources of the sound as the app hears them; TICK tells it where the time
-/// line is, for the mix up to then, and FLUSH asks it for the rest.
+/// Sources of the sound as the app hears them, a microphone alive but not
+/// written giving no samples; TICK tells it where the time line is, for the
+/// mix up to then, FLUSH asks it for the rest, and NO_MIC says that there is no microphone.
 let MIC: Int32 = 0
 let SYSTEM: Int32 = 1
 let FLUSH: Int32 = 2
 let TICK: Int32 = 3
+let NO_MIC: Int32 = 4
 let RATE: Int32 = 48_000
 
 func cString(_ text: String) -> UnsafeMutablePointer<CChar> { strdup(text)! }
@@ -152,9 +154,9 @@ final class Answer<T> {
 }
 
 @available(macOS 13.0, *)
-func shareable(within seconds: Double = ANSWER_WITHIN) throws -> SCShareableContent {
+func shareable(within seconds: Double = ANSWER_WITHIN, onScreen: Bool = true) throws -> SCShareableContent {
     let answer = Answer<SCShareableContent>()
-    SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { found, error in
+    SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: onScreen) { found, error in
         answer.give(found, error, NSError(domain: "hv", code: 1, userInfo: [NSLocalizedDescriptionKey: "화면 내용을 읽지 못했습니다"]))
     }
     return try answer.wait(seconds)
@@ -180,16 +182,63 @@ func source(_ number: UInt32) throws -> (SCWindow, SCDisplay) {
     return (window, display)
 }
 
-/// The window `number` of this app, waited for a little, as it may only just
-/// have been shown; none for 0, or when it does not show.
-@available(macOS 13.0, *)
-func shown(_ number: UInt32) -> SCWindow? {
-    guard number != 0 else { return nil }
-    for _ in 0..<10 {
-        if let window = try? shareable(within: 1).windows.first(where: { $0.windowID == number }) { return window }
-        Thread.sleep(forTimeInterval: 0.05)
+/// The windows of this app that no recording and no broadcast of a display
+/// shows, by their numbers: the recording's, with its time and sound
+/// (record/info.rs), and the broadcast's, with the code and the viewers.
+/// macOS 15 does not honour a window's sharingType, which would do alone.
+final class HiddenWindows {
+    private let lock = NSLock()
+    private var numbers: Set<UInt32> = []
+
+    func set(_ number: UInt32, _ hidden: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        if hidden { numbers.insert(number) } else { numbers.remove(number) }
     }
-    return nil
+
+    /// Those there are, minimized or in another space too, one only just
+    /// made waited for a little. Never on the queue of a capture.
+    @available(macOS 13.0, *)
+    func windows() -> [SCWindow] {
+        let until = Date() + 1
+        while true {
+            lock.lock()
+            let wanted = numbers
+            lock.unlock()
+            if wanted.isEmpty { return [] }
+            let found = ((try? shareable(within: 1, onScreen: false))?.windows ?? []).filter { wanted.contains($0.windowID) }
+            if found.count == wanted.count { return found }
+            if Date() >= until {
+                FileHandle.standardError.write(Data("\(wanted.count - found.count) windows of the app may show in what is captured\n".utf8))
+                return found
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+    }
+}
+
+let hiddenWindows = HiddenWindows()
+
+/// Leaves window `number` out of every capture of a display from now on, or
+/// no more once it is closed; one opened during a capture too.
+@_cdecl("hv_hide_window")
+public func hvHideWindow(_ number: UInt32, _ hidden: Bool) {
+    hiddenWindows.set(number, hidden)
+    guard hidden, #available(macOS 13.0, *) else { return }
+    DispatchQueue.global().async {
+        guard current != nil || castNow != nil else { return }
+        let windows = hiddenWindows.windows()
+        current?.hide(windows)
+        (castNow as? Cast)?.hide(windows)
+    }
+}
+
+/// Has `stream` of `display` leave out `windows`.
+@available(macOS 13.0, *)
+func hide(_ windows: [SCWindow], _ stream: SCStream, _ display: SCDisplay) {
+    stream.updateContentFilter(SCContentFilter(display: display, excludingWindows: windows)) { error in
+        if let error { FileHandle.standardError.write(Data("cannot leave the app's windows out of the capture: \(error)\n".utf8)) }
+    }
 }
 
 /// The size in pixels of what `scope` ("window" or "display") records of
@@ -207,6 +256,19 @@ public func hvRecSource(_ number: UInt32, _ scope: UnsafePointer<CChar>) -> Unsa
     } catch {
         return json(["error": error.localizedDescription])
     }
+}
+
+/// Keeps the display on and the Mac awake until `hv_lit_end` (src/awake.rs).
+@_cdecl("hv_lit_begin")
+public func hvLitBegin() -> UnsafeMutableRawPointer {
+    let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "the screen is recorded or broadcast")
+    return Unmanaged.passRetained(activity as AnyObject).toOpaque()
+}
+
+@_cdecl("hv_lit_end")
+public func hvLitEnd(_ lit: UnsafeMutableRawPointer) {
+    guard let activity = Unmanaged<AnyObject>.fromOpaque(lit).takeRetainedValue() as? NSObjectProtocol else { return }
+    ProcessInfo.processInfo.endActivity(activity)
 }
 
 // ---------- opening and closing ----------
@@ -280,12 +342,12 @@ struct Config: Decodable {
     let system: Bool
     /// The automatic run's: a test pattern and two tones in place of the screen and the sound.
     let synthetic: Bool
-    /// The window of the recording's time and sound (record/info.rs), left
-    /// out of a recording of the screen; 0 for none.
-    let exclude: UInt32
     /// record/mod.rs SETTLE and ARRIVE, in ms.
     let settle: Int64
     let arrive: Int64
+    /// LOST and AGAIN there, in seconds.
+    let lost: Double
+    let again: Double
 }
 
 final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
@@ -303,8 +365,15 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     var audioFormat: CMAudioFormatDescription?
 
     var stream: AnyObject?
+    /// The display recorded; none of a window (an SCDisplay).
+    var display: AnyObject?
     var mic: AVCaptureSession?
+    /// When the microphone last gave something or was opened (host time), and whether it is being opened anew.
+    var micAt = CMTime.zero
+    var micOpening = false
     var timer: DispatchSourceTimer?
+    /// The app's side is gone: nothing is called back any more.
+    var closed = false
 
     /// The newest picture and when it was taken (host time).
     var latest: CVPixelBuffer?
@@ -354,6 +423,7 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     }
 
     func tell(_ value: [String: Any]) {
+        guard !closed else { return }
         let text = json(value)
         event(context, text)
         free(text)
@@ -366,7 +436,7 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
         if !config.synthetic {
             do {
                 try startStream()
-                if config.mic { mic = try openMicrophone(config.micId, self, queue) }
+                if config.mic { try startMicrophone() }
             } catch {
                 // no capture goes on after a failed start, nor calls the app back
                 queue.sync { failed = error.localizedDescription }
@@ -381,11 +451,41 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
         self.timer = timer
     }
 
+    /// Opens the microphone; without one the recording goes on, and hears it should one come (`hearAgain`).
+    func startMicrophone() throws {
+        micAt = CMClockGetTime(clock)
+        do {
+            mic = try openMicrophone(config.micId, self, queue)
+        } catch let error as NSError where error.domain == "hv" && error.code == NO_MICROPHONE {
+            audio(context, NO_MIC, nil, 0, 1, RATE, 0)
+        }
+    }
+
+    /// Opens a microphone that gives nothing any more anew, beside the queue, which writes the frames meanwhile.
+    func hearAgain() {
+        micOpening = true
+        let before = mic
+        mic = nil
+        DispatchQueue.global().async { [self] in
+            before?.stopRunning()
+            let again = try? openMicrophone(config.micId, self, queue)
+            let late = queue.sync { () -> Bool in
+                micOpening = false
+                // tried again `again` seconds from now
+                micAt = CMTimeSubtract(CMClockGetTime(clock), CMTime(seconds: again == nil ? config.lost - config.again : 0, preferredTimescale: 1_000))
+                if !closed { mic = again }
+                return closed
+            }
+            if late { again?.stopRunning() }
+        }
+    }
+
     @available(macOS 13.0, *)
     func startStream() throws {
         let (window, display) = try source(config.window)
+        if config.scope == "display" { self.display = display }
         let filter = config.scope == "display"
-            ? SCContentFilter(display: display, excludingWindows: shown(config.exclude).map { [$0] } ?? [])
+            ? SCContentFilter(display: display, excludingWindows: hiddenWindows.windows())
             : SCContentFilter(desktopIndependentWindow: window)
         let settings = SCStreamConfiguration()
         settings.width = config.width
@@ -402,6 +502,13 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
         if config.system { try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue) }
         try startCapture(stream)
         self.stream = stream
+    }
+
+    /// Leaves `windows` out of a display's recording from now on.
+    @available(macOS 13.0, *)
+    func hide(_ windows: [SCWindow]) {
+        guard let stream = stream as? SCStream, let display = display as? SCDisplay else { return }
+        HvRecord.hide(windows, stream, display)
     }
 
     /// Where host time `at` is on the file's time line, in seconds; nil before `go` and while paused.
@@ -422,7 +529,11 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     // the timer: the newest picture, as frame n of the time line
     func tick() {
         let now = CMClockGetTime(clock)
-        if config.synthetic { synthesize(now) }
+        if config.synthetic {
+            synthesize(now)
+        } else if config.mic, !micOpening, CMTimeSubtract(now, micAt).seconds > config.lost {
+            hearAgain()
+        }
         guard failed == nil, let t = line(now), let frame = latest else { return }
         if !started {
             guard clean(now) || config.synthetic else { return }
@@ -444,7 +555,13 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     /// Sound in, to the app to be mixed: `samples` are interleaved, `channels`
     /// to a frame. From `go` on: the app holds it until the first picture.
     func hear(_ source: Int32, _ sample: CMSampleBuffer) {
-        guard let t = line(CMSampleBufferGetPresentationTimeStamp(sample)), let (samples, channels, rate) = pcm(sample) else { return }
+        guard !closed else { return }
+        if source == MIC { micAt = CMClockGetTime(clock) }
+        guard let t = line(CMSampleBufferGetPresentationTimeStamp(sample)), let (samples, channels, rate) = pcm(sample) else {
+            // alive, though nothing is written of it
+            if source == MIC { audio(context, MIC, nil, 0, 1, RATE, 0) }
+            return
+        }
         let pos = Int64((t * Double(RATE)).rounded())
         samples.withUnsafeBufferPointer { buffer in
             audio(context, source, buffer.baseAddress, Int32(samples.count / channels), Int32(channels), Int32(rate), pos)
@@ -531,10 +648,12 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
         }
     }
 
-    /// Ends the capture and the file; the error that cut it short, if any.
+    /// Ends the capture and the file; why the file is not whole, if it is
+    /// not. Nothing is called back after it, though a capture that does not
+    /// stop in time still gives something.
     func stop() -> String? {
         if #available(macOS 13.0, *), let stream = stream as? SCStream { stopCapture(stream) }
-        mic?.stopRunning()
+        queue.sync { mic }?.stopRunning()
         var started = false
         queue.sync {
             timer?.cancel()
@@ -545,6 +664,7 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
                 videoIn.markAsFinished()
                 audioIn.markAsFinished()
             }
+            closed = true
         }
         guard started else {
             writer.cancelWriting()
@@ -554,8 +674,8 @@ final class Recording: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }
         done.wait()
-        if writer.status != .completed { return writer.error?.localizedDescription ?? failed ?? "녹화 파일을 닫지 못했습니다" }
-        return failed
+        guard writer.status != .completed else { return nil }
+        return "녹화 파일을 마무리하지 못해 끝부분이 없거나 재생되지 않을 수 있습니다(\(writer.error?.localizedDescription ?? "까닭을 알 수 없음"))"
     }
 }
 
@@ -654,12 +774,14 @@ public func hvRecWrite(_ samples: UnsafePointer<Float>, _ frames: Int32, _ pos: 
     current?.write(samples, Int(frames), pos)
 }
 
-/// Ends the recording; nil, or why it failed or ended early.
+/// Ends the recording; nil, or why its file is not whole.
 @_cdecl("hv_rec_stop")
 public func hvRecStop() -> UnsafeMutablePointer<CChar>? {
     guard let recording = current else { return nil }
+    // the last of the sound comes back by `hv_rec_write` while it stops
+    let error = recording.stop()
     current = nil
-    return recording.stop().map(cString)
+    return error.map(cString)
 }
 
 // ---------- the meters ----------

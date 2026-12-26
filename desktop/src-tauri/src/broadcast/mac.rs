@@ -38,7 +38,6 @@ extern "C" {
     ) -> *mut c_char;
     fn hv_cast_black(on: bool);
     fn hv_cast_retarget(config: *const c_char) -> *mut c_char;
-    fn hv_cast_exclude(window: u32);
     fn hv_cast_preview(
         config: *const c_char,
         out: *mut u8,
@@ -88,12 +87,8 @@ pub fn preview(window: Option<&WebviewWindow>, target: &Target) -> Result<Vec<u8
     }
 }
 
-/// Leaves `window` out of a display's capture, now and from now on.
-pub fn exclude(window: &WebviewWindow) {
-    if let Ok(number) = window_number(window) {
-        unsafe { hv_cast_exclude(number) };
-    }
-}
+/// Leaves `window` out of the captures of a display, as the window of a recording.
+pub use crate::record::info::exclude_from_capture as exclude;
 
 pub fn open_network_settings() {
     if let Err(e) = std::process::Command::new("open")
@@ -166,21 +161,27 @@ struct Mac {
     quality: Quality,
 }
 
-// the context is only read by the Swift side's callbacks until stop frees it
+// the context is only read by the Swift side's callbacks until it is let go of, stopped
 unsafe impl Send for Mac {}
+unsafe impl Sync for Mac {}
 
 impl Engine for Mac {
-    fn black(&mut self, on: bool) {
+    fn black(&self, on: bool) {
         unsafe { hv_cast_black(on) }
     }
 
-    fn retarget(&mut self, target: &Target) -> Result<(), String> {
+    fn retarget(&self, target: &Target) -> Result<(), String> {
         let config = config(self.window, target, self.quality);
         take(unsafe { hv_cast_retarget(config.as_ptr()) }).map_or(Ok(()), Err)
     }
 
-    fn stop(self: Box<Self>) {
+    fn stop(&self) {
         unsafe { hv_cast_stop() };
+    }
+}
+
+impl Drop for Mac {
+    fn drop(&mut self) {
         // no callback comes after stop
         drop(unsafe { Box::from_raw(self.context) });
     }
@@ -191,7 +192,7 @@ pub fn start(
     target: &Target,
     quality: Quality,
     out: Out,
-) -> Result<Box<dyn Engine>, String> {
+) -> Result<Arc<dyn Engine>, String> {
     let window = window.map(window_number).transpose()?.unwrap_or(0);
     let config = config(window, target, quality);
     let context = Box::into_raw(Box::new(out));
@@ -205,7 +206,7 @@ pub fn start(
         )
     };
     match take(started) {
-        None => Ok(Box::new(Mac {
+        None => Ok(Arc::new(Mac {
             context,
             window,
             quality,

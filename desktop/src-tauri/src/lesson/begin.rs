@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
 use super::DRAFT;
-use crate::class::{documents, make_folder, DECK};
+use crate::class::{documents, drop_folder, made_whole, make_folder, DECK};
 use crate::files::{self, Picked};
 use crate::store::Store;
 
@@ -54,6 +54,7 @@ pub fn draft_begin(
         picked.check(&store, document)?;
     }
     let path = begin(
+        store.root(),
         &documents(&app)?,
         &title,
         &about,
@@ -66,6 +67,7 @@ pub fn draft_begin(
 }
 
 fn begin(
+    root: &Path,
     documents: &Path,
     title: &str,
     about: &About,
@@ -83,7 +85,8 @@ fn begin(
         (None, Some(name)) => Some(format!("{DECK}/{}", name.to_string_lossy())),
         (None, None) => None,
     };
-    let folder = make_folder(documents, title, beside, slides, |folder| {
+    let folder = make_folder(root, documents, title, beside, slides)?;
+    let write = || -> io::Result<()> {
         if let (Some(from), Some(name)) = (pdf, &named) {
             std::fs::copy(from, folder.join(name))?;
         }
@@ -97,7 +100,12 @@ fn begin(
         };
         let text = serde_json::to_string_pretty(&draft).map_err(io::Error::other)?;
         files::replace(&folder.join(DRAFT), |out| writeln!(out, "{text}"))
-    })?;
+    };
+    if let Err(e) = write() {
+        drop_folder(root, &folder);
+        return Err(format!("강의 폴더를 만들지 못했습니다: {e}"));
+    }
+    made_whole(root, &folder);
     Ok(folder.join(DRAFT))
 }
 
@@ -127,7 +135,7 @@ mod tests {
         };
         let begun = |document: Option<&str>| {
             let from = document.map(|name| own.join(name));
-            let path = begin(&top, "분포_ 그림", &about, from.as_deref(), false).unwrap();
+            let path = begin(&top, &top, "분포_ 그림", &about, from.as_deref(), false).unwrap();
             let draft: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
             assert_eq!(draft["title"], "분포: 그림");
