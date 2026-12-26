@@ -4,7 +4,7 @@
 // messages, so Node tests can call it. Places it gives and takes are relative
 // to the top left corner of each page (mupdf's page box may start elsewhere).
 import * as mupdf from 'mupdf';
-import { addStrokes, forgetPictures, linesOf, moved, paintPen, setLines, tintPictures } from './pens.ts';
+import { addStrokes, forgetPictures, halfOf, linesOf, moved, paintPen, setLines, tintPictures } from './pens.ts';
 import { erase, GRAIN_BITS, GRAIN_SIZE, grainSpecks, rubs, within } from '../shared/ink.ts';
 import {
   allows,
@@ -1555,7 +1555,7 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
         } else if (annot.hasInkList()) {
           // a line is touched where the eraser meets its edge, not its middle
           const lines = linesOf(annot);
-          const strokes = erase(lines, path, change.radius + annot.getBorderWidth() / 2, change.part);
+          const strokes = erase(lines, path, change.radius, change.part, halfOf(annot));
           if (strokes) left(annot, strokes.length, () => setLines(opened(), annot, strokes, lines));
         }
       }

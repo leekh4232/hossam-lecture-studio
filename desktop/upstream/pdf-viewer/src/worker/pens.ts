@@ -7,6 +7,7 @@
 // GrainRaster.kt (core/model), PdfPens.kt (engine/pdf).
 //
 // << /Kind /pencil /Strokes [ << /D (how hard and how far leaned at each point) /P [ its pictures ] >> … ] >>
+// a picture: << … /HPVAt [ left top ] /HPVPage [ a b c d e f ] >>
 //
 // /Strokes goes with /InkList, one for one; a 사인펜 has none and is a plain line.
 import * as mupdf from 'mupdf';
@@ -71,6 +72,8 @@ export const GRAINS: Record<string, Grain> = {
 const PEN = 'HPVPen';
 /** Where a picture of a line is on the page, in cells from its upper left. */
 const CORNER = 'HPVAt';
+/** What took places of the page to those of the PDF as the picture was drawn: another once the page was turned or cut, by any program. */
+const PAGE = 'HPVPage';
 /** The first line of an appearance either app drew. */
 const MARK = '%HPVPen\n';
 const PRESSURE = 0.5;
@@ -91,6 +94,24 @@ export function linesOf(annot: mupdf.PDFAnnotation): Point[][] {
     const known = feel?.length === line.length * 2;
     return line.map(([x, y], k): Felt => (known ? [x, y, feel[k * 2] / 100, feel[k * 2 + 1]] : [x, y, PRESSURE, 0]) as Felt) as unknown as Point[];
   });
+}
+
+/** Half of how wide the drawing is at a point, by its pen. */
+export function halfOf(annot: mupdf.PDFAnnotation): (p: Point) => number {
+  const width = annot.getBorderWidth();
+  const kind = annot.getObject().get(PEN, 'Kind');
+  const name = kind.isName() ? kind.asName() : '';
+  if (name in NIBS) return (p) => nibHalf(NIBS[name], width, felt(p));
+  if (name in GRAINS) return (p) => grainHalf(GRAINS[name], width, felt(p));
+  return () => width / 2;
+}
+
+const nibHalf = (nib: Nib, width: number, p: Felt) => (width / 2) * (nib.thinnest + (nib.thickest - nib.thinnest) * p[2]);
+const grainHalf = (grain: Grain, width: number, p: Felt) => (width * grain.spread * (1 + grain.swell * (p[2] - PRESSURE)) + leaning(grain, p) * (grain.leanWidth + width)) / 2;
+/** How far the pen leans, 0 to 1. */
+function leaning(grain: Grain, p: Felt): number {
+  const t = clamped((p[3] - grain.lean[0]) / (grain.lean[1] - grain.lean[0]));
+  return t * t * (3 - 2 * t);
 }
 
 /** Moves the points of `lines` by `to`; how the pen was held stays. */
@@ -190,9 +211,9 @@ function paintGrain(pdf: mupdf.PDFDocument, annot: mupdf.PDFAnnotation, grain: G
     let stroke = strokes.get(i);
     // another program may have changed the lines
     if (!stroke.isDictionary()) stroke = strokes.put(i, strokeOf(pdf, line as unknown as Point[]));
-    if (!stroke.get('P').isArray()) {
+    if (!stand(stroke.get('P'), toPdf)) {
       const pictures = pdf.newArray();
-      for (const mask of draw(grain, line, style)) pictures.push(pictureOf(pdf, mask, style.color));
+      for (const mask of draw(grain, line, style)) pictures.push(pictureOf(pdf, mask, style.color, toPdf));
       stroke.put('P', pictures);
     }
     stroke.get('P').forEach((picture) => {
@@ -218,6 +239,17 @@ function around(points: number[][], by: number): Rect {
   return [x0 - by, y0 - by, x1 + by, y1 + by];
 }
 
+/** Whether `pictures` of a line are there and were drawn on the page as it lies now; those of before HPVPage are drawn again once. */
+function stand(pictures: mupdf.PDFObject, toPdf: mupdf.Matrix): boolean {
+  if (!pictures.isArray()) return false;
+  let stood = true;
+  pictures.forEach((picture) => {
+    const page = picture.get(PAGE);
+    stood &&= page.isArray() && toPdf.every((v, i) => Math.abs(page.get(i).asNumber() - v) <= 0.05);
+  });
+  return stood;
+}
+
 /** Where a picture is on the page, in points from its upper left. */
 function placeOf(picture: mupdf.PDFObject): Rect {
   const [left, top] = [picture.get(CORNER, 0).asNumber(), picture.get(CORNER, 1).asNumber()];
@@ -226,7 +258,7 @@ function placeOf(picture: mupdf.PDFObject): Rect {
 }
 
 /** A picture of one cell of `color` with `mask` over it, so that another color leaves the large mask alone. */
-function pictureOf(pdf: mupdf.PDFDocument, { left, top, width, height, alpha }: Mask, color: Color): mupdf.PDFObject {
+function pictureOf(pdf: mupdf.PDFDocument, { left, top, width, height, alpha }: Mask, color: Color, toPdf: mupdf.Matrix): mupdf.PDFObject {
   const image = (w: number, h: number, colors: string) => ({ Type: 'XObject', Subtype: 'Image', Width: w, Height: h, ColorSpace: colors, BitsPerComponent: 8 });
   const mask = pdf.addRawStream(deflated(width, height, alpha), {
     ...image(width, height, 'DeviceGray'),
@@ -235,7 +267,7 @@ function pictureOf(pdf: mupdf.PDFDocument, { left, top, width, height, alpha }: 
     Filter: 'FlateDecode',
     DecodeParms: { Predictor: 15, Colors: 1, BitsPerComponent: 8, Columns: width },
   });
-  return pdf.addStream(bytesOf(color), { ...image(1, 1, 'DeviceRGB'), SMask: mask, [CORNER]: [left, top] });
+  return pdf.addStream(bytesOf(color), { ...image(1, 1, 'DeviceRGB'), SMask: mask, [CORNER]: [left, top], [PAGE]: [...toPdf] });
 }
 
 /** Gray cells deflated, by mupdf's PNG of them: its data is what a PDF takes with PNG's predictors. */
@@ -274,7 +306,7 @@ const CORNERS = 16;
 export function outline(nib: Nib, line: Felt[], width: number): Point[][] {
   const [cos, sin] = [Math.cos((nib.slant * Math.PI) / 180), Math.sin((nib.slant * Math.PI) / 180)];
   const toPage = (along: number, across: number): Point => [along * cos - across * sin, along * sin + across * cos];
-  const half = (p: Felt) => (width / 2) * (nib.thinnest + (nib.thickest - nib.thinnest) * p[2]);
+  const half = (p: Felt) => nibHalf(nib, width, p);
   const footprint = (p: Felt) =>
     Array.from({ length: CORNERS }, (_, i): Point => {
       const angle = (2 * Math.PI * i) / CORNERS;
@@ -411,11 +443,7 @@ export function draw(grain: Grain, line: Felt[], { width, opacity }: Style): Mas
   const weaves = weavesOf(grain);
   // a faint pen leaves less: an opacity of its own would show where two tiles meet
   const ink = Math.log(1 - FULL * opacity) / Math.log(1 - FULL);
-  const leaning = (p: Felt) => {
-    const t = clamped((p[3] - grain.lean[0]) / (grain.lean[1] - grain.lean[0]));
-    return t * t * (3 - 2 * t);
-  };
-  const radius = (p: Felt) => ((width * grain.spread * (1 + grain.swell * (p[2] - PRESSURE)) + leaning(p) * (grain.leanWidth + width)) / 2) * PER_PT;
+  const radius = (p: Felt) => grainHalf(grain, width, p) * PER_PT;
   const spacing = (p: Felt) => Math.max(CLOSEST, radius(p) / 4);
   // the first point in the middle of the first tile, for a letter to lie in one
   const left = Math.floor(line[0][0] * PER_PT) - STEP / 2;
@@ -424,7 +452,7 @@ export function draw(grain: Grain, line: Felt[], { width, opacity }: Style): Mas
 
   const stamp = (p: Felt, times = 1) => {
     const [x, y, r] = [p[0] * PER_PT, p[1] * PER_PT, radius(p)];
-    const depth = (grain.lightest + (grain.heaviest - grain.lightest) * p[2] ** grain.curve) * (1 - grain.leanFade * leaning(p));
+    const depth = (grain.lightest + (grain.heaviest - grain.lightest) * p[2] ** grain.curve) * (1 - grain.leanFade * leaning(grain, p));
     const amount = (grain.flow * ink * times * spacing(p)) / (2 * r);
     const steps = (at: number) => [Math.floor((at - r - LAP) / STEP), Math.floor((at + r + LAP) / STEP)];
     const [[row0, row1], [column0, column1]] = [steps(y - top), steps(x - left)];

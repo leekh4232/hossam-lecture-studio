@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import * as mupdf from 'mupdf';
 import type { Color, Point } from '../upstream/pdf-viewer/src/shared/protocol.ts';
+import { erase } from '../upstream/pdf-viewer/src/shared/ink.ts';
 import * as engine from '../upstream/pdf-viewer/src/worker/engine.ts';
 import { draw, GRAINS, NIBS, outline, weave } from '../upstream/pdf-viewer/src/worker/pens.ts';
 import { bookletPdf, saved } from './fixtures.ts';
@@ -136,3 +137,36 @@ test('a drawing of a pen that is a plain line, or of none, is drawn by mupdf', (
   engine.change({ op: 'erase', page: 0, path: [[150, 140]], radius: 3, part: false });
   assert.ok(!look().drawn.includes('HPVPen'));
 });
+
+test('a straight line cut elsewhere keeps how it was pressed, and an eraser reaches it where the pen was wide', () => {
+  const at = (x: number, pressure: number) => [x, 0, pressure, 0] as unknown as Point;
+  const line = [at(0, 0.2), at(50, 1), at(100, 0.2), at(150, 0.2)];
+  const [left] = erase([line], [[140, 0]], 3, true)!;
+  assert.deepEqual(left.slice(0, 3), line.slice(0, 3));
+  const half = (p: Point) => (p as unknown as number[])[2] * 4;
+  assert.equal(erase([line], [[110, 5]], 3, false, half), null);
+  assert.deepEqual(erase([line], [[50, 5]], 3, false, half), []);
+});
+
+for (const kind of ['pencil', 'crayon']) {
+  test(`${kind}: on a page turned since, a line in another color stays where it was`, () => {
+    written(kind);
+    const box = () => {
+      const doc = new mupdf.PDFDocument(engine.save(null, false) as Uint8Array<ArrayBuffer>);
+      const rect = doc.loadPage(0).getAnnotations()[0].getObject().get('Rect');
+      const [x0, y0, x1, y1] = [0, 1, 2, 3].map((i) => rect.get(i).asNumber());
+      doc.destroy();
+      return [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)];
+    };
+    const near = (a: number[], b: number[]) => assert.ok(a.every((v, i) => Math.abs(v - b[i]) < 3), `${a} ${b}`);
+    const before = box();
+    const first = look();
+    engine.change({ op: 'color', page: 0, ref: ref(), color: RED });
+    // not turned: the pictures stay
+    assert.deepEqual(look().pictures, first.pictures);
+    engine.assemble({ op: 'rotate', pages: [0] });
+    engine.change({ op: 'color', page: 0, ref: ref(), color: GRAY });
+    near(box(), before);
+    assert.ok(look().dark > first.dark * 0.7);
+  });
+}

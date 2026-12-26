@@ -170,7 +170,7 @@
       },
       {
         "file": "src/worker/pens.ts, src/worker/engine.ts, src/shared/ink.ts",
-        "why": "Android판의 연필·만년필·크레용 글씨(/HPVPen)를 고치면 보통 선이 되던 결함: 그 그리기를 옮긴 pens.ts를 두고, 엔진이 획을 고칠 때 /Strokes(필압, 기울기)를 /InkList와 함께 고쳐 앱의 외형으로 다시 그림. densify가 점의 나머지 값(필압, 기울기)도 섞음(DESIGN 「Android의 펜」)"
+        "why": "Android판의 연필·만년필·크레용 글씨(/HPVPen)를 고치면 보통 선이 되던 결함: 그 그리기를 옮긴 pens.ts를 두고, 엔진이 획을 고칠 때 /Strokes(필압, 기울기)를 /InkList와 함께 고쳐 앱의 외형으로 다시 그림. densify가 점의 나머지 값(필압, 기울기)도 섞고 simplify가 그 값이 달라지는 점을 남김. 지우개는 펜의 그 점 너비만큼 닿음. 그림에 쪽의 행렬(/HPVPage)을 적어, 쪽을 돌리거나 자른 뒤에는 다시 그림(DESIGN 「Android의 펜」)"
       },
       {
         "file": "src/shared/composing.ts, src/viewer/find.ts, src/viewer/bookmarks.ts, src/viewer/markup.ts",
@@ -220,6 +220,10 @@
       {
         "file": "extension/viewer.js",
         "why": "수식(docs/MATH.md): 그리기를 src/md/math.ts를 거쳐 부르고, 제목의 이름과 id를 수식의 적은 글로 만듦"
+      },
+      {
+        "file": "extension/viewer.js",
+        "why": "제목 찾기 칸에서 한글 조합을 끝내는 Esc·Enter가 찾는 말을 지우거나 제목으로 가던 결함"
       },
       {
         "file": "extension/media/page-themes/indigo.css, extension/viewer.css",

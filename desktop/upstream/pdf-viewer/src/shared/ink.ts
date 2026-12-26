@@ -18,18 +18,19 @@ export function smooth(points: Point[], gap: number): Point[] {
 
 /**
  * The lines of a drawing after an eraser went along `path`, touching what
- * lies within `reach` of it: with `part` it takes away only those parts,
+ * lies within `reach` of it, or `half` the line's width at a point more: with `part` it takes away only those parts,
  * splitting a line where it crossed it; otherwise every line it touched goes
  * whole. Null when it touched none.
  */
-export function erase(strokes: Point[][], path: Point[], reach: number, part: boolean): Point[][] | null {
+export function erase(strokes: Point[][], path: Point[], reach: number, part: boolean, half: (p: Point) => number = () => 0): Point[][] | null {
   const box = grow(bounds(path), reach);
-  const touches = (p: Point) => distanceTo(p, path) <= reach;
+  const touches = (p: Point) => distanceTo(p, path) <= reach + half(p);
   let touched = false;
   const left: Point[][] = [];
   for (const stroke of strokes) {
     // the points of a line lie no farther apart than reach / 2, so it cannot pass the eraser between two of them
-    const dense = overlaps(bounds(stroke), box) ? densify(stroke, reach / 2) : [];
+    const near = stroke.length && overlaps(grow(bounds(stroke), Math.max(...stroke.map(half))), box);
+    const dense = near ? densify(stroke, reach / 2) : [];
     if (!dense.some(touches)) {
       left.push(stroke);
       continue;
@@ -87,7 +88,7 @@ function cutCorners(line: Point[]): Point[] {
   return cut;
 }
 
-/** Ramer–Douglas–Peucker: the fewest points that keep the line within `tolerance` of where it was. */
+/** Ramer–Douglas–Peucker: the fewest points that keep the line within `tolerance` of where it was, and how the pen was held (worker/pens.ts) with it. */
 function simplify(line: Point[], tolerance: number): Point[] {
   if (line.length < 3) return line;
   const keep = new Uint8Array(line.length);
@@ -98,7 +99,7 @@ function simplify(line: Point[], tolerance: number): Point[] {
     let far = 0;
     let at = -1;
     for (let i = first + 1; i < last; i++) {
-      const d = toSegment(line[i], line[first], line[last]);
+      const d = offBy(line[i], line[first], line[last]);
       if (d > far) [far, at] = [d, i];
     }
     if (far > tolerance) {
@@ -115,8 +116,7 @@ function densify(line: Point[], step: number): Point[] {
   for (let i = 1; i < line.length; i++) {
     const [a, b] = [line[i - 1], line[i]];
     const n = Math.ceil(distance(a, b) / step);
-    // what else a point has (worker/pens.ts) goes along as its place does
-    for (let k = 1; k < n; k++) dense.push(a.map((v, j) => v + ((b[j] - v) * k) / n) as Point);
+    for (let k = 1; k < n; k++) dense.push(between(a, b, k / n));
     dense.push(b);
   }
   return dense;
@@ -130,12 +130,23 @@ function distanceTo(p: Point, path: Point[]): number {
   return near;
 }
 
-function toSegment([px, py]: Point, [ax, ay]: Point, [bx, by]: Point): number {
-  const [dx, dy] = [bx - ax, by - ay];
-  const length = dx * dx + dy * dy;
-  const t = length ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length)) : 0;
-  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+const toSegment = (p: Point, a: Point, b: Point) => distance(p, nearest(p, a, b));
+
+/** How far `p` is from the piece between `a` and `b`, and how hard and how far leaned the pen was from what it is there. */
+function offBy(p: Point, a: Point, b: Point): number {
+  const [x, y, pressure = 0, tilt = 0] = nearest(p, a, b).map((v, i) => Math.abs(v - p[i]));
+  return Math.max(Math.hypot(x, y), pressure, tilt / 100);
 }
+
+/** The point nearest to `p` of the piece between `a` and `b`. */
+function nearest([px, py]: Point, a: Point, b: Point): Point {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const length = dx * dx + dy * dy;
+  return between(a, b, length ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / length)) : 0);
+}
+
+/** The point `t` of the way from `a` to `b`; what else a point has (worker/pens.ts) goes along as its place does. */
+const between = (a: Point, b: Point, t: number) => a.map((v, i) => v + (b[i] - v) * t) as Point;
 
 const distance = ([ax, ay]: Point, [bx, by]: Point) => Math.hypot(bx - ax, by - ay);
 

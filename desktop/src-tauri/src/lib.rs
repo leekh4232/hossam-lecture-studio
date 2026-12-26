@@ -115,6 +115,7 @@ fn closing_work(app: tauri::AppHandle) -> ClosingWork {
 /// Ends what goes on as the app does; what is ended already stays so. Those
 /// that may take seconds (the file of a recording made whole) come last.
 fn end_work(app: &tauri::AppHandle) {
+    feedback::settle_on_exit(app);
     lesson::cancel_on_exit(app);
     class::end_on_exit(app);
     slidev::stop_all(app);

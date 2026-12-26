@@ -1,7 +1,7 @@
 // Whose a key is: the document's, a button's of the window, or the input method's.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { staysHere } from '../src/shell/keys.ts';
+import { cancelsCount, staysHere } from '../src/shell/keys.ts';
 import { isComposing } from '../upstream/pdf-viewer/src/shared/composing.ts';
 
 /** Where a key is pressed: on a button of a panel, or nowhere in particular. */
@@ -23,4 +23,10 @@ test('a key that ends a Korean letter is not for the page, also as WebKit tells 
   assert.ok(isComposing({ isComposing: true, keyCode: 27 }));
   assert.ok(isComposing({ isComposing: false, keyCode: 229 }));
   assert.ok(!isComposing({ isComposing: false, keyCode: 27 }));
+});
+
+test('Esc cancels the count of a recording whatever the document does with its keys', () => {
+  assert.ok(cancelsCount('Escape', 'counting'));
+  assert.ok(!cancelsCount('Escape', 'recording'));
+  assert.ok(!cancelsCount('r', 'counting'));
 });

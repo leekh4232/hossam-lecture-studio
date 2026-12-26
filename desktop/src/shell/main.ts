@@ -18,7 +18,7 @@ import { talkToAi } from './ai.ts';
 import { beginLecture } from './begin.ts';
 import { closes, type Question } from './closing.ts';
 import { classState, endClass, followClass, toggleClass } from './class.ts';
-import { staysHere } from './keys.ts';
+import { cancelsCount, staysHere } from './keys.ts';
 import { cancelLesson, makeLesson, makingLesson } from './lesson.ts';
 import { serveMcp } from './mcp.ts';
 import { castKey, castState, castStop, castToggle, followBroadcast } from './broadcast.ts';
@@ -180,9 +180,9 @@ function tabKey(event: TabKey): boolean {
 /** Whether `target` takes typing, where a letter is a letter and not a key of 「단축키」. */
 const typing = (target: EventTarget | null) => !!(target as Element | null)?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable=false])');
 
-/** tabKey and the recording's keys for a key pressed in this page or in a tab's viewer, ahead of their own keys but those of `hvTakes`. */
+/** tabKey and the recording's keys for a key pressed in this page or in a tab's viewer, ahead of their own keys but those of `hvTakes`, which Esc in the count still goes before. */
 function onTabKey(event: KeyboardEvent): void {
-  const taken = !settingsPanel.hidden || event.defaultPrevented || typing(event.target) || (event.view as Window | null)?.hvTakes?.(event);
+  const taken = !settingsPanel.hidden || event.defaultPrevented || typing(event.target) || (!cancelsCount(event.key, recState().phase) && (event.view as Window | null)?.hvTakes?.(event));
   const recording = !taken && recordKey(event);
   if (!recording && !tabKey(event)) return;
   event.preventDefault();

@@ -487,6 +487,13 @@ fn watch(app: AppHandle, page: Channel<Now>) -> Start {
 /// Takes the text at each letter, in their order as the commands of the main
 /// thread are, and so before the key that closes the window. The file, written
 /// whole, follows no more often than this.
+/// Keeps the text written last as the app ends with the window open.
+pub fn settle_on_exit(app: &AppHandle) {
+    if let Some(feedback) = app.try_state::<Feedback>() {
+        feedback.settle();
+    }
+}
+
 #[tauri::command]
 fn save(app: AppHandle, title: String, body: String) {
     const APART: Duration = Duration::from_millis(300);

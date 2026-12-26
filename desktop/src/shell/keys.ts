@@ -1,5 +1,9 @@
 // Whose a key pressed in the window is, before the window's page does
 // anything with it (main.ts); no side effects.
+import type { RecState } from '../platform/record-state.ts';
+
+/** Whether a key is that of the count of a recording: Esc cancels it whatever the document does with its keys. */
+export const cancelsCount = (key: string, phase: RecState['phase']): boolean => phase === 'counting' && key === 'Escape';
 
 /** The keys a button takes, or that go from one to the next. */
 const OF_CONTROL = new Set(['Tab', 'Shift', 'Enter', ' ']);
