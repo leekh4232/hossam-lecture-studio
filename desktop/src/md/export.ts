@@ -11,6 +11,7 @@ import './chrome.ts';
 import '../../upstream/md-viewer/extension/viewer.js';
 import { DEFAULTS, PAPER_SIZES } from '../../upstream/md-viewer/extension/settings.js';
 import { pages, push, sheet, svgOf, type Line } from '../export/layout.ts';
+import { spellFonts } from '../export/spelled.ts';
 import { mdSpace, type Block } from './blocks.ts';
 
 /** What the tab hands over: its column's width, its 확대, and its lines with their blocks. */
@@ -61,6 +62,7 @@ async function drawn(): Promise<void> {
 async function run(): Promise<void> {
   const job = await until(() => window.__hvExport, 30_000, '앱이 내보낼 판서를 주지 않았습니다');
   await drawn();
+  if (mac) await spellFonts(doc);
   const settings = await (window as unknown as { chrome: { storage: { local: { get(d: object): Promise<typeof DEFAULTS> } } } }).chrome.storage.local.get(DEFAULTS);
   const [short, long] = PAPER_SIZES[settings.pdfPageSize as keyof typeof PAPER_SIZES] ?? PAPER_SIZES.A4;
   const [w, h] = settings.pdfPageOrientation === 'landscape' ? [long, short] : [short, long];
