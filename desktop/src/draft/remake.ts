@@ -49,13 +49,13 @@ function saysOf(value: unknown): Map<string, string> {
   return new Map(draft.scenes.map(({ id, sentences }, i) => [id, JSON.stringify([sentences.map(({ say }) => say), only(SCENE, (lecture.scenes as Fields[])[i])])]));
 }
 
-/** The scenes that changed both in the draft and in the scene editor since they were made. */
-export function clashesOf({ value, lesson, made }: Remake): string[] {
+/** The scenes changed in the scene editor since they were made that changed in the draft too, or are gone from it. */
+export function clashesOf({ value, lesson, made }: Remake): { id: string; gone: boolean }[] {
   const says = saysOf(value);
   return listOf(lesson).flatMap((scene) => {
     const was = made?.scenes[idOf(scene)];
     const now = says.get(idOf(scene));
-    return was && now !== undefined && now !== was.draft && !same(scene, was.lesson) ? [idOf(scene)] : [];
+    return was && now !== was.draft && !same(scene, was.lesson) ? [{ id: idOf(scene), gone: now === undefined }] : [];
   });
 }
 
@@ -105,8 +105,8 @@ export function remade({ value, parts, lesson, made: last, files }: Remake, kept
   const order = [...says.keys()];
   const gone = (id: string) => !!was?.scenes[id] && !now.has(id);
   const built = order.filter((id) => !gone(id) && !kept.has(id));
-  // one the user put in the lecture alone
-  const alone = [...now.keys()].filter((id) => !says.has(id) && !was!.scenes[id]);
+  // one the user put in the lecture alone, or kept though it is gone from the draft
+  const alone = [...now.keys()].filter((id) => !says.has(id) && (!was!.scenes[id] || kept.has(id)));
   // the voices of the app's own are written over, but for those still said
   const own = last?.files ?? [];
   const still = [...kept, ...alone].map((id) => now.get(id)!.audio);

@@ -10,25 +10,43 @@ export async function fingerprint(data: ArrayBuffer | Uint8Array<ArrayBuffer>): 
 }
 
 /**
- * The fingerprint of the file of `handle`, from the handle when it can tell
- * without the file's bytes coming to the page (PC판, whose handles ask the
- * app to read the file), else from the bytes.
+ * The document as it was when last kept, saved with the passwords of its file
+ * (DESIGN 「저장 전 변경의 임시 보관」). `id` starts with the fingerprint of the
+ * file it was opened from, and ends with what tells its place, as copies of a
+ * file each have changes of their own (PC판). `path` is that place, none when
+ * the app does not know it or an earlier version kept it; `gone`, that no
+ * file is there now.
  */
-export async function fileFingerprint(handle: FileSystemFileHandle & { fingerprint?: () => Promise<string> }): Promise<string> {
-  return handle.fingerprint ? handle.fingerprint() : fingerprint(await (await handle.getFile()).arrayBuffer());
-}
+export type Draft = { id: string; name: string; keptAt: number; size: number; data: ArrayBuffer; pages?: DraftPages; path?: string; gone?: boolean };
 
 /**
- * The document as it was when last kept, saved with the passwords of its file
- * (DESIGN 「저장 전 변경의 임시 보관」), under the fingerprint of the file it
- * was opened from.
+ * How the pages of a kept document go with those of its file, whose numbers
+ * its bookmarks are kept by: for each page the one of the file it was, -1 for
+ * one put in since; how many the file has; and the bookmarks of pages put in.
  */
-export type Draft = { id: string; name: string; keptAt: number; size: number; data: ArrayBuffer };
+export type DraftPages = { from: number[]; count: number; added: Bookmark[] };
 
-export const draftOf = (id: string): Promise<Draft | undefined> => read('drafts', (store) => store.get(id));
+/** What was kept last of the file with fingerprint `file` at `path`, or of one moved from its place since. */
+export async function draftOf(file: string, path?: string): Promise<Draft | undefined> {
+  // PC판: the list comes without the bytes, which are read for the one alone
+  const last = draftFor(await draftList(), file, path);
+  return last && read('drafts', (store) => store.get(last.id));
+}
+
+export function draftFor<T extends Pick<Draft, 'id' | 'keptAt' | 'path' | 'gone'>>(drafts: T[], file: string, path?: string): T | undefined {
+  const here = (draft: T) => Number(draft.path !== undefined && draft.path === path);
+  return drafts.filter((draft) => draft.id.startsWith(file) && (!draft.path || here(draft) || draft.gone)).sort((a, b) => here(b) - here(a) || b.keptAt - a.keptAt)[0];
+}
 export const draftList = (): Promise<Draft[]> => read('drafts', (store) => store.getAll());
 export const keepDraft = (draft: Draft): Promise<void> => write('drafts', (store) => store.put(draft));
-export const dropDraft = (id: string): Promise<void> => write('drafts', (store) => store.delete(id));
+/** Deletes what was kept at `keptAt`, not what its window kept since. */
+export const dropDraft = (id: string, keptAt: number): Promise<void> =>
+  write('drafts', (store) => {
+    const kept: IDBRequest<Draft[]> = store.getAll(); // PC판: without the bytes, unlike get
+    kept.onsuccess = () => {
+      if (kept.result.some((draft) => draft.id === id && draft.keptAt === keptAt)) store.delete(id);
+    };
+  });
 
 /** A bookmark: a page, counted from 0, and its name. */
 export type Bookmark = { page: number; title: string };
@@ -44,3 +62,35 @@ export const bookmarkList = (): Promise<Bookmarks[]> => read('bookmarks', (store
 /** Keeps the bookmarks of a document; none deletes its entry. */
 export const keepBookmarks = (id: string, name: string, marks: Bookmark[]): Promise<void> =>
   write('bookmarks', (store) => (marks.length ? store.put({ id, name, marks } satisfies Bookmarks) : store.delete(id)));
+
+/**
+ * Keeps `marks` as the bookmarks of the file `id` in place of `was`, which
+ * the store held before, together with what another window with the same file
+ * changed meanwhile. Gives what the store holds then.
+ */
+export async function mergeBookmarks(id: string, name: string, was: Bookmark[], marks: Bookmark[]): Promise<Bookmark[]> {
+  let merged = marks;
+  await write('bookmarks', (store) => {
+    const kept: IDBRequest<Bookmarks | undefined> = store.get(id);
+    kept.onsuccess = () => {
+      merged = mergeMarks(was, marks, kept.result?.marks ?? was); // an entry gone, as after a save in another window, tells nothing
+      if (merged.length) store.put({ id, name, marks: merged } satisfies Bookmarks);
+      else store.delete(id);
+    };
+  });
+  return merged;
+}
+
+/** `mine` and `theirs`, each made from `was`: what either added, renamed or took away counts, and mine where both renamed. */
+export function mergeMarks(was: Bookmark[], mine: Bookmark[], theirs: Bookmark[]): Bookmark[] {
+  const titles = (marks: Bookmark[]) => new Map(marks.map(({ page, title }) => [page, title]));
+  const [before, own, other] = [titles(was), titles(mine), titles(theirs)];
+  return [
+    ...mine.flatMap(({ page, title }) => {
+      if (title !== before.get(page)) return [{ page, title }]; // added or renamed here
+      const now = other.get(page);
+      return now === undefined ? [] : [{ page, title: now }];
+    }),
+    ...theirs.filter(({ page }) => !own.has(page) && !before.has(page)),
+  ];
+}

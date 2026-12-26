@@ -518,6 +518,8 @@ fn forget(root: &Path, folder: &Path) {
 /// The folders of the classes ended and not yet made into their lectures, also those of an app cut off.
 #[tauri::command(async)]
 pub fn class_left(app: AppHandle, store: State<Store>) -> Result<Vec<PathBuf>, String> {
+    // the window's page asks as it starts: a class still going lost its page (main.ts `openAgain`)
+    end_on_exit(&app);
     let mut left = left_in(store.root())
         .map_err(|e| format!("끝내지 못한 수업의 목록을 읽지 못했습니다: {e}"))?;
     left.retain(|folder| {

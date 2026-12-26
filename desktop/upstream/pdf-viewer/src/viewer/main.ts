@@ -68,11 +68,10 @@ let sideBefore = true;
 /** Whether the sidebar was open before the 「쪽」 mode, whose grid shows the pages in its place (S10). */
 let sideBeforePages = true;
 /**
- * The document's file: the fingerprint of its bytes, when the changes it was
- * brought back with were kept, 0 for none, and where it was being read when
- * it was last shown (읽던 쪽).
+ * The document's file: what was kept of the changes it is brought back with, and
+ * where it was being read when it was last shown (읽던 쪽).
  */
-type Shown = Target & { id: string; keptAt: number; place?: Place };
+type Shown = Target & { draft?: Pick<Draft, 'id' | 'keptAt' | 'pages'>; place?: Place };
 /** The file of the document shown, null for none. */
 let current: Target | null = null;
 /** 환경 설정 (S31), read at the start and whenever this tab shows again. */
@@ -181,8 +180,14 @@ const find = new Find(
     layoutSide();
   },
 );
-const keeper = new Keeper(worker, () => settings.drafts);
+const keeper = new Keeper(
+  worker,
+  () => settings.drafts,
+  () => edits.settled(),
+  (refs) => bookmarks.draftPages(refs),
+);
 const saver = new Saver(worker, edits, permissions, () => current, saved, () => settings);
+edits.finishTyping = () => markup.finishTyping();
 const printer = new Printer(worker, byId('print-out'), (page) => view.sizeOf(page));
 const bookmarks = new Bookmarks(
   worker,
@@ -235,8 +240,8 @@ function showDocument(doc: number, { pages, access }: Opened, file: Shown): void
   keeper.clear(); // before the history, which would have it keep or drop the changes of the document before
   current = file;
   markup.show(doc); // before the pages, which ask it for their annotations as they are drawn
-  edits.show(doc, file.keptAt > 0);
-  keeper.show(doc, file.id, file.name, file.keptAt);
+  edits.show(doc, !!file.draft);
+  keeper.show(doc, file.id, file.name, pathOf(file.handle), file.draft);
   saver.show(doc);
   printer.show(doc);
   setMode('view');
@@ -244,7 +249,7 @@ function showDocument(doc: number, { pages, access }: Opened, file: Shown): void
   docOpen = true;
   lockEl.toggleAttribute('hidden', !access.encrypted);
   permissions.show(doc, access); // the banner goes in before the pages fit the room left
-  void bookmarks.show(doc, file.id, file.name);
+  void bookmarks.show(doc, file.id, file.name, file.draft?.pages);
   notes.show(doc);
   layoutSide();
   thumbs.show(doc, pages);
@@ -447,8 +452,8 @@ async function open(name: string, read: () => Promise<ArrayBuffer>, source: Sour
   if (!(await leave('열기'))) return;
   const ticket = ++openCount;
   closeSheet();
-  menu.togglePopover(false);
-  setTitle(name, '불러오는 중');
+  // the document before goes now: a change made to it while the new one is read would be lost
+  showEmpty(name, '불러오는 중');
   const data = await read().catch(() => null);
   // checked before the worker gets the data: the worker keeps one document,
   // and it has to be the one the latest open asked for
@@ -456,7 +461,7 @@ async function open(name: string, read: () => Promise<ArrayBuffer>, source: Sour
   if (!data) return cannotOpen(name, `「${name}」를 읽지 못했습니다`, unreadable);
   // read before the bytes go to the worker, which takes them
   const id = await fingerprint(data);
-  const [draft, entry] = await Promise.all([draftOf(id).catch(() => undefined), recentOf(source).catch(() => undefined)]);
+  const [draft, entry] = await Promise.all([draftOf(id, pathOf(source.handle)).catch(() => undefined), recentOf(source).catch(() => undefined)]);
   if (ticket !== openCount) return;
   let kept: Draft | undefined;
   if (draft) {
@@ -466,7 +471,7 @@ async function open(name: string, read: () => Promise<ArrayBuffer>, source: Sour
     if (!choice) return showEmpty();
     if (choice === 'restore') kept = draft;
   }
-  const file: Shown = { name, handle: source.handle ?? null, url: source.url ?? null, size: data.byteLength, id, keptAt: kept?.keptAt ?? 0, place: entry?.place };
+  const file: Shown = { name, handle: source.handle ?? null, url: source.url ?? null, size: data.byteLength, id, draft: kept && { id: kept.id, keptAt: kept.keptAt, pages: kept.pages }, place: entry?.place };
   const opened = await (kept ? worker.open(kept.data, data) : worker.open(data)).catch(() => null);
   if (ticket !== openCount) return;
   if (!opened) return engineFailed();
@@ -537,15 +542,18 @@ function askOpenPassword(doc: number, ticket: number, file: Shown): void {
  * After a save the document now goes by: its name and lock, and the file a
  * later save writes over; its bookmarks and kept changes go with it.
  */
-function saved({ name, handle, url, size, lock, id, inPlace }: Saved): void {
+function saved({ name, handle, url, size, lock, id, inPlace, refs }: Saved): void {
   if (!current) return;
-  Object.assign(current, { name, handle, url, size });
+  Object.assign(current, { name, handle, url, size, id });
   nameEl.textContent = document.title = name;
   lockEl.toggleAttribute('hidden', !lock.encrypted);
-  keeper.moved(id, name);
-  bookmarks.moved(id, name, inPlace);
+  keeper.moved(id, name, pathOf(handle));
+  bookmarks.moved(id, name, inPlace, refs);
   rememberFile(current, lock.open);
 }
+
+/** Where the file of `handle` is, which the handles of the app tell (PC판). */
+const pathOf = (handle?: FileSystemFileHandle | null) => (handle as { path?: string } | null | undefined)?.path;
 
 const openFile = (file: File) => open(file.name, () => file.arrayBuffer());
 const openHandle = (handle: FileSystemFileHandle) => open(handle.name, async () => (await handle.getFile()).arrayBuffer(), { handle });
@@ -877,9 +885,11 @@ function saveOrPrint(key: 's' | 'p', saveAs: boolean, focus: EventTarget | null)
   void (saveAs ? saver.saveAs() : saver.save());
 }
 
-// Leaving the page with changes not saved asks first, in the browser's own words.
+// Leaving the page with changes not saved asks first, in the browser's own
+// words; what is being typed becomes a change now, which `busy` tells.
 window.addEventListener('beforeunload', (event) => {
-  if (edits.dirty) event.preventDefault();
+  edits.finishTyping();
+  if (edits.dirty || edits.busy) event.preventDefault();
 });
 
 // ---------- keys of the pages, modes, tools and colors (단축키) ----------
@@ -1217,4 +1227,4 @@ const file = params.get('file');
 const recent = params.get('recent');
 if (file) void openUrl(file);
 else if (recent) void recentById(recent).then((entry) => (entry ? openRecent(entry) : showEmpty()), () => showEmpty());
-else showEmpty();
+else if (!openCount) showEmpty(); // a file may have been dropped while the settings were read

@@ -260,7 +260,7 @@ export class Organizer {
   /** Asks the worker for a change; a document that changed meanwhile drops the answer, and a failure says so. */
   private async request<K extends 'assemble' | 'insert'>(type: K, args: Calls[K]['args']): Promise<Calls[K]['result'] | null> {
     const doc = this.doc;
-    const result = await this.worker.request(type, doc, args).catch(() => null);
+    const result = await this.edits.track(this.worker.request(type, doc, args).catch(() => null));
     if (doc !== this.doc) return null;
     if (!result) showToast('쪽을 바꾸지 못했습니다');
     return result;

@@ -78,8 +78,8 @@ export interface Shell {
   stopSpeaking(): void;
   /** Opens the file at `path`, which the app made, in a tab. */
   openFile(path: string): void;
-  /** Reads the file at `path`, which the app made anew, again in its tab when there is one. */
-  reopen(path: string): void;
+  /** Reads the file at `path`, which the app made anew, again in its tab when there is one; false when it was left, as it has changes not saved. */
+  reopen(path: string): boolean;
   /** The viewer `frame` has started. */
   ready(frame: Window): void;
   /** Shows 환경 설정 over the tabs: the app's, or `page`, as the md viewer's own (md/options.html). */
