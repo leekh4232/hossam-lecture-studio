@@ -20,6 +20,11 @@ android {
     }
 }
 
+tasks.withType<Test>().configureEach {
+    // 스크립트만 고쳐도 시험을 다시 함
+    inputs.file(rootProject.file("tools/make_latest_json.py"))
+}
+
 dependencies {
     implementation(project(":core:ui"))
     implementation(project(":core:data"))
