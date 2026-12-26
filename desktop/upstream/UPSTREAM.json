@@ -250,7 +250,7 @@
       },
       {
         "file": "src/worker/engine.ts",
-        "why": "규격에 어긋난 PDF: 쪽에 Kids가 있으면 저장에서 쪽을 잃던 결함(leavesOf, holdings가 mupdf가 찾는 쪽도 적음), 칸의 목록에 빠진 상자가 있으면 쪽을 지운 뒤 저장이 실패하던 결함(holdersOf), 쪽에 바로 적힌 모양 없는 메모가 새로 그은 획으로 바뀌던 결함(partAnnots), 쪽 수(Count)를 크게 적은 PDF가 열리지 않던 결함(recount). 리치 텍스트 칸을 채워도 옛 글이 보이던 결함(RV를 지움)"
+        "why": "규격에 어긋난 PDF: 쪽에 Kids가 있으면 저장에서 쪽을 잃던 결함(leavesOf, holdings가 mupdf가 찾는 쪽도 적음), 칸의 목록에 빠진 상자가 있으면 쪽을 지운 뒤 저장이 실패하던 결함(holdersOf), 쪽에 바로 적힌 메모가 새로 그은 획으로 바뀌던 결함(partAnnots), 쪽 수(Count)를 크게 적은 PDF가 열리지 않던 결함(recount). 리치 텍스트 칸을 채워도 옛 글이 보이던 결함(RV를 지움). 내용 개체가 사라진 쪽이 있으면 크기 줄이기가 실패하던 결함(holdings), 스스로 상자이면서 다른 상자를 거느린 칸에서 쪽을 지우면 저장이 실패하던 결함(holdersOf), 쪽 나무가 깨진 PDF에서 강의로 저장이 실패하던 결함(lecture도 recount), 빈 스트림이 든 PDF를 암호를 걸어 저장하면 그 자리에 쓰레기 값이 들어가던 mupdf의 결함(fillEmpty)"
       },
       {
         "file": "src/viewer/select.ts, src/viewer/markup.ts, src/viewer/edits.ts, src/shared/protocol.ts, src/worker/engine.ts",

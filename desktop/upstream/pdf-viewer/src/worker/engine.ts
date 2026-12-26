@@ -331,17 +331,15 @@ function dropPageMap(pdf: mupdf.PDFDocument): void {
 
 /**
  * Makes the annotations written straight into the pages of `pdf` objects of
- * their own when mupdf draws them: it has such a one point to its drawing by
- * a number that the next object made in the document takes.
+ * their own: when mupdf draws such a one, it has it point to its drawing by a
+ * number that the next object made in the document takes. Links are not drawn.
  */
 function partAnnots(pdf: mupdf.PDFDocument): void {
-  const anew = pdf.getTrailer().get('Root', 'AcroForm', 'NeedAppearances').asBoolean();
-  for (let i = 0; i < pdf.countPages(); i++) {
-    const annots = pdf.findPage(i).get('Annots');
+  // all found before any is changed, after which mupdf reads the page tree again to find a page
+  const lists = Array.from({ length: pdf.countPages() }, (_, index) => pdf.findPage(index).get('Annots'));
+  for (const annots of lists) {
     annots.forEach((annot, at) => {
-      if (annot.isIndirect() || !annot.isDictionary()) return;
-      const kind = annot.get('Subtype').asName();
-      if (kind !== 'Link' && (annot.get('AP').isNull() || (anew && kind === 'Widget'))) annots.put(at, pdf.addObject(annot));
+      if (!annot.isIndirect() && annot.isDictionary() && annot.get('Subtype').asName() !== 'Link') annots.put(at, pdf.addObject(annot));
     });
   }
 }
@@ -1110,6 +1108,7 @@ export function insert(at: number, data: ArrayBuffer | Uint8Array, password: str
       // a page tree that mupdf cannot read counts as broken
     }
     if (!count) return { ok: false, reason: 'broken' };
+    if (access().encrypted) fillEmpty(from);
     const left: LeftOut = { fields: 0, links: 0 };
     const edited = pageStep('insert', (pdf) => {
       // the map copies what the pages share, as fonts, only once
@@ -1252,6 +1251,7 @@ function saveCopy(security: Security, ready: (copy: mupdf.PDFDocument) => void):
     // told before anything is taken out, which must not touch the pages
     held = holdings(copy, true);
     if (dropGone(copy)) sweep(copy);
+    if (lockAfter(security).encrypted) fillEmpty(copy);
     bytes = written(copy, options);
   } finally {
     copy.destroy();
@@ -1267,6 +1267,20 @@ function reopened(bytes: ArrayBuffer | Uint8Array, password: string): mupdf.PDFD
   if (pdf.authenticatePassword(password)) return pdf;
   pdf.destroy();
   throw new Error('the password does not open the file');
+}
+
+/**
+ * Puts a blank in the empty streams of `pdf`, as the drawing of a check box
+ * that is off, before it goes into a file with passwords: mupdf writes what
+ * its memory happens to hold for an empty one it encrypts with AES (PC판).
+ */
+function fillEmpty(pdf: mupdf.PDFDocument): void {
+  for (let n = 1, count = pdf.countObjects(); n < count; n++) {
+    const obj = pdf.newIndirect(n);
+    // an empty one that is encrypted takes up to 32 bytes
+    if (obj.isStream() && obj.get('Length').asNumber() <= 32 && !obj.readRawStream().getLength()) obj.writeStream(' ');
+    obj.destroy();
+  }
 }
 
 /** The bytes mupdf writes for `pdf` with save options `options`. */
@@ -1301,8 +1315,9 @@ function sweep(pdf: mupdf.PDFDocument): void {
 function dropGone(pdf: mupdf.PDFDocument): boolean {
   const kept = pagesIn(pdf);
   const pages = new Set(kept.map((page) => page.asIndirect()));
-  const listed = new Set<number>();
-  for (const page of kept) page.get('Annots').forEach((annot) => annot.isIndirect() && listed.add(annot.asIndirect()));
+  const annots: mupdf.PDFObject[] = [];
+  for (const page of kept) page.get('Annots').forEach((annot) => annot.isDictionary() && annots.push(annot));
+  const listed = new Set(annots.filter((annot) => annot.isIndirect()).map((annot) => annot.asIndirect()));
   const gone = new Set<number>();
   for (let n = 1; n < pdf.countObjects(); n++) {
     const obj = pdf.newIndirect(n);
@@ -1317,7 +1332,7 @@ function dropGone(pdf: mupdf.PDFDocument): boolean {
     }
   }
   // a field may not list a box that has its value
-  const holders = holdersOf([...listed].map((n) => pdf.newIndirect(n)));
+  const holders = holdersOf(annots);
   for (const n of holders) gone.delete(n);
   if (!gone.size) return false;
 
@@ -1380,12 +1395,12 @@ function templatesOf(pdf: mupdf.PDFDocument): mupdf.PDFObject[] {
   });
 }
 
-/** The numbers of the fields the form fields among `annots` are in. */
+/** The numbers of the form fields among `annots`, which may have boxes under them, and of the fields they are in. */
 function holdersOf(annots: mupdf.PDFObject[]): Set<number> {
   const holders = new Set<number>();
   for (const annot of annots) {
     if (annot.get('Subtype').asName() !== 'Widget') continue;
-    for (let at = annot.get('Parent'); at.isDictionary() && !holders.has(at.asIndirect()); at = at.get('Parent')) holders.add(at.asIndirect());
+    for (let at = annot; at.isDictionary() && !holders.has(at.asIndirect()); at = at.get('Parent')) if (at.isIndirect()) holders.add(at.asIndirect());
   }
   return holders;
 }
@@ -1504,11 +1519,12 @@ function transplant(root: mupdf.PDFObject, from: mupdf.PDFDocument, to: mupdf.PD
  */
 function holdings(pdf: mupdf.PDFDocument, numbered: boolean): string[] {
   const id = (obj: mupdf.PDFObject) => (numbered ? obj.asIndirect() : 0);
+  const isBare = (contents: mupdf.PDFObject) => !contents.isStream() && !contents.isArray(); // or lost, which a save may leave out
   const count = pdf.countPages();
   // those mupdf finds too, should pagesIn() miss one
   const pages = [...Array.from({ length: count }, (_, index) => pdf.findPage(index)), ...pagesIn(pdf)];
   const told = pages.map((page) => {
-    const line: (string | number | boolean)[] = [id(page), page.getInheritable('Rotate').asNumber(), page.get('Contents').isNull()];
+    const line: (string | number | boolean)[] = [id(page), page.getInheritable('Rotate').asNumber(), isBare(page.get('Contents'))];
     page.get('Annots').forEach((annot) => {
       if (!annot.isDictionary()) return; // one that leads nowhere, which a save may leave out
       const value = annot.getInheritable('V');
@@ -1634,7 +1650,13 @@ const SMALLER = 'garbage=4,compress,compression-effort=100,objstms';
 export function compress(): Uint8Array<ArrayBuffer> {
   const security = pending ?? 'keep';
   // packed from a file saved whole: mupdf loses streams when it packs a document changed since it was read
-  const whole = reopened(snapshot(), opening);
+  const whole = reopened(
+    saveCopy('keep', (copy) => {
+      dropDeadDests(copy);
+      if (lockAfter(security).encrypted) fillEmpty(copy);
+    }),
+    opening,
+  );
   let bytes: Uint8Array<ArrayBuffer>;
   let held: string[];
   try {
@@ -1738,6 +1760,7 @@ export function lecture(): Lecture {
     const file = reopened(original!, opening);
     try {
       repairNow(file);
+      recount(file);
       for (let i = 0; i < file.countPages(); i++) {
         const page = file.loadPage(i) as mupdf.PDFPage;
         for (const { look } of writtenOn(page)) looks.set(look, (looks.get(look) ?? 0) + 1);
@@ -2199,8 +2222,10 @@ function fillIn(change: Extract<Change, { op: 'field' | 'toggle' }>, pages: numb
     else widget.setTextValue(value);
     // the value in rich text, which mupdf and others would draw in place of it; a damaged file may loop
     for (let at = widget.getObject(), deep = 0; at.isDictionary() && deep < 32; at = at.get('Parent'), deep++) {
-      if (at.get('RV').isNull()) continue;
-      cutting = true;
+      const rich = at.get('RV');
+      if (rich.isNull()) continue;
+      const words = rich.isStream() ? rich.readStream().asString() : rich.asString();
+      if (words.replace(/<[^>]*>/g, '').trim()) cutting = true;
       at.delete('RV');
     }
   };
@@ -2220,8 +2245,8 @@ function fillIn(change: Extract<Change, { op: 'field' | 'toggle' }>, pages: numb
         else fill(widget, change.value);
       }
       if (change.op === 'field' && name) {
-        // boxes of one name each with a value of its own
-        for (const widget of widgets) if (nameOf(widget) === name && widget.getValue() !== change.value) fill(widget, change.value);
+        // boxes of one name each with a value of its own, or a rich text
+        for (const widget of widgets) if (nameOf(widget) === name && (widget.getValue() !== change.value || !widget.getObject().get('RV').isNull())) fill(widget, change.value);
       }
       page.update(); // the other radio buttons of the field turn off
       if (change.op === 'field') for (const widget of widgets) if (refOf(widget) === change.ref || nameOf(widget) === name) mendFonts(widget);
