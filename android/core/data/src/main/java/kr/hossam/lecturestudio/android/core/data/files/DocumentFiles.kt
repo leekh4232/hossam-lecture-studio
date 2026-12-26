@@ -21,9 +21,21 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.channels.FileChannel
 
+/** 파일에 쓴 결과 */
+enum class Written {
+    Done,
+
+    /** 첫 바이트를 쓰기 전에 실패해 파일이 그대로임 */
+    Untouched,
+
+    /** 쓰다가 실패함 */
+    Broken,
+}
+
 /**
  * 문서 파일 읽기·쓰기는 여기서만 함(ARCHITECTURE 「계층과 의존 방향」).
- * 주소는 다른 앱이나 시스템 창이 준 `content://`와, 폴더 트리나 [direct]로 찾은 실제 파일의 `file://` 둘임
+ * 주소는 다른 앱이나 시스템 창이 준 `content://`와, 폴더 트리나 [direct]로 찾은 실제 파일의 `file://` 둘임.
+ * 파일 제공자는 어떤 실행 예외든 던질 수 있으므로 모두 열 수 없는 파일로 봄
  */
 class DocumentFiles(
     private val resolver: ContentResolver,
@@ -38,7 +50,7 @@ class DocumentFiles(
         val descriptor = readWrite ?: openDescriptor(uri, "r") ?: return LOST
         return try {
             Outcome.Ok(describe(uri, descriptor, openedReadWrite = readWrite != null))
-        } catch (_: SecurityException) {
+        } catch (_: RuntimeException) {
             descriptor.close()
             LOST
         }
@@ -71,19 +83,57 @@ class DocumentFiles(
         return createNumbered(folder, name)?.let(Uri::fromFile)
     }
 
-    /** 어느 화면으로 열지. 이름도 형식도 읽을 수 없으면 PDF로 보고, 여는 쪽이 파일을 찾을 수 없음을 알림 */
-    fun kind(uri: Uri): DocumentKind =
-        try {
-            val name =
+    /** 내용이 같더라도 [other]가 [uri]와 다른 파일인지. 어느 하나를 열 수 없으면 거짓 */
+    fun isOther(
+        uri: Uri,
+        other: Uri,
+    ): Boolean {
+        if (uri == other) return false
+        val one = openDescriptor(uri, "r") ?: return false
+        return one.use { mine ->
+            openDescriptor(other, "r")?.use { !storage.isSame(mine, it) && real(uri) != real(other) } ?: false
+        }
+    }
+
+    /** 어느 화면으로 열지. 이름도 형식도 모르면 PDF로 보고, 여는 쪽이 파일을 찾을 수 없음을 알림 */
+    fun kind(uri: Uri): DocumentKind {
+        val name =
+            try {
                 resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                     if (it.moveToFirst()) it.getString(0) else null
                 }
-            DocumentKind.of(name ?: uri.lastPathSegment.orEmpty(), resolver.getType(uri))
-        } catch (_: SecurityException) {
-            DocumentKind.PDF
-        } catch (_: IllegalArgumentException) {
-            DocumentKind.PDF
+            } catch (_: RuntimeException) {
+                null
+            } ?: uri.lastPathSegment.orEmpty()
+        val mime = resolver.getType(uri)
+        // 저장 창에서 확장자를 지우고 저장한 강의는 내용으로 알아봄
+        return DocumentKind.known(name, mime) ?: if (isZip(uri)) DocumentKind.LESSON else DocumentKind.PDF
+    }
+
+    private fun isZip(uri: Uri): Boolean =
+        try {
+            openDescriptor(uri, "r")?.use { opened ->
+                val head = ByteArray(ZIP_HEAD.size)
+                FileInputStream(opened.fileDescriptor).read(head) == head.size && head.contentEquals(ZIP_HEAD)
+            } ?: false
+        } catch (_: IOException) {
+            false
         }
+
+    /** 저장 창에서 [extension]을 지운 이름이면 붙이고 새 주소를 돌려줌. 이름을 바꿀 수 없으면 [uri] 그대로 */
+    fun withExtension(
+        uri: Uri,
+        extension: String,
+    ): Uri {
+        val name = (open(uri) as? Outcome.Ok)?.value?.use { it.displayName } ?: return uri
+        if (name.endsWith(".$extension", ignoreCase = true)) return uri
+        return try {
+            DocumentsContract.renameDocument(resolver, uri, "$name.$extension") ?: uri
+        } catch (_: Exception) {
+            // 이름 바꾸기를 받지 않는 문서 제공자. 제공자마다 던지는 예외가 다름
+            uri
+        }
+    }
 
     /** [file]의 글을 끝까지 읽고 닫음. 읽지 못했거나 너무 크면 null */
     fun readText(file: OpenedFile): String? = readBytes(file, MAX_TEXT_BYTES)?.decodeToString()?.removePrefix("\uFEFF")
@@ -142,14 +192,15 @@ class DocumentFiles(
         }
 
     /** 엔진에 넘긴 설명자를 닫거나 건드리지 않도록 따로 연 설명자로 [FileFingerprint]를 셈. 열 수 없으면 null */
-    fun fingerprint(uri: Uri): String? {
-        val descriptor = openDescriptor(uri, "r") ?: return null
-        return try {
-            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { FileFingerprint.of(it.channel) }
+    fun fingerprint(uri: Uri): String? = openDescriptor(uri, "r")?.use(::fingerprint)
+
+    /** 열어 둔 [descriptor]의 지문. 위치를 움직이지 않음 */
+    fun fingerprint(descriptor: ParcelFileDescriptor): String? =
+        try {
+            FileFingerprint.of(FileInputStream(descriptor.fileDescriptor).channel)
         } catch (_: IOException) {
             null
         }
-    }
 
     /**
      * 영구 권한을 받음. [grantFlags]는 받은 인텐트의 `flags`. 앱의 「파일 열기」 결과는
@@ -195,26 +246,37 @@ class DocumentFiles(
         if (uri.scheme == ContentResolver.SCHEME_FILE) return storage.fileOf(uri)?.isFile == true
         return try {
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { it.moveToFirst() } == true
-        } catch (_: SecurityException) {
-            false
-        } catch (_: IllegalArgumentException) {
+        } catch (_: RuntimeException) {
             false
         }
     }
 
-    /** [uri] 파일의 앞 [keep]바이트 뒤를 [content]로 바꾸고 디스크에 내림. 다 썼으면 참 */
+    /** [uri] 파일의 앞 [keep]바이트 뒤를 [content]로 바꾸고 디스크에 내림 */
     fun write(
         uri: Uri,
         keep: Long,
         content: File,
-    ): Boolean =
-        edit(uri) { target ->
-            if (target.size() < keep) throw IOException("file shrank before saving")
-            target.truncate(keep).position(keep)
-            FileInputStream(content).channel.use { it.copyTo(target, it.size()) }
-            target.force(true)
-            if (target.size() != keep + content.length()) throw IOException("size differs after writing")
+    ): Written {
+        var touched = false
+        val done =
+            edit(uri) { target ->
+                if (target.size() < keep) throw IOException("file shrank before saving")
+                FileInputStream(content).channel.use {
+                    touched = true
+                    target.truncate(keep).position(keep)
+                    it.copyTo(target, it.size())
+                }
+                target.force(true)
+                if (target.size() != keep + content.length()) throw IOException("size differs after writing")
+            }
+        return if (done) {
+            Written.Done
+        } else if (touched) {
+            Written.Broken
+        } else {
+            Written.Untouched
         }
+    }
 
     fun truncate(
         uri: Uri,
@@ -225,17 +287,18 @@ class DocumentFiles(
             it.force(true)
         }
 
-    /** [uri] 파일의 앞 [count]바이트를 [target]에 씀 */
+    /** 열어 둔 [source] 파일의 앞 [count]바이트를 [target]에 씀 */
     fun copyFront(
-        uri: Uri,
+        source: ParcelFileDescriptor,
         count: Long,
         target: Uri,
-    ): Boolean {
-        val source = openDescriptor(uri, "r") ?: return false
-        return ParcelFileDescriptor.AutoCloseInputStream(source).use { input ->
-            edit(target) { input.channel.copyTo(it, count) }
+    ): Boolean =
+        edit(target) {
+            // 부른 쪽이 닫으므로 스트림을 닫지 않음
+            val front = FileInputStream(source.fileDescriptor).channel
+            front.position(0)
+            front.copyTo(it, count)
         }
-    }
 
     /** [uri] 파일을 앱 안의 [target]에 베끼고 이름을 돌려줌. 읽지 못했으면 null */
     fun copyInto(
@@ -334,7 +397,7 @@ class DocumentFiles(
                         )?.takeIf { it.isFile }
                         ?.let { ParcelFileDescriptor.open(it, ParcelFileDescriptor.parseMode(mode)) }
             }
-        } catch (_: SecurityException) {
+        } catch (_: RuntimeException) {
             null
         } catch (_: FileNotFoundException) {
             null
@@ -382,6 +445,7 @@ class DocumentFiles(
 
         /** 이보다 큰 글은 웹뷰에 넘기다 메모리가 모자랄 수 있음 */
         const val MAX_TEXT_BYTES = 20L * 1024 * 1024
+        val ZIP_HEAD = byteArrayOf('P'.code.toByte(), 'K'.code.toByte(), 3, 4)
         val LOST = Outcome.Failed(AppError.Lost)
     }
 }

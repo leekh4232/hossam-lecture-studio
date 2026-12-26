@@ -21,13 +21,14 @@ class Captures(
         clean()
         folder.mkdirs()
         val file = File(folder, "${UUID.randomUUID()}.png")
-        return try {
-            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            file
-        } catch (_: IOException) {
-            file.delete()
-            null
-        }
+        val written =
+            try {
+                file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            } catch (_: IOException) {
+                false
+            }
+        if (!written) file.delete()
+        return file.takeIf { written }
     }
 
     fun clean() {

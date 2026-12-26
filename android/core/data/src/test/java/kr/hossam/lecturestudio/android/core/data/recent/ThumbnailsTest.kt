@@ -31,6 +31,18 @@ class ThumbnailsTest {
     }
 
     @Test
+    fun failedWriteKeepsTheOldPicture() {
+        val thumbnails = Thumbnails(folder.root)
+        val picture = Bitmap.createBitmap(4, 6, Bitmap.Config.ARGB_8888)
+        thumbnails.write(a, picture)
+        val before = thumbnails.fileFor(a).readBytes()
+        // 새 그림을 쓸 자리를 막음
+        folder.root.resolve(thumbnails.fileFor(a).name + ".part/x").mkdirs()
+        thumbnails.write(a, picture)
+        assertTrue(before.contentEquals(thumbnails.fileFor(a).readBytes()))
+    }
+
+    @Test
     fun fileNameDependsOnlyOnUri() {
         val thumbnails = Thumbnails(folder.root)
         assertEquals(thumbnails.fileFor(a), thumbnails.fileFor(a))

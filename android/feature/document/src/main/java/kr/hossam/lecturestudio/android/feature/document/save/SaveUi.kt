@@ -120,12 +120,19 @@ internal fun SaveDialogs(
     val saveAs = dialog as? SaveDialog.SaveAs
     val create =
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(PDF_MIME)) { uri ->
-            val lock = saveAs?.lock ?: LockChoice.NEXT
-            if (uri != null) viewModel.saveAs(uri, flatten, lock.change(state.security), saveAs?.leave)
+            when {
+                uri == null -> Unit
+                saveAs == null -> viewModel.dropPicked(uri)
+                else -> viewModel.saveAs(uri, flatten, saveAs.lock.change(state.security), saveAs.leave)
+            }
         }
     val rescue =
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(PDF_MIME)) { uri ->
-            if (uri != null) viewModel.rescue(uri)
+            when {
+                uri == null -> Unit
+                dialog != SaveDialog.ReplaceFailed -> viewModel.dropPicked(uri)
+                else -> viewModel.rescue(uri)
+            }
         }
     val compressed =
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(PDF_MIME)) { uri ->
@@ -172,6 +179,13 @@ internal fun SaveDialogs(
                 body = stringResource(R.string.save_changed_body),
                 onCancel = viewModel::closeDialog,
                 onSaveAs = { viewModel.askSaveAs() },
+            )
+        is SaveDialog.Gone ->
+            SaveAsNeededDialog(
+                title = stringResource(R.string.save_gone_title),
+                body = stringResource(R.string.save_gone_body),
+                onCancel = viewModel::closeDialog,
+                onSaveAs = { viewModel.askSaveAs(dialog.leave) },
             )
         is SaveDialog.BreaksSignature ->
             SignedDialog(

@@ -2,6 +2,7 @@ package kr.hossam.lecturestudio.android.core.data.save
 
 import android.content.Context
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract.Document
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -13,6 +14,7 @@ import kr.hossam.lecturestudio.android.core.data.files.SharedStorage
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -66,36 +68,61 @@ class PendingSavesTest {
     fun appendsAfterOriginalAndForgets() =
         runBlocking {
             val tail = content("+tail")
-            assertTrue(pending.commit(uri, 8, tail) { true })
+            assertEquals(Replaced.Done, pending.commit(uri, 8, tail) { true })
             assertEquals("original+tail", original.readText())
             assertFalse(tail.exists())
-            assertFalse(pending.unfinished(uri))
+            assertNull(dao.find(uri.toString()))
         }
 
     @Test
     fun replacesLongerFileWhole() =
         runBlocking {
-            assertTrue(pending.commit(uri, 0, content("new")) { true })
+            assertEquals(Replaced.Done, pending.commit(uri, 0, content("new")) { true })
             assertEquals("new", original.readText())
         }
 
     @Test
     fun failedCheckRestoresOriginal() =
         runBlocking {
-            assertFalse(pending.commit(uri, 8, content("+tail")) { false })
+            assertEquals(Replaced.Kept, pending.commit(uri, 8, content("+tail")) { false })
             assertEquals("original", original.readText())
-            assertFalse(pending.unfinished(uri))
+            assertNull(dao.find(uri.toString()))
         }
 
     @Test
-    fun failedReplaceKeepsContentForLater() =
+    fun refusedReplaceLeavesNothingBehind() =
         runBlocking {
             val whole = content("new")
             provider.docs["a.pdf"] = FakeDocumentsProvider.Doc(original, null, allowsReadWrite = false)
-            assertFalse(pending.commit(uri, 0, whole) { true })
+            // 원래 파일을 건드리지 않았으므로 변경은 문서와 임시 보관에 그대로 있음
+            assertEquals(Replaced.Kept, pending.commit(uri, 0, whole) { true })
             assertEquals("original", original.readText())
+            assertFalse(whole.exists())
+            assertNull(dao.find(uri.toString()))
+        }
+
+    @Test
+    fun recoverFinishesReplaceStoppedBeforeTheFirstByte() =
+        runBlocking {
+            val whole = content("whole new")
+            val origin = DocumentFiles(context.contentResolver, SharedStorage(context)).fingerprint(uri)
+            dao.put(PendingSave(uri.toString(), 0, whole.path, origin))
+            // 이번에도 쓸 수 없으면 남겨 두고, 쓸 수 있을 때 끝냄
+            provider.docs["a.pdf"] = FakeDocumentsProvider.Doc(original, null, allowsReadWrite = false)
+            assertFalse(pending.recover(uri))
             assertTrue(whole.exists())
-            assertTrue(pending.unfinished(uri))
+            provider.docs["a.pdf"] = FakeDocumentsProvider.Doc(original, null, allowsReadWrite = true)
+            assertTrue(pending.recover(uri))
+            assertEquals("whole new", original.readText())
+        }
+
+    @Test
+    fun unrecordedSaveDoesNotTouchTheFile() =
+        runBlocking {
+            db.openHelper.writableDatabase.execSQL("DROP TABLE pending_saves")
+            assertEquals(Replaced.Kept, pending.commit(uri, 0, content("new")) { true })
+            assertEquals("original", original.readText())
+            assertFalse(pending.recover(uri))
         }
 
     @Test
@@ -121,7 +148,7 @@ class PendingSavesTest {
             interrupted(8, content("+tail"), written = "original+other")
             assertFalse(pending.recover(uri))
             assertEquals("original+other", original.readText())
-            assertFalse(pending.unfinished(uri))
+            assertNull(dao.find(uri.toString()))
         }
 
     @Test
@@ -130,7 +157,12 @@ class PendingSavesTest {
             val copy = folder.newFile("b.pdf")
             provider.docs["b.pdf"] = FakeDocumentsProvider.Doc(copy, Document.FLAG_SUPPORTS_WRITE, allowsReadWrite = true)
             interrupted(8, content("+tail"), written = "original+t")
-            assertTrue(pending.rescue(uri, Uri.parse("content://$AUTHORITY/document/b.pdf")))
+            ParcelFileDescriptor.open(original, ParcelFileDescriptor.MODE_READ_ONLY).use { opened ->
+                // 연 뒤에 지워진 파일
+                original.delete()
+                provider.docs -= "a.pdf"
+                assertTrue(pending.rescue(uri, opened, Uri.parse("content://$AUTHORITY/document/b.pdf")))
+            }
             assertEquals("original+tail", copy.readText())
         }
 

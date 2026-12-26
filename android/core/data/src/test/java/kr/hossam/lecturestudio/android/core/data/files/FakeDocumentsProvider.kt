@@ -18,9 +18,12 @@ class FakeDocumentsProvider : ContentProvider() {
         val flags: Int?,
         val allowsReadWrite: Boolean,
         val lastModified: Long? = null,
+        /** 물어보거나 열 때 던질 예외 */
+        val fault: RuntimeException? = null,
     )
 
     val docs = mutableMapOf<String, Doc>()
+    var mime = "application/pdf"
 
     override fun onCreate() = true
 
@@ -32,6 +35,7 @@ class FakeDocumentsProvider : ContentProvider() {
         sortOrder: String?,
     ): Cursor? {
         val doc = docs[uri.lastPathSegment] ?: return null
+        doc.fault?.let { throw it }
         val row =
             buildMap<String, Any?> {
                 put(OpenableColumns.DISPLAY_NAME, doc.file.name)
@@ -47,11 +51,12 @@ class FakeDocumentsProvider : ContentProvider() {
         mode: String,
     ): ParcelFileDescriptor {
         val doc = docs[uri.lastPathSegment] ?: throw FileNotFoundException(uri.toString())
+        doc.fault?.let { throw it }
         if ('w' in mode && !doc.allowsReadWrite) throw SecurityException("read only")
         return ParcelFileDescriptor.open(doc.file, ParcelFileDescriptor.parseMode(mode))
     }
 
-    override fun getType(uri: Uri) = "application/pdf"
+    override fun getType(uri: Uri) = mime
 
     override fun insert(
         uri: Uri,

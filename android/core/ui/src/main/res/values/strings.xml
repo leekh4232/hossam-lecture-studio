@@ -113,6 +113,9 @@
     <string name="save_marks_flatten">쪽에 굳혀 저장</string>
     <string name="save_marks_flatten_note">고칠 수 없게 쪽 내용에 그려 넣습니다</string>
     <string name="save_pick_place">저장 위치 고르기</string>
+    <string name="save_gone_title">원래 파일이 없어졌습니다</string>
+    <string name="save_gone_body">문서를 연 뒤에 파일을 옮겼거나 지웠습니다. 지금 변경은 이 화면에 남아 있으니 다른 이름으로 저장해 주세요.</string>
+    <string name="save_picked_late">자리를 고르는 동안 앱이 다시 시작되어 저장하지 못했습니다. 다시 저장하세요.</string>
     <string name="save_changed_title">다른 앱이 파일을 바꿨습니다</string>
     <string name="save_changed_body">바뀐 파일 위에 저장하면 파일이 망가질 수 있습니다. 지금 변경은 다른 이름으로 저장해 주세요.</string>
     <string name="save_changed_reload">다시 열기</string>
@@ -209,6 +212,7 @@
     <string name="s9_picture">그림</string>
     <string name="bookmark_add">지금 쪽 북마크</string>
     <string name="bookmark_remove">북마크 지우기</string>
+    <string name="bookmark_failed">북마크를 적지 못했습니다. 저장 공간을 확인하세요.</string>
     <string name="bookmark_rename">북마크 이름</string>
     <string name="home_bookmarks_empty">북마크가 없습니다</string>
 
@@ -257,6 +261,7 @@
     <string name="pages_insert_left_out">양식 칸과 넣은 PDF 안에서 오가는 링크는 넣지 않았습니다</string>
     <string name="pages_keep_one">문서에는 쪽이 하나는 남아 있어야 합니다</string>
     <string name="pages_denied">이 문서는 만든 사람이 쪽 바꾸기를 막아 두었습니다</string>
+    <string name="pages_insert_late">파일을 고르는 동안 앱이 다시 시작되어 넣지 못했습니다. 넣을 자리를 다시 고르세요.</string>
     <string name="pages_failed">쪽을 바꾸지 못했습니다</string>
 
     <!-- 암호와 권한(S19, S27) -->
@@ -774,6 +779,9 @@
     <string name="edit_changed_title">다른 프로그램이 강의를 고쳤습니다</string>
     <string name="edit_changed_body">이 강의를 연 뒤에 파일이 바뀌었습니다. 덮어쓰면 다른 프로그램이 고친 내용은 사라집니다.</string>
     <string name="edit_overwrite">덮어쓰기</string>
+    <string name="edit_save_failed_title">저장하지 못했습니다</string>
+    <string name="edit_save_failed_body">원래 파일은 그대로이고 고친 것은 이 화면에 남아 있습니다. 저장 공간을 확인하고 다시 저장하거나, 다른 자리에 저장하세요.</string>
+    <string name="edit_picked_late">자리를 고르는 동안 앱이 다시 시작되어 고친 것을 저장하지 못했습니다</string>
     <string name="edit_no_write_title">원래 자리에 저장할 수 없습니다</string>
     <string name="edit_no_write_body">이 파일을 고칠 권한이 없습니다. 다른 이름으로 저장하면 문서와 음성까지 묶은 새 강의 파일을 만들고 그것을 엽니다. 원래 파일은 그대로 있습니다.\n\n태블릿에 있는 파일은 「모든 파일에 대한 접근」을 켜고 다시 열면 원래 자리에 저장합니다.</string>
     <string name="make_title">강의 영상 만들기</string>

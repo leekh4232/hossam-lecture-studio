@@ -37,6 +37,11 @@ sealed interface SaveDialog {
     /** 저장하려는데 다른 앱이 파일을 바꿨음 */
     data object ChangedOutside : SaveDialog
 
+    /** 연 뒤에 원래 자리의 파일이 없어짐. 다른 이름으로 저장하면 [leave]로 감 */
+    data class Gone(
+        val leave: DocumentEvent.Leave?,
+    ) : SaveDialog
+
     /** 파일 전체를 새로 쓰면 전자 서명이 깨짐. 그대로 저장하면 [leave]로 감 */
     data class BreaksSignature(
         val leave: DocumentEvent.Leave?,

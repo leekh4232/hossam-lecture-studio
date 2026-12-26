@@ -208,9 +208,16 @@ class DocumentViewModel(
     // 저장한 뒤 다시 열 때 씀. 권한을 풀었으면 소유자 암호. 어디에도 적지 않고 문서를 닫으면 함께 사라짐
     private var password: String? = null
 
-    // 연 때의 파일 지문. 임시 보관의 이름표이고, 저장하기 전에 다른 앱이 파일을 바꿨는지 볼 때도 씀
+    // 연 때의 파일 지문. 저장하기 전에 다른 앱이 파일을 바꿨는지 볼 때 씀
     override var fingerprint: String? = null
-        private set(value) {
+        private set
+
+    // 연 뒤에 원래 자리의 파일이 없어져 열어 둔 것으로 이어 가는 중
+    private var gone = false
+
+    // 임시 보관의 이름([Draft.key]). 아직 보관하지 않았어도 지문을 알면 있음
+    private var draftKey: String? = null
+        set(value) {
             // 열려 있는 동안 설정의 「임시 보관본 모두 지우기」가 이 문서의 것은 남기게 함
             value?.let(drafts::hold)
             field?.let(drafts::release)
@@ -260,12 +267,16 @@ class DocumentViewModel(
     /** 임시 보관을 껐음. 이 문서의 기록도 지우고, 다시 켜면 다음에 저장한 뒤부터 보관함 */
     private fun dropLog() {
         if (commands.isNotEmpty()) draftStopped = true
-        val fingerprint = fingerprint ?: return
-        closeScope.launch(start = CoroutineStart.UNDISPATCHED) { drafts.deleteLog(fingerprint) }
+        val key = draftKey ?: return
+        closeScope.launch(start = CoroutineStart.UNDISPATCHED) { drafts.deleteLog(key) }
     }
 
     private suspend fun open() {
-        if (saver.recover(uri)) say(R.string.save_recovered)
+        if (saver.recover(uri)) {
+            // 보관한 변경은 이어서 끝낸 저장에 다 들어 있음
+            drafts.deleteAt(uri.toString())
+            say(R.string.save_recovered)
+        }
         val opened =
             when (val outcome = withContext(Dispatchers.IO) { files.open(uri) }) {
                 is Outcome.Ok -> outcome.value
@@ -299,16 +310,27 @@ class DocumentViewModel(
         document: OpenDocument,
     ) {
         readingPosition = withContext(Dispatchers.IO) { record(opened) }
-        val draft = fingerprint?.let { drafts.find(it) }
-        val changes = draft?.let { drafts.read(it.fingerprint).map(::decodeCommand).changeCount() } ?: 0
+        val draft = fingerprint?.let { print -> drafts.find(print, uri.toString(), opened.lastModified) { hasCopyAt(it, print) } }
+        draft?.let { draftKey = it.key }
+        val changes = draft?.let { drafts.read(it.key).map(::decodeCommand).changeCount() } ?: 0
         if (draft != null && changes > 0) {
             val restorable = draft.sameTime(opened.lastModified) && document is EditableDocument
             return setLoad(DocumentLoad.DraftFound(draft.savedAt, changes, restorable))
         }
         // 모두 실행 취소하고 닫은 문서의 기록은 되살릴 것이 없음. 기록하지 않는 문서도 끼워 넣은 PDF의 사본이 남았을 수 있음
-        fingerprint?.let { drafts.delete(it) }
+        draftKey?.let { drafts.delete(it) }
         ready(document, readingPosition)
     }
+
+    /** [place]에 지문이 [fingerprint]로 같은 다른 파일이 그대로 있는지 */
+    private suspend fun hasCopyAt(
+        place: String,
+        fingerprint: String,
+    ): Boolean =
+        withContext(Dispatchers.IO) {
+            val other = Uri.parse(place)
+            files.isOther(uri, other) && files.fingerprint(other) == fingerprint
+        }
 
     private fun ready(
         document: OpenDocument,
@@ -368,35 +390,37 @@ class DocumentViewModel(
 
     /** S22 「되살리기」. 기록한 명령을 차례로 다시 실행함. 도중에 막히면 그때까지 되살린 상태로 엶 */
     fun restoreDraft() =
-        leaveDraft { document, fingerprint ->
-            replay(document as EditableDocument, drafts.read(fingerprint).map(::decodeCommand))
+        leaveDraft { document, key ->
+            replay(document as EditableDocument, drafts.read(key).map(::decodeCommand))
         }
 
     /** S22 「버리기」 */
-    fun dropDraft() = leaveDraft { _, fingerprint -> drafts.delete(fingerprint) }
+    fun dropDraft() = leaveDraft { _, key -> drafts.delete(key) }
 
     private fun leaveDraft(block: suspend (OpenDocument, String) -> Unit) {
         val document = document ?: return
-        val fingerprint = fingerprint ?: return
+        val key = draftKey ?: return
         if (state.value.load !is DocumentLoad.DraftFound) return
         setLoad(DocumentLoad.Opening(percent = 100))
         viewModelScope.launch {
-            block(document, fingerprint)
+            block(document, key)
             // 읽던 자리는 파일의 쪽 번호로 적혀 있음
             ready(document, readingPosition?.let { document.placeOf(it.page, it) })
         }
     }
 
-    /** [list]를 차례로 실행하고 [commands]에 담음. 모르는 명령(null)이나 실패에서 멈춤 */
+    /** [list]를 차례로 실행하고 [commands]에 담음. 모르는 명령(null)이나 실패에서 멈춤. [sameFile]은 명령을 기록한 때와 같은 내용인지 */
     private suspend fun replay(
         document: EditableDocument,
         list: List<DocumentCommand?>,
+        sameFile: Boolean = true,
     ) {
         commands.clear()
         for (command in list) {
             if (command == null || document.execute(command) != null) {
-                // 실패한 줄 뒤에 이어 적으면 다음에도 거기서 멈추므로 기록을 되살린 것까지만 남김
-                fingerprint?.let { drafts.cut(it, commands.size) }
+                // 실패한 줄 뒤에 이어 적으면 다음에도 거기서 멈추므로 기록을 되살린 것까지만 남김.
+                // 내용이 바뀐 파일에서 막힌 것이면 원래 파일에서 되살릴 수 있으므로 기록을 그대로 두고 더 적지 않음
+                if (sameFile) draftKey?.let { drafts.cut(it, commands.size) } else draftStopped = true
                 say(R.string.save_restore_partly)
                 break
             }
@@ -417,12 +441,13 @@ class DocumentViewModel(
     /** 암호 걸린 문서는 기록에 글이 그대로 남으므로 보관하지 않음(DESIGN 「보안」) */
     private fun keepDraft(command: DocumentCommand) {
         val fingerprint = fingerprint
+        val key = draftKey
         // 꺼 둔 동안의 변경이 빠진 기록은 되살릴 수 없으므로 다시 켜도 저장할 때까지 적지 않음
         if (!options.drafts) draftStopped = true
-        if (password != null || fingerprint == null || draftStopped) return
+        if (password != null || fingerprint == null || key == null || draftStopped) return
         // 끼워 넣은 PDF의 암호를 적지 않으므로 되살릴 수 없음
         if (command is PageCommand.Insert && command.password != null) return stopDraft()
-        val draft = Draft(fingerprint, file?.lastModified, System.currentTimeMillis())
+        val draft = Draft(key, fingerprint, uri.toString(), file?.lastModified, System.currentTimeMillis())
         // 바로 시작해야 부른 차례대로 적힘
         closeScope.launch(start = CoroutineStart.UNDISPATCHED) {
             if (!drafts.append(draft, command.encode()) && !draftStopped) stopDraft()
@@ -586,14 +611,11 @@ class DocumentViewModel(
 
     /** 고른 PDF [source]를 앱 안에 베껴 [PageOrganizer.insertAt] 자리에 끼워 넣음 */
     internal fun insertPages(source: Uri) {
-        val at = organizer.insertAt ?: return
-        val fingerprint = fingerprint
-        if (fingerprint == null) {
-            say(R.string.pages_failed)
-            return
-        }
+        // 고르는 동안 앱이 다시 켜져 넣을 자리를 잊었음
+        val at = organizer.insertAt ?: return say(R.string.pages_insert_late)
+        val key = draftKey ?: return say(R.string.pages_failed)
         exclusively {
-            val file = drafts.newFile(fingerprint)
+            val file = drafts.newFile(key)
             val name = withContext(Dispatchers.IO) { files.copyInto(file, source) }
             if (name == null) {
                 dropCopy(file)
@@ -654,10 +676,7 @@ class DocumentViewModel(
         val pages = organizer.picked
         toNewFile(target) {
             val document = document as? EditableDocument
-            if (document == null || pages.isEmpty()) {
-                saver.discard(target)
-                return@toNewFile
-            }
+            if (document == null || pages.isEmpty()) return@toNewFile dropPicked(target)
             val position = position
             val leavesOut = document.extractLeavesOut(pages)
             val saved = saver.extract(document, pages, target, password, ::onStep)
@@ -741,10 +760,7 @@ class DocumentViewModel(
     internal fun saveCompressed(target: Uri) {
         val made = (state.value.dialog as? SaveDialog.Compressed)?.file
         toNewFile(target, R.string.zip_progress) {
-            if (made == null) {
-                saver.discard(target)
-                return@toNewFile
-            }
+            if (made == null) return@toNewFile dropPicked(target)
             val saved = saver.saveMade(made, target)
             dropCopy(made)
             say(if (saved) R.string.save_copy_done else R.string.zip_failed)
@@ -867,6 +883,7 @@ class DocumentViewModel(
         mutableState.update { it.copy(file = it.file?.copy(writable = true)) }
         // 연 때의 지문으로 적어야 그 사이에 다른 앱이 바꾼 파일을 저장할 때 알아봄
         recent.opened(moved, fingerprint, files.hasKeptAccess(original), System.currentTimeMillis())
+        draftKey?.let { drafts.place(it, original.toString(), modified) }
     }
 
     /** 위 막대와 S18의 「저장」. 원래 자리에 쓸 수 없는 파일은 사본으로 저장함. [breaksSignature]는 서명이 깨져도 된다고 답한 것 */
@@ -877,6 +894,7 @@ class DocumentViewModel(
         viewModelScope.launch {
             ink?.settle()
             if (file == null || state.value.unsaved == 0) return@launch
+            if (gone) return@launch showDialog(SaveDialog.Gone(leave))
             useOriginal()
             val opened = file?.takeIf { it.writable }
             when {
@@ -916,6 +934,8 @@ class DocumentViewModel(
         if (changedOutside()) return showDialog(SaveDialog.ChangedOutside)
         val position = position
         val security = state.value.security
+        val shown = state.value.bookmarks.takeIf { it != savedBookmarks }
+        var logDropped = false
         val result =
             saver.save(
                 document,
@@ -927,25 +947,30 @@ class DocumentViewModel(
                     setLoad(DocumentLoad.Opening(percent = 100))
                     document.close()
                     // 열기 암호를 건 뒤에 앱이 꺼져도 글이 그대로 든 임시 보관이 남지 않게 함. 변경은 새 파일에 다 들어 있음
-                    if (security is SecurityChange.Lock && security.user.isNotEmpty()) fingerprint?.let { drafts.delete(it) }
+                    if (security is SecurityChange.Lock && security.user.isNotEmpty()) {
+                        logDropped = true
+                        draftKey?.let { drafts.deleteLog(it) }
+                    }
                 },
             )
         if (result != SaveResult.Failed) password = security.passwordAfter(password)
         when (result) {
             SaveResult.Saved -> {
-                saveBookmarks()
                 forgetChanges()
                 reopen(position)
+                // 새 지문으로 적음. 옛 지문의 북마크는 내용이 같은 사본이 쓰고 있을 수 있음
+                shown?.let { writeBookmarks(it) }
                 mutableEvents.trySend(leave?.copy(notice = R.string.save_done) ?: DocumentEvent.Say(R.string.save_done))
             }
             SaveResult.Failed -> {
                 reopen(position)
-                say(R.string.save_failed)
+                if (logDropped) commands.toList().forEach(::keepDraft)
+                if (gone) showDialog(SaveDialog.Gone(leave)) else say(R.string.save_failed)
             }
             SaveResult.ReplaceFailed -> {
-                // 변경은 앱 안에 남은 파일에 다 들어 있음
-                saveBookmarks()
-                forgetChanges()
+                // 변경은 앱 안에 남은 파일에 다 들어 있음. 그 파일로 저장을 끝낼 때까지 임시 보관도 남김
+                shown?.let { writeBookmarks(it) }
+                clearChanges()
                 showDialog(SaveDialog.ReplaceFailed)
             }
         }
@@ -953,6 +978,14 @@ class DocumentViewModel(
 
     /** S19 창을 띄움 */
     fun askSaveAs(leave: DocumentEvent.Leave? = null) = showDialog(SaveDialog.SaveAs(leave))
+
+    /** 자리를 고르는 동안 앱이 다시 켜져 하려던 일을 잊었음. 저장 창이 만든 빈 파일 [target]을 지우고 알림 */
+    internal fun dropPicked(target: Uri) {
+        viewModelScope.launch {
+            saver.discard(target)
+            say(R.string.save_picked_late)
+        }
+    }
 
     /** 저장 창에서 고른 새 파일 [target]에 저장하고 [security]대로 암호를 바꿈. 함께 저장하면 문서가 새 파일을 따르고, 굳혀 저장하면 원래 파일을 계속 따름 */
     fun saveAs(
@@ -983,7 +1016,8 @@ class DocumentViewModel(
     /** 원래 파일을 바꾸다 실패했을 때 앱 안에 남은 내용을 새 파일에 저장 */
     fun rescue(target: Uri) =
         toNewFile(target) {
-            if (saver.rescue(uri, target)) {
+            val origin = file?.descriptor
+            if (origin != null && saver.rescue(uri, origin, target)) {
                 follow(target, position = null, leave = null)
             } else {
                 say(R.string.save_failed)
@@ -1084,28 +1118,34 @@ class DocumentViewModel(
 
     /** 저장했거나 버린 변경을 잊고 임시 보관본도 지움 */
     private fun forgetChanges() {
+        clearChanges()
+        draftStopped = false
+        val key = draftKey ?: return
+        // 이어서 여는 파일은 새 이름으로 보관함
+        draftKey = null
+        closeScope.launch(start = CoroutineStart.UNDISPATCHED) { drafts.delete(key) }
+    }
+
+    private fun clearChanges() {
         commands.clear()
         newBookmarks = emptyList()
         organizer.forget()
         mutableState.update { it.copy(changes = 0, security = null) }
-        forgetDraft()
     }
 
-    private fun forgetDraft() {
-        draftStopped = false
-        val fingerprint = fingerprint ?: return
-        closeScope.launch(start = CoroutineStart.UNDISPATCHED) { drafts.delete(fingerprint) }
-    }
-
-    /** 파일을 다시 열어 [position]에서 보여 줌. 저장하지 못한 변경은 [commands]로 다시 실행함 */
+    /**
+     * 파일을 다시 열어 [position]에서 보여 줌. 저장하지 못한 변경은 [commands]로 다시 실행함.
+     * 그 사이에 원래 자리의 파일이 없어졌거나 다른 앱이 바꿨으면, 변경이 맞는 연 때의 파일로 이어 감
+     */
     private suspend fun reopen(position: PagePosition?) {
         val oldFile = file
         val oldDocument = document
-        val opened =
-            when (val outcome = withContext(Dispatchers.IO) { files.open(uri) }) {
-                is Outcome.Ok -> outcome.value
-                is Outcome.Failed -> return setLoad(DocumentLoad.Failed(outcome.error))
-            }
+        val now = withContext(Dispatchers.IO) { (files.open(uri) as? Outcome.Ok)?.value }
+        val changed = now != null && commands.isNotEmpty() && isChanged(now)
+        // 파일을 제자리에서 고쳤으면 연 때의 내용이 없으므로 바뀐 것을 엶
+        val useOld = now == null || (changed && oldFile != null && !isChanged(oldFile))
+        if (useOld) now?.close()
+        val opened = (if (useOld) oldFile?.again(writable = now != null) else now) ?: return setLoad(DocumentLoad.Failed(AppError.Lost))
         val result = engine.open(OpenSource(opened.descriptor), password) {}
         if (result !is OpenResult.Opened) {
             opened.close()
@@ -1113,12 +1153,24 @@ class DocumentViewModel(
         }
         file = opened
         document = result.document
-        if (commands.isNotEmpty()) replay(result.document as EditableDocument, commands.toList())
-        withContext(Dispatchers.IO) { record(opened) }
+        gone = now == null
+        if (commands.isNotEmpty()) replay(result.document as EditableDocument, commands.toList(), sameFile = !changed)
+        // 연 때의 지문을 남겨 두어야 저장할 때 바뀐 것을 알아봄
+        if (!changed && !gone) {
+            withContext(Dispatchers.IO) { record(opened) }
+            draftKey?.let { drafts.place(it, uri.toString(), opened.lastModified) }
+        }
         mutableState.update { it.copy(file = FileInfo(opened.displayName, opened.size, opened.writable)) }
         ready(result.document, position, reopened = true)
         oldDocument?.close()
         oldFile?.close()
+        if (changed) showDialog(SaveDialog.ChangedOutside)
+    }
+
+    /** [file]의 내용이 연 때와 다른지. 알 수 없으면 거짓 */
+    private suspend fun isChanged(file: OpenedFile): Boolean {
+        val now = withContext(Dispatchers.IO) { files.fingerprint(file.descriptor) }
+        return now != null && fingerprint != null && now != fingerprint
     }
 
     private suspend fun changedOutside(): Boolean {
@@ -1257,7 +1309,7 @@ class DocumentViewModel(
     fun removeBookmark(bookmark: Bookmark) {
         val stored = stored(bookmark)
         if (stored.page < 0) return keepNew(newBookmarks.filter { it.page != stored.page })
-        viewModelScope.launch { bookmarks.delete(stored) }
+        writing { bookmarks.delete(stored) }
     }
 
     fun renameBookmark(
@@ -1268,7 +1320,11 @@ class DocumentViewModel(
     private fun putBookmark(bookmark: Bookmark) {
         val stored = stored(bookmark)
         if (stored.page < 0) return keepNew(newBookmarks.filter { it.page != stored.page } + stored)
-        viewModelScope.launch { bookmarks.put(stored) }
+        writing { bookmarks.put(stored) }
+    }
+
+    private fun writing(write: suspend () -> Boolean) {
+        viewModelScope.launch { if (!write()) say(R.string.bookmark_failed) }
     }
 
     private fun stored(shown: Bookmark) = shown.copy(page = organizer.ids[shown.page])
@@ -1285,13 +1341,9 @@ class DocumentViewModel(
         mutableState.update { it.copy(bookmarks = shown.sortedBy(Bookmark::page)) }
     }
 
-    /** 쪽을 바꿔 저장했으면 앱 안의 북마크도 저장한 파일의 쪽 번호로 바꿈. 새 지문으로는 [record]가 옮김 */
-    private suspend fun saveBookmarks() {
-        val fingerprint = fingerprint ?: return
-        val shown = state.value.bookmarks
-        if (shown == savedBookmarks) return
-        watchingBookmarks?.cancel()
-        bookmarks.replace(fingerprint, shown)
+    /** 쪽을 바꿔 저장했을 때 앱 안의 북마크를 저장한 파일의 쪽 번호로 된 [shown]으로 바꿈 */
+    private suspend fun writeBookmarks(shown: List<Bookmark>) {
+        fingerprint?.let { bookmarks.replace(it, shown) }
     }
 
     private fun watchBookmarks(fingerprint: String) {
@@ -1308,7 +1360,9 @@ class DocumentViewModel(
     /** 최근 목록에 넣고 읽던 자리를 돌려줌. 처음 여는 문서면 null. 옮긴 파일(지문이 같음)이면 옛 줄의 자리를 이어받음 */
     private suspend fun record(opened: OpenedFile): PagePosition? {
         val fingerprint = files.fingerprint(uri)
+        val isSame = fingerprint == this.fingerprint
         this.fingerprint = fingerprint
+        if (!isSame || draftKey == null) draftKey = fingerprint?.let { Draft.keyOf(it, uri.toString()) }
         if (fingerprint == null) return recent.position(uri)
         val position = recent.opened(opened, fingerprint, files.hasKeptAccess(uri), System.currentTimeMillis())
         watchBookmarks(fingerprint)
@@ -1333,7 +1387,7 @@ class DocumentViewModel(
         val position = position
         val document = document
         val file = file
-        fingerprint?.let(drafts::release)
+        draftKey?.let(drafts::release)
         classroom.close()
         closeScope.launch {
             try {
@@ -1372,6 +1426,10 @@ class DocumentViewModel(
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
     }
 }
+
+/** 같은 파일을 한 번 더 엶. 이 파일을 닫아도 읽을 수 있음 */
+private fun OpenedFile.again(writable: Boolean) =
+    OpenedFile(uri, descriptor.dup(), writable && this.writable, displayName, size, lastModified)
 
 /** 지금 쪽 번호를 [OpenDocument.pageId]로 찾음 */
 private fun OpenDocument.pagesById(): Map<Int, Int> = (0 until pageCount).associateBy(::pageId)

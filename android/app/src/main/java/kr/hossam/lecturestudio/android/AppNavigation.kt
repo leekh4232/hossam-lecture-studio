@@ -216,7 +216,11 @@ fun AppNavigation(
     NavDisplay(
         backStack = backStack,
         onBack = {
-            if (backStack.removeLastOrNull() == Destination.Document && !keepsOpen) tabs.shown?.let(close)
+            val closing = tabs.shown.takeIf { backStack.lastOrNull() == Destination.Document && !keepsOpen }
+            if (closing == null || tabs.mayClose(closing)) {
+                backStack.removeLastOrNull()
+                closing?.let(close)
+            }
         },
         entryDecorators =
             listOf<NavEntryDecorator<Destination>>(
@@ -290,7 +294,8 @@ fun AppNavigation(
                             record = record,
                             recordItem = recordItem,
                         )
-                    key(tab) {
+                    // 객체로 묶으면 앱이 다시 켜졌을 때 해시가 달라져 화면 상태와 고르기 창의 결과를 이어받지 못함
+                    key(tab.key) {
                         DisposableEffect(tab) {
                             tab.onScreen = true
                             onDispose { tabs.leaveScreen(tab) }
@@ -348,14 +353,17 @@ private suspend fun OpenTabs.wanted(
             WantedTab(uri, container.recent.name(given).orEmpty(), find(uri) ?: sameFile(container.files, uri))
         }.distinctBy { it.uri }
 
-/** 다른 주소로 왔지만 이미 열려 있는 파일의 탭 */
+/** 다른 주소로 왔지만 이미 열려 있는 파일의 탭. 내용이 같은 사본은 다른 파일임 */
 private suspend fun OpenTabs.sameFile(
     files: DocumentFiles,
     uri: String,
 ): DocumentTab? {
     if (list.all { it.document?.fingerprint == null }) return null
-    val fingerprint = withContext(Dispatchers.IO) { files.fingerprint(Uri.parse(uri)) } ?: return null
-    return list.find { it.document?.fingerprint == fingerprint }
+    return withContext(Dispatchers.IO) {
+        val given = Uri.parse(uri)
+        val fingerprint = files.fingerprint(given) ?: return@withContext null
+        list.find { it.document?.fingerprint == fingerprint && !files.isOther(given, Uri.parse(it.uri)) }
+    }
 }
 
 /** 권한 없이 저장한 사본의 폴더를 시스템 파일 앱에서 엶. 열 앱이 없으면 거짓 */

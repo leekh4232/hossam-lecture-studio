@@ -2,6 +2,7 @@ package kr.hossam.lecturestudio.android.core.data.recent
 
 import android.graphics.Bitmap
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 
 /**
@@ -14,7 +15,7 @@ class Thumbnails(
 ) {
     fun fileFor(uri: String): File = File(dir, MessageDigest.getInstance("SHA-256").digest(uri.toByteArray()).toHexString() + ".png")
 
-    /** IO 스레드에서 부름. 다 쓴 뒤 이름을 바꿔 읽는 쪽이 반쯤 쓴 파일을 보지 않게 함 */
+    /** IO 스레드에서 부름. 다 쓴 뒤 이름을 바꿔 읽는 쪽이 반쯤 쓴 파일을 보지 않게 함. 쓰지 못하면 앞서 둔 그림을 그대로 둠 */
     fun write(
         uri: String,
         bitmap: Bitmap,
@@ -22,8 +23,13 @@ class Thumbnails(
         dir.mkdirs()
         val target = fileFor(uri)
         val partial = File(dir, target.name + ".part")
-        partial.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        partial.renameTo(target)
+        val written =
+            try {
+                partial.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            } catch (_: IOException) {
+                false
+            }
+        if (written) partial.renameTo(target) else partial.delete()
     }
 
     fun delete(uri: String) {

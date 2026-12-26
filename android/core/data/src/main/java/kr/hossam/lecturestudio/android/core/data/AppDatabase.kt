@@ -17,7 +17,7 @@ import kr.hossam.lecturestudio.android.core.data.signature.SignatureRow
 
 @Database(
     entities = [RecentDocument::class, PendingSave::class, Draft::class, SignatureRow::class, Bookmark::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -35,6 +35,7 @@ abstract class AppDatabase : RoomDatabase() {
         fun create(context: Context): AppDatabase =
             Room
                 .databaseBuilder(context, AppDatabase::class.java, "lecture-studio.db")
+                .addMigrations(PLACES_IN_RECORDS)
                 .build()
     }
 }

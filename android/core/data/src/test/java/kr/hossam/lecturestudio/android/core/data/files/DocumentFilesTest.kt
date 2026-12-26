@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.DocumentsContract.Document
 import androidx.test.core.app.ApplicationProvider
 import kr.hossam.lecturestudio.android.core.model.AppError
+import kr.hossam.lecturestudio.android.core.model.DocumentKind
 import kr.hossam.lecturestudio.android.core.model.Outcome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,6 +70,46 @@ class DocumentFilesTest {
     fun missingSupportsWriteFlagIsNotWritable() {
         files.opened(doc("c.pdf", Document.FLAG_SUPPORTS_DELETE, allowsReadWrite = true)).use { assertFalse(it.writable) }
         files.opened(doc("d.pdf", null, allowsReadWrite = true)).use { assertFalse(it.writable) }
+    }
+
+    @Test
+    fun anyExceptionOfTheProviderMeansTheFileCannotBeOpened() {
+        for (fault in listOf(
+            IllegalArgumentException(),
+            UnsupportedOperationException(),
+            IllegalStateException(),
+            NullPointerException(),
+        )) {
+            val uri = doc("${fault.javaClass.simpleName}.pdf", null, allowsReadWrite = true)
+            val doc = provider.docs.getValue(uri.lastPathSegment!!)
+            provider.docs[uri.lastPathSegment!!] = FakeDocumentsProvider.Doc(doc.file, null, allowsReadWrite = true, fault = fault)
+            assertEquals(Outcome.Failed(AppError.Lost), files.open(uri))
+            assertFalse(files.reachable(uri))
+            assertNull(files.fingerprint(uri))
+            assertEquals(DocumentKind.PDF, files.kind(uri))
+            assertEquals(Written.Untouched, files.write(uri, keep = 0, doc.file))
+        }
+    }
+
+    @Test
+    fun lectureSavedWithoutItsExtensionOpensAsLecture() {
+        provider.mime = "application/octet-stream"
+        val lecture = doc("3주차", null, allowsReadWrite = true)
+        val other = doc("메모", null, allowsReadWrite = true)
+        folder.root.resolve("3주차").writeBytes("PK\u0003\u0004".toByteArray())
+        assertEquals(DocumentKind.LESSON, files.kind(lecture))
+        assertEquals(DocumentKind.PDF, files.kind(other))
+        // 이름을 바꿔 주지 않는 제공자에서는 그대로 둠
+        assertEquals(lecture, files.withExtension(lecture, "lecture"))
+    }
+
+    @Test
+    fun copyIsOtherFileButMissingOneIsNot() {
+        val a = doc("a.pdf", null, allowsReadWrite = true)
+        val copy = doc("copy.pdf", null, allowsReadWrite = true)
+        assertTrue(files.isOther(a, copy))
+        assertFalse(files.isOther(a, a))
+        assertFalse(files.isOther(a, Uri.parse("content://$AUTHORITY/document/none.pdf")))
     }
 
     @Test

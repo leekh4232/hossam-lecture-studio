@@ -143,6 +143,7 @@ import kr.hossam.lecturestudio.android.feature.document.save.DocumentEvent
 import kr.hossam.lecturestudio.android.feature.document.save.DraftDialog
 import kr.hossam.lecturestudio.android.feature.document.save.ReadOnlyBanner
 import kr.hossam.lecturestudio.android.feature.document.save.SaveDialogs
+import kr.hossam.lecturestudio.android.feature.document.save.extractName
 import kr.hossam.lecturestudio.android.feature.document.save.onSaveKey
 import kr.hossam.lecturestudio.android.feature.document.search.FIND_SPACE
 import kr.hossam.lecturestudio.android.feature.document.search.SearchBar
@@ -519,6 +520,11 @@ private fun ReadyContent(
             picker.launch(arrayOf("application/pdf"))
         }
     }
+    // 쪽 정리 화면에 두면 고르는 동안 앱이 다시 켜졌을 때 받을 곳이 없음
+    val extract =
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+            if (uri != null) viewModel.extractPages(uri)
+        }
     val side = @Composable { modifier: Modifier ->
         SidePanel(
             sideContent,
@@ -627,7 +633,9 @@ private fun ReadyContent(
     }
     if (organizing) {
         val locked = !state.access.allows(Permission.ASSEMBLE)
-        OrganizePane(ready, state.file?.displayName.orEmpty(), locked, sideContent.thumbs, viewModel, state.theme, paneFocus, onInsert)
+        OrganizePane(ready, locked, sideContent.thumbs, viewModel, state.theme, paneFocus, onInsert) {
+            extract.launch(extractName(state.file?.displayName.orEmpty()))
+        }
     }
 }
 

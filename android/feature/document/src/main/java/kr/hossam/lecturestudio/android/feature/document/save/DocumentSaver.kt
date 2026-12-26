@@ -7,12 +7,15 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kr.hossam.lecturestudio.android.core.data.files.DocumentFiles
 import kr.hossam.lecturestudio.android.core.data.files.OpenedFile
+import kr.hossam.lecturestudio.android.core.data.files.Written
 import kr.hossam.lecturestudio.android.core.data.save.PendingSaves
+import kr.hossam.lecturestudio.android.core.data.save.Replaced
 import kr.hossam.lecturestudio.android.core.model.AppError
 import kr.hossam.lecturestudio.android.core.model.Outcome
 import kr.hossam.lecturestudio.android.engine.api.Access
 import kr.hossam.lecturestudio.android.engine.api.DocumentEngine
 import kr.hossam.lecturestudio.android.engine.api.EditableDocument
+import kr.hossam.lecturestudio.android.engine.api.OpenDocument
 import kr.hossam.lecturestudio.android.engine.api.OpenResult
 import kr.hossam.lecturestudio.android.engine.api.OpenSource
 import kr.hossam.lecturestudio.android.engine.api.Permission
@@ -27,7 +30,7 @@ enum class SaveStep { Writing, Checking, Replacing }
 enum class SaveResult {
     Saved,
 
-    /** 원래 파일은 저장 전 그대로 */
+    /** 원래 파일의 내용은 저장 전 그대로 */
     Failed,
 
     /** 원래 파일을 바꾸다 실패함. 저장할 내용은 앱 안에 남아 있고 다음에 열 때 다시 바꿈 */
@@ -61,15 +64,15 @@ class DocumentSaver(
     ): SaveResult {
         pending.clean()
         val content = pending.newFile()
-        val pages = document.pageCount
+        val whole = Whole.of(document) ?: return SaveResult.Failed
         if (security == null && document.canAppend()) {
             val keep = opened.descriptor.statSize
             if (document.writeTail(content) != null) return SaveResult.Failed
-            return commit(opened.uri, keep, content) { opensWhole(opened.uri, password, pages) }
+            return commit(opened.uri, keep, content) { opensWhole(opened.uri, password, whole) }
         }
         if (writeCopy(document, content, security, onStep) != null) return SaveResult.Failed
         onStep(SaveStep.Checking, 0)
-        if (!opensWhole(content, password, pages, security)) return SaveResult.Failed
+        if (!opensWhole(content, password, whole, security)) return SaveResult.Failed
         onStep(SaveStep.Replacing, 0)
         beforeReplace()
         return commit(opened.uri, keep = 0, content) { true }
@@ -92,10 +95,10 @@ class DocumentSaver(
         content: File,
         verify: suspend () -> Boolean,
     ): SaveResult =
-        when {
-            pending.commit(uri, keep, content, verify) -> SaveResult.Saved
-            pending.unfinished(uri) -> SaveResult.ReplaceFailed
-            else -> SaveResult.Failed
+        when (pending.commit(uri, keep, content, verify)) {
+            Replaced.Done -> SaveResult.Saved
+            Replaced.Kept -> SaveResult.Failed
+            Replaced.Broken -> SaveResult.ReplaceFailed
         }
 
     /** 새 파일 [target]에 저장하고 [security]대로 암호를 바꿈. [flatten]이면 메모와 판서를 쪽에 굳힘. 실패하거나 취소하면 새로 만든 [target]을 지움 */
@@ -151,9 +154,10 @@ class DocumentSaver(
         onStep: (SaveStep, Long) -> Unit,
     ): Boolean =
         makeFile(target) {
+            val whole = Whole.of(document) ?: return@makeFile false
             if (writeCopy(document, target, security = null, onStep, smaller = true) != null) return@makeFile false
             onStep(SaveStep.Checking, 0)
-            opensWhole(target, password, document.pageCount, security = null)
+            opensWhole(target, password, whole, security = null)
         }
 
     private suspend fun makeFile(
@@ -175,7 +179,7 @@ class DocumentSaver(
         target: Uri,
     ): Boolean =
         makeNew(target) {
-            withContext(NonCancellable + Dispatchers.IO) { files.write(target, keep = 0, made) }
+            withContext(NonCancellable + Dispatchers.IO) { files.write(target, keep = 0, made) == Written.Done }
         }
 
     /** 저장 창에서 만들었지만 쓰지 않을 [target]을 지움. 이미 있던 파일을 골랐으면 그대로 둠 */
@@ -213,13 +217,17 @@ class DocumentSaver(
             val copy = pending.newFile()
             val made = pending.newFile()
             val content = if (finish == null) copy else made
+            val whole = Whole.of(document) ?: return@makeNew false
             try {
                 if (writeCopy(document, copy, security, onStep) != null) return@makeNew false
-                if (finish != null && finish(copy, made) != null) return@makeNew false
                 onStep(SaveStep.Checking, 0)
-                if (!opensWhole(content, password, pages, security)) return@makeNew false
+                if (!opensWhole(copy, password, whole, security)) return@makeNew false
+                if (finish != null) {
+                    // 굳히거나 쪽을 골라내면 판서 수가 달라지므로 쪽 수만 봄
+                    if (finish(copy, made) != null || !opensWhole(made, password, Whole(pages), security)) return@makeNew false
+                }
                 onStep(SaveStep.Replacing, 0)
-                withContext(NonCancellable + Dispatchers.IO) { files.write(target, keep = 0, content) }
+                withContext(NonCancellable + Dispatchers.IO) { files.write(target, keep = 0, content) == Written.Done }
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
                     copy.delete()
@@ -228,43 +236,44 @@ class DocumentSaver(
             }
         }
 
-    /** [SaveResult.ReplaceFailed] 뒤에 앱 안에 남은 내용을 새 파일에 씀. 실패하면 새로 만든 [target]을 지움 */
+    /** [SaveResult.ReplaceFailed] 뒤에 앱 안에 남은 내용을 새 파일에 씀. [origin]은 원래 파일을 열어 둔 설명자. 실패하면 새로 만든 [target]을 지움 */
     suspend fun rescue(
         uri: Uri,
+        origin: ParcelFileDescriptor,
         target: Uri,
-    ): Boolean = makeNew(target) { pending.rescue(uri, target) }
+    ): Boolean = makeNew(target) { pending.rescue(uri, origin, target) }
 
     private suspend fun opensWhole(
         uri: Uri,
         password: String?,
-        pages: Int,
+        whole: Whole,
     ): Boolean =
         when (val outcome = files.open(uri)) {
-            is Outcome.Ok -> outcome.value.use { opensWhole(it.descriptor, password, pages) }
+            is Outcome.Ok -> outcome.value.use { opensWhole(it.descriptor, password, whole) }
             is Outcome.Failed -> false
         }
 
     private suspend fun opensWhole(
         file: File,
         password: String?,
-        pages: Int,
+        whole: Whole,
         security: SecurityChange?,
     ): Boolean =
         try {
             withContext(Dispatchers.IO) { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }
-                .use { opensWhole(it, security.passwordAfter(password), pages) && isLockedAs(it, security) }
+                .use { opensWhole(it, security.passwordAfter(password), whole) && isLockedAs(it, security) }
         } catch (_: FileNotFoundException) {
             false
         }
 
-    /** 고치지 않고 열리고 쪽 수가 같은지 */
+    /** 고치지 않고 열리고 [whole]이 다 들어 있는지 */
     private suspend fun opensWhole(
         descriptor: ParcelFileDescriptor,
         password: String?,
-        pages: Int,
+        whole: Whole,
     ): Boolean {
         val result = engine.open(OpenSource(descriptor), password) {}
-        return result is OpenResult.Opened && result.document.use { !it.repaired && it.pageCount == pages }
+        return result is OpenResult.Opened && result.document.use { !it.repaired && whole.isIn(it) }
     }
 
     /** 새 암호가 정한 대로 걸렸거나 풀렸는지. 잘못 걸린 파일로 원래 파일을 바꾸면 다시 열 수 없음 */
@@ -286,6 +295,20 @@ class DocumentSaver(
                     (security.user.isEmpty() || accessWith(null) == null)
             }
         }
+    }
+}
+
+/** 저장한 파일에 들어 있어야 할 것. [marks]가 null이면 쪽 수만 봄 */
+private class Whole(
+    val pages: Int,
+    val marks: Int? = null,
+) {
+    suspend fun isIn(document: OpenDocument) =
+        document.pageCount == pages && (marks == null || (document as EditableDocument).countMarks() == marks)
+
+    companion object {
+        /** 지금 문서에 있는 것. 셀 수 없으면 null */
+        suspend fun of(document: EditableDocument): Whole? = document.countMarks()?.let { Whole(document.pageCount, it) }
     }
 }
 
