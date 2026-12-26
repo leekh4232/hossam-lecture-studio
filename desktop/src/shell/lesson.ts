@@ -216,7 +216,7 @@ type Playing = NonNullable<Window['hvLesson']>;
 export type LessonAsk = { ask: 'lesson'; what: 'check' | 'play' | 'stop' | 'make' | 'status'; path?: string; scene?: string | number | null; captions?: boolean | null; making?: boolean | null };
 
 function summaryOf(opened: Opened): Record<string, unknown> {
-  const { lesson, times, total, chapters, errors, warnings, path } = opened;
+  const { lesson, times, total, chapters, errors, warnings, hints, path } = opened;
   const whole = (ms: number) => Math.round(ms);
   return {
     ok: !errors.length,
@@ -225,6 +225,7 @@ function summaryOf(opened: Opened): Record<string, unknown> {
     total_ms: whole(total),
     errors,
     warnings,
+    hints,
     chapters: chapters.map((chapter) => ({ ...chapter, start_ms: whole(chapter.start_ms) })),
     voices_to_remake: times.filter(({ scene }) => scene.stale).map(({ scene }) => scene.id),
     scenes: times.map(({ scene, start, length, voice, voice_ms }) => ({ id: scene.id, page: scene.page || undefined, click: scene.click || undefined, quiz: scene.quiz ? true : undefined, start_ms: whole(start), voice_ms: whole(voice), voice_length_ms: whole(voice_ms), length_ms: whole(length) })),
@@ -262,5 +263,5 @@ export async function answerLesson({ what, path, scene, captions, making }: Less
   refuse(opened);
   const at = sceneOf(opened, scene);
   playing.play(at, captions ?? undefined);
-  return { playing: true, scene: opened.times[at].scene.id, at_ms: Math.round(opened.times[at].start), total_ms: Math.round(opened.total), warnings: opened.warnings };
+  return { playing: true, scene: opened.times[at].scene.id, at_ms: Math.round(opened.times[at].start), total_ms: Math.round(opened.total), warnings: opened.warnings, hints: opened.hints };
 }

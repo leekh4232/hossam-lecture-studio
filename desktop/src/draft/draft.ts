@@ -4,8 +4,8 @@
 // letters, so that all a lecture has too is checked, timed and drawn as there
 // (src/lesson/).
 import { isNumber } from '../ink/steps.ts';
-import { isFields, isText, NO_SCENES, read, type Fault, type Fields, type Kind, type Lesson, type Mark, type Timed } from '../lesson/lesson.ts';
-import type { Rect } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
+import { isFields, isText, NO_SCENES, read, type Fault, type Fields, type Kind, type Lesson } from '../lesson/lesson.ts';
+import { lettersOf, MOST_LETTERS } from '../lesson/looks.ts';
 
 export type Source = { id: string; title: string; url: string | null; read: string | null };
 /** A sentence of a scene: what the voice says, what shows of it, and from when for how long after the voice begins, in milliseconds. */
@@ -27,14 +27,11 @@ export const SENTENCE = ['say', 'text', 'sources', 'unsure'];
 /** What a scene has only once it has a voice. */
 export const VOICED = ['audio', 'text', 'captions', 'audio_text'];
 const TIMED = ['start_ms', 'end_ms'];
-/** The letters a voice says in a minute, those of a sentence at most, and how far the length may be off. */
+/** The letters a voice says in a minute, and how far the length may be off. */
 const PER_MINUTE = 370;
-const MOST_LETTERS = 60;
 const OFF = 0.3;
 const MOST_MINUTES = 180;
 
-/** The letters of `text`, its marks among them. */
-export const lettersOf = (text: string): number => [...text.replace(/\s/g, '')].length;
 const spokenIn = (text: string) => (lettersOf(text) / PER_MINUTE) * 60_000;
 const isLink = (value: unknown): value is string => isText(value) && /^https?:\/\//i.test(value) && URL.canParse(value);
 
@@ -221,25 +218,4 @@ export function stageOf({ scenes }: Draft, errors: Fault[], approved: boolean, v
   if (errors.length || scenes.some(({ note }) => note)) return '대본 쓰는 중';
   if (!approved) return '확인할 수 있음';
   return voiced ? '음성과 영상' : '승인됨';
-}
-
-const areaOf = (rects: Rect[]) => rects.reduce((sum, [left, top, right, bottom]) => sum + Math.max(0, right - left) * Math.max(0, bottom - top), 0);
-const shared = (some: Rect[], others: Rect[]) =>
-  areaOf(some.flatMap((a) => others.map((b): Rect => [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])])));
-
-/** The marks seen at one time whose targets lie on more than half of the smaller; an arrow only points at its own. */
-export function overlapsOf(times: Timed[]): Fault[] {
-  const nameOf = ({ step, at }: Mark, { scene }: Timed) => (scene.steps.includes(step) ? `${at + 1}번째 판서` : '앞 장면에서 남긴 판서');
-  return times.flatMap((timed) => {
-    const marks = timed.marks.filter(({ shape, rects }) => shape !== 'arrow' && rects.length);
-    return marks.flatMap((mark, i) =>
-      marks.slice(i + 1).flatMap((other) => {
-        // two of the scene before are told of there
-        if (![mark, other].some(({ step }) => timed.scene.steps.includes(step))) return [];
-        const together = mark.begin < other.end && other.begin < mark.end;
-        if (!together || shared(mark.rects, other.rects) <= Math.min(areaOf(mark.rects), areaOf(other.rects)) / 2) return [];
-        return [{ scene: timed.scene.id, message: `${nameOf(mark, timed)}와 ${nameOf(other, timed)}의 대상이 겹칩니다` }];
-      }),
-    );
-  });
 }

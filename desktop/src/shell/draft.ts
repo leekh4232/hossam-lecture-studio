@@ -45,7 +45,7 @@ export async function answerDraft({ what, path }: DraftAsk, show: (path: string)
   const opened = await (what === 'open' ? (await show(path)).hvDraft! : OpenedDraft.at(path));
   // that of a tab is still shown there
   if (what !== 'open') opened.close();
-  const { draft, errors, warnings, lesson } = opened;
+  const { draft, errors, warnings, hints, lesson } = opened;
   // not even read
   if (!draft) throw new Error(errors.map(faultLine).join('\n'));
   const sentences = draft.scenes.flatMap((scene) => scene.sentences);
@@ -73,6 +73,7 @@ export async function answerDraft({ what, path }: DraftAsk, show: (path: string)
     with_sources: sentences.filter(({ sources }) => sources.length).length,
     errors,
     warnings,
+    hints,
     each_scene: opened.times.map(({ scene, length }, i) => ({ id: scene.id, page: scene.page || undefined, click: scene.click || undefined, sentences: draft.scenes[i]?.sentences.length, about_ms: Math.round(length) })),
   };
 }

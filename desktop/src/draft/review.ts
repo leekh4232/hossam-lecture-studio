@@ -90,12 +90,13 @@ export class Review extends Edits<ReviewHost> {
     const scene = draft!.scenes[this.scene];
     this.renderList();
     if (!scene) return this.fill(...this.tools());
-    const { errors, warnings } = this.host.opened.faultsOf(scene.id);
+    const { errors, warnings, hints } = this.host.opened.faultsOf(scene.id);
     this.fill(
       ...this.tools(),
       make('h3', { textContent: `장면 ${this.scene + 1} · ${scene.id}` }),
       ...(errors.length ? [listOf('errors', errors)] : []),
       ...(warnings.length ? [listOf('warned', warnings)] : []),
+      ...(hints.length ? [make('p', { className: 'hinted', textContent: '살펴볼 것' }), listOf('hinted', hints)] : []),
       ...scene.sentences.map((sentence, n) => this.sentence(sentence, n)),
       ...(scene.sentences.length ? [] : [make('div', { className: 'row' }, button('문장 더하기', () => this.setSay(['새 문장'])))]),
       make('h3', { textContent: '이 장면에 남기는 부탁' }),
@@ -137,8 +138,8 @@ export class Review extends Edits<ReviewHost> {
       const changed = changes?.scenes.has(id) ?? false;
       if (this.onlyChanged && !changed) return [];
       const { page, chapter } = lesson?.scenes[at] ?? {};
-      const { errors, warnings } = opened.faultsOf(id);
-      const said = [page ? `${page}쪽` : '', changed ? '바뀜' : '', errors.length ? `오류 ${errors.length}` : '', warnings.length ? `경고 ${warnings.length}` : '', note ? '부탁' : ''].filter(Boolean).join(' · ');
+      const { errors, warnings, hints } = opened.faultsOf(id);
+      const said = [page ? `${page}쪽` : '', changed ? '바뀜' : '', errors.length ? `오류 ${errors.length}` : '', warnings.length ? `경고 ${warnings.length}` : '', hints.length ? `살펴볼 것 ${hints.length}` : '', note ? '부탁' : ''].filter(Boolean).join(' · ');
       const row = make('button', { type: 'button' }, make('b', { textContent: `${at + 1}. ${chapter ?? id}` }), make('span', { textContent: sentences[0]?.text ?? '' }), make('small', { textContent: said }));
       row.classList.toggle('wrong', errors.length > 0);
       row.classList.toggle('changed', changed);

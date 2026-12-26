@@ -205,6 +205,41 @@
         return rects.some(([left, top, right, bottom]) => right > view[0] && bottom > view[1] && left < view[2] && top < view[3]) ? [[word, rects]] : [];
       }),
 
+    /**
+     * The words of `root` a part of which does not show, past `view` or past a
+     * box they are in that hides it; only past the sides when `flows`, as what
+     * is above and below is scrolled to.
+     */
+    cut: (root, view, flows) => {
+      const { text, at } = flatten(root);
+      const boxes = new Map();
+      /** What the text of `el` shows within; null where all is hidden on purpose, as what only a screen reader reads is. */
+      const boxOf = (el) => {
+        if (!el || el === document.body) return view;
+        if (boxes.has(el)) return boxes.get(el);
+        const { position, overflowX, overflowY } = getComputedStyle(el);
+        const outer = position === 'fixed' ? view : boxOf(position === 'absolute' && el.offsetParent ? el.offsetParent : el.parentElement);
+        let box = outer;
+        if (outer && overflowX !== 'visible' && !INLINE.test(getComputedStyle(el).display)) {
+          const { left, top, right, bottom, width, height } = el.getBoundingClientRect();
+          box = width <= 2 || height <= 2 ? null : [Math.max(outer[0], left), overflowY === 'visible' ? outer[1] : Math.max(outer[1], top), Math.min(outer[2], right), overflowY === 'visible' ? outer[3] : Math.min(outer[3], bottom)];
+        }
+        boxes.set(el, box);
+        return box;
+      };
+      const part = (from, to, least, most) => Math.max(0, Math.min(to, most) - Math.max(from, least)) / (to - from);
+      return [...text.matchAll(/\S+/g)].flatMap(({ 0: word, index }) => {
+        const places = at.slice(index, index + word.length);
+        const box = boxOf(places[0][0].parentElement);
+        if (!box) return [];
+        const hidden = lines(rangesOf(places)).some(([left, top, right, bottom]) => {
+          if (flows && (bottom <= view[1] || top >= view[3])) return false;
+          return part(left, right, box[0], box[2]) < 0.8 || (!flows && part(top, bottom, box[1], box[3]) < 0.6);
+        });
+        return hidden ? [word] : [];
+      });
+    },
+
     /** Follows the `sought.nth` of those places, found again when the page made its text anew. */
     hold: (root, sought, scale) => {
       let place = null;
