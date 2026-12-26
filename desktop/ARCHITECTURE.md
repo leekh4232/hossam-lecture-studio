@@ -195,9 +195,9 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 
 ### 있는 명령
 
-- 파일(`files.rs`): `read_file(path)`, `write_file`(본문=바이트, `path` 헤더), `write_after`(헤더 `path`·`keep`·`size`. 앞 `keep` 바이트를 두고 본문을 붙임. 파일 크기가 `size`와 다르면 쓰지 않음), `hash_file(path)`, `pick_open(filters)`, `pick_save(name, folder, filters)`, `save_download`(내려받기 폴더에 겹치지 않는 이름)
+- 파일(`files.rs`): `read_file(path)`, `write_file`(본문=바이트, `path` 헤더), `write_after`(헤더 `path`·`keep`·`size`. 앞 `keep` 바이트를 두고 본문을 붙임. 파일 크기가 `size`와 다르면 쓰지 않음), `hash_file(path)`, `pick_open(filters)`, `pick_save(name, folder, filters)`, `save_download`(내려받기 폴더에 겹치지 않는 이름. 이름에 쓸 수 없는 글자는 `_`로 바꾸고, 쓴 파일의 경로를 돌려줌). 읽고 쓰는 명령은 모두 메인 스레드 밖에서 돎(`#[tauri::command(async)]`)
 - 허락: 고른 파일 목록(`Picked`)에 있거나 최근 문서에 있는 경로만 읽고 씀. 경로는 링크를 따라간 실제 경로로 맞춤
-- 쓰기: 같은 폴더 임시 파일 `.<이름>.hv-<pid>-<번호>`에 쓰고 `sync_all`, 권한 복사, 이름 바꾸기. 번호는 쓰기마다 달라, 같은 파일을 두 곳에서 함께 써도 서로의 임시 파일을 건드리지 않음
+- 쓰기: 같은 폴더 임시 파일 `.hv-<pid>-<번호>`에 쓰고 `sync_all`, 권한 복사, 이름 바꾸기. 파일 이름을 넣지 않아 이름이 255바이트인 파일도 저장됨. 번호는 쓰기마다 달라, 같은 파일을 두 곳에서 함께 써도 서로의 임시 파일을 건드리지 않음
 - 밖에서 바뀐 파일: `write_file`의 `was` 헤더는 뷰어가 알고 있는 파일의 SHA-256. 지금 파일과 다르면 쓰지 않고 `changed`를 돌려줌(비어 있으면 견주지 않음). 뷰어가 덮어쓸지 묻고, 덮어쓰기로 하면 `was` 없이 다시 부름
 - 저장소(`store.rs`): `store_all`, `store_get`, `store_put`, `store_delete`(recent·signatures·bookmarks·settings, 앱 데이터 폴더 `store/<이름>.json`), `kept_put`, `kept_record`, `kept_info`, `kept_get`, `kept_list`, `kept_delete`(`store/kept/<지문> <자리>.pdf`와 `.json`). 최근 문서는 20개. 읽지 못한 목록은 비었다고 보지 않고 오류로 돌려주며, 깨진 파일은 `<이름>.broken-<때>.json`으로 옮겨 남김
 - 글꼴(`fonts.rs`): `list_fonts`, `read_font(name)`(fontdb)
@@ -495,6 +495,7 @@ object-src 'none';
 - 「옮기지 못함」(번역)은 단추를 숨김.
 - 저장한 뒤에는 실행 취소 기록이 저장 때부터 다시 시작함. 바뀐 부분만 덧붙인 뒤 문서를 다시 열기 때문임. 원본과 다른 동작임
 - 다른 이름으로 저장하거나 파일 전체로 저장한 뒤에는 다음 제자리 저장도 파일 전체로 씀(큰 파일에서는 실패할 수 있음)
+- 파일에 이미 있던 쪽이나 주석을 지웠으면 덧붙이지 않고 파일 전체를 씀. 덧붙이면 지운 내용이 파일 안에 남기 때문임. 360MB보다 큰 파일은 전체를 다시 쓸 수 없어 전처럼 덧붙이고, 지운 내용이 남음
 - 임시 보관(변경 10초 뒤, 계속 쓰면 60초마다)은 원본처럼 문서 전체를 복사함. 파일이 360MB(`COPIED`)보다 크면 복사하지 않고 보관하지 못했다고 알림. 엔진의 메모리가 모자라 실패하면 그 뒤의 제자리 저장까지 실패하기 때문임(500MB에서 재현, 2026-12-26)
 
 ### 저장이 판서를 잃지 않게

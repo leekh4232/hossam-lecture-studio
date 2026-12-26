@@ -38,12 +38,19 @@ export type Sheet = {
 };
 
 let openSheet: HTMLDialogElement | null = null;
+/** Ends the open sheet for another shown over it, as its 취소 does (PC판). */
+let giveWay = () => {};
+
+/** Whether a sheet asks something, which the keys of the document wait for. */
+export const sheetOpen = (): boolean => openSheet !== null;
 
 /**
  * Shows a sheet as a modal <dialog>, so the page behind it is inert. Text goes
- * in with textContent only: a file name from an address is not trusted.
+ * in with textContent only: a file name from an address is not trusted. What
+ * waits for the answer of a sheet still open gets its 취소.
  */
 export function showSheet(o: Sheet): void {
+  giveWay();
   closeSheet();
   const dialog = document.createElement('dialog');
   dialog.className = o.icon ? 'sheet center' : 'sheet';
@@ -87,6 +94,8 @@ export function showSheet(o: Sheet): void {
     // the action may have put another sheet in this one's place
     if (openSheet === dialog) closeSheet();
   };
+  // Escape does what the last button other than the main one does: 취소 or 닫기 in every sheet of the mockup
+  const cancel = o.actions.findLast((a) => !a.main);
   const main = o.actions.find((a) => a.main);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -94,13 +103,15 @@ export function showSheet(o: Sheet): void {
   });
   dialog.addEventListener('cancel', (event) => {
     event.preventDefault();
-    // Escape does what the last button other than the main one does: 취소 or 닫기 in every sheet of the mockup
-    const cancel = o.actions.findLast((a) => !a.main);
     if (cancel) void press(cancel);
   });
   dialog.append(form);
   document.body.append(dialog);
   openSheet = dialog;
+  giveWay = () => {
+    // an action under way shows the next sheet itself
+    if (!busy) void cancel?.run?.();
+  };
   dialog.showModal();
 }
 
@@ -108,6 +119,7 @@ export function closeSheet(): void {
   openSheet?.close();
   openSheet?.remove();
   openSheet = null;
+  giveWay = () => {};
 }
 
 const WRONG_PASSWORD = '암호가 맞지 않습니다. 대소문자를 확인해 주세요.';
@@ -290,11 +302,15 @@ const SLOP = 3;
 export function follow(event: PointerEvent, box: HTMLElement, move: (e: PointerEvent) => void, up: (e: PointerEvent, moved: boolean) => void): void {
   const [x, y] = [event.clientX, event.clientY];
   let moved = false;
+  // another finger, or a palm beside the pen, is no part of this press
+  const own = (e: PointerEvent) => e.pointerId === event.pointerId;
   const onMove = (e: PointerEvent) => {
+    if (!own(e)) return;
     moved ||= Math.abs(e.clientX - x) + Math.abs(e.clientY - y) > SLOP;
     if (moved) move(e);
   };
   const onUp = (e: PointerEvent) => {
+    if (!own(e)) return;
     box.removeEventListener('pointermove', onMove);
     box.removeEventListener('pointerup', onUp);
     box.removeEventListener('pointercancel', onUp);

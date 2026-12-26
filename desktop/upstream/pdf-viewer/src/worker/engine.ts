@@ -74,6 +74,11 @@ let saving: { position: number; security: Security; waited: Exclude<Security, 'k
  * DESIGN 「큰 파일」); -1 once they are not, as after a save of the whole file.
  */
 let onDisk = -1;
+/** How many objects the file had as the document was opened from it (PC판): one numbered below is in it. */
+let filed = 0;
+/** Whether the step being made takes out something the file has, and the journal positions after the steps that did (PC판). */
+let cutting = false;
+let cuts: number[] = [];
 /** What a file without passwords is: open to everything. */
 const UNLOCKED: FileLock = { encrypted: false, open: false, allow: GRANTS };
 /** The file's passwords, without the passwords themselves. */
@@ -242,6 +247,7 @@ function unlocked(password: string, level: number): OpenResult {
     // every change from now on is a step of the undo history; a change made
     // outside an operation then throws, so each one runs in change()
     opened().enableJournal();
+    filed = opened().countObjects();
     boxes = readBoxes();
     lock = readLock();
     if (boxes.length) return { ok: true, pages: sizes(), access: access(), savable: original!.byteLength <= COPIED || opened().canBeSavedIncrementally() };
@@ -305,6 +311,7 @@ export function close(): void {
   pending = null;
   saving = null;
   onDisk = -1;
+  cuts = [];
   lock = UNLOCKED;
 }
 
@@ -313,10 +320,16 @@ export function close(): void {
  * save, which makes no second copy of the document as saveCopy() does and so
  * stays within the 2GB of mupdf's memory for a large file (PC판, DESIGN 「큰
  * 파일」). Null when the document cannot be saved so: its bytes are not its
- * file on disk, mupdf repaired it, or new passwords wait for the save.
+ * file on disk, mupdf repaired it, new passwords wait for the save, or a page
+ * or an annotation of the file was deleted, which would stay in it unseen; a
+ * file too large to be saved whole keeps it.
  */
 function appended(): Appended | null {
   if (onDisk < 0) return null;
+  if (cuts.length && original!.byteLength <= COPIED) {
+    const { position } = opened().getJournal();
+    if (cuts.some((cut) => cut <= position)) return null;
+  }
   const keep = onDisk;
   const bytes = grown();
   if (!bytes) onDisk = -1;
@@ -360,6 +373,8 @@ function reopen(bytes: Uint8Array<ArrayBuffer>, held: string[]): void {
     pdf.enableJournal();
     doc = pdf;
     boxes = readBoxes();
+    filed = pdf.countObjects();
+    cuts = [];
   } catch (error) {
     doc = before;
     pdf.destroy();
@@ -490,14 +505,25 @@ function forget(index: number): void {
 
 type Glyph = { c: string; quad: mupdf.Quad };
 
-/** The page's text as lines of characters with their places. */
+/** A letter written over or joined to the one before it: an accent, or a vowel or a final consonant of Hangul apart from its syllable. */
+const JOINED = /[\p{M}\u1160-\u11ff]/u;
+
+/**
+ * The page's text as lines of characters with their places. Hangul a PDF
+ * keeps apart in its letters, as those made on a Mac may, is put together to
+ * syllables (NFC), as everyone types them.
+ */
 function lines(page: mupdf.StructuredText): Glyph[][] {
   const all: Glyph[][] = [];
   page.walk({
     beginLine: () => void all.push([]),
-    onChar: (c, _origin, font, _size, quad) => {
+    onChar: (c, _origin, font, _size, at) => {
       font.destroy(); // walk() makes a font object for every character
-      all.at(-1)?.push({ c, quad });
+      const line = all.at(-1);
+      const last = line?.at(-1);
+      const joined = last && JOINED.test(c) ? (last.c + c).normalize('NFC') : '';
+      if (last && [...joined].length === 1) [last.c, last.quad] = [joined, quad(bounds([last.quad, at]))];
+      else line?.push({ c: c.normalize('NFC'), quad: at });
     },
   });
   return all;
@@ -511,11 +537,11 @@ const isWordChar = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}_]/
  */
 export function find(index: number, needle: string, { matchCase, wholeWord }: FindOptions): FindHit[] {
   const fold = (s: string) => (matchCase ? s : s.toLowerCase());
-  const wanted = fold(needle);
+  const wanted = fold(needle.normalize('NFC'));
   if (!wanted) return [];
   // The plain text, folded character by character as the lines are below, tells
   // cheaply whether the page can match at all; walking its characters costs far more.
-  const all = (plain[index] ??= text(index).asText());
+  const all = pageText(index);
   if (!Array.from(all, fold).join('').includes(wanted)) return [];
   const hits: FindHit[] = [];
   for (const line of lines(text(index))) {
@@ -545,7 +571,7 @@ export function find(index: number, needle: string, { matchCase, wholeWord }: Fi
 
 /** PC판: page `index`'s plain text, which the app's MCP reads. */
 export function pageText(index: number): string {
-  return (plain[index] ??= text(index).asText());
+  return (plain[index] ??= text(index).asText().normalize('NFC'));
 }
 
 /** PC판: the words of page `index` in the order they are read, a line's end ending one, which a lecture's editor puts its marks on. */
@@ -615,7 +641,7 @@ export function textPlaces(index: number, needle: string): TextPlace[] {
 
 /** Whether page `index` has text to select and mark, unlike a page scanned as a picture. */
 export function hasText(index: number): boolean {
-  return (plain[index] ??= text(index).asText()).trim() !== '';
+  return pageText(index).trim() !== '';
 }
 
 /**
@@ -699,6 +725,7 @@ export function assemble(edit: PageEdit): Edited {
       if (pages.length >= boxes.length) throw new Error('a document keeps at least one page');
       return pageStep('delete', (pdf) => {
         unlink(pdf, pages);
+        for (const index of pages) cutOut(pdf.findPage(index).asIndirect());
         for (const index of pages.reverse()) pdf.deletePage(index);
       });
     }
@@ -907,6 +934,7 @@ function journaled<T>(name: string, run: (pdf: mupdf.PDFDocument) => T): T {
   const pdf = opened();
   // only a step after an undo drops steps, so the journal, which reads every step's name, is read only then
   const before = pdf.canRedo() ? pdf.getJournal().position : -1;
+  cutting = false;
   pdf.beginOperation(name);
   let result: T;
   try {
@@ -918,7 +946,13 @@ function journaled<T>(name: string, run: (pdf: mupdf.PDFDocument) => T): T {
   }
   pdf.endOperation();
   dropSaves(before);
+  if (cutting) cuts.push(pdf.getJournal().position);
   return result;
+}
+
+/** Notes that the step being made takes out the object numbered `ref`, or a part of it. */
+function cutOut(ref: number): void {
+  if (ref < filed) cutting = true;
 }
 
 /** Reads every page's box again after the pages changed, and forgets their text. */
@@ -1325,11 +1359,12 @@ function dropSaves(before: number): void {
   if (before < 0) return;
   const { position, steps } = opened().getJournal();
   if (position === before && steps.length > before) return; // the steps after are still there
+  cuts = cuts.filter((cut) => cut <= before);
   if (savedAt > before) savedAt = -1;
   if (saving && saving.position > before) saving.position = -1;
 }
 
-function history(): History {
+export function history(): History {
   const pdf = opened();
   return { undo: pdf.canUndo(), redo: pdf.canRedo(), dirty: pdf.getJournal().position !== savedAt || pending !== null };
 }
@@ -1390,6 +1425,19 @@ function marked(index: number, quads: mupdf.Quad[]): string {
 /** The object number of each page, which stays with the page when pages move, for the bookmarks. */
 export function pageRefs(): number[] {
   return pageRefsOf(opened());
+}
+
+/** How far each page is turned as it shows, in quarters clockwise. */
+export function pageTurns(): number[] {
+  const pdf = opened();
+  return Array.from({ length: pdf.countPages() }, (_, index) => {
+    const page = pdf.findPage(index);
+    try {
+      return (((Math.round(page.getInheritable('Rotate').asNumber() / 90) % 4) + 4) % 4);
+    } finally {
+      page.destroy();
+    }
+  });
 }
 
 function pageRefsOf(pdf: mupdf.PDFDocument): number[] {
@@ -1573,6 +1621,8 @@ function fieldOf(index: number, widget: mupdf.PDFWidget): Field[] {
   const obj = widget.getObject();
   try {
     const ref = obj.asIndirect();
+    const options = widget.isChoice() ? widget.getOptions() : [];
+    const value = widget.getValue();
     if (!isField(kind) || !ref || widget.isReadOnly() || widget.getFlags() & UNSEEN) return [];
     const state = obj.get('AS');
     return [
@@ -1581,9 +1631,10 @@ function fieldOf(index: number, widget: mupdf.PDFWidget): Field[] {
         kind,
         rect: relative(index, widget.getBounds()),
         label: widget.getLabel(),
-        value: widget.getValue(),
+        // the file keeps what an option stands for, which may not be what it reads
+        value: (widget.isChoice() && options[widget.getOptions(true).indexOf(value)]) || value,
         on: state.isName() && state.asName() !== 'Off',
-        options: widget.isChoice() ? widget.getOptions() : [],
+        options,
         multiline: widget.isMultiline(),
         password: widget.isPassword(),
         maxLength: kind === 'text' ? widget.getMaxLen() : 0,
@@ -1614,16 +1665,19 @@ function rgb(color: mupdf.AnnotColor): Color | null {
 export function change(change: Change): Edited {
   if (!allows(access().denied, change.op === 'field' || change.op === 'toggle' ? 'form' : 'annotate')) throw new Error(`${change.op} is not allowed`);
   notice = undefined;
-  // the step is named with its page, which an undo or a redo draws again: "mark 3";
+  const filling = change.op === 'field' || change.op === 'toggle';
+  const pages = filling ? pagesOfField(change.page, change.ref) : [change.page];
+  // the step is named with its pages, which an undo or a redo draws again: "mark 3";
   // a change that changes nothing leaves no step, and one after an undo drops the steps it undid
-  const ref = journaled(`${change.op} ${change.page}`, () =>
-    withPage(change.page, (page) => {
+  const ref = journaled(`${change.op} ${pages.join(' ')}`, () => {
+    if (filling) return fillIn(change, pages);
+    return withPage(change.page, (page) => {
       const result = apply(page, change);
       addKoreanWidths(page);
       return result;
-    }),
-  );
-  const result = edited([change.page], ref);
+    });
+  });
+  const result = edited(pages, ref);
   if (notice) result.notice = notice;
   return result;
 }
@@ -1636,7 +1690,7 @@ export function undo(redo: boolean): Edited {
   if (redo) pdf.redo();
   else pdf.undo();
   if (step?.startsWith(`${PAGES} `)) return repaged();
-  return edited(step ? [Number(step.split(' ')[1])] : []);
+  return edited(step ? step.split(' ').slice(1).map(Number) : []);
 }
 
 function edited(pages: number[], ref?: number): Edited {
@@ -1646,8 +1700,82 @@ function edited(pages: number[], ref?: number): Edited {
   return result;
 }
 
+/** The full name of the field a form field's box `obj` stands for: the names of what it is in, joined. */
+function fieldName(obj: mupdf.PDFObject): string {
+  const names: string[] = [];
+  // a damaged file may loop
+  for (let at = obj, deep = 0; at.isDictionary() && deep < 32; at = at.get('Parent'), deep++) {
+    const name = at.get('T');
+    if (name.isString()) names.unshift(name.asString());
+  }
+  return names.join('.');
+}
+
+/** The field a form field's box on a page stands for (fieldName). */
+function nameOf(widget: mupdf.PDFWidget): string {
+  const obj = widget.getObject();
+  try {
+    return fieldName(obj);
+  } finally {
+    obj.destroy();
+  }
+}
+
+/** Page `index`, whose field `ref` is filled in, and the other pages with a box of the same field, which shows one value everywhere. */
+function pagesOfField(index: number, ref: number): number[] {
+  const pdf = opened();
+  const name = fieldName(pdf.newIndirect(ref));
+  const others = [...boxes.keys()].filter((i) => {
+    if (i === index || !name) return false;
+    let found = false;
+    pdf.findPage(i).get('Annots').forEach((annot) => {
+      found ||= annot.get('Subtype').asName() === 'Widget' && fieldName(annot) === name;
+    });
+    return found;
+  });
+  return [index, ...others];
+}
+
+/** Fills in or toggles a field, and draws its boxes on all its `pages` again. */
+function fillIn(change: Extract<Change, { op: 'field' | 'toggle' }>, pages: number[]): undefined {
+  let name = '';
+  const fill = (widget: mupdf.PDFWidget, value: string) => (widget.isChoice() ? widget.setChoiceValue(value) : widget.setTextValue(value));
+  for (const index of pages) {
+    withPage(index, (page) => {
+      const widgets = page.getWidgets();
+      if (index === change.page) {
+        const widget = byRef(widgets, change.ref);
+        if (widget.isReadOnly()) throw new Error(`field ${change.ref} is read-only`);
+        name = nameOf(widget);
+        if (change.op === 'toggle') widget.toggle();
+        else fill(widget, change.value);
+      }
+      if (change.op === 'field' && name) {
+        // boxes of one name each with a value of its own
+        for (const widget of widgets) if (nameOf(widget) === name && widget.getValue() !== change.value) fill(widget, change.value);
+      }
+      page.update(); // the other radio buttons of the field turn off
+      addKoreanWidths(page);
+    });
+  }
+  if (change.op === 'toggle') return;
+  // what an option stands for goes into the file only once mupdf drew what it reads, as it draws the value
+  for (const index of pages) {
+    withPage(index, (page) => {
+      for (const widget of page.getWidgets()) {
+        if (!widget.isChoice() || (refOf(widget) !== change.ref && nameOf(widget) !== name)) continue;
+        const stands = widget.getOptions(true)[widget.getOptions().indexOf(change.value)];
+        if (stands === undefined || stands === widget.getValue()) continue;
+        let holder = widget.getObject();
+        while (holder.get('V').isNull() && holder.get('Parent').isDictionary()) holder = holder.get('Parent');
+        holder.put('V', opened().newString(stands));
+      }
+    });
+  }
+}
+
 /** Makes one change on `page`, and gives the number of the annotation it made or added lines to. */
-function apply(page: mupdf.PDFPage, change: Change): number | undefined {
+function apply(page: mupdf.PDFPage, change: Exclude<Change, { op: 'field' | 'toggle' }>): number | undefined {
   const index = change.page;
   switch (change.op) {
     case 'mark': {
@@ -1664,13 +1792,21 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
       annot.setPopup([x + NOTE_SIZE, y, x + NOTE_SIZE + 200, y + 100]);
       annot.setColor(change.color);
       annot.setContents(change.contents);
+      // an icon stays upright on a turned page, and mupdf turns it about a corner of its box, off the place asked for
+      annot.update();
+      const [dx, dy] = [x - annot.getBounds()[0], y - annot.getBounds()[1]];
+      annot.setRect([x + dx, y + dy, x + dx + NOTE_SIZE, y + dy + NOTE_SIZE]);
       return made(annot);
     }
     case 'text': {
       const annot = page.createAnnotation('FreeText');
       annot.setContents(change.contents);
       restyle(annot, { font: 'Helv', size: change.size, color: change.color }, usable(change.font ?? null));
-      annot.setRect(fitText(annot, absoluteRect(index, change.rect), false));
+      const rect = absoluteRect(index, change.rect);
+      const edge = boxes[index][2];
+      const fitted = fitText(page, annot, rect, false);
+      // a line too long for the page breaks at its edge
+      annot.setRect(fitted[2] > edge ? fitText(page, annot, [rect[0], rect[1], Math.max(edge, rect[0]), rect[3]], true) : fitted);
       return made(annot);
     }
     case 'shape': {
@@ -1710,6 +1846,7 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
       /** Has `annot` keep what the eraser left of it, or go when that is nothing. */
       const left = (annot: mupdf.PDFAnnotation, count: number, keep: () => void) => {
         if (!count) return remove(page, annot);
+        cutOut(refOf(annot));
         keep();
         redraw(annot);
       };
@@ -1745,16 +1882,6 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
       redraw(annot);
       return;
     }
-    case 'field':
-    case 'toggle': {
-      const widget = byRef(page.getWidgets(), change.ref);
-      if (widget.isReadOnly()) throw new Error(`field ${change.ref} is read-only`);
-      if (change.op === 'toggle') widget.toggle();
-      else if (widget.isChoice()) widget.setChoiceValue(change.value);
-      else widget.setTextValue(change.value);
-      page.update(); // the other radio buttons of the field turn off
-      return;
-    }
     case 'move':
     case 'color':
     case 'width':
@@ -1788,12 +1915,15 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
       if (to) {
         const picture = pictureOf(page, annot);
         if (picture) refit(page, annot, picture, to);
-        else fit(annot, to);
+        else fit(page, annot, to);
       } else if (change.op === 'width') {
         annot.setBorderWidth(change.width);
       } else if (change.op === 'contents') {
+        const turned = turnsOf(page, annot) !== 0;
+        // the editor stands upright, so it says nothing of how tall a turned box is
+        if (turned && change.contents === annot.getContents() && change.size === undefined && change.font === undefined) return;
         annot.setContents(change.contents);
-        if (change.rect) annot.setRect(fitText(annot, absoluteRect(index, change.rect), true));
+        if (change.rect) annot.setRect(fitText(page, annot, turned ? annot.getRect() : absoluteRect(index, change.rect), true));
       }
       redraw(annot);
     }
@@ -1955,6 +2085,7 @@ function grainOf(pdf: mupdf.PDFDocument): mupdf.PDFObject {
 
 /** Deletes `annot` from `page` and lets go of it, as the page no longer lists it for withPage to let go of. */
 function remove(page: mupdf.PDFPage, annot: mupdf.PDFAnnotation): void {
+  cutOut(refOf(annot));
   page.deleteAnnotation(annot);
   annot.destroy();
 }
@@ -1979,7 +2110,7 @@ function byRef<T extends mupdf.PDFAnnotation>(annots: T[], ref: number): T {
 }
 
 /** Moves and stretches an annotation's shape from where it is to `to`; a text box then grows down to the lines of its text, as an edited one does. */
-function fit(annot: mupdf.PDFAnnotation, [x0, y0, x1, y1]: mupdf.Rect): void {
+function fit(page: mupdf.PDFPage, annot: mupdf.PDFAnnotation, [x0, y0, x1, y1]: mupdf.Rect): void {
   const [a0, b0, a1, b1] = annot.getBounds();
   const sx = a1 > a0 ? (x1 - x0) / (a1 - a0) : 1;
   const sy = b1 > b0 ? (y1 - y0) / (b1 - b0) : 1;
@@ -1995,7 +2126,7 @@ function fit(annot: mupdf.PDFAnnotation, [x0, y0, x1, y1]: mupdf.Rect): void {
     const [r0, r1, r2, r3] = annot.getRect();
     annot.setRect([...map([r0, r1]), ...map([r2, r3])]);
   }
-  if (annot.getType() === 'FreeText') annot.setRect(fitText(annot, annot.getRect(), true));
+  if (annot.getType() === 'FreeText') annot.setRect(fitText(page, annot, annot.getRect(), true));
 }
 
 /**
@@ -2241,6 +2372,7 @@ function laidOut(annot: mupdf.PDFAnnotation, width: number): { widest: number; l
   const copy = copyInto(scratch, obj, [0, 0, width, tall]);
   try {
     copy.annot.getObject().put('Rect', [0, 0, width, tall]);
+    copy.annot.getObject().delete('Rotate'); // on a turned page, laid out upright all the same
     lent(() => copy.annot.update());
     const list = copy.annot.toDisplayList();
     const text = list.toStructuredText('');
@@ -2275,6 +2407,31 @@ const NO_SCRIPT = /[\p{sc=Common}\p{sc=Inherited}]/u;
 /** The font mupdf measures the other letters of a text box with. */
 let helvetica: mupdf.Font | undefined;
 
+/** How many quarter turns clockwise the text of text box `annot` shows turned on `page`: none unless the page was turned after it was made. */
+function turnsOf(page: mupdf.PDFPage, annot: mupdf.PDFAnnotation): number {
+  const obj = annot.getObject();
+  const sheet = page.getObject();
+  try {
+    const turns = Math.round((sheet.getInheritable('Rotate').asNumber() - obj.get('Rotate').asNumber()) / 90);
+    return ((turns % 4) + 4) % 4;
+  } finally {
+    obj.destroy();
+    sheet.destroy();
+  }
+}
+
+/** Fits `rect` to the text of text box `annot` on `page` (fitUpright), the way the text runs, from the corner it starts at. */
+function fitText(page: mupdf.PDFPage, annot: mupdf.PDFAnnotation, rect: mupdf.Rect, wrap: boolean): mupdf.Rect {
+  const turns = turnsOf(page, annot);
+  if (!turns) return fitUpright(annot, rect, wrap);
+  const [x0, y0, x1, y1] = rect;
+  const [across, down] = turns === 2 ? [x1 - x0, y1 - y0] : [y1 - y0, x1 - x0];
+  const [, , width, height] = fitUpright(annot, [0, 0, across, down], wrap);
+  if (turns === 1) return [x1 - height, y0, x1, y0 + width];
+  if (turns === 2) return [x1 - width, y1 - height, x1, y1];
+  return [x0, y1 - width, x0 + height, y1];
+}
+
 /**
  * Fits `rect`, for the text box `annot`, to how mupdf lays out its text, which
  * runs wider than the viewer's editor showed it: one em for each Korean letter
@@ -2282,7 +2439,7 @@ let helvetica: mupdf.Font | undefined;
  * The box widens until no word runs past its edge, or with `wrap` false until
  * no line wraps, and grows down until its last line shows.
  */
-function fitText(annot: mupdf.PDFAnnotation, [x0, y0, x1, y1]: mupdf.Rect, wrap: boolean): mupdf.Rect {
+function fitUpright(annot: mupdf.PDFAnnotation, [x0, y0, x1, y1]: mupdf.Rect, wrap: boolean): mupdf.Rect {
   const text = annot.getContents();
   const size = annot.getDefaultAppearance().size || 12; // mupdf's size for a text box without one
   const pad = 2 * annot.getBorderWidth(); // mupdf keeps the text this far in from the edges

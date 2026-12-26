@@ -15,9 +15,12 @@ export class TextSelection {
   private to: Point = [0, 0];
   private mode: SelectMode = 'chars';
   private dragging = false;
+  /** Whether the drag went anywhere since the press. */
+  private moved = false;
   /** Bumped by every new selection, so a late answer about an older one is dropped. */
   private serial = 0;
-  private asking = false;
+  /** Settles once the worker answered about where the drag is now; null while nothing is asked. */
+  private asking: Promise<void> | null = null;
   private askAgain = false;
   /** The layer the selection is drawn in. */
   private marks: HTMLElement | null = null;
@@ -35,14 +38,23 @@ export class TextSelection {
     this.onChange = onChange;
     // Mouse events, not pointer events: only mousedown counts the clicks of a double or triple click.
     scroller.addEventListener('mousedown', (event) => this.start(event));
-    addEventListener('mousemove', (event) => {
+    const move = (event: MouseEvent) => {
       if (!this.dragging) return;
+      this.moved = true;
       this.to = view.pointOn(this.page, event.clientX, event.clientY);
       void this.ask();
-    });
-    addEventListener('mouseup', () => {
+    };
+    addEventListener('mousemove', move);
+    addEventListener('mouseup', async (event) => {
       if (!this.dragging) return;
+      if (this.moved) move(event);
       this.dragging = false;
+      // a quick drag ends before the worker answered about its end
+      this.ending = true;
+      const { serial } = this;
+      await this.asking;
+      if (serial !== this.serial) return;
+      this.ending = false;
       onChange();
     });
     scroller.addEventListener('keydown', (event) => {
@@ -59,15 +71,18 @@ export class TextSelection {
     });
   }
 
+  /** Whether the mouse is up and the text up to there not told yet. */
+  private ending = false;
+
   /** Where the selected text is, and the text, once the mouse is up; null for none. */
   get current(): { page: number; rects: Rect[]; text: string } | null {
-    return this.dragging || !this.rects.length ? null : { page: this.page, rects: this.rects, text: this.text };
+    return this.dragging || this.ending || !this.rects.length ? null : { page: this.page, rects: this.rects, text: this.text };
   }
 
   clear(): void {
     this.serial++;
     this.page = -1;
-    this.dragging = false;
+    this.dragging = this.ending = this.moved = false;
     this.marks?.replaceChildren();
     this.marks = null;
     this.rects = [];
@@ -89,24 +104,21 @@ export class TextSelection {
     if (this.mode !== 'chars') void this.ask();
   }
 
-  private async ask(): Promise<void> {
-    if (this.page < 0) return;
-    if (this.asking) {
-      this.askAgain = true;
-      return;
-    }
-    this.asking = true;
-    const { serial, page } = this;
-    try {
-      const selection = await this.worker.request('select', this.view.doc, { page, from: this.from, to: this.to, mode: this.mode });
-      if (serial === this.serial) this.draw(selection);
-    } catch {
-      // the document was replaced, and the selection with it
-    }
-    this.asking = false;
-    if (this.askAgain) {
+  private ask(): Promise<void> {
+    this.askAgain = true;
+    return (this.asking ??= this.answer().finally(() => (this.asking = null)));
+  }
+
+  private async answer(): Promise<void> {
+    while (this.askAgain && this.page >= 0) {
       this.askAgain = false;
-      void this.ask();
+      const { serial, page } = this;
+      try {
+        const selection = await this.worker.request('select', this.view.doc, { page, from: this.from, to: this.to, mode: this.mode });
+        if (serial === this.serial) this.draw(selection);
+      } catch {
+        // the document was replaced, and the selection with it
+      }
     }
   }
 

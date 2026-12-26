@@ -41,6 +41,7 @@ const handlers: { [K in CallName]: Handler<K> } = {
   undo: ({ redo }) => engine.undo(redo),
   font: ({ name, data }) => engine.useFont(name, data),
   pageRefs: () => engine.pageRefs(),
+  pageTurns: () => engine.pageTurns(),
   list: () => engine.list(),
   save: ({ security, flatten, inPlace }) => engine.save(security, flatten, inPlace),
   compress: () => engine.compress(),
@@ -50,6 +51,7 @@ const handlers: { [K in CallName]: Handler<K> } = {
   snapshot: () => engine.snapshot(),
   lecture: () => engine.lecture(),
   unsaved: () => engine.unsaved(),
+  history: () => engine.history(),
 };
 
 /** The document the viewer opened last. */

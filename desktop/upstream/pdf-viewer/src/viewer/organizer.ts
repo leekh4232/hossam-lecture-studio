@@ -13,6 +13,7 @@
 import type { Calls, Inserted, PageEdit, PageSize } from '../shared/protocol.ts';
 import { askPassword, PDF_TYPES, showSheet, showToast } from './dom.ts';
 import type { Edits } from './edits.ts';
+import { pathOf } from './save.ts';
 import { Thumbs } from './thumbs.ts';
 import type { PdfWorker } from './worker-client.ts';
 
@@ -72,6 +73,8 @@ export class Organizer {
   onOpen: (page: number) => void = () => {};
   /** Whether the document lets its pages change, saying why when it does not; the grid shows only when it does. */
   mayEdit: () => boolean = () => true;
+  /** Where the document's file is, which an extract does not write over (PC판). */
+  ownPath: () => string | undefined = () => undefined;
 
   constructor(worker: PdfWorker, edits: Edits, parts: Parts, name: () => string) {
     this.worker = worker;
@@ -272,6 +275,7 @@ export class Organizer {
     const stem = this.name().replace(/\.pdf$/i, '');
     const handle = await window.showSaveFilePicker({ suggestedName: `${stem}-추출.pdf`, types: PDF_TYPES }).catch(() => null);
     if (!handle) return;
+    if (pathOf(handle) && pathOf(handle) === this.ownPath()) return showToast('지금 연 문서의 파일입니다. 새 PDF는 다른 이름으로 저장해 주세요');
     const bytes = await this.worker.request('extract', this.doc, { pages }).catch(() => null);
     if (!bytes) return showToast('새 PDF를 만들지 못했습니다');
     try {
@@ -288,15 +292,18 @@ export class Organizer {
 
   private async pickFile(at: number): Promise<void> {
     const [handle] = await window.showOpenFilePicker({ types: PDF_TYPES }).catch(() => []);
-    if (handle) await this.insertFile(await handle.getFile(), at);
+    if (handle) await this.insertFile(handle.name, () => handle.getFile(), at);
   }
 
-  /** Puts the pages of `file` in at the place `at`, asking for its passwords when it has them. */
-  private async insertFile(file: File, at: number): Promise<void> {
-    const data = await file.arrayBuffer();
+  /** Puts the pages of the PDF `read` gives in at the place `at`, asking for its passwords when it has them. */
+  private async insertFile(name: string, read: () => Promise<File>, at: number): Promise<void> {
+    const data = await read()
+      .then((file) => file.arrayBuffer())
+      .catch(() => null);
+    if (!data) return showToast(`「${name}」를 읽지 못해 넣지 않았습니다`);
     const put = (password: string) => this.request('insert', { at, data, password });
     const result = await put('');
-    if (result) this.inserted(file.name, at, result, put);
+    if (result) this.inserted(name, at, result, put);
   }
 
   /** Shows what putting in a file did; a locked file asks for the password it needs (DESIGN 「쪽 관리」). */
@@ -387,7 +394,7 @@ export class Organizer {
     }
     const files = event.dataTransfer!.files;
     if (files.length > 1) showToast('PDF는 한 번에 하나씩 넣어 주세요');
-    else if (files.length) void this.insertFile(files[0], at);
+    else if (files.length) void this.insertFile(files[0].name, async () => files[0], at);
   }
 
   /** Moves `pages` to the place `at` between pages, counted before they move, and picks them there. */

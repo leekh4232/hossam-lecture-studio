@@ -155,8 +155,8 @@ body:not([data-markup-tool=marker],[data-markup-tool=marker-text]) .marker-only,
 /* the ring of an eraser too wide for a pointer, which the page draws where the pointer is (markup.ts) */
 .ring{position:fixed;z-index:4;left:0;top:0;display:none;box-sizing:border-box;border:1px solid #1d1d1f;border-radius:50%;box-shadow:0 0 0 1.5px #fff,inset 0 0 0 1.5px #fff;transform:translate(-50%,-50%);pointer-events:none}
 [data-markup][data-markup-tool=eraser][data-ring] .ring.over{display:block}
-/* a pen draws over annotations too, and on a touch screen a drag draws instead of scrolling */
-[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .page{touch-action:none}
+/* a pen draws over annotations too, and on a touch screen a drag draws, or moves what is picked, instead of scrolling */
+[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade],[data-markup-tool=shape]) .page,[data-markup] .layer.annots .hit.edit,.selbox{touch-action:none}
 [data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .layer.annots .hit{pointer-events:none}
 /* the text tool takes text boxes only, and opens a new one over the rest; a note still opens */
 [data-markup][data-markup-tool=text] .layer.annots .hit:not([data-kind=FreeText],.note){pointer-events:none}
@@ -185,8 +185,8 @@ body:not([data-markup],[data-no-annotate]) .layer.annots .hit.view path{pointer-
 .note-pop b{display:block;font-size:11px;color:#6b5a00}
 .note-pop textarea{display:block;width:100%;min-height:51px;margin:2px 0 0;padding:0;border:0;background:none;resize:none;field-sizing:content;line-height:inherit;outline:none}
 /* the text of a text box starts at its place on the page; padding and border lie outside it */
-.tbox{box-sizing:content-box;min-width:2em;margin:-5.5px 0 0 -9.5px;padding:4px 8px;border:1.5px solid #0071ec;background:rgba(255,255,255,.7);font-family:Helvetica,Arial,var(--font);line-height:1.2;white-space:pre;outline:none;cursor:text}
-.tbox.fixed{white-space:pre-wrap;background:#fff}
+.tbox{box-sizing:content-box;min-width:2em;margin:-5.5px 0 0 -9.5px;padding:4px 8px;border:1.5px solid #0071ec;background:rgba(255,255,255,.7);font-family:Helvetica,Arial,var(--font);line-height:1.2;white-space:pre-wrap;outline:none;cursor:text}
+.tbox.fixed{background:#fff}
 .selbox{border:1px solid var(--accent);background:rgba(0,113,236,.04);cursor:move}
 .selbox i{position:absolute;width:8px;height:8px;border:1.5px solid var(--accent);background:#fff;border-radius:2px}
 .selbox i:nth-child(1){left:-5px;top:-5px;cursor:nwse-resize}

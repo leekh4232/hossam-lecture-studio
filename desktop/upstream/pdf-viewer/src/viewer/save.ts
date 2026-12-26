@@ -12,7 +12,7 @@ import type { Appended, FileLock, Grant, Lock, Locks, Security, Unsaved } from '
 import type { Settings } from '../shared/settings.ts';
 import { sourceKind } from '../shared/source.ts';
 import type { Permissions } from './access.ts';
-import { choice, errorLine, formRow, icon, isOn, PDF_TYPES, recheck, sayError, showSheet, showToast, textBox, toggle } from './dom.ts';
+import { choice, closeSheet, errorLine, formRow, icon, isOn, PDF_TYPES, recheck, sayError, showSheet, showToast, textBox, toggle } from './dom.ts';
 import type { Edits } from './edits.ts';
 import type { PdfWorker } from './worker-client.ts';
 
@@ -35,9 +35,27 @@ export type Saved = Target & { lock: FileLock; inPlace: boolean; refs: number[] 
 /** What a save made, to be written, and the object numbers of its pages. */
 type Made<T = Uint8Array<ArrayBuffer>> = { bytes: T; refs: number[] };
 
-/** PC판: a write that failed leaves the file and the changes as they were, and says where a copy can go. */
-const cannotWrite = (name: string) => `「${name}」에 쓰지 못했습니다. 변경은 그대로 있습니다. 읽기 전용이거나 쓸 권한이 없으면 「다른 이름으로 저장」으로 사본을 저장하세요`;
+/** The numbers the systems give a write that failed (PC판): the file or its folder is not there, the disk is full, the file may not be written. */
+const FAILED = { gone: [2, 3], full: [28, 69, 112], denied: [1, 5, 13, 19, 30] };
+/** Why a write in the app failed, as its error says it. */
+const failed = (why: unknown): keyof typeof FAILED | undefined => {
+  if (/read-only/.test(String(why))) return 'denied';
+  const code = Number(/os error (\d+)/.exec(String(why))?.[1]);
+  return (Object.keys(FAILED) as (keyof typeof FAILED)[]).find((each) => FAILED[each].includes(code));
+};
+const REASONS = { gone: '파일이 있던 폴더가 없습니다. ', full: '디스크에 남은 자리가 모자랍니다. ', denied: '읽기 전용이거나 쓸 권한이 없습니다. ' };
 
+/** PC판: a write that failed leaves the file and the changes as they were, and says why and where a copy can go. */
+export function cannotWrite(name: string, why: unknown): string {
+  const reason = failed(why);
+  return `「${name}」에 쓰지 못했습니다. ${reason ? REASONS[reason] : ''}변경은 그대로 있습니다. 「다른 이름으로 저장」으로 다른 곳에 저장할 수 있습니다`;
+}
+
+/** Where the file of `handle` is, which the handles of the app tell (PC판). */
+export const pathOf = (handle?: FileSystemFileHandle | null) => (handle as { path?: string } | null | undefined)?.path;
+
+/** What only what changed is written to when its file is not there any more. */
+const GONE = 'gone';
 /** What a write in the app fails with when the file is not what it was (PC판, files.rs). */
 const CHANGED = 'changed';
 /** What a file is after a write in the app: its fingerprint and size. */
@@ -141,10 +159,16 @@ export class Saver {
       const target = this.target();
       if (!target || doc !== this.doc) return false;
       // only what changed cannot go after a file another program changed
-      const made = await this.make(doc, null, false, !anyway);
-      if (!made) return false;
-      const written = await this.write(handle, made.bytes, anyway ? undefined : target.id);
-      if (!written || written === CHANGED) return written ?? false;
+      let made = await this.make(doc, null, false, !anyway);
+      let written = made && (await this.write(handle, made.bytes, anyway ? undefined : target.id));
+      // taken away meanwhile, it is written anew, whole
+      if (written === GONE) written = (made = await this.make(doc, null, false)) && (await this.write(handle, made.bytes));
+      if (!made || !written || typeof written === 'string') {
+        // the worker may have opened the document again for the save, its steps to undo gone
+        const history = await this.worker.request('history', doc, {}).catch(() => null);
+        if (history && doc === this.doc) this.edits.set(history);
+        return written === CHANGED && CHANGED;
+      }
       return this.commit(doc, made, { name: handle.name, handle, url, inPlace: true }, written);
     });
     return saved === CHANGED ? this.askChanged(handle, url) : saved;
@@ -234,7 +258,9 @@ export class Saver {
     return new Promise((resolve) => {
       // a new lock is set in its own sheet, which comes back here
       security.addEventListener('change', () => {
-        if (security.value === 'new') this.secureSheet(() => resolve(this.saveAs(filled())));
+        if (security.value !== 'new') return;
+        closeSheet(); // without its 취소, as it comes back
+        void this.secureSheet(() => resolve(this.saveAs(filled())));
       });
       showSheet({
         title: smaller ? '파일 크기 줄이기' : '다른 이름으로 저장',
@@ -258,15 +284,20 @@ export class Saver {
                 handle = await window.showSaveFilePicker({ suggestedName: file, types: PDF_TYPES }).catch(() => null);
                 if (!handle) return false;
                 file = handle.name;
+                // the document would go on by a file that is not its own any more (PC판)
+                if ((smaller || flatten) && pathOf(handle) && pathOf(handle) === pathOf(target.handle)) {
+                  sayError(error, '지금 연 문서의 파일입니다. 사본은 다른 이름으로 저장해 주세요.');
+                  return false;
+                }
               }
               const wanted = security.value === 'next' ? null : (security.value as Security);
               const saved = this.alone(async () => {
                 const made = smaller ? { bytes: smaller.bytes, refs: [] } : await this.make(doc, wanted, flatten);
                 if (!made) return false;
-                const written = handle ? await this.write(handle, made.bytes) : await this.download(made.bytes, file);
-                if (!written) return false;
-                if (!smaller && !flatten) return this.commit(doc, made, { name: file, handle, url: null, inPlace: false });
-                showToast(smaller ? `크기를 줄여 「${file}」에 저장했습니다` : `메모·판서를 쪽에 굳혀 「${file}」에 저장했습니다`);
+                const to = handle ? (await this.write(handle, made.bytes)) && { name: file, handle } : await this.download(made.bytes, file);
+                if (!to) return false;
+                if (!smaller && !flatten) return this.commit(doc, made, { ...to, url: null, inPlace: false });
+                showToast(smaller ? `크기를 줄여 「${to.name}」에 저장했습니다` : `메모·판서를 쪽에 굳혀 「${to.name}」에 저장했습니다`);
                 return true;
               });
               resolve(await saved);
@@ -286,7 +317,8 @@ export class Saver {
   async secureSheet(then?: () => void): Promise<void> {
     const doc = this.doc;
     const locks = await this.worker.request('locks', doc, {}).catch(() => null);
-    if (!locks || doc !== this.doc) return;
+    if (doc !== this.doc) return;
+    if (!locks) return then?.();
     if (!locks.changeable) {
       showToast('소유자 암호를 넣어야 암호와 권한을 바꿀 수 있습니다', { label: '소유자 암호로 풀기', run: () => this.permissions.askOwner() });
       return then?.();
@@ -362,7 +394,7 @@ export class Saver {
     if (unsaved && !hasChanges(unsaved)) return true;
     const what = unsaved ? changesOf(unsaved.steps, unsaved.passwords) : '';
     const text =
-      `${what || '고친 내용을'} 「${target.name}」에 저장할까요?` + (kept ? ` 변경은 이 브라우저에 임시로 보관돼 있습니다(${ago(kept, Date.now())}).` : '');
+      `${what || '고친 내용을'} 「${target.name}」에 저장할까요?` + (kept ? ` 변경은 이 컴퓨터에 임시로 보관돼 있습니다(${ago(kept, Date.now())}).` : '');
     asking?.();
     return new Promise((resolve) =>
       showSheet({
@@ -415,9 +447,12 @@ export class Saver {
    * its file (PC판, DESIGN 「큰 파일」), which stays as it was until the
    * writing is done. Gives the fingerprint and size of the file it then is,
    * CHANGED when `was` is given and is not the fingerprint of what the file
-   * held, or null, said, when it could not be written.
+   * held, GONE when there is no file for what changed to go after, or null,
+   * said, when it could not be written.
    */
-  private async write(handle: FileSystemFileHandle, bytes: Uint8Array<ArrayBuffer> | Appended, was?: string): Promise<Written | typeof CHANGED | null> {
+  private async write(handle: FileSystemFileHandle, bytes: Uint8Array<ArrayBuffer>): Promise<Written | null>;
+  private async write(handle: FileSystemFileHandle, bytes: Uint8Array<ArrayBuffer> | Appended, was?: string): Promise<Written | typeof CHANGED | typeof GONE | null>;
+  private async write(handle: FileSystemFileHandle, bytes: Uint8Array<ArrayBuffer> | Appended, was?: string): Promise<Written | typeof CHANGED | typeof GONE | null> {
     const whole = bytes instanceof Uint8Array;
     try {
       const file: AppWritable = await handle.createWritable({ keepExistingData: !whole, was } as FileSystemCreateWritableOptions);
@@ -427,17 +462,18 @@ export class Saver {
       return file.written!;
     } catch (why) {
       if (why === CHANGED) return CHANGED;
-      showToast(cannotWrite(handle.name));
+      if (!whole && failed(why) === 'gone') return GONE;
+      showToast(cannotWrite(handle.name, why));
       return null;
     }
   }
 
-  /** Hands `bytes` to the downloads folder as `name`; the app says whether they got there (PC판), a browser does not. */
-  private async download(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<boolean> {
-    if (!window.saveDownload) return download(bytes, name);
-    const saved = await window.saveDownload(bytes, name).then(() => true, () => false);
-    if (!saved) showToast('내려받기 폴더에 저장하지 못했습니다. 변경은 그대로 있습니다');
-    return saved;
+  /** Hands `bytes` to the downloads folder as `name`; the app gives the file they went to, named otherwise when there was one (PC판), a browser does not tell. */
+  private async download(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<Pick<Target, 'name' | 'handle'> | null> {
+    if (!window.saveDownload) return download(bytes, name) ? { name, handle: null } : null;
+    const handle = await window.saveDownload(bytes, name).catch(() => null);
+    if (!handle) showToast('내려받기 폴더에 저장하지 못했습니다. 변경은 그대로 있습니다');
+    return handle && { name: handle.name, handle };
   }
 
   /**

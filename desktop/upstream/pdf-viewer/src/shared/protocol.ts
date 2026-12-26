@@ -257,6 +257,8 @@ export type Calls = {
   font: { args: { name: string; data: ArrayBuffer }; result: FontCheck };
   /** Each page's object number, in page order; a page keeps its own through every change of the pages. */
   pageRefs: { args: Record<string, never>; result: number[] };
+  /** PC판: how far each page is turned, in quarters clockwise. */
+  pageTurns: { args: Record<string, never>; result: number[] };
   list: { args: Record<string, never>; result: Listed[][] };
   /**
    * The bytes of the document as it is now. `security` null puts on the
@@ -278,6 +280,8 @@ export type Calls = {
   /** The document as it is now for a class kept as a lecture (PC판). */
   lecture: { args: Record<string, never>; result: Lecture };
   unsaved: { args: Record<string, never>; result: Unsaved };
+  /** What there is to undo now, which a save that opened the document again may have changed though it was not written (PC판). */
+  history: { args: Record<string, never>; result: History };
 };
 export type CallName = keyof Calls;
 

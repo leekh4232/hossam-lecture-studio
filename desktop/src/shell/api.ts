@@ -163,8 +163,8 @@ declare global {
      * document is kept open, else what to do once the window does close.
      */
     viewerLeave?(asking: () => void): Promise<(() => Promise<void>) | null>;
-    /** PC판: writes a file into the downloads folder; fails when it could not (platform/window.ts). */
-    saveDownload?(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<unknown>;
+    /** PC판: writes a file into the downloads folder and gives it, named otherwise when there was one of that name; fails when it could not (platform/window.ts). */
+    saveDownload?(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<FileSystemFileHandle>;
     /** PC판: whether no file is at `path` now (platform/window.ts). */
     fileGone?(path: string): Promise<boolean>;
     /** Does the menu bar's item `id` in this viewer (platform/menu.ts). */

@@ -231,7 +231,7 @@ export class PageView {
   goTo({ page, y }: Target): void {
     if (!this.hasPages) return;
     const i = Math.max(0, Math.min(this.slots.length - 1, page));
-    if (this.layout === 'single' && i !== this.single) this.showSingle(i);
+    this.turnTo(i);
     const s = this.scroller;
     if (y !== null) s.scrollTop = this.tops[i] + y * this.zoom * PX_PER_PT - LEAD;
     else s.scrollTop = this.layout === 'single' || i === 0 ? 0 : this.tops[i] - MARGIN;
@@ -242,7 +242,7 @@ export class PageView {
   goToSpot(spot: Spot, at = 0): void {
     if (!this.hasPages) return;
     const page = Math.max(0, Math.min(this.slots.length - 1, spot.page));
-    if (this.layout === 'single' && page !== this.single) this.showSingle(page);
+    this.turnTo(page);
     this.scroller.scrollTop = this.yOf({ ...spot, page }) - this.scroller.clientHeight * at;
     this.update();
   }
@@ -268,7 +268,7 @@ export class PageView {
 
   /** Scrolls just enough to show a rectangle of page `i`, as for a find match. */
   reveal(i: number, [x0, y0, x1, y1]: Rect): void {
-    if (this.layout === 'single' && i !== this.single) this.showSingle(i);
+    this.turnTo(i);
     const s = this.scroller;
     const box = this.slots[i].box;
     const k = this.zoom * PX_PER_PT;
@@ -360,6 +360,13 @@ export class PageView {
 
   private size(): string {
     return `${this.scroller.clientWidth}x${this.scroller.clientHeight}`;
+  }
+
+  /** Has the single layout show page `i`, the whole of it fit to the window as its size asks when whole pages are. */
+  private turnTo(i: number): void {
+    if (this.layout !== 'single' || i === this.single) return;
+    this.showSingle(i);
+    if (this.fit === 'page') this.setFit('page', i);
   }
 
   private showSingle(i: number): void {
