@@ -8,10 +8,11 @@ def target(m,ms=10):
 RECOFF="{const r=(await app()).record??{};await invoke('store_put',{name:'app',value:{id:'record',value:{folder:"+json.dumps(os.path.join(W,'rec'))+",scope:'window',height:0,fps:30,micOn:false,micId:'',micVolume:1,denoiseOn:false,denoise:.7,systemOn:false,systemVolume:.7,...r}}});return 1}"
 @section
 def files():
+    n0=set(os.listdir(os.path.join(os.path.expanduser('~'),'Downloads')))
     A.start(f('a.pdf')); A.shown('a.pdf'); A.menu('펜'); A.stroke(.2,.3,.6,.35); A.menu('다른 이름으로 저장…'); time.sleep(1); shot('saveas'); n=os.path.join(F,'사본 1.pdf'); A.js("{const s=$('.sheet[open]');const p=[...s.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.value==='pick'));p.value='pick';p.dispatchEvent(new Event('change',{bubbles:true}));setTimeout(()=>[...s.querySelectorAll('button')].find(b=>b.textContent.trim()==='저장').click(),100);return 1}"); fd=A.file(n); time.sleep(2)
     ok(121,fd and os.path.exists(n) and not A.tabs()[0].endswith('!'),'다른 이름으로 저장',[A.tabs(),A.js("$('#toast').textContent"),os.path.exists(n)])
     A.front(); A.key('KeyS','S',ctrl=True,shift=True); time.sleep(.5); ok(121,A.js("$('.sheet[open]')?.innerText.includes('다른 이름으로 저장')"),'Ctrl+Shift+S'); A.key('Escape')
-    A.second(f('m1.md')); A.shown('m1.md'); A.menu('펜'); A.stroke(.2,.4,.6,.45); A.menu('PDF로 내보내기…'); time.sleep(1.5); n=os.path.join(F,'내보냄.pdf'); fd=A.file(n)
+    A.second(f('m1.md')); A.shown('m1.md'); A.menu('펜'); A.stroke(.2,.4,.6,.45); A.menu('PDF로 내보내기…'); time.sleep(1.5); fd=1; n=os.path.join(os.path.expanduser('~'),'Downloads','m1.pdf'); note=A.js("d().querySelector('.hv-notice')?.textContent"); log('알림',note)
     for _ in range(40):
         if os.path.exists(n) and os.path.getsize(n)>1000: break
         time.sleep(.5)
@@ -30,9 +31,9 @@ def panels():
     A.start(f('m1.md')); A.shown('m1.md')
     for ks in ((0x74,),(0x11,0x52)): A.front(); A.js("window.__mark=1"); press(*ks); time.sleep(2); ok(144,A.js("window.__mark")==1 and A.tabs()==['*m1.md'],'새로 고침 글쇠로 탭이 사라지지 않음',ks)
     for nm,sel in (('불편한 점 보내기','feedback'),): A.menu(nm); ok(135,target('feedback.html'),'불편한 점 보내기 창'); time.sleep(1.5); shot('feedback'); r=A.raw("document.body.innerText.slice(0,200)",'feedback.html'); log(r)
-    h=[h for h in tops(A.p.pid) if not U.GetMenu(V(h))]; [U.PostMessageW(V(x),0x10,0,0) for x in h]; time.sleep(1)
+    log([(cls(h),text(h)) for h in tops(A.p.pid)]); h=[h for h in tops(A.p.pid) if text(h)=='불편한 점 보내기']; [U.PostMessageW(V(x),0x10,0,0) for x in h]; time.sleep(1)
     said=A.answer(lambda:A.menu('업데이트 확인…'),'확인',True); ok(136,'업데이트' in said or '최신' in said,'업데이트 확인의 답(릴리스가 없음)',said)
-    A.menu('사용법'); time.sleep(5); e=powershell("Get-CimInstance Win32_Process | ? {$_.CommandLine -match 'manual.html'} | % {$_.Name}"); shot('manual'); ok(135,e,'사용법을 브라우저로',e); subprocess.run(['taskkill','/F','/IM','msedge.exe'],capture_output=True)
+    A.menu('사용법'); time.sleep(5); e=powershell("Get-CimInstance Win32_Process | ? {$_.Name -eq 'msedge.exe' -and $_.CommandLine -match 'manual'} | % {$_.Name}"); shot('manual'); ok(135,e,'사용법을 브라우저로',e); subprocess.run(['taskkill','/F','/IM','msedge.exe'],capture_output=True)
     k=r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"; dark="matchMedia('(prefers-color-scheme: dark)').matches"; r=[]
     for x in (0,1):
         powershell(f"New-Item -Force '{k}' -ea 0|Out-Null; Set-ItemProperty '{k}' AppsUseLightTheme {x}"); U.SendMessageTimeoutW(V(0xffff),0x1A,0,ctypes.c_wchar_p('ImmersiveColorSet'),2,3000,None); time.sleep(2); r.append(A.js(dark))

@@ -29,7 +29,7 @@ def menus():
     if off: A.key('Escape'); time.sleep(1.2); off=A.js("d().body.hasAttribute('data-present')")
     ok(130,on and not off,'발표 시작과 Esc로 끝내기',[on,off])
     if WIN:
-        r0=A.rect(); A.menu('전체 화면'); time.sleep(1.5); fu=A.js('S.full'); r=A.rect(); shot('full'); A.menu('전체 화면'); time.sleep(1.5); ok(130,fu and not A.js('S.full') and A.rect()==r0,'전체 화면 켜고 끄기',[r0,r,A.rect()])
+        r0=A.rect(); A.menu('전체 화면'); time.sleep(1.5); fu=A.js('S.full'); r=A.rect(); shot('full'); A.js("$('#full-btn')?($('#full-btn').click(),1):(document.querySelector('#full-btn').click(),1)"); time.sleep(1.5); ok(130,fu and not A.js('S.full') and A.rect()==r0,'전체 화면 켜고 끄기',[r0,r,A.rect()])
     for name,t in (('펜','pen'),('형광펜','marker'),('지우개','eraser'),('글 상자','text'),('붙임 메모','note'),('강조','hl'),('밑줄','ul'),('취소선','st'),('도형','shape')):
         try: A.menu(name,'도구' if not WIN else None); t1=A.js('tool()'); ok(131,t1==t,'메뉴 도구 '+name,t1)
         except Exception as e: ok(131,False,'메뉴 도구 '+name,e)

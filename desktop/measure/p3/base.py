@@ -139,7 +139,7 @@ if WIN:
         got=[]
         def each(h,_):
             q=ctypes.c_ulong(); U.GetWindowThreadProcessId(V(h),ctypes.byref(q))
-            if q.value==pid and U.IsWindowVisible(V(h)): got.append(h)
+            if q.value==pid and U.IsWindowVisible(V(h)) and 'Event Target' not in cls(h): got.append(h)
             return 1
         U.EnumWindows(PROC(each),0); return got
     def kids(h):
@@ -160,7 +160,8 @@ class Win(Common):
         s.ready(); time.sleep(1); s.front()
     def main(s):
         for h in tops(s.p.pid):
-            if cls(h)!='#32770' and U.GetMenu(V(h)): return h
+            if cls(h)!='#32770' and U.GetMenu(V(h)): s.mainh=(s.p.pid,h); return h
+        if getattr(s,'mainh',(0,))[0]==s.p.pid: return s.mainh[1] # full screen has no menu bar
     def rect(s,h=None): r=(ctypes.c_long*4)(); U.GetWindowRect(V(h or s.main()),r); return list(r)
     def front(s):
         h=s.main(); r=s.rect(h)
@@ -224,7 +225,9 @@ class Win(Common):
         if not h: return False
         time.sleep(1)
         ed=[k for k in kids(h) if cls(k)=='Edit' and U.IsWindowVisible(V(k))]
-        U.SendMessageW(V(ed[0]),0xC,0,ctypes.c_wchar_p(path)); time.sleep(.3)
+        log('저장 창',[(U.GetDlgCtrlID(V(k)),text(k)) for k in ed],[text(k) for k in kids(h) if cls(k)=='ToolbarWindow32'])
+        e=([k for k in ed if '.' in text(k)] or ed)[0]
+        U.SendMessageW(V(e),0xB1,0,-1); U.SendMessageW(V(e),0xC2,1,ctypes.c_wchar_p(path)); time.sleep(.5); log('적은 이름',text(e)); shot('dialog')
         b=[k for k in kids(h) if cls(k)=='Button' and U.GetDlgCtrlID(V(k))==1]
         U.PostMessageW(V(b[0]),0xF5,0,0); time.sleep(1.5); return True
     def stroke(s,x0,y0,x1,y1):
