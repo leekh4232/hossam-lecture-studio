@@ -60,10 +60,10 @@ internal interface EditedScreen {
     val scene: Int
     val now: Double
 
-    /** [draft]를 검사해 [scene]번째 장면을 보임. 그 장면을 보고 있었으면 보던 때를 지킴 */
+    /** [draft]를 검사해, 다 검사한 뒤의 [place]번째 장면을 보임. 그 장면을 보고 있었으면 보던 때를 지킴 */
     suspend fun revise(
         draft: LessonDraft,
-        scene: Int,
+        place: () -> Int,
     )
 
     /** 재생하고 있었으면 멈춤 */
@@ -137,8 +137,8 @@ internal class LessonEditor(
 
     override suspend fun revise(
         draft: LessonDraft,
-        scene: Int,
-    ) = screen.revise(draft, scene)
+        place: () -> Int,
+    ) = screen.revise(draft, place)
 
     override fun failed() = screen.say(R.string.edit_failed)
 
@@ -156,7 +156,7 @@ internal class LessonEditor(
         val seen = screen.scene
         val id = draft.idOf(seen)
         work {
-            val now = if (seen < draft.size && draft.idOf(seen) == id) seen else (0 until draft.size).find { draft.idOf(it) == id }
+            val now = draft.placeOf(id, seen)
             if (now == null) failed() else block(now)
         }
     }
@@ -172,8 +172,10 @@ internal class LessonEditor(
         next: LessonDraft,
         scene: Int,
         pick: Int?,
+        from: Int = scene,
     ) {
-        if (apply(next, scene)) picked = pick?.let { scene to it }
+        // 검사하는 동안 다른 장면으로 가서 고른 판서는 그대로 둠
+        if (apply(next, scene, from) && (pick == null || screen.scene == scene)) picked = pick?.let { scene to it }
     }
 
     // ---------- 판서 ----------
@@ -206,17 +208,21 @@ internal class LessonEditor(
 
     fun removeStep() = inStep { scene, step -> apply(draft.removeStep(scene, step), scene, pick = null) }
 
-    private suspend fun <T> look(work: suspend (PlaceFinder) -> T): T = screen.ready!!.opened.look(timed!!.scene.view, work)
+    /** 사용자가 다른 장면을 보고 있어도 고치는 [scene]번째 장면의 문서에서 찾음 */
+    private suspend fun <T> look(
+        scene: Int,
+        work: suspend (PlaceFinder) -> T,
+    ): T = screen.ready!!.opened.run { look(times.scenes[scene].scene.view, work) }
 
     /** 문서 위에 끈 네모 [box]에 고른 종류의 판서를 더함 */
     fun add(box: Box) {
         val shape = adding ?: return
         val start = sinceVoice()
         inScene { scene ->
-            val target = look { it.targetAt(listOf(box)) } ?: return@inScene screen.say(R.string.edit_no_place)
+            val target = look(scene) { it.targetAt(listOf(box)) } ?: return@inScene screen.say(R.string.edit_no_place)
             val fields = JsonObject(mapOf("do" to JsonPrimitive(shape.said), "target" to target, "start_ms" to msOf(start)))
             adding = null
-            apply(draft.addStep(scene, fields), scene, timed!!.scene.steps.size)
+            apply(draft.addStep(scene, fields), scene, draft.stepCount(scene))
         }
     }
 
@@ -300,7 +306,7 @@ internal class LessonEditor(
     ) {
         inStep { scene, step ->
             val fields = draft.step(scene, step)
-            val target = look { it.find(fields[field] as? JsonObject) } ?: return@inStep screen.say(none)
+            val target = look(scene) { it.find(fields[field] as? JsonObject) } ?: return@inStep screen.say(none)
             apply(draft.setStep(scene, step, fields.with(field, target)), scene, step)
         }
     }
@@ -318,14 +324,14 @@ internal class LessonEditor(
     fun moveScene(by: Int) =
         inScene { from ->
             val flows = (screen.ready ?: return@inScene).opened.flows
-            if (from + by in 0 until draft.size) apply(draft.moveScene(from, from + by, flows), from + by, pick = null)
+            if (from + by in 0 until draft.size) apply(draft.moveScene(from, from + by, flows), from + by, pick = null, from)
         }
 
     fun removeScene() =
         inScene { at ->
             val flows = (screen.ready ?: return@inScene).opened.flows
             // 마지막 장면을 지우면 그 앞의 장면을 보임
-            apply(draft.removeScene(at, flows), at.coerceAtMost(draft.size - 2), pick = null)
+            apply(draft.removeScene(at, flows), at.coerceAtMost(draft.size - 2), pick = null, from = at)
         }
 
     private companion object {

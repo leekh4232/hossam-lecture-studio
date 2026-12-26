@@ -1,5 +1,6 @@
 package kr.hossam.lecturestudio.android.feature.document.lesson
 
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,10 +30,10 @@ class LessonEditorTest {
 
             override suspend fun revise(
                 draft: LessonDraft,
-                scene: Int,
+                place: () -> Int,
             ) {
                 checking.await()
-                this.scene = scene
+                this.scene = place()
             }
 
             override fun pause() {
@@ -80,6 +81,41 @@ class LessonEditorTest {
         checking = CompletableDeferred(Unit)
         editor.setText("다시")
         assertEquals("\"다시\"", editor.draft.scene(0)["text"].toString())
+    }
+
+    @Test
+    fun theSceneGoneToDuringACheckStays() {
+        editor.pick(0)
+        editor.setText("고친 대본")
+        screen.scene = 1
+        editor.pick(0)
+        checking.complete(Unit)
+        assertEquals("\"고친 대본\"", editor.draft.scene(0)["text"].toString())
+        assertEquals(1, screen.scene)
+        assertEquals(0, editor.step)
+        // 되돌리면 고친 장면을 보임
+        editor.undo()
+        assertEquals(0, screen.scene)
+    }
+
+    /** 다른 이름으로 묶는 동안 고치면, 떠나기 전에 물음 */
+    @Test
+    fun whatIsChangedWhileACopyIsMadeIsAskedAbout() {
+        val packing = CompletableDeferred<Unit>()
+        val done = mutableListOf<String>()
+        checking.complete(Unit)
+        editor.setText("묶는 글")
+        for (changes in listOf(false, true)) {
+            editor.work {
+                val made = editor.draft
+                if (changes) packing.await()
+                editor.leave(kept = { made }, ask = { done += "ask" }, then = { done += "leave" })
+            }
+            if (changes) editor.setText("그 뒤에 고친 글")
+        }
+        packing.complete(Unit)
+        Snapshot.sendApplyNotifications()
+        assertEquals(listOf("leave", "ask"), done)
     }
 
     @Test

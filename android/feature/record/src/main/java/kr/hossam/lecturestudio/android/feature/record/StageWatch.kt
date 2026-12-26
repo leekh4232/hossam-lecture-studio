@@ -22,7 +22,7 @@ internal class StageWatch {
     }
 
     companion object {
-        const val SETTLE = 500_000L
+        const val SETTLE = 1_000_000L
     }
 }
 
@@ -54,8 +54,8 @@ internal class FrameDelay {
     }
 
     companion object {
-        const val DELAY = 150_000L
-        const val SLOTS = 8
+        const val DELAY = 300_000L
+        const val SLOTS = 13
     }
 }
 

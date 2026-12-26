@@ -178,13 +178,13 @@ class ClassKeeper(
         val notes = Channel<ClassNote>(Channel.UNLIMITED)
         val title = view.name.substringBeforeLast('.')
         val plain = safeName(title).trim().trimStart('.').ifEmpty { context.getString(R.string.app_name) }
-        val folder = withContext(NonCancellable + Dispatchers.IO) { folders.create(plain) }
+        val folder = toTheEnd { folders.create(plain) }
         var parts: ClassParts? = null
         try {
             val document = view.begin(folder, plain, ClassScribe(clock, { end(R.string.class_end_closed) }) { notes.trySend(it) })
             val copied = withContext(Dispatchers.IO) { folders.sizeOf(folder) }
             if (copied + SPARE > LARGEST) throw ClassRefused(R.string.class_document_big)
-            val opened = withContext(NonCancellable + Dispatchers.IO) { folders.open(folder, ClassHead(title, document)) }
+            val opened = toTheEnd { folders.open(folder, ClassHead(title, document)) }
             parts = opened
             val record = openMicrophone() ?: throw ClassRefused(R.string.record_mic_busy)
             // 여는 사이에 그만두었으면 녹음하지 않음
@@ -220,7 +220,7 @@ class ClassKeeper(
     // ---------- 녹음 ----------
 
     /** 연 마이크를 놓치지 않게 도중에 그만두지 않음 */
-    private suspend fun openMicrophone(): AudioRecord? = withContext(NonCancellable + Dispatchers.IO) { openMic(mic) }
+    private suspend fun openMicrophone(): AudioRecord? = toTheEnd { openMic(mic) }
 
     private fun listen(
         going: Going,

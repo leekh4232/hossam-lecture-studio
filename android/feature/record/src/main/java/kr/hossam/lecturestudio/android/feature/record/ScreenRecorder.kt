@@ -11,7 +11,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -145,10 +144,13 @@ class ScreenRecorder(
                     result = FAILED
                 } finally {
                     this@ScreenRecorder.session = null
-                    withContext(NonCancellable + Dispatchers.IO) { session.release() }
-                    projection.unregisterCallback(stopped)
-                    projection.stop()
-                    show(result)
+                    try {
+                        toTheEnd { session.release() }
+                    } finally {
+                        projection.unregisterCallback(stopped)
+                        projection.stop()
+                        show(result)
+                    }
                 }
             }
     }

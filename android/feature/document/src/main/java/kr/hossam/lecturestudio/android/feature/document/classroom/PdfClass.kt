@@ -5,6 +5,8 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -53,7 +55,8 @@ internal class PdfClass(
         var watching: Job? = null
     }
 
-    private var document: OpenDocument? = null
+    private val opened = MutableStateFlow<OpenDocument?>(null)
+    private var document by opened::value
     private var canvas: PageCanvasState? = null
     private var going: Going? = null
 
@@ -161,31 +164,49 @@ internal class PdfClass(
 
     // ---------- 판서 ----------
 
-    /** 지금의 [page]쪽을, 강의에 든 시작할 때의 쪽으로 되돌리는 것 */
-    private fun Going.unturned(page: Int): Unturned {
+    /** 지금의 [page]쪽을, 강의에 든 시작할 때의 [number]쪽으로 되돌리는 것 */
+    private fun Going.unturned(
+        page: Int,
+        number: Int,
+    ): Unturned {
         val document = document!!
-        return Unturned(document.pageSize(page), Math.floorMod(document.turns(page) - turns[numbers[page] - 1], 4))
+        return Unturned(document.pageSize(page), Math.floorMod(document.turns(page) - turns[number - 1], 4))
     }
 
     override fun edited(page: Int?) {
         val going = going ?: return
-        val document = document ?: return
         val at = now()
+        // 기다리는 동안 쪽이 옮겨 갈 수 있으므로 강의의 쪽 번호로 기억함
+        val changed = page?.let { going.numbers.getOrElse(it) { 0 } }
+        if (changed == 0) return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             reading.withLock {
-                for ((i, number) in going.numbers.withIndex()) {
-                    if (number == 0 || (if (page == null) !going.lines.has(number) else i != page)) continue
-                    val unturned = going.unturned(i)
-                    val lines =
-                        document.annotator
-                            .annots(i)
-                            .filter { it.isWritten }
-                            .flatMap { it.toLines(unturned) }
-                    // 그 사이에 문서를 다시 열었으면 새 문서에서 읽음
-                    if (document !== this@PdfClass.document) return@withLock
-                    going.lines.now(number, lines, at)
-                }
+                val numbers = if (changed == null) going.numbers.filter(going.lines::has) else listOf(changed)
+                for (number in numbers) read(going, number, at)
             }
+        }
+    }
+
+    /** 강의의 [number]쪽에 지금 있는 것을 읽어 [at]의 일로 말함. 읽는 동안 문서나 쪽의 차례가 바뀌었으면 다시 읽음 */
+    private suspend fun read(
+        going: Going,
+        number: Int,
+        at: Double,
+    ) {
+        while (true) {
+            val document = document ?: return
+            val numbers = going.numbers
+            val page = numbers.indexOf(number)
+            if (page < 0) return
+            if (page >= document.sizesKnown.value) {
+                // 막 다시 연 문서는 뒤쪽이 얼마나 돌아가 있는지 아직 모름
+                combine(opened, document.sizesKnown) { now, known -> now !== document || known > page }.first { it }
+                continue
+            }
+            val annots = document.annotator.annots(page).filter { it.isWritten }
+            if (document !== this.document || numbers !== going.numbers) continue
+            val unturned = going.unturned(page, number)
+            return going.lines.now(number, annots.flatMap { it.toLines(unturned) }, at)
         }
     }
 
@@ -199,7 +220,9 @@ internal class PdfClass(
         if (number == 0) return
         // 두 쪽 보기에서는 쓰는 쪽이 보는 쪽임
         show(page, line.at.first())
-        val unturned = going.unturned(page)
+        // 막 다시 연 문서에서 아직 모르는 쪽이면, 다 읽은 뒤 [edited]가 한꺼번에 말함
+        if (page >= document!!.sizesKnown.value) return
+        val unturned = going.unturned(page, number)
         val drawn = DrawnLine(unturned.line(line.line), line.raw.map(unturned::spot), line.at)
         if (fades) going.lines.alone(number, drawn)?.let(going.fading::add) else going.lines.wrote(drawn)
     }

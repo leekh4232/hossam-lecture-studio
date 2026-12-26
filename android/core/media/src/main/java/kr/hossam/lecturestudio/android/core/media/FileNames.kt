@@ -22,3 +22,13 @@ fun safeName(
     }
     return name.toString()
 }
+
+/** [safeName]과 같되 확장자는 자르지 않음. 확장자가 없으면 강의가 부르는 문서의 종류를 알 수 없음 */
+fun safeFileName(name: String): String {
+    val end = name.substringAfterLast('.', "").takeIf { it.length in 1..LONGEST_END } ?: return safeName(name)
+    val ending = safeName(".$end")
+    return safeName(name.dropLast(end.length + 1), NAME_BYTES - ending.toByteArray().size) + ending
+}
+
+/** 이보다 길면 확장자가 아니라 점이 든 제목임 */
+private const val LONGEST_END = 10

@@ -1,6 +1,13 @@
 package kr.hossam.lecturestudio.android.feature.document.lesson
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
@@ -14,6 +21,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -89,6 +98,30 @@ class EditDialogsTest {
         tap("자막을 따로 적기")
         tap("확인")
         assertEquals(emptyList<JsonElement?>(), done)
+    }
+
+    @Test
+    fun captionsLeftOutOnPurposeAreLeftAlone() {
+        show { CaptionsDialog(json("""{"id":"a","text":"대본","captions":[]}"""), voiceMs = 3000.0, onClose = {}) { done += it } }
+        tap("확인")
+        assertEquals(emptyList<JsonElement?>(), done)
+    }
+
+    /** 가로 화면을 세로로 돌림 */
+    @Test
+    fun whatIsTypedInThePaneStaysWhenThePaneMoves() {
+        var room by mutableStateOf(DpSize(400.dp, 300.dp))
+        show {
+            EditRoom(Modifier.size(room), stage = {}) {
+                var text by rememberSaveable { mutableStateOf("적기 전") }
+                TextField(text, { text = it })
+            }
+        }
+        field("적기 전").performTextReplacement("적던 글")
+        room = DpSize(300.dp, 400.dp)
+        field("적던 글").assertExists()
+        restoring.emulateSavedInstanceStateRestore()
+        field("적던 글").assertExists()
     }
 
     @Test

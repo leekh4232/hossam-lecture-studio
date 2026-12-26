@@ -17,7 +17,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -94,7 +93,7 @@ internal sealed interface DraftAsk {
 
     /** 연 뒤에 다른 프로그램이 파일을 고쳤음 */
     data class Changed(
-        val then: () -> Unit,
+        val then: (() -> Unit)?,
     ) : DraftAsk
 
     /** 저장하지 않은 것을 버리고 파일을 다시 읽을지 */
@@ -277,7 +276,7 @@ class DraftViewModel(
                 this.stamp = stamp.copy(lesson = opened.text)
                 // 자료가 { }가 아니면 고칠 것이 없음
                 editor = if (inPlace) runCatching { Editor(opened.text) }.getOrNull() else null
-                show(opened, standing, place(draft))
+                show(opened, standing) { place(draft) }
             } else {
                 drawing?.cancelAndJoin()
                 editor = null
@@ -360,11 +359,12 @@ class DraftViewModel(
     private suspend fun show(
         opened: OpenedDraft,
         standing: DraftStanding?,
-        scene: Int,
+        place: () -> Int,
     ) {
         val changes = changesIn(opened, standing)
         drawing?.cancelAndJoin()
         val draft = opened.draft!!
+        val scene = place()
         load = DraftLoad.Ready(opened, draft, opened.lesson?.let { LessonPicture(opened, captions = false) }, standing, changes)
         if (changes?.scenes.isNullOrEmpty()) onlyChanged = false
         goTo(scene)
@@ -439,10 +439,10 @@ class DraftViewModel(
 
         override suspend fun revise(
             draft: LessonDraft,
-            scene: Int,
+            place: () -> Int,
         ) {
             val old = ready ?: return
-            show(old.opened.revised(withContext(Dispatchers.Default) { draft.text }), old.standing, scene)
+            show(old.opened.revised(withContext(Dispatchers.Default) { draft.text }), old.standing, place)
         }
 
         override fun failed() = say(R.string.edit_failed)
@@ -468,7 +468,7 @@ class DraftViewModel(
     /** 고친 것을 파일에 씀. 오류가 있어도 저장함. [force]면 다른 프로그램이 고친 것도 덮어씀. 다 쓴 뒤 [then]을 함 */
     internal fun save(
         force: Boolean = false,
-        then: () -> Unit = {},
+        then: (() -> Unit)? = null,
     ) {
         val editor = editor ?: return
         asking = null
@@ -483,7 +483,7 @@ class DraftViewModel(
                     editor.saved(draft)
                     say(R.string.save_done)
                     // 저장하는 동안 고친 것이 있으면 다시 물음
-                    unlessDirty(then)
+                    then?.let(::unlessDirty)
                 }
                 LessonSaved.Changed -> asking = DraftAsk.Changed(then)
                 LessonSaved.NoPlace -> say(R.string.draft_no_write)
@@ -549,20 +549,13 @@ class DraftViewModel(
     override val losesMarks get() = editor?.isDirty == true
 
     override suspend fun awaitIdle() {
-        snapshotFlow { editor?.busy != true }.first { it }
+        editor?.awaitIdle()
     }
 
     override fun leave(to: String?) = unlessDirty { mutableEvents.trySend(DocumentEvent.Leave(to)) }
 
     private fun unlessDirty(then: () -> Unit) {
-        if (editor?.busy != true) {
-            if (editor?.isDirty == true) asking = DraftAsk.Unsaved(then) else then()
-            return
-        }
-        scope.launch {
-            awaitIdle()
-            unlessDirty(then)
-        }
+        editor?.leave(ask = { asking = DraftAsk.Unsaved(then) }, then = then) ?: then()
     }
 
     /** 저장하지 않은 것을 버리고 [then]을 함 */

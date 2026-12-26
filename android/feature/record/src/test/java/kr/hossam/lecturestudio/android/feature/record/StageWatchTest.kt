@@ -15,8 +15,8 @@ class StageWatchTest {
         assertTrue(watch.isClear(0, covered = false, "a"))
         assertFalse(watch.isClear(100_000, covered = true, "a"))
         assertFalse(watch.isClear(200_000, covered = false, "a"))
-        assertFalse(watch.isClear(599_999, covered = false, "a"))
-        assertTrue(watch.isClear(600_000, covered = false, "a"))
+        assertFalse(watch.isClear(1_099_999, covered = false, "a"))
+        assertTrue(watch.isClear(1_100_000, covered = false, "a"))
     }
 
     @Test
@@ -24,21 +24,21 @@ class StageWatchTest {
         val watch = StageWatch()
         assertTrue(watch.isClear(0, covered = false, "wide"))
         assertFalse(watch.isClear(33_000, covered = false, "tall"))
-        assertTrue(watch.isClear(533_000, covered = false, "tall"))
+        assertTrue(watch.isClear(1_033_000, covered = false, "tall"))
     }
 
     @Test
     fun framesAreHeldBackAndCanBeDropped() {
         val delay = FrameDelay()
         val first = delay.add(0)
-        assertNull(delay.next(149_999))
-        assertEquals(first, delay.next(150_000))
-        delay.add(160_000)
+        assertNull(delay.next(299_999))
+        assertEquals(first, delay.next(300_000))
+        delay.add(310_000)
         delay.drop()
         // 버린 뒤에는 앞서 내보낸 화면에 머묾
         assertEquals(first, delay.next(1_000_000))
         val next = delay.add(1_000_000)
-        assertEquals(next, delay.next(1_150_000))
+        assertEquals(next, delay.next(1_300_000))
     }
 
     @Test

@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -206,7 +207,8 @@ internal fun CaptionsDialog(
 ) {
     val before = scene["captions"] as? JsonArray
     var own by rememberSaveable { mutableStateOf(before != null) }
-    var rows by rememberSaveable(stateSaver = CAPTION_ROWS) { mutableStateOf(before.orEmpty().map { CaptionRow.of(it as JsonObject) }) }
+    val first = remember(before) { before.orEmpty().map { CaptionRow.of(it as JsonObject) } }
+    var rows by rememberSaveable(stateSaver = CAPTION_ROWS) { mutableStateOf(first) }
     InputDialog(
         stringResource(R.string.lesson_captions),
         onClose,
@@ -215,7 +217,9 @@ internal fun CaptionsDialog(
                 onClose()
                 // 빈 목록을 적으면 대본으로 보이던 자막까지 없어짐
                 val next = if (own && rows.isNotEmpty()) JsonArray(rows.map { it.toJson() }) else null
-                if (next != before) onDone(next)
+                // 파일에 빈 목록이 적혀 있으면 자막을 보이지 않으려고 적은 것이므로, 바꾼 것이 없을 때는 그대로 둠
+                val isTouched = own != (before != null) || rows != first
+                if (isTouched && next != before) onDone(next)
             }
         },
         spacing = 8.dp,

@@ -17,7 +17,6 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -71,7 +70,7 @@ internal sealed interface LessonLoad {
 
 /** 고친 강의를 두고 사용자에게 물을 것. 저장한 뒤 [then]을 함 */
 internal sealed interface EditAsk {
-    val then: () -> Unit
+    val then: (() -> Unit)?
 
     /** 저장하지 않은 채 끝내거나 떠나려 함 */
     data class Unsaved(
@@ -80,17 +79,17 @@ internal sealed interface EditAsk {
 
     /** 연 뒤에 다른 프로그램이 파일을 고쳤음 */
     data class Changed(
-        override val then: () -> Unit,
+        override val then: (() -> Unit)?,
     ) : EditAsk
 
     /** 원래 자리에 쓸 수 없음 */
     data class NoPlace(
-        override val then: () -> Unit,
+        override val then: (() -> Unit)?,
     ) : EditAsk
 
     /** 저장 공간이 모자라는 것처럼 쓰지 못했음. 원래 파일은 그대로임 */
     data class Failed(
-        override val then: () -> Unit,
+        override val then: (() -> Unit)?,
     ) : EditAsk
 }
 
@@ -327,8 +326,8 @@ class LessonViewModel(
 
             override suspend fun revise(
                 draft: LessonDraft,
-                scene: Int,
-            ) = this@LessonViewModel.revise(draft, scene)
+                place: () -> Int,
+            ) = this@LessonViewModel.revise(draft, place)
         }
 
     internal fun edit() {
@@ -357,25 +356,26 @@ class LessonViewModel(
     /** 고친 강의로 바꿈. 새 그림이 다 준비된 뒤에 바꿔 화면이 비지 않게 함 */
     private suspend fun revise(
         draft: LessonDraft,
-        scene: Int,
+        place: () -> Int,
     ) {
         val old = ready ?: return
         old.player.pause()
         val opened = old.opened.revised(withContext(Dispatchers.Default) { draft.text })
-        val timed = opened.times.scenes[scene]
-        val passed =
-            if (scene == this.scene) {
-                now -
-                    old.opened.times.scenes[scene]
-                        .start
-            } else {
-                0.0
-            }
-        val t = timed.start + passed.coerceIn(0.0, maxOf(0.0, timed.length - 1))
         val picture = LessonPicture(opened, captions, before = old.picture).apply { asks = true }
-        drawing?.cancelAndJoin()
-        drawing = null
-        if (opened.errors.isEmpty()) picture.ready(t)
+        var t: Double
+        do {
+            val seen = scene
+            val before = old.opened.times.scenes[seen]
+            val timed = opened.times.scenes[place()]
+            val passed = if (timed.scene.id == before.scene.id) now - before.start else 0.0
+            t = timed.start + passed.coerceIn(0.0, maxOf(0.0, timed.length - 1))
+            drawing?.cancelAndJoin()
+            drawing = null
+            if (opened.errors.isEmpty()) picture.ready(t)
+            // 그리는 사이에 다른 장면으로 갔으면 그 장면을 그림
+        } while (scene != seen)
+        // 검사하는 사이에 다시 재생했을 수 있음
+        old.player.pause()
         ink.picture = picture
         picked = null
         load = LessonLoad.Ready(opened, picture, LessonPlayer(app, opened, scope))
@@ -385,7 +385,7 @@ class LessonViewModel(
     /** 고친 것을 파일에 씀. [force]면 다른 프로그램이 고친 것도 덮어씀. 다 쓴 뒤 [then]을 함 */
     internal fun save(
         force: Boolean = false,
-        then: () -> Unit = {},
+        then: (() -> Unit)? = null,
     ) {
         val editor = editor ?: return
         asking = null
@@ -398,7 +398,7 @@ class LessonViewModel(
                     editor.saved(draft)
                     say(R.string.save_done)
                     // 저장하는 동안 고친 것이 있으면 다시 물음
-                    unlessDirty(then)
+                    then?.let(::unlessDirty)
                 }
                 LessonSaved.Changed -> asking = EditAsk.Changed(then)
                 LessonSaved.NoPlace -> asking = EditAsk.NoPlace(then)
@@ -424,9 +424,21 @@ class LessonViewModel(
                     named.takeIf { saving.saveAs(uri, folder, draft.text, it, work) }
                 }
             if (made == null) return@work say(R.string.save_failed)
-            this@LessonViewModel.editor = null
-            mutableEvents.trySend(DocumentEvent.Leave(made.toString()))
+            leaveFor(made, draft)
         }
+    }
+
+    /** [draft]를 묶은 [made]로 감. 묶는 동안 고친 것이 있으면 물음 */
+    private fun leaveFor(
+        made: Uri,
+        draft: LessonDraft,
+    ) {
+        val leave = {
+            editor = null
+            mutableEvents.trySend(DocumentEvent.Leave(made.toString()))
+            Unit
+        }
+        editor?.leave(kept = { draft }, ask = { asking = EditAsk.Unsaved(leave) }, then = leave)
     }
 
     /** 자리를 고르는 동안 앱이 다시 켜져 고치던 것을 잊었음. 저장 창이 만든 빈 파일 [target]을 지우고 알림 */
@@ -441,14 +453,7 @@ class LessonViewModel(
     internal fun endEdit() = unlessDirty { editor = null }
 
     private fun unlessDirty(then: () -> Unit) {
-        if (editor?.busy != true) {
-            if (editor?.isDirty == true) asking = EditAsk.Unsaved(then) else then()
-            return
-        }
-        scope.launch {
-            awaitIdle()
-            unlessDirty(then)
-        }
+        editor?.leave(ask = { asking = EditAsk.Unsaved(then) }, then = then) ?: then()
     }
 
     /** 저장하지 않은 것을 버리고 [then]을 함 */
@@ -473,7 +478,7 @@ class LessonViewModel(
     override val losesMarks get() = ink.canUndo || editor?.isDirty == true
 
     override suspend fun awaitIdle() {
-        snapshotFlow { editor?.busy != true }.first { it }
+        editor?.awaitIdle()
     }
 
     override fun leave(to: String?) = unlessDirty { mutableEvents.trySend(DocumentEvent.Leave(to)) }

@@ -23,7 +23,14 @@ class LessonDraft private constructor(
     /** 장면의 수 */
     val size get() = scenes.size
 
-    fun idOf(at: Int): JsonElement? = scene(at)["id"]
+    /** 이름이 없거나 그 차례에 장면이 없으면 null */
+    fun idOf(at: Int): JsonElement? = (scenes.getOrNull(at) as? JsonObject)?.get("id")
+
+    /** [at]번째에 있던 [id] 장면이 지금 있는 차례. 없어졌으면 null */
+    fun placeOf(
+        id: JsonElement?,
+        at: Int,
+    ): Int? = at.takeIf { it < size && idOf(it) == id } ?: scenes.indices.find { idOf(it) == id }
 
     fun stepCount(at: Int) = steps(at).size
 

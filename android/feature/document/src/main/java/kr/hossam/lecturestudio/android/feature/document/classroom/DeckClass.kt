@@ -5,7 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kr.hossam.lecturestudio.android.core.data.files.LECTURES_FOLDER
-import kr.hossam.lecturestudio.android.core.media.safeName
+import kr.hossam.lecturestudio.android.core.media.safeFileName
 import kr.hossam.lecturestudio.android.core.model.classroom.ClassLine
 import kr.hossam.lecturestudio.android.core.model.classroom.ClassLines
 import kr.hossam.lecturestudio.android.core.model.classroom.ClassTelling
@@ -126,7 +126,7 @@ internal class DeckClass(
     }
 
     /** 문서 제공자는 강의의 경로에 쓸 수 없는 글자가 든 이름도 줌 */
-    private val nameInLesson get() = safeName(name)
+    private val nameInLesson get() = safeFileName(name)
 
     private fun copyInto(deck: File) {
         deck.mkdirs()

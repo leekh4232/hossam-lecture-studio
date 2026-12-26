@@ -47,6 +47,17 @@ class DeckClassTest {
             assertEquals("<p>덱", File(folder.root, document).readText())
         }
 
+    /** 확장자가 잘리면 강의가 부르는 문서의 종류를 알 수 없음 */
+    @Test
+    fun aLongNameKeepsItsEnding() =
+        runBlocking {
+            val beginning = async(start = CoroutineStart.UNDISPATCHED) { deck("가".repeat(80) + ".html").begin(folder.root, "수업", tell) }
+            watch!!.at(DeckPlace(page = 1, click = 0, left = 0.0, top = 0.0, width = 980.0, height = 552.0, ownWidth = 980.0))
+            val document = beginning.await()
+            assertTrue(document, document.endsWith("가.html"))
+            assertEquals("<p>덱", File(folder.root, document).readText())
+        }
+
     /** 녹음을 시작하지 않게 함 */
     @Test
     fun aDeckClosedWhileItGetsReadyIsTold() =

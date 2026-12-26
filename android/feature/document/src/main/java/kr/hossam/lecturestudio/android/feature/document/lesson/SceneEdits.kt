@@ -4,8 +4,10 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -45,10 +47,10 @@ internal abstract class SceneEdits(
     /** 보고 있는 장면의 차례 */
     protected abstract val scene: Int
 
-    /** [draft]를 검사해 [scene]번째 장면을 보임 */
+    /** [draft]를 검사해 [place]번째 장면을 보임. 검사하는 동안 다른 장면으로 갈 수 있으므로 [place]는 다 검사한 뒤에 부름 */
     protected abstract suspend fun revise(
         draft: LessonDraft,
-        scene: Int,
+        place: () -> Int,
     )
 
     /** 하던 일이 막혔음. 내용은 그대로임 */
@@ -79,14 +81,15 @@ internal abstract class SceneEdits(
         }
     }
 
-    /** [next]로 고치고 [at]번째 장면을 보임. 달라진 것이 없으면 거짓 */
+    /** [from]번째 장면을 고쳐 [next]로 바꾸고, 그 장면을 보고 있었으면 [at]번째 장면을 보임. 달라진 것이 없으면 거짓 */
     protected suspend fun apply(
         next: LessonDraft,
         at: Int,
+        from: Int = at,
     ): Boolean {
         if (next == draft) return false
-        val past = Past(draft, scene)
-        show(next, at)
+        val past = Past(draft, from)
+        show(next, at, from)
         before += past
         after = emptyList()
         return true
@@ -94,9 +97,14 @@ internal abstract class SceneEdits(
 
     private suspend fun show(
         next: LessonDraft,
-        scene: Int,
+        at: Int,
+        from: Int = scene,
     ) {
-        revise(next, scene)
+        val before = draft
+        revise(next) {
+            val seen = scene
+            (if (seen == from) null else next.placeOf(before.idOf(seen), seen)) ?: at
+        }
         draft = next
     }
 
@@ -133,5 +141,22 @@ internal abstract class SceneEdits(
 
     fun saved(draft: LessonDraft) {
         saved = draft
+    }
+
+    suspend fun awaitIdle() {
+        snapshotFlow { busy }.first { !it }
+    }
+
+    /** 하던 일이 끝난 뒤, [kept]에 남긴 내용과 같으면 [then]을 하고 그 뒤에 고친 것이 있으면 [ask]를 함 */
+    fun leave(
+        kept: () -> LessonDraft = ::saved,
+        ask: () -> Unit,
+        then: () -> Unit,
+    ) {
+        if (!busy) return if (draft == kept()) then() else ask()
+        scope.launch {
+            awaitIdle()
+            leave(kept, ask, then)
+        }
     }
 }

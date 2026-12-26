@@ -14,11 +14,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -65,6 +64,7 @@ import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -220,7 +220,6 @@ private fun LessonContent(
     }
 }
 
-/** 장면 편집: 그림과 고치는 판. 가로 화면이면 오른쪽에, 세로 화면이면 아래에 둠 */
 @Composable
 private fun Editing(
     viewModel: LessonViewModel,
@@ -228,24 +227,30 @@ private fun Editing(
     ready: LessonLoad.Ready,
     playing: Boolean,
     modifier: Modifier,
+) = EditRoom(
+    modifier,
+    stage = {
+        Stage(viewModel, ready, playing, Modifier)
+        if (editor.busy) DelayedProgressLine(progress = null)
+    },
+    pane = { EditPane(viewModel, editor, ready, Modifier.fillMaxSize()) },
+)
+
+/**
+ * 장면 편집: 그림과 고치는 판. 가로 화면이면 오른쪽에, 세로 화면이면 아래에 둠.
+ * 가로와 세로를 다른 갈래로 그리면 화면을 돌릴 때 판에서 연 창과 적던 글이 사라지므로 크기만 바꿈
+ */
+@Composable
+internal fun EditRoom(
+    modifier: Modifier,
+    stage: @Composable () -> Unit,
+    pane: @Composable () -> Unit,
 ) = BoxWithConstraints(modifier) {
-    val stage = @Composable { room: Modifier ->
-        Box(room) {
-            Stage(viewModel, ready, playing, Modifier)
-            if (editor.busy) DelayedProgressLine(progress = null)
-        }
-    }
-    if (maxWidth >= maxHeight) {
-        Row {
-            stage(Modifier.weight(1f).fillMaxHeight())
-            EditPane(viewModel, editor, ready, Modifier.width(PANE_WIDTH).fillMaxHeight())
-        }
-    } else {
-        Column {
-            stage(Modifier.weight(1f).fillMaxWidth())
-            EditPane(viewModel, editor, ready, Modifier.weight(1f).fillMaxWidth())
-        }
-    }
+    val isWide = maxWidth >= maxHeight
+    val paneRoom = if (isWide) DpSize(PANE_WIDTH, maxHeight) else DpSize(maxWidth, maxHeight / 2)
+    val stageRoom = if (isWide) DpSize(maxWidth - PANE_WIDTH, maxHeight) else paneRoom
+    Box(Modifier.size(stageRoom)) { stage() }
+    Box(Modifier.align(Alignment.BottomEnd).size(paneRoom)) { pane() }
 }
 
 /** 영상의 그림과 사람 판서. 긋는 동안의 선은 맨 위의 판서 층이 그림 */

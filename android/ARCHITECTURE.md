@@ -190,7 +190,7 @@
   - 화면 → `SurfaceTexture` → GLES2로 문서 자리만 잘라 그림 → `MediaCodec` 입력 `Surface`. GL을 만들지 못하면 도구가 든 영상을 찍지 않고 까닭을 알리며 끝냄(`RecordEnd.NO_CROP`)
   - 문서 자리와 비율은 문서 화면이 `RecordStage`(`:core:ui`)에 화면 좌표로 알려 줌. 녹화 쪽은 문서의 종류를 모름
   - 녹화 중 발표 화면은 도구 막대를 문서 바깥에 둠. 위와 오른쪽 가운데 문서가 커지는 쪽을 고르고 같으면 위(`stagePlan`). 남는 자리가 모자라면 문서를 줄임. 시스템 탐색 막대(홈 막대)와 상태 표시줄 자리는 숨겨져 있어도 문서와 겹치지 않게 비움(`navigationBarsIgnoringVisibility`, `statusBarsIgnoringVisibility`). 알림 창을 내리면 막대가 먼저 그려지고 앱에는 늦게 알려지기 때문임. 확대는 문서 자리 안에서만 됨
-  - 메뉴나 창이 뜨면 마지막 문서 화면을 계속 내보냄. 창 수(`WindowInspector`)가 1이 아니거나 앱이 가림을 알린 동안(`CoversDocument`)과 닫힌 뒤 0.5초까지임. 장면을 150ms 늦춰 내보내므로 뜨기 직전의 장면도 버릴 수 있음(`StageWatch`, `FrameDelay`)
+  - 메뉴나 창이 뜨면 마지막 문서 화면을 계속 내보냄. 창 수(`WindowInspector`)가 1이 아니거나 앱이 가림을 알린 동안(`CoversDocument`)과 닫힌 뒤 1초까지임. 장면을 300ms 늦춰 내보내므로 뜨기 직전의 장면도 버릴 수 있음(`StageWatch`, `FrameDelay`)
   - 창의 초점을 잃었을 때(알림 창), 시스템 막대나 자판이 나왔을 때, 화면 가장자리 24dp를 손가락으로 누르는 동안에도 같음. 소리는 계속 녹음함
 - 만들기: 자른 화면 → `MediaCodec`(H.264, 입력 `Surface`), 마이크와 기기 소리 → 섞기 → `MediaCodec`(AAC) → `MediaMuxer`(MP4). 스레드 하나가 돌며 넣고 씀. 새 라이브러리는 없음
 - 시각: 영상과 소리가 `RecordClock` 하나를 따름. 일시 정지한 동안을 빼고 셈. 다른 앱으로 나가 있는 동안의 자동 일시 정지도 같음
