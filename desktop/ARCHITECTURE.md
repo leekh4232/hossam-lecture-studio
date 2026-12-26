@@ -239,6 +239,8 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 ### capabilities
 
 - 「불편한 점 보내기」(`src-tauri/src/feedback/`): 명령을 앱 안 플러그인 `feedback`(`build.rs`의 `InlinedPlugin`)으로 묶음. 플러그인 명령은 권한이 있는 창만 부를 수 있고 `capabilities/feedback.json`이 `feedback` 창에만 줌. 문서를 보이는 `main` 창과 그 틀은 창을 여는 `feedback_show`만 부를 수 있음. 토큰과 `device_code`는 Rust 밖으로 나가지 않음
+- 「유튜브에 올리기」(`src-tauri/src/youtube/`): 위와 같은 방법으로 플러그인 `youtube`의 명령을 `youtube` 창에만 줌. `main` 창에서 부르면 거절됨(확인, 2026-12-26). `main` 창은 창을 여는 `youtube_show`만 부를 수 있고, AI 연결에는 도구가 없음. 클라이언트 비밀과 토큰은 Rust 밖으로 나가지 않으며, 파일도 Rust가 고르고 읽음. 규칙은 저장소 루트의 [`docs/YOUTUBE.md`](../docs/YOUTUBE.md)
+- 운영체제의 보관소(`src-tauri/src/credential.rs`)는 위 두 창이 함께 씀. 시험용 빌드는 보관소 대신 `HV_TEST_KEPT` 폴더를, 구글 대신 `HV_TEST_GOOGLE` 주소를 씀. 둘이 없으면 저장하지도 구글에 닿지도 않음
 - 설정 단계: 권한 변화 없음. 설정 페이지도 창 화면의 iframe이라 창 화면의 Tauri로 부름. 열지 못한 문서 알림과 「다른 탭에 열려 있는 파일입니다」는 이미 있는 `dialog:allow-message`로 띄움
 - 메뉴바 단계: 권한 변화 없음. 페이지가 `menu` 이벤트를 듣는 것은 `core:default`에 든 `core:event:default`로 됨. 도움말 주소는 Rust가 `open`(macOS)·`explorer`(Windows)로 열어 셸·열기 플러그인을 더하지 않음
 - 탭 단계: 창 label이 `main` 하나라 `capabilities/default.json`의 창을 `doc-*`에서 `main`으로 바꿈. 권한은 같음. 탭의 iframe은 창 화면의 Tauri로 부르므로 같은 권한을 씀(「탭」)

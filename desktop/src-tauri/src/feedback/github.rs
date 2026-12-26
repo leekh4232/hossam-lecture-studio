@@ -4,6 +4,7 @@
 //! the `device_code` go in no log, no message and no argument; what the user
 //! reads is written here, but for GitHub's own `message`.
 
+use std::borrow::Cow;
 use std::fs::File;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -13,7 +14,7 @@ use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::credential::{self, Unusable};
+use crate::credential::{self, Place, Unusable};
 
 /// The GitHub App all Hossam apps use; this id is public.
 const CLIENT_ID: &str = "Iv23li9tblDqvQfLGF2q";
@@ -22,6 +23,12 @@ const ISSUES_API: &str = "https://api.github.com/repos/leekh4232/hossam-lecture-
 const DEVICE: &str = "https://github.com/login/device/code";
 const TOKEN: &str = "https://github.com/login/oauth/access_token";
 const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
+
+/// The sign-in's place in the system's store of credentials.
+const SIGN_IN: Place = Place {
+    service: Cow::Borrowed("kr.hossam.lecturestudio.desktop.feedback"),
+    account: "github",
+};
 
 /// The connection's limit is well under the whole request's: a request that
 /// ran out of time before it was connected is then known not to have gone out.
@@ -343,7 +350,7 @@ impl Account {
     pub fn state(&self) -> &'static str {
         if self.unsaved.load(Ordering::SeqCst) {
             "memory"
-        } else if self.tokens.lock().unwrap().is_some() || credential::exists() {
+        } else if self.tokens.lock().unwrap().is_some() || credential::exists(&SIGN_IN) {
             "in"
         } else {
             "out"
@@ -434,17 +441,18 @@ impl Account {
     fn keep(&self, tokens: Option<Tokens>) -> bool {
         let saved = tokens.as_ref().map(|tokens| {
             let text = serde_json::to_string(tokens).map_err(|_| Unusable);
-            text.and_then(|text| credential::save(&text)).is_ok()
+            text.and_then(|text| credential::save(&SIGN_IN, &text))
+                .is_ok()
         });
         *self.tokens.lock().unwrap() = tokens;
         self.unsaved.store(saved == Some(false), Ordering::SeqCst);
-        saved == Some(true) || credential::delete().is_ok()
+        saved == Some(true) || credential::delete(&SIGN_IN).is_ok()
     }
 }
 
 /// The tokens in the store; none also when it refuses, to sign in again.
 fn stored() -> Option<Tokens> {
-    serde_json::from_str(&credential::load()?).ok()
+    serde_json::from_str(&credential::load(&SIGN_IN)?).ok()
 }
 
 /// New tokens for `tokens`; none when GitHub refuses or they have ended. An

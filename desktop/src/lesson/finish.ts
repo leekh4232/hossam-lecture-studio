@@ -85,6 +85,7 @@ export class Finish {
       button('제목 복사', () => void copy(copies[0], this.title.value)),
       button('설명 복사', () => void copy(copies[1], this.description.value)),
       button('폴더에서 보기', () => void invoke('rec_reveal', { path: this.finished!.made.video })),
+      button('유튜브 연결…', () => void invoke('youtube_show')),
     ];
     box.append(
       make('div', { className: 'head' }, button('강의로 돌아가기', () => this.hide()), this.said, this.again, this.approval),

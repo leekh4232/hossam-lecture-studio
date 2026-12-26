@@ -8,6 +8,7 @@ mod awake;
 mod broadcast;
 mod capture;
 mod class;
+mod credential;
 mod docs;
 #[cfg(windows)]
 mod drop_win;
@@ -30,6 +31,7 @@ mod store;
 #[cfg(feature = "test-driver")]
 mod test_driver;
 mod update;
+mod youtube;
 
 use tauri::{DragDropEvent, Manager, RunEvent, WebviewWindow, WindowEvent};
 
@@ -70,6 +72,7 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
             broadcast::close_windows(window.app_handle());
             lesson::stage::close(window.app_handle());
             feedback::close(window.app_handle());
+            youtube::close(window.app_handle());
             *window.state::<docs::Tabs>().now.lock().unwrap() = Default::default();
             menu::forget(window.app_handle(), window.label());
             menu::refresh(window.app_handle());
@@ -131,6 +134,7 @@ macro_rules! commands {
             docs::remember_opening,
             docs::tabs_changed,
             feedback::feedback_show,
+            youtube::youtube_show,
             menu::open_page,
             menu::menu_keys,
             record::rec_info,
@@ -245,6 +249,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(feedback::plugin())
+        .plugin(youtube::plugin())
         .manage(files::Picked::default())
         .manage(update::Ready::default())
         .manage(docs::Tabs::default())
@@ -258,6 +263,7 @@ pub fn run() {
         .manage(speech::models::Models::default())
         .manage(speech::tool::Tool::default())
         .manage(broadcast::Broadcaster::default())
+        .manage(youtube::Youtube::default())
         .register_uri_scheme_protocol(html::SCHEME, html::serve)
         .setup(|app| {
             #[cfg(all(feature = "test-driver", target_os = "macos"))]
@@ -328,6 +334,7 @@ pub fn run() {
         test_driver::test_about,
         test_driver::test_size,
         test_driver::test_snap,
+        test_driver::test_window,
         test_driver::test_exit
     ]);
     builder

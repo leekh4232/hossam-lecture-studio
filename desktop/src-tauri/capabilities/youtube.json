@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "youtube",
+  "description": "The window 「유튜브에 올리기」 (src/youtube/mod.rs), the only one that may call its commands: they sign in to Google. No window that shows a document has them",
+  "windows": [
+    "youtube"
+  ],
+  "permissions": [
+    "youtube:default",
+    "core:window:allow-close"
+  ]
+}

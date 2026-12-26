@@ -23,6 +23,8 @@ await cp('src/draft/draft.html', `${out}/draft.html`);
 await cp('src/broadcast/index.html', `${out}/broadcast.html`);
 // the window 「불편한 점 보내기」 (src/feedback/)
 await cp('src/feedback/index.html', `${out}/feedback.html`);
+// the window 「유튜브에 올리기」 (src/youtube/)
+await cp('src/youtube/index.html', `${out}/youtube.html`);
 // The md, HTML and Slidev viewers show the PDF viewer's toolbar with its look
 // (src/ink/toolbar.ts): its CSS for the bar alone, so that it does not touch
 // the md viewer's page, nor that page's CSS the bar. A scoped rule matches
@@ -134,6 +136,7 @@ await build({
     draft: 'src/draft/entry.ts',
     broadcast: 'src/broadcast/main.ts',
     feedback: 'src/feedback/main.ts',
+    youtube: 'src/youtube/main.ts',
     'pdf-worker': 'upstream/pdf-viewer/src/worker/pdf-worker.ts',
   },
   outdir: out,

@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 
-use super::super::credential::memory;
 use super::super::{Draft, Feedback, Phase};
 use super::*;
+use crate::credential::memory;
 
 thread_local! {
     static BASE: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -119,7 +119,7 @@ fn signed_in(until: u64) {
         refresh: "secretoldrefresh".into(),
         refresh_until: 0,
     };
-    assert!(credential::save(&serde_json::to_string(&tokens).unwrap()).is_ok());
+    assert!(credential::save(&SIGN_IN, &serde_json::to_string(&tokens).unwrap()).is_ok());
 }
 
 fn folder() -> PathBuf {
@@ -230,7 +230,9 @@ fn signs_in_and_registers() {
     send(&feedback);
     assert!(told(&feedback).contains("이슈 #7 보기"));
     assert_eq!(feedback.account.state(), "in");
-    assert!(credential::load().unwrap().contains("secretnewrefresh"));
+    assert!(credential::load(&SIGN_IN)
+        .unwrap()
+        .contains("secretnewrefresh"));
     assert!(kept(&feedback).is_none());
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 4);
@@ -256,7 +258,7 @@ fn renews_the_tokens() {
     let feedback = written();
     send(&feedback);
     assert!(told(&feedback).contains("보냈습니다."));
-    let stored = credential::load().unwrap();
+    let stored = credential::load(&SIGN_IN).unwrap();
     assert!(stored.contains("secretnewrefresh") && !stored.contains("secretold"));
     let seen = seen.lock().unwrap();
     assert!(
@@ -288,7 +290,9 @@ fn renewing_out_of_reach_keeps_the_tokens() {
         let feedback = written();
         send(&feedback);
         assert!(told(&feedback).contains("쓴 글은 그대로 있습니다."));
-        assert!(credential::load().unwrap().contains("secretoldrefresh"));
+        assert!(credential::load(&SIGN_IN)
+            .unwrap()
+            .contains("secretoldrefresh"));
         assert_eq!(seen.lock().unwrap().len(), 1);
     }
 }
@@ -407,7 +411,7 @@ fn cancelled_while_signing_in() {
     feedback.work(&job);
     told(&feedback);
     assert_eq!(seen.lock().unwrap().len(), 2);
-    assert!(credential::load().is_none() && feedback.account.state() == "out");
+    assert!(credential::load(&SIGN_IN).is_none() && feedback.account.state() == "out");
     assert!(kept(&feedback).is_some_and(|draft| !draft.uncertain));
 }
 

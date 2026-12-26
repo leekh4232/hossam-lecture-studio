@@ -6,18 +6,13 @@
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr};
 
+use crate::credential::random_hex;
+
 pub const MAX_VIEWERS: usize = 30;
 /// Wrong codes an address may try in a broadcast (a suggestion, unconfirmed).
 const WRONG_PER_ADDRESS: u32 = 5;
 /// Wrong codes in all before the code is made anew (a suggestion, unconfirmed).
 const WRONG_IN_ALL: u32 = 100;
-
-/// `count` random bytes as hex.
-fn random_hex(count: usize) -> String {
-    let mut bytes = vec![0u8; count];
-    getrandom::fill(&mut bytes).expect("the system's random numbers");
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
 
 /// Six random digits, each of the million as likely.
 fn random_code() -> String {

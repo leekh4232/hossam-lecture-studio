@@ -33,8 +33,22 @@ fn main() {
             "open_link",
         ])
         .default_permission(tauri_build::DefaultPermissionRule::AllowAllCommands);
-    tauri_build::try_build(tauri_build::Attributes::new().plugin("feedback", feedback))
-        .expect("cannot build the app's resources");
+    // 「유튜브에 올리기」 (src/youtube/mod.rs), as the one above
+    let youtube = tauri_build::InlinedPlugin::new()
+        .commands(&[
+            "watch",
+            "pick_client",
+            "connect",
+            "check",
+            "stop",
+            "disconnect",
+            "open_link",
+        ])
+        .default_permission(tauri_build::DefaultPermissionRule::AllowAllCommands);
+    let attributes = tauri_build::Attributes::new()
+        .plugin("feedback", feedback)
+        .plugin("youtube", youtube);
+    tauri_build::try_build(attributes).expect("cannot build the app's resources");
 }
 
 /// Builds the voice engine (src/speech/), the submodule upstream/qwentts.cpp

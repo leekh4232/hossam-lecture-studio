@@ -6,7 +6,6 @@
 //! call, so no page of a document reaches them. It connects to github.com
 //! and api.github.com only once the user presses 「전송」.
 
-mod credential;
 mod github;
 
 use std::io::Write;
@@ -18,13 +17,11 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::plugin::TauriPlugin;
-use tauri::{
-    AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
-};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry};
 
 use github::{Account, DeviceCode, Fail, Issue, Job};
 
-const LABEL: &str = "feedback";
+pub const LABEL: &str = "feedback";
 /// Where the user takes back what the app was allowed.
 const REVOKE_PAGE: &str = "https://github.com/settings/apps/authorizations";
 
@@ -434,22 +431,6 @@ pub fn holds(app: &AppHandle) -> bool {
         show(app);
     }
     holds
-}
-
-/// The items of macOS's one menu bar that belong to the window in front:
-/// here ⌘Z is of the text written and ⌘W of this window, not of the document
-/// behind it. False for the other items, and when this window is not in front.
-pub fn took(app: &AppHandle, id: &str) -> bool {
-    let in_front = |window: &WebviewWindow| window.is_focused().unwrap_or(false);
-    let Some(window) = app.get_webview_window(LABEL).filter(in_front) else {
-        return false;
-    };
-    let _ = match id {
-        "undo" | "redo" => window.eval(format!("document.execCommand('{id}')")),
-        "close" | "close-window" => window.close(),
-        _ => return false,
-    };
-    true
 }
 
 /// 설정 「정보와 라이선스」 opens the window: the one command for the app's own page.

@@ -105,6 +105,26 @@ pub async fn test_snap(
     std::fs::write(path, png).map_err(|e| e.to_string())
 }
 
+/// Runs `script` in the window `label`, one without the driver, and a while
+/// `after` takes the picture of its page to `path`.
+#[tauri::command]
+pub async fn test_window(
+    app: AppHandle,
+    label: String,
+    script: String,
+    after: u64,
+    path: PathBuf,
+) -> Result<(), String> {
+    let window = app.get_webview_window(&label).ok_or("no such window")?;
+    window.eval(script).map_err(|e| e.to_string())?;
+    std::thread::sleep(std::time::Duration::from_millis(after));
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let size = window.inner_size().map_err(|e| e.to_string())?;
+    let size = size.to_logical::<f64>(scale);
+    let png = crate::snapshot::png(&window, [0.0, 0.0, size.width, size.height], 1.0)?;
+    std::fs::write(path, png).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn test_exit(app: AppHandle) {
     app.exit(0);
