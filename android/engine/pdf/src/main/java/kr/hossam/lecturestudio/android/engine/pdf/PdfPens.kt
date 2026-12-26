@@ -20,12 +20,14 @@ import kr.hossam.lecturestudio.android.core.model.outline
 import kr.hossam.lecturestudio.android.core.model.union
 import java.io.ByteArrayOutputStream
 import java.util.zip.DeflaterOutputStream
+import kotlin.math.abs
 import kotlin.math.round
 import kotlin.math.roundToInt
 
 // 볼펜이 아닌 펜은 `Ink` 주석의 `/HPVPen` 키에 종류를 적고, 외형을 앱이 그려 넣음. 다른 앱은 외형을 그대로 보여 줌.
 // << /Kind /pencil /Strokes [ << /D (점마다 누르는 힘 %와 기울기 °) /P [ 결을 그린 그림 ] >> … ] >>
-// `/Strokes`는 `/InkList`와 같은 차례이고, 필압이나 기울기를 쓰는 펜에만 있음
+// `/Strokes`는 `/InkList`와 같은 차례이고, 필압이나 기울기를 쓰는 펜에만 있음. 그림에는 놓을 자리(`/HPVAt`)와 그린 때의
+// 쪽 변환(`/HPVPage`)도 적음
 
 /** 판서의 펜 종류. 종류가 적혀 있지 않으면(볼펜, 다른 앱의 판서) 볼펜 */
 internal val PDFAnnotation.pen: PenKind get() = PenKind.of(`object`.get(PEN_KEY)?.get("Kind")?.asName())
@@ -180,7 +182,7 @@ private fun PDFDocument.paintNib(
     return InkMath.bounds(shapes.flatten()).grow(1f)
 }
 
-/** 획마다 그림을 놓음. 그림이 없는 획만 새로 그림. 그린 자리(쪽 좌표)를 돌려줌 */
+/** 획마다 그림을 놓음. 이어 쓸 그림이 없는 획만 새로 그림. 그린 자리(쪽 좌표)를 돌려줌 */
 private fun PDFDocument.paintGrain(
     annot: PDFAnnotation,
     look: PenLook.Grain,
@@ -197,7 +199,8 @@ private fun PDFDocument.paintGrain(
     var count = 0
     lines.forEachIndexed { i, line ->
         val stroke = strokes.strokeAt(i) ?: newStroke(line).also { strokes.put(i, it) }
-        val pictures = stroke.get("P")?.takeIf { it.isArray } ?: drawGrain(line, style, look).also { stroke.put("P", it) }
+        val kept = stroke.get("P")?.takeIf { pictures -> pictures.isArray && pictures.items().all { it.isDrawnOn(toPdf) } }
+        val pictures = kept ?: drawGrain(line, style, look, toPdf).also { stroke.put("P", it) }
         pictures.items().forEach { picture ->
             val place = picture.placeOnPage()
             val name = "P${count++}"
@@ -214,13 +217,14 @@ private fun PDFDocument.drawGrain(
     line: List<Pt>,
     style: InkStyle,
     look: PenLook.Grain,
+    toPdf: Matrix,
 ): PDFObject {
     val raster = GrainRaster(style, look)
     line.forEach(raster::add)
     raster.finish()
     raster.settle()
     val pictures = newArray()
-    raster.tiles.mapNotNull(GrainTile::crop).forEach { pictures.append(addGrain(it, style.color)) }
+    raster.tiles.mapNotNull(GrainTile::crop).forEach { pictures.append(addGrain(it, style.color, toPdf)) }
     return pictures
 }
 
@@ -228,6 +232,7 @@ private fun PDFDocument.drawGrain(
 private fun PDFDocument.addGrain(
     mask: GrainMask,
     color: Int,
+    toPdf: Matrix,
 ): PDFObject {
     val shape = newPicture(mask.width, mask.height, "DeviceGray")
     shape.put("Filter", newName("FlateDecode"))
@@ -239,6 +244,9 @@ private fun PDFDocument.addGrain(
     corner.append(newInteger(mask.left))
     corner.append(newInteger(mask.top))
     picture.put(CORNER_KEY, corner)
+    val drawnOn = newArray()
+    toPdf.values().forEach(drawnOn::push)
+    picture.put(PAGE_KEY, drawnOn)
     return addStream(colorOf(color), picture)
 }
 
@@ -255,6 +263,18 @@ private fun PDFDocument.newPicture(
         it.put("ColorSpace", newName(colors))
         it.put("BitsPerComponent", 8)
     }
+
+/**
+ * [addGrain]이 넣은 그림을 [toPdf]인 쪽에 이어 쓸 수 있는지. 쪽을 돌리거나 보이는 범위를 바꾸면 그림의 자리와 결이 획과 어긋남.
+ * 적혀 있지 않으면(옛 판의 그림) 알 수 없으므로 다시 그림
+ */
+private fun PDFObject.isDrawnOn(toPdf: Matrix): Boolean {
+    val drawnOn = get(PAGE_KEY).items().map { it.asFloat() }
+    val now = toPdf.values()
+    return drawnOn.size == now.size && now.indices.all { abs(drawnOn[it] - now[it]) < SAME_PAGE }
+}
+
+private fun Matrix.values() = listOf(a, b, c, d, e, f)
 
 /** [addGrain]이 넣은 그림의 자리(쪽 좌표) */
 private fun PDFObject.placeOnPage(): FloatRect {
@@ -292,6 +312,12 @@ private const val PEN_KEY = "HPVPen"
 
 /** 그림의 왼쪽 위 자리(쪽 왼쪽 위에서 센 칸) */
 private const val CORNER_KEY = "HPVAt"
+
+/** 그림을 그린 때의 쪽 변환(쪽 좌표에서 PDF 좌표로) */
+private const val PAGE_KEY = "HPVPage"
+
+/** 쪽 변환의 수가 이보다 덜 다르면 같은 쪽 모양으로 봄 */
+private const val SAME_PAGE = 0.05f
 
 /** 앱이 그린 외형의 첫 줄 */
 private const val MARK = "%HPVPen\n"

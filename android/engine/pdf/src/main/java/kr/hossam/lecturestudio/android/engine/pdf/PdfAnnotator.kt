@@ -91,7 +91,7 @@ internal class PdfAnnotator(
                         is AnnotCommand.Ink -> edit("ink", command.page) { ink(it, command) }
                         is AnnotCommand.Highlight -> edit("mark", command.page) { highlight(it, command) }
                         is AnnotCommand.Erase -> edit("erase", command.page) { erase(it, command) }
-                        is AnnotCommand.ClearInk -> edit("erase", command.page, ::clearInk)
+                        is AnnotCommand.ClearInk -> edit("erase", command.page, change = ::clearInk)
                         is AnnotCommand.Mark -> edit("mark", command.page) { mark(it, command) }
                         is AnnotCommand.Write -> edit("text", command.page) { write(it, command) }
                         is AnnotCommand.Contents ->
@@ -132,14 +132,18 @@ internal class PdfAnnotator(
         mutableHistory.value = EditHistory(pdf.canUndo(), pdf.canRedo())
     }
 
-    /** [change]를 저널 한 단계로 함. 단계 이름은 「동작 쪽」이고 실행 취소 때 다시 그릴 쪽을 여기서 읽음. [change]는 주석 번호를 돌려줌 */
+    /**
+     * [change]를 저널 한 단계로 함. 단계 이름은 「동작 쪽」이고 실행 취소 때 다시 그릴 쪽을 여기서 읽음.
+     * [spreads]면 다른 쪽도 바꾸는 것이라 쪽을 적지 않음. [change]는 주석 번호를 돌려줌
+     */
     private fun edit(
         name: String,
         page: Int,
+        spreads: Boolean = false,
         change: (PDFPage) -> Int?,
     ): Edited {
         val before = pdf.undoRedoPosition()
-        pdf.beginOperation("$name $page")
+        pdf.beginOperation(if (spreads) name else "$name $page")
         val ref =
             try {
                 onPage(page, change)
@@ -149,7 +153,7 @@ internal class PdfAnnotator(
             }
         pdf.endOperation()
         // 바뀐 것이 없으면 단계가 생기지 않음
-        return Edited(page, ref, changed = pdf.undoRedoPosition() != before)
+        return Edited(page.takeUnless { spreads }, ref, changed = pdf.undoRedoPosition() != before)
     }
 
     private fun editAnnot(
@@ -167,9 +171,15 @@ internal class PdfAnnotator(
         page: Int,
         ref: Int,
         change: (PDFWidget) -> Unit,
-    ) = edit(name, page) {
-        it.fillField(pdf, ref, change)
-        null
+    ): Edited {
+        val others = pdf.pagesSharing(page, ref)
+        return edit(name, page, spreads = others.isNotEmpty()) {
+            it.withField(ref, change)
+            it.updateFields(pdf)
+            others.forEach { other -> onPage(other) { sheet -> sheet.updateFields(pdf) } }
+            it.withField(ref, PDFWidget::keepExportValue)
+            null
+        }
     }
 
     private fun step(
@@ -189,6 +199,9 @@ internal class PdfAnnotator(
     ): Int =
         page.create(PDFAnnotation.TYPE_TEXT) {
             it.rect = Rect(command.x, command.y, command.x + NOTE_SIZE, command.y + NOTE_SIZE)
+            // 아이콘은 쪽과 함께 돌지 않아, 돌린 쪽에서는 `/Rect`의 한 모서리를 축으로 돌아간 자리에 보임
+            val seen = it.bounds
+            it.rect = it.rect.movedBy(command.x - seen.x0, command.y - seen.y0)
             // 다른 PDF 앱이 메모를 여는 자리
             val popupLeft = command.x + NOTE_SIZE
             it.popup = Rect(popupLeft, command.y, popupLeft + POPUP_WIDTH, command.y + POPUP_HEIGHT)
@@ -219,7 +232,10 @@ internal class PdfAnnotator(
         page.create(PDFAnnotation.TYPE_FREE_TEXT) {
             it.contents = command.text
             it.setDefaultAppearance(TEXT_BOX_FONT, command.size, command.color.toPdfColor())
-            it.rect = it.fitText(command.rect, command.wrap).toRect()
+            val rect = it.fitText(page, command.rect, command.wrap).toRect()
+            // 글을 재는 법이 화면과 달라 더 넓어질 수 있음
+            val over = (rect.x1 - page.bounds.x1).coerceAtMost(rect.x0 - page.bounds.x0).coerceAtLeast(0f)
+            it.rect = rect.movedBy(-over, 0f)
         }
 
     private fun rewrite(
@@ -230,7 +246,9 @@ internal class PdfAnnotator(
         annot.contents = command.text
         if (annot.kind == AnnotKind.TEXT_BOX) {
             annot.restyle(size = command.size)
-            annot.rect = annot.fitText(command.rect ?: annot.rect.toFloatRect(), wrap = true).toRect()
+            // 편집 칸은 늘 바로 선 모양이라, 쪽과 함께 돌아가 누운 글 상자의 자리는 아님
+            val rect = command.rect?.takeIf { annot.turnsOn(page) == 0 } ?: annot.rect.toFloatRect()
+            annot.rect = annot.fitText(page, rect, wrap = true).toRect()
         }
         redraw(page, annot)
     }
@@ -385,9 +403,7 @@ internal class PdfAnnotator(
         val sameSize = abs(from.width - to.width) < SAME_SIZE && abs(from.height - to.height) < SAME_SIZE
         if (kind == AnnotKind.NOTE || (kind == AnnotKind.TEXT_BOX && sameSize)) {
             // 자리만 바꾸고 다시 그리지 않음. 그래야 이 기기에 없는 글꼴로 쓴 글 상자도 모양이 그대로 남음
-            val rect = annot.rect
-            val at = map(rect.x0, rect.y0)
-            annot.rect = Rect(at.x, at.y, at.x + rect.x1 - rect.x0, at.y + rect.y1 - rect.y0)
+            annot.rect = annot.rect.movedBy(to.left - from.left, to.top - from.top)
             annot.modificationDate = Date()
             return
         }
@@ -400,7 +416,7 @@ internal class PdfAnnotator(
             }
             kind == AnnotKind.TEXT_BOX -> {
                 annot.restyle()
-                annot.rect = annot.fitText(to, wrap = true).toRect()
+                annot.rect = annot.fitText(page, to, wrap = true).toRect()
             }
             annot.hasInkList() ->
                 pdf.setLines(annot, annot.lines().map { line -> line.map { map(it.x, it.y).copy(pressure = it.pressure, tilt = it.tilt) } })
@@ -619,6 +635,11 @@ private fun PDFPage.pageAnnot(annot: PDFAnnotation): PageAnnot? {
 }
 
 internal fun Pt.toPoint() = Point(x, y)
+
+private fun Rect.movedBy(
+    dx: Float,
+    dy: Float,
+) = Rect(x0 + dx, y0 + dy, x1 + dx, y1 + dy)
 
 internal fun FloatRect.toRect() = Rect(left, top, right, bottom)
 

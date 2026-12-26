@@ -10,6 +10,7 @@ import kr.hossam.lecturestudio.android.engine.api.Access
 import kr.hossam.lecturestudio.android.engine.api.Permission
 import kr.hossam.lecturestudio.android.engine.api.SelectedText
 import kr.hossam.lecturestudio.android.engine.api.TextSelector
+import java.text.Normalizer
 
 /** 엔진 스레드에서 만들고 [close]도 거기서 부름. 끄는 동안 같은 쪽을 거듭 물으므로 마지막 쪽의 글을 담아 둠 */
 internal class PdfTextSelector(
@@ -52,6 +53,7 @@ internal class PdfTextSelector(
         }
 
     // StructuredText.search는 MuPDF 1.28.5에서 앱을 끔(네이티브가 toArray의 인자를 빠뜨림, 1.28.7에서 고침). Page.search는 괜찮음
+    // 자모로 풀린 한글은 풀어 쓴 꼴로만 찾아지므로 두 꼴로 찾음. 풀어 찾으면 「하」가 「한」의 앞부분에도 맞음
     override suspend fun find(
         page: Int,
         query: String,
@@ -59,8 +61,12 @@ internal class PdfTextSelector(
         withContext(engineDispatcher) {
             if (isClosed()) return@withContext emptyList()
             try {
-                val hits = document.loadPage(page).fitzUse { it.search(query, StructuredText.SEARCH_IGNORE_CASE) }
-                hits.orEmpty().map { hit -> hit.map { it.toRect().toFloatRect() } }
+                val forms = FORMS.map { Normalizer.normalize(query, it) }.distinct()
+                document
+                    .loadPage(page)
+                    .fitzUse { sheet -> forms.map { sheet.search(it, StructuredText.SEARCH_IGNORE_CASE).orEmpty().asList() } }
+                    .map { hits -> hits.map { hit -> hit.map { it.toRect().toFloatRect() } } }
+                    .reduce(::inOrder)
             } catch (_: RuntimeException) {
                 emptyList()
             }
@@ -74,8 +80,20 @@ internal class PdfTextSelector(
         return text
     }
 
+    /** 한 꼴로만 찾아졌으면 MuPDF의 글 차례를 그대로 두고, 섞여 있으면 위에서 아래로 맞춤 */
+    private fun inOrder(
+        some: List<List<FloatRect>>,
+        others: List<List<FloatRect>>,
+    ) = when {
+        others.isEmpty() -> some
+        some.isEmpty() -> others
+        else -> (some + others).sortedWith(compareBy({ it.first().top }, { it.first().left }))
+    }
+
     fun close() {
         kept?.text?.destroy()
         kept = null
     }
 }
+
+private val FORMS = listOf(Normalizer.Form.NFC, Normalizer.Form.NFD)

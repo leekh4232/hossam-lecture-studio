@@ -172,7 +172,7 @@ internal fun PDFDocument.dropDeadDests() =
 private fun placeIn(dest: PDFObject): PDFObject = if (dest.isDictionary) dest.get("D") else dest
 
 /** [first]부터 [visit]가 돌려준 사전으로 이어 감. 깨진 파일은 돌고 돌 수 있어 한 번씩만 봄 */
-private fun walk(
+internal fun walk(
     first: PDFObject,
     visit: (PDFObject) -> List<PDFObject>,
 ) {
