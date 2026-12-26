@@ -14,7 +14,7 @@ import { chaptersOf, framesOf, placed, read, timesOf, totalOf, viewOf, type Act,
 import { cutOf, looksOf, scaleOf, type Page } from './looks.ts';
 import { asLame } from './mp3.ts';
 import { captionOn } from './picture.ts';
-import { fits } from './quiz.ts';
+import { fits, readied } from './quiz.ts';
 import { Staged } from './stage.ts';
 
 /** The sound of a video, and what the player hears. */
@@ -285,7 +285,11 @@ export class Opened implements Checked {
     Object.assign(checked, { times, total, chapters });
     warnings.push(...timed.warnings, ...short);
     const { width, height } = lesson.video;
-    for (const { id, quiz } of lesson.scenes) if (quiz && !fits(quiz, width, height)) warnings.push({ scene: id, message: '문제가 길어 화면에 다 들어가지 않습니다' });
+    for (const { id, quiz } of lesson.scenes) {
+      if (!quiz) continue;
+      await readied(quiz);
+      if (!fits(quiz, width, height)) warnings.push({ scene: id, message: '문제가 길어 화면에 다 들어가지 않습니다' });
+    }
     if (document && document.kind !== 'pages') shown ??= new Staged(this.path, lesson.document, document.kind, lesson.video, allowed);
     try {
       await shown?.want(times);
