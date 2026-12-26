@@ -1,10 +1,10 @@
 package kr.hossam.lecturestudio.android.core.model.lesson
 
+import kr.hossam.lecturestudio.android.core.model.spellings
 import java.io.Closeable
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
-import java.text.Normalizer
 
 /** 강의 폴더나 `.lecture`에 든 파일. 밖의 파일은 어떤 이름으로도 읽을 수 없음 */
 interface LessonFiles : Closeable {
@@ -51,11 +51,7 @@ fun <T> byName(
     open: (List<String>) -> T,
 ): T {
     var first: LessonException? = null
-    for (each in listOf(
-        name,
-        Normalizer.normalize(name, Normalizer.Form.NFC),
-        Normalizer.normalize(name, Normalizer.Form.NFD),
-    ).distinct()) {
+    for (each in spellings(name)) {
         try {
             return open(lessonPath(each))
         } catch (e: LessonException) {

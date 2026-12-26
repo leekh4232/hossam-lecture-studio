@@ -22,6 +22,9 @@ sealed interface AppError {
     /** 웹뷰가 낡아 html 문서의 외부 연결을 다 막을 수 없음 */
     data object OldWebView : AppError
 
+    /** 웹뷰가 낡아 md와 ipynb의 화면이 돌지 않음 */
+    data object OldTextWebView : AppError
+
     /** 그 밖의 MuPDF 예외. [message]는 로그용 */
     data class Engine(
         val message: String?,

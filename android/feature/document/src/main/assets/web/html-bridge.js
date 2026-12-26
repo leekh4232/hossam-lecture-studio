@@ -13,15 +13,38 @@
     return Number(/\/(\d+)\/?$/.exec(route.split('?')[0])?.[1]) || null;
   }
 
-  // 판서가 따라갈 상자(화면 좌표). 덱은 슬라이드, 그 밖에는 문서 전체
+  // 문서를 위아래로 움직이는 것. 문서 전체가 멈춰 있으면 화면을 거의 채우는 안쪽 상자
+  let inner = null;
+  function scroller() {
+    const page = document.scrollingElement ?? document.documentElement;
+    const held = [document.documentElement, document.body].some((el) => el && /hidden|clip/.test(getComputedStyle(el).overflowY));
+    // 여백만큼만 움직이는 문서는 안쪽 상자를 봄
+    if (!held && page.scrollHeight > innerHeight * 1.1) return page;
+    if (!inner?.isConnected || !fills(inner)) {
+      inner = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+      while (inner && !fills(inner)) inner = inner.parentElement;
+    }
+    return inner ?? page;
+  }
+
+  const fills = (el) =>
+    el !== document.body &&
+    el !== document.documentElement &&
+    el.scrollHeight > el.clientHeight &&
+    el.clientHeight > innerHeight / 2 &&
+    el.clientWidth > innerWidth / 2 &&
+    /auto|scroll/.test(getComputedStyle(el).overflowY);
+
+  // 판서가 따라갈 상자(화면 좌표). 덱은 슬라이드, 그 밖에는 움직이는 글 전체
   function box(deck) {
     const slide = deck && document.getElementById('slide-content');
     if (slide) {
       const { left, top, width, height } = slide.getBoundingClientRect();
       return [left, top, width, height];
     }
-    const page = document.scrollingElement ?? document.documentElement;
-    return [-scrollX, -scrollY, page.scrollWidth, page.scrollHeight];
+    const page = scroller();
+    const { left, top } = page === inner ? page.getBoundingClientRect() : { left: 0, top: 0 };
+    return [left - page.scrollLeft, top - page.scrollTop, page.scrollWidth, page.scrollHeight];
   }
 
   // 수업을 강의로 저장하는 동안 보이는 슬라이드와 누른 수를 알림. 빌드한 덱에도 있는 Slidev 앱 자신의 값을 읽음
@@ -58,6 +81,7 @@
       slide: deck ? slideNumber() : null,
       total: (deck && window.__slidev__?.nav?.total) || null,
       box: box(deck),
+      part: deck ? 0 : scroller().scrollTop / scroller().scrollHeight,
     };
     const text = JSON.stringify(now);
     if (text !== last) tell('page', now);
@@ -82,7 +106,8 @@
   addEventListener('popstate', lookAgain);
   addEventListener('hashchange', lookAgain);
   addEventListener('resize', lookAgain);
-  addEventListener('scroll', look, { passive: true });
+  // 안쪽 상자의 스크롤은 창까지 올라오지 않음
+  addEventListener('scroll', look, { passive: true, capture: true });
   addEventListener('DOMContentLoaded', () => {
     new ResizeObserver(look).observe(document.documentElement);
     if (!isDeck()) return;
@@ -117,8 +142,13 @@
     if (source !== parent) return;
     if (data?.hv === 'turn') turn(data.next);
     if (data?.hv === 'watch') watch(data.on);
-    if (data?.hv === 'scrollBy') scrollBy({ left: data.x, top: data.y, behavior: 'instant' });
-    if (data?.hv === 'scrollTo') scrollTo({ top: data.part * document.scrollingElement.scrollHeight, behavior: 'instant' });
+    if (data?.hv === 'scrollBy') {
+      const page = scroller();
+      // 한 화면씩 옮길 때 화면보다 낮은 상자의 글을 건너뛰지 않게 함
+      const most = page.clientHeight * 0.9;
+      page.scrollBy({ left: data.x, top: Math.min(most, Math.max(-most, data.y)), behavior: 'instant' });
+    }
+    if (data?.hv === 'scrollTo') scroller().scrollTo({ top: data.part * scroller().scrollHeight, behavior: 'instant' });
   });
 
   // ---------- 링크, 막힌 것, 입력 칸 ----------

@@ -40,6 +40,10 @@ internal class QuizSheets(
         }
     private var saved = 0
 
+    /** 수식을 그리지 못해 적은 글로 보이는 까닭. 모두 그렸으면 null */
+    var trouble: String? = null
+        private set
+
     /** [quizzes]의 화면을 준비함. 수식이 없으면 웹뷰를 열지 않음 */
     suspend fun prepare(
         video: LessonVideo,
@@ -56,8 +60,9 @@ internal class QuizSheets(
                     sheets[video to quiz] = Drawn(sheet, draw(screen, video, sheet))
                 }
             }
-        } catch (_: LessonException) {
+        } catch (e: LessonException) {
             // 수식을 못 그려도 강의는 엶. 적은 글 그대로 보임([drawn])
+            trouble = e.message
         }
     }
 

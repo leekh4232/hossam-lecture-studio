@@ -40,6 +40,7 @@ import kr.hossam.lecturestudio.android.core.model.lesson.LessonFiles
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonKind
 import kr.hossam.lecturestudio.android.core.model.lesson.LessonVideo
 import kr.hossam.lecturestudio.android.core.model.lesson.open
+import kr.hossam.lecturestudio.android.core.model.unescaped
 import kr.hossam.lecturestudio.android.engine.lesson.FORMULA_LONG
 import kr.hossam.lecturestudio.android.engine.lesson.FormulaScreen
 import kr.hossam.lecturestudio.android.engine.lesson.LessonStage
@@ -51,6 +52,7 @@ import kr.hossam.lecturestudio.android.feature.document.web.ORIGIN
 import kr.hossam.lecturestudio.android.feature.document.web.POLICY
 import kr.hossam.lecturestudio.android.feature.document.web.allowSmallText
 import kr.hossam.lecturestudio.android.feature.document.web.answer
+import kr.hossam.lecturestudio.android.feature.document.web.canDraw
 import kr.hossam.lecturestudio.android.feature.document.web.canFence
 import kr.hossam.lecturestudio.android.feature.document.web.fence
 import kr.hossam.lecturestudio.android.feature.document.web.fenceBrowser
@@ -128,8 +130,7 @@ private class SitePage(
     init {
         if (!canFence(webViewVersion())) {
             throw LessonException(
-                "html 강의의 외부 연결을 막으려면 안드로이드 시스템 웹뷰 152 이상이 필요합니다. " +
-                    "Play 스토어에서 「Android System WebView」와 Chrome을 업데이트해 주세요",
+                "html 강의의 외부 연결을 막으려면 안드로이드 시스템 웹뷰 152 이상이 필요합니다. $UPDATE",
             )
         }
         val path = document.name.split('/')
@@ -145,6 +146,10 @@ private class TextPage(
     private val app: Context,
     private val document: StageDocument,
 ) : StagePage {
+    init {
+        needDrawing(app)
+    }
+
     private val text = document.read().decodeToString().removePrefix("\uFEFF")
     private val kind = if (document.name.endsWith(".ipynb", ignoreCase = true)) DocumentKind.NOTEBOOK else DocumentKind.MARKDOWN
     private val headers = fence(POLICY.replace("img-src data:", "img-src 'self' data:; connect-src 'self'"))
@@ -163,7 +168,7 @@ private class TextPage(
             "page.show('$kind',${JSONObject.quote(text)},{block:0,offset:0})"
 
     override fun answer(request: WebResourceRequest): WebResourceResponse {
-        val path = request.url.path.orEmpty()
+        val path = unescaped(request.url.encodedPath.orEmpty())
         return when {
             request.url.scheme + "://" + request.url.host != ORIGIN -> missing(request)
             path.startsWith(LECTURE) -> picture(path.removePrefix(LECTURE)) ?: missing(request)
@@ -214,8 +219,19 @@ private class FormulaPage(
     private val headers = fence(POLICY)
     override val url = "$ORIGIN/quiz.html"
 
+    init {
+        needDrawing(app)
+    }
+
     override fun answer(request: WebResourceRequest) = app.assets.answer(request, headers)
 }
+
+/** 낡은 웹뷰에서 오지 않을 답을 기다리지 않게 먼저 봄 */
+private fun needDrawing(app: Context) {
+    if (!canDraw(app)) throw LessonException("안드로이드 시스템 웹뷰 88 이상이 필요합니다. $UPDATE")
+}
+
+private const val UPDATE = "Play 스토어에서 「Android System WebView」와 Chrome을 업데이트해 주세요"
 
 private val SCRIPTS = listOf("places.js", "stage.js")
 
