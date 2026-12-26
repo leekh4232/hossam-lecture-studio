@@ -32,6 +32,16 @@ export function renderMarkdown(source: string, options?: object): string {
   return render.renderMarkdown(math.hide(source), options);
 }
 
+/** What `draw` gives, the formulas of the document on screen left as they are. */
+export function aside<T>(draw: () => T): T {
+  const kept = math;
+  try {
+    return draw();
+  } finally {
+    math = kept;
+  }
+}
+
 export function renderNotebook(notebook: { cells: Cell[] }, options?: object): string {
   math = new MathText();
   const covered = (cell: Cell) => (cell.cell_type === 'markdown' ? { ...cell, source: math.hide([cell.source].flat().join('')) } : cell);

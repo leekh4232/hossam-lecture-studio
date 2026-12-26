@@ -29,6 +29,18 @@ marked.use({
   },
 });
 
+// marked looks for an underlined heading ("Title\n===") with a regex that runs
+// out of stack on a line of 10 MB, such as an embedded image. Only text that
+// has an underline before the next blank line needs it.
+marked.use({
+  tokenizer: {
+    lheading(src: string) {
+      const end = src.indexOf('\n\n');
+      return /\n {0,3}(?:=+|-+) *(?:\n|$)/.test(end < 0 ? src : src.slice(0, end + 1)) ? false : undefined;
+    },
+  },
+});
+
 // CommonMark refuses a closing ** that follows whitespace, so "**해설: **" stays
 // literal. Authors mean bold there, so accept it when the closing ** ends a word
 // (followed by whitespace, punctuation or the end). Anything else, such as
@@ -151,6 +163,7 @@ function parseWithLines(source: string): string {
 //   <!--a:12,19-->        before a code span or an escaped character; its whole source range
 //   <b data-o="12,15">    an inline b / i / u / mark opening tag's source range
 //   <!--x:30,34--></b>    and the closing tag's
+//   <strong><!--w:8,20-->  the source range of emphasis or a link, marks included
 // Comments are used because they change neither the text nor what CSS matches.
 
 // A piece of the lexed text and, for each of its lines, the source offset
@@ -159,7 +172,11 @@ function parseWithLines(source: string): string {
 interface Mapped {
   text: string;
   ends: number[];
+  // In a table cell each "|" of the text is a "\|" in the source.
+  pipes?: boolean;
 }
+
+const width = (m: Mapped, text: string): number => text.length + (m.pipes ? text.split('|').length - 1 : 0);
 
 let inRawTag = false; // inside <code>, <script>, ...: the text there is raw HTML
 
@@ -197,10 +214,10 @@ function part(parent: Mapped, line: number, index: number, text: string): Mapped
   for (const piece of text.split('\n')) {
     at += piece.length;
     const lineEnd = parent.text.indexOf('\n', at);
-    ends.push(parent.ends[line++] - ((lineEnd < 0 ? parent.text.length : lineEnd) - at));
+    ends.push(parent.ends[line++] - width(parent, parent.text.slice(at, lineEnd < 0 ? undefined : lineEnd)));
     at++;
   }
-  return { text, ends };
+  return { text, ends, pipes: parent.pipes };
 }
 
 // `text` found inside m.text, such as the words between a pair of **.
@@ -250,9 +267,11 @@ const RAW_TAG = /^<(\/?)(?:pre|code|kbd|script|style|textarea)[\s>]/i;
 const MARK_OPEN = /^<(?:b|i|u|mark)(?:\s[^>]*)?>$/i;
 const MARK_CLOSE = /^<\/(?:b|i|u|mark)\s*>$/i;
 
+const WRAPPERS = ['strong', 'looseStrong', 'em', 'del', 'link'];
+
 function mapToken(token: Token, m: Mapped): void {
   const lines = m.text.split('\n');
-  const start = m.ends[0] - lines[0].length;
+  const start = m.ends[0] - width(m, lines[0]);
   const end = m.ends[m.ends.length - 1];
   switch (token.type) {
     case 'list':
@@ -273,12 +292,13 @@ function mapToken(token: Token, m: Mapped): void {
       lines.forEach((line, k) => {
         let column = 0;
         for (const cell of (k === 0 ? table.header : table.rows[k - 2]) ?? []) {
-          const at = line.indexOf(cell.text, column);
+          const raw = cell.text.replace(/\|/g, '\\|');
+          const at = line.indexOf(raw, column);
           if (at < 0) {
             break;
           }
-          mapTokens(cell.tokens, part(m, k, lineStart + at, cell.text));
-          column = at + cell.text.length;
+          mapTokens(cell.tokens, { text: cell.text, ends: part(m, k, lineStart + at, raw).ends, pipes: true });
+          column = at + raw.length;
         }
         lineStart += line.length + 1;
       });
@@ -312,8 +332,12 @@ function mapToken(token: Token, m: Mapped): void {
         if (inner) {
           mapTokens(inline.tokens, inner);
         }
+        if (WRAPPERS.includes(token.type)) {
+          const note = `<!--w:${start},${end}-->`;
+          inline.tokens.unshift({ type: 'html', raw: note, text: note, block: false, pre: false });
+        }
       } else if (token.type === 'text' && !inRawTag) {
-        inline.text = `<!--t:${lines.map((line, k) => m.ends[k] - line.length).join(',')}-->${inline.text}`;
+        inline.text = `<!--t:${lines.map((line, k) => m.ends[k] - width(m, line)).join(',')}-->${inline.text}`;
       }
     }
   }
@@ -322,57 +346,89 @@ function mapToken(token: Token, m: Mapped): void {
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const YAML_KEY = /^[A-Za-z_$][\w$.-]*[ \t]*:(?:[ \t]|$)/;
 const YAML_MORE = /^(?:[ \t]+\S|#)/;
+// At the top of the file a key may be in any script and hold spaces, and a
+// list may stand unindented under a key without a value.
+const HEAD_KEY = /^(?!\d+[.)][ \t])[^\s\-#>*+`|<!?&%@{}\[\],][^:]*(?::\S[^:]*)*:(?:[ \t]|$)/;
+const HEAD_MORE = /^[ \t#\]}]/;
+const HEAD_OPEN_KEY = /:[ \t]*(?:#.*)?$/;
+// Keys only a Slidev deck has, at its top or on one of its slides.
+const SLIDEV_KEY = /^(?:theme|addons|themeConfig|highlighter|lineNumbers|drawings|mdc|fonts|canvasWidth|aspectRatio|colorSchema|routerMode|class|background|transition)[ \t]*:/;
+const SLIDE_KEY = /^(?:layout|class|background|transition|clicks|clicksStart|hide|hideInToc|routeAlias|src|zoom|preload|disabled|level)[ \t]*:/;
 
 // YAML front matter is metadata, not content, so it is dropped instead of
 // rendering as a rule plus a paragraph: the block at the top of the file
-// (Slidev, Jekyll, ...) and Slidev's per-slide blocks such as
-// "---\nlayout: two-cols\n---". A per-slide block must hold only `key: value`
-// lines (plus indented or # lines) so ordinary rules around text survive;
-// blocks inside fenced code are left alone so syntax examples still print.
+// (Slidev, Jekyll, ...) and, in a Slidev deck, the per-slide blocks such as
+// "---\nlayout: two-cols\n---". Only blocks that read as YAML are dropped, so
+// ordinary text between two rules survives; blocks inside fenced code are left
+// alone so syntax examples still print.
 // keepLines leaves a blank line for each line dropped, so line numbers still
 // match the file.
 function stripFrontMatter(source: string, keepLines = false): string {
   const lines = source.replace(/^\uFEFF/, '').split(/\r?\n/);
-  const out: string[] = [];
+  const blocks = frontMatterBlocks(lines);
+  const isDeck = blocks.some(([start, end]) => lines.slice(start, end).some((line) => (start === 0 ? SLIDEV_KEY : SLIDE_KEY).test(line)));
+  for (const [start, end] of blocks.reverse()) {
+    if (start === 0 || isDeck) {
+      lines.splice(start, end - start + 1, ...(keepLines ? new Array<string>(end - start + 1).fill('') : ['']));
+    }
+  }
+  return lines.join('\n');
+}
+
+// [first line, last line] of each block between two "---" that reads as YAML.
+function frontMatterBlocks(lines: string[]): [number, number][] {
+  const blocks: [number, number][] = [];
   let fence = '';
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const fenceMatch = FENCE.exec(line);
+    const fenceMatch = FENCE.exec(lines[i]);
     if (fence) {
       if (fenceMatch && fenceMatch[1][0] === fence[0] && fenceMatch[1].length >= fence.length) {
         fence = '';
       }
-      out.push(line);
-      continue;
-    }
-    if (fenceMatch) {
+    } else if (fenceMatch) {
       fence = fenceMatch[1];
-      out.push(line);
-      continue;
+    } else if (/^---[ \t]*$/.test(lines[i])) {
+      const end = i === 0 ? headBlockEnd(lines) : slideBlockEnd(lines, i);
+      if (end > 0) {
+        blocks.push([i, end]);
+        i = end;
+      }
     }
-    const end = /^---[ \t]*$/.test(line) ? frontMatterEnd(lines, i, i === 0) : -1;
-    if (end < 0) {
-      out.push(line);
-      continue;
-    }
-    out.push(...(keepLines ? new Array<string>(end - i + 1).fill('') : ['']));
-    i = end;
   }
-  return out.join('\n');
+  return blocks;
 }
 
-// Index of the closing "---" of a front matter block opened at `start`, or -1.
-// The head block may hold anything YAML allows; later blocks are checked.
-function frontMatterEnd(lines: string[], start: number, atHead: boolean): number {
+const BLOCK_END = /^(?:---|\.\.\.)[ \t]*$/;
+
+// Index of the closing "---" of the block that opens the file, or -1 when a
+// line in between is not YAML.
+function headBlockEnd(lines: string[]): number {
+  let hasKey = false;
+  let openKey = false; // the last key has no value yet: a list may follow
+  for (let j = 1; j < lines.length; j++) {
+    const line = lines[j];
+    if (BLOCK_END.test(line)) {
+      return hasKey || j === 1 ? j : -1;
+    }
+    if (HEAD_KEY.test(line)) {
+      hasKey = true;
+      openKey = HEAD_OPEN_KEY.test(line);
+    } else if (!(hasKey ? !line.trim() || HEAD_MORE.test(line) || (openKey && /^-[ \t]/.test(line)) : line[0] === '#')) {
+      return -1;
+    }
+  }
+  return -1;
+}
+
+// The same for a later block, which must hold only `key: value` lines (plus
+// indented or # lines).
+function slideBlockEnd(lines: string[], start: number): number {
   for (let j = start + 1; j < lines.length; j++) {
     const line = lines[j];
-    if (/^(?:---|\.\.\.)[ \t]*$/.test(line)) {
-      return atHead || j > start + 1 ? j : -1;
+    if (BLOCK_END.test(line)) {
+      return j > start + 1 ? j : -1;
     }
-    if (atHead) {
-      continue;
-    }
-    if (j === start + 1 ? !YAML_KEY.test(line) : !(YAML_KEY.test(line) || YAML_MORE.test(line))) {
+    if (!YAML_KEY.test(line) && (j === start + 1 || !YAML_MORE.test(line))) {
       return -1;
     }
   }
@@ -444,15 +500,16 @@ function renderRawCell(cell: RawCell, cls: string): string {
 function renderCodeCell(cell: CodeCell, language: string, options: RenderOptions, cls: string): string {
   const source = joinSource(cell.source).replace(/\n$/, '');
   const highlighted = highlightCode(source, language);
-  const lineCount = source.split('\n').length;
-  const lineNumbers = Array.from({ length: lineCount }, (_, i) => i + 1).join('\n');
+  // Each line starts with its number, so a wrapped line keeps the ones after it
+  // in place. The gutter holds the last number, out of sight, for its width.
+  const lines = highlighted.split('\n').map((line, i) => `<span class="jp-LineNumber" data-line="${i + 1}"></span>${line}`);
 
   const inputBlock = options.hideCodeCells
     ? ''
     : `<div class="jp-Cell-inputWrapper">
     <div class="jp-InputArea-editor">
-      <pre class="jp-LineNumbers">${lineNumbers}</pre>
-      <pre class="hljs"><code>${highlighted}</code></pre>
+      <pre class="jp-LineNumbers"><span>${lines.length}</span></pre>
+      <pre class="hljs"><code>${lines.join('\n')}</code></pre>
     </div>
   </div>`;
   const outputs = options.hideOutputs ? '' : renderOutputs(cell.outputs ?? []);
@@ -530,11 +587,11 @@ function renderRich(output: CellOutput): string {
 function renderMime(data: MimeBundle): string {
   // Priority order — pick the richest representation Jupyter would show.
   if (data['image/png']) {
-    const src = `data:image/png;base64,${(data['image/png'] as string).trim()}`;
+    const src = `data:image/png;base64,${joinSource(data['image/png']).trim()}`;
     return `<div class="jp-OutputArea jp-OutputArea-image"><img class="jp-OutputImage" src="${src}" /></div>`;
   }
   if (data['image/jpeg']) {
-    const src = `data:image/jpeg;base64,${(data['image/jpeg'] as string).trim()}`;
+    const src = `data:image/jpeg;base64,${joinSource(data['image/jpeg']).trim()}`;
     return `<div class="jp-OutputArea jp-OutputArea-image"><img class="jp-OutputImage" src="${src}" /></div>`;
   }
   if (data['image/svg+xml']) {

@@ -169,15 +169,18 @@ html,body{height:auto!important;overflow:visible!important;margin:0!important;ba
   for (const [el, drawn] of lines) {
     const box = boxOf(el);
     const width = box.width / job.zoom;
-    const inner = (line: Line): Line => ({ ...line, points: line.points.map(([x, y]) => [x * width - el.clientLeft, y - el.clientTop]) });
+    // a row holds cells only: its lines go in its first one
+    const self = ((el as HTMLTableRowElement).cells?.[0] ?? el) as HTMLElement;
+    const own = boxOf(self);
+    const [dx, dy] = [(box.left - own.left) / job.zoom - self.clientLeft, (box.top - own.top) / job.zoom - self.clientTop];
+    const inner = (line: Line): Line => ({ ...line, points: line.points.map(([x, y]) => [x * width + dx, y + dy]) });
     const svg = new DOMParser().parseFromString(svgOf(drawn.map(inner), width, box.height / job.zoom), 'image/svg+xml').documentElement;
-    const style = getComputedStyle(el as HTMLElement);
-    const self = el as HTMLElement;
+    const style = getComputedStyle(self);
     if (style.position === 'static') self.style.position = 'relative';
     // a box that clips what it does not need to (a code block that fits) lets the lines out
-    if (style.overflow !== 'visible' && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1) self.style.overflow = 'visible';
+    if (style.overflow !== 'visible' && self.scrollWidth <= self.clientWidth + 1 && self.scrollHeight <= self.clientHeight + 1) self.style.overflow = 'visible';
     self.style.breakInside = 'avoid';
-    el.append(document.importNode(svg, true));
+    self.append(document.importNode(svg, true));
   }
 
   const bottom = Math.max(...[...doc.children].map((el) => extent(el)[1]));

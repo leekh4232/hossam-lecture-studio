@@ -262,8 +262,8 @@
   },
   "md-viewer": {
     "repo": "https://github.com/leekh4232/hossam-md-viewer",
-    "commit": "b37cf91392736bf065922e4e9a3e881141237577",
-    "copied": "2026-12-20",
+    "commit": "980d19efa21380890ca4fd8ce51fcd58b0f24173",
+    "copied": "2026-12-26",
     "paths": [
       "LICENSE",
       "src/render.ts",
@@ -282,7 +282,7 @@
       "extension/vendor/render.js",
       "extension/vendor/sanitize.js"
     ],
-    "left out": "extension/background.js, popup.*, web-source.js, manifest.json, vendor/encrypt.js, src/encrypt.ts, scripts/, store/, docs/: the extension's background, popup, web address reading and PDF export with a password, which the app does not have (DESIGN 「1차에서 뺌」). vendor/render.js and sanitize.js are the extension's own builds of src/ (marked 12.0.2, highlight.js 11.11.1, DOMPurify 3.5.1), copied as built",
+    "left out": "extension/background.js, popup.*, web-source.js, manifest.json, vendor/encrypt.js, src/encrypt.ts, scripts/, store/, docs/: the extension's background, popup, web address reading and PDF export with a password, which the app does not have (DESIGN 「1차에서 뺌」). vendor/render.js and sanitize.js are the extension's own builds of src/ (marked 12.0.2, highlight.js 11.11.1, DOMPurify 3.5.1), copied as built. From b37cf91..980d19e: open-files.js and keeping a dropped file across a reload, incognito windows, network folder guidance, the help button, the PDF download in parts and its file name, the toolbar's layout in narrow windows (the app has its own), erasing a mark with Backspace (d2bd1fc), links to a heading in another document",
     "license": "MIT",
     "patches": [
       {
@@ -302,21 +302,34 @@
         "why": "제목 찾기 칸에서 한글 조합을 끝내는 Esc·Enter가 찾는 말을 지우거나 제목으로 가던 결함"
       },
       {
-        "file": "extension/media/page-themes/indigo.css, extension/viewer.css",
-        "why": "PC판 0.9.5(주인 결정 2026-12-23): 기본 스타일의 3수준 제목 아래 연한 회색 점선과 여백. 원본 3ea130d의 두 파일 변경만 옮김, 그 사이 다른 변경은 가져오지 않음"
-      },
-      {
-        "file": "extension/viewer.js",
-        "why": "UTF-8이 아닌 md에는 텍스트 강조를 쓰지 않고 알림(isUtf8). 글자를 잃은 채 원본을 덮는 것을 막음"
-      },
-      {
         "file": "extension/viewer.js, extension/anchor.js",
         "why": "제목의 id를 GitHub처럼 빈칸 하나에 - 하나로 만들고(개요 & 목표 → 개요--목표), - 하나로 줄여 적은 링크와 주소 규칙에 맞지 않는 %가 든 링크도 찾음. anchor.js는 새 파일이며 Android판의 것과 같음"
       },
       {
         "file": "extension/viewer.js resolveImages",
-        "why": "읽지 못한 그림에 data-lost를 둠. PDF 내보내기(src/md/export.ts)가 오지 않을 그림을 15초 기다리지 않게 함"
+        "why": "읽지 못했거나 이 컴퓨터의 파일이 아닌 그림(attachment: 따위)에 data-lost를 둠. PDF 내보내기(src/md/export.ts)와 강의(src-tauri/src/lesson/stage.js)가 오지 않을 그림을 기다리지 않게 함"
+      },
+      {
+        "file": "extension/viewer.js readText",
+        "why": "짧은 CP949 글이 UTF-8로 읽히던 결함: 세 바이트 글자만 세어 견줌(CP949의 두 바이트는 UTF-8의 두 바이트 글자로도 읽힘)"
+      },
+      {
+        "file": "extension/viewer.js keepsShape",
+        "why": "강조를 쓰기 전에 견주려고 다시 그리는 동안 화면 문서의 수식을 지킴(src/md/math.ts aside)"
+      },
+      {
+        "file": "extension/viewer.js findAnchor",
+        "why": "문서 안 제목 링크를 원본의 것 대신 anchor.js로 찾음. 원본에서는 a[name], #, #top만 가져옴"
+      },
+      {
+        "file": "extension/viewer.js, extension/viewer.css, extension/media/page-themes",
+        "why": "확장의 PDF 만들기(debugger 인쇄, @page)에만 쓰는 0.1.12의 바뀐 것은 가져오지 않음. 앱의 내보내기는 src/md/export.ts"
+      },
+      {
+        "file": "extension/viewer.css",
+        "why": "폭 1100px 이하인 창에서 미니맵 · 북마크가 메뉴로 켜도 보이지 않던 결함: 목차처럼 문서 위에 띄움. 원본은 그 단추를 함께 숨김"
       }
-    ]
+    ],
+    "taken in part": "v0.1.12 (980d19e): only what fixes a fault in the app was taken from b37cf91..980d19e, the rest of the files stays as in b37cf91. src/, extension/vendor/render.js and extension/settings.js decodePath are as in v0.1.12"
   }
 }

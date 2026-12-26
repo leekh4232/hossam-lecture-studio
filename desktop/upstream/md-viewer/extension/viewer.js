@@ -3,8 +3,8 @@
 // and PDF export (plain or with a password).
 import { idOf, indexOfId } from './anchor.js';
 import { sanitizeHtml } from './vendor/sanitize.js';
-import { drawMath, fittedMath, renderMarkdown, renderNotebook, textOf } from '../../../src/md/math.ts';
-import { DEFAULTS, PAPER_SIZES, loadSettings, saveSettings, splitTags } from './settings.js';
+import { aside, drawMath, fittedMath, renderMarkdown, renderNotebook, textOf } from '../../../src/md/math.ts';
+import { DEFAULTS, PAPER_SIZES, decodePath, loadSettings, saveSettings, splitTags } from './settings.js';
 import { THEMES, CODE_VARS, DOC_STYLES, themeById, styleById } from './themes.js';
 
 const $ = (id) => document.getElementById(id);
@@ -77,19 +77,26 @@ function applyFont(scale, shrink = 0) {
 }
 
 // A table that fits on one line per cell gets snug leading columns and a last
-// column that takes the spare width (.v-fit in viewer.css); a wider table
-// keeps the browser's automatic widths and wraps.
+// column that takes the spare width (.v-fit in viewer.css). A wider table
+// keeps the browser's automatic widths and wraps between words; one that is
+// still too wide wraps its first column too (.v-wrap), and breaks words only
+// as a last resort (.v-break). All tables are measured together: a layout per
+// table is slow in a document with hundreds of them.
 function fitTables() {
-  doc.querySelectorAll('table').forEach((table) => {
-    table.classList.remove('v-fit');
-    const room = table.parentElement.clientWidth;
-    table.style.width = 'max-content';
-    table.style.maxWidth = 'none';
-    const natural = table.offsetWidth;
-    table.style.width = '';
-    table.style.maxWidth = '';
-    if (natural > 0 && natural <= room) table.classList.add('v-fit');
+  const tables = [...doc.querySelectorAll('table')];
+  tables.forEach((table) => table.classList.remove('v-fit', 'v-wrap', 'v-break'));
+  const rooms = new Map(tables.map((table) => [table, table.parentElement.clientWidth]));
+  tables.forEach((table) => table.classList.add('v-measure'));
+  const fits = tables.map((table) => table.offsetWidth > 0 && table.offsetWidth <= rooms.get(table));
+  tables.forEach((table, i) => {
+    table.classList.remove('v-measure');
+    if (fits[i] && !table.hasAttribute('width')) table.classList.add('v-fit');
   });
+  let wide = tables;
+  for (const cls of ['v-wrap', 'v-break']) {
+    wide = wide.filter((table) => table.offsetWidth > rooms.get(table));
+    wide.forEach((table) => table.classList.add(cls));
+  }
 }
 
 function applyPanels() {
@@ -299,17 +306,40 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // ---------- loading ----------
 
 // file:// URLs are read with XHR: fetch() does not support the file scheme.
-function readFileUrl(url, type = 'text') {
-  // PC판: the app reads the file (src/md/entry.ts)
-  if (window.hvReadFileUrl) return window.hvReadFileUrl(url, type);
+function readFileUrl(url) {
+  // PC판: the app reads the file (src/md/chrome.ts)
+  if (window.hvReadFileUrl) return window.hvReadFileUrl(url);
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('GET', url);
-    xhr.responseType = type;
+    xhr.responseType = 'blob';
     xhr.onload = () => (xhr.status === 0 || xhr.status === 200 ? resolve(xhr.response) : reject(new Error(`HTTP ${xhr.status}`)));
     xhr.onerror = () => reject(new Error('읽을 수 없음'));
     xhr.send();
   });
+}
+
+// The text of a file: UTF-8, else CP949 (the "euc-kr" of the web), which older
+// Korean programs save in.
+async function readText(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const decode = (label) => {
+    try {
+      return new TextDecoder(label, { fatal: true }).decode(bytes);
+    } catch {
+      return null; // other bytes than this encoding has, or no such encoding
+    }
+  };
+  const mark = bytes[0] << 8 | bytes[1];
+  if (mark === 0xfffe || mark === 0xfeff) return new TextDecoder(mark === 0xfffe ? 'utf-16le' : 'utf-16be').decode(bytes);
+  const text = decode('utf-8');
+  if (text !== null) return text;
+  // UTF-8 with a few bad bytes keeps its other letters. PC판: only those of three
+  // bytes count, as Hangul has: two bytes of CP949 often read as one of two.
+  const loose = new TextDecoder().decode(bytes);
+  const count = (pattern) => loose.match(pattern)?.length ?? 0;
+  if (count(/[\u0800-\ufffc]/g) > count(/\ufffd/g)) return loose;
+  return decode('euc-kr') ?? loose;
 }
 
 // A document on a web server (http/https). It is read once and not watched,
@@ -331,10 +361,10 @@ function kindOf(name) {
 }
 
 async function openUrl(url) {
-  const name = decodeURIComponent(new URL(url).pathname.split('/').pop() || url);
+  const name = decodePath(new URL(url).pathname.split('/').pop() || url);
   const remote = isRemote(url);
   try {
-    const text = remote ? await readRemote(url) : await readFileUrl(url);
+    const text = remote ? await readRemote(url) : await readText(await readFileUrl(url));
     show({ name, kind: kindOf(name), url, text }, true);
     startPolling();
   } catch (error) {
@@ -358,7 +388,7 @@ async function openUrl(url) {
 // be read again later, so it is watched like a file:// URL.
 async function openLocalFile(file, handle = null) {
   stopPolling();
-  const text = await file.text();
+  const text = await readText(file);
   show({ name: file.name, kind: kindOf(file.name), text, handle, stamp: `${file.lastModified}:${file.size}` }, false);
   startPolling();
 }
@@ -379,6 +409,8 @@ function showEmpty(hint = '') {
 function show(next, restoreScroll) {
   closeMarker();
   const sameFile = Boolean(source && ((next.url && source.url === next.url) || (next.handle && source.handle === next.handle)));
+  const foldedIds = sameFile ? [...folded].map((i) => headings[i].id) : [];
+  unfinished = null;
   const scroll = sameFile ? viewer.scrollTop : restoreScroll ? savedScroll(next.url) : 0;
   source = next;
   document.title = next.name;
@@ -393,7 +425,7 @@ function show(next, restoreScroll) {
   try {
     let html;
     if (next.kind === 'ipynb') {
-      const nb = JSON.parse(next.text);
+      const nb = parseNotebook(next.text);
       notebook = nb;
       html = renderNotebook(nb, {
         sourceMap: true,
@@ -421,12 +453,40 @@ function show(next, restoreScroll) {
 
   fixLinks();
   fitTables();
-  buildToc();
+  buildToc(foldedIds);
   buildBookmarks();
   viewer.scrollTop = scroll;
   onScroll();
   refreshMinimap();
-  void Promise.all([resolveImages(), fittedMath(doc)]).then(refreshMinimap);
+  // The images and formulas push the text down as they come in.
+  const before = gestures;
+  void Promise.all([resolveImages(), fittedMath(doc)])
+    .then(() => {
+      refreshMinimap();
+      return imagesLoaded(10_000);
+    })
+    .then(() => {
+      if (scroll && source === next && gestures === before) viewer.scrollTop = scroll;
+    });
+}
+
+// Counts what the reader does, to leave the position alone once they move.
+let gestures = 0;
+for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown']) {
+  window.addEventListener(type, () => gestures++, { capture: true, passive: true });
+}
+
+function parseNotebook(text) {
+  if (!text.trim()) throw new Error('빈 파일입니다');
+  let nb;
+  try {
+    nb = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`노트북 형식(JSON)이 아니거나 파일이 잘렸습니다\n${error.message}`);
+  }
+  if (nb?.worksheets) throw new Error('옛 형식(nbformat 3)의 노트북입니다. Jupyter에서 열어 다시 저장한 뒤 열어 주세요');
+  if (!Array.isArray(nb?.cells)) throw new Error('셀이 없어 노트북 파일로 볼 수 없습니다');
+  return nb;
 }
 
 function notebookMeta(nb) {
@@ -441,11 +501,23 @@ function notebookMeta(nb) {
 }
 
 function markdownMeta(text) {
-  const chars = text.replace(/\s/g, '').length;
+  // The emphasis tags the viewer writes into the file are not text.
+  const chars = text.replace(/<\/?(?:b|i|u|mark)(?:\s[^>]*)?>|\s/gi, '').length;
   return [
     ['글자', chars.toLocaleString('ko-KR')],
     ['읽는 시간', `약 ${Math.max(1, Math.round(chars / 500))}분`],
   ];
+}
+
+// What a "#..." link points to: an id or <a name>, else the heading whose id
+// differs only in signs; the top of the document for "#" and "#top".
+function findAnchor(hash) {
+  const id = decodePath(hash);
+  if (!id) return doc;
+  const named = [...doc.querySelectorAll('[id], a[name]')];
+  const ids = named.map((el) => el.id || el.name);
+  const index = indexOfId(ids, id);
+  return named[index >= 0 ? index : indexOfId(ids, idOf(id))] ?? (id === 'top' ? doc : null);
 }
 
 // Headings get GitHub-style ids so in-document links (#제목) work; links to
@@ -469,7 +541,7 @@ function fixLinks() {
     }
     if (!source.url) return;
     try {
-      const url = new URL(href, source.url);
+      const url = resolveUrl(href);
       if (url.protocol === 'file:' && /\.(ipynb|md|markdown)$/i.test(url.pathname)) {
         a.href = `viewer.html?file=${encodeURIComponent(url.href.split('#')[0])}`;
       } else {
@@ -485,16 +557,23 @@ doc.addEventListener('click', (event) => {
   const a = event.target.closest?.('a[href^="#"]');
   if (!a) return;
   event.preventDefault();
-  let id = a.getAttribute('href').slice(1);
-  try {
-    id = decodeURIComponent(id);
-  } catch {
-    // a % that is no code: as it is written
-  }
-  const named = [...doc.querySelectorAll('[id]')];
-  const target = named[indexOfId(named.map((el) => el.id), id)];
+  const target = findAnchor(a.getAttribute('href').slice(1));
   if (target) scrollToElement(target);
 });
+
+// A local document keeps its HTML, but not what acts on the viewer page around
+// it: tags that lead the tab elsewhere, load pages or send forms go, and its
+// style sheets (pandas tables have them) reach only the document.
+function confine(content) {
+  content.querySelectorAll('meta, base, link, iframe, frame, object, embed').forEach((el) => el.remove());
+  content.querySelectorAll('form').forEach((form) => form.replaceWith(...form.childNodes));
+  content.querySelectorAll('style').forEach((style) => {
+    // Written out again from the parsed rules, so a stray "}" cannot end the scope.
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(style.textContent);
+    style.textContent = `@scope (.np-document) {\n${[...sheet.cssRules].map((rule) => rule.cssText).join('\n')}\n}`;
+  });
+}
 
 // Parsed in a <template> so relative image paths are not requested from the
 // extension's own folder; they wait in data-src until resolveImages. Every
@@ -502,6 +581,7 @@ doc.addEventListener('click', (event) => {
 function holdImages(html) {
   const template = document.createElement('template');
   template.innerHTML = isRemote(source?.url) ? sanitizeHtml(html) : html;
+  confine(template.content);
   template.content.querySelectorAll('img[src]').forEach((img) => {
     const raw = img.getAttribute('src');
     if (/^(data:|blob:|https?:)/i.test(raw)) return;
@@ -522,9 +602,25 @@ function holdImages(html) {
   return template.content;
 }
 
+// The address an image or link in the document names. In a local path a drive
+// letter would read as a URL scheme, and a # or ? belongs to a name
+// ("C# 자료/그림.png", "a.b#c.svg") unless it follows the extension of a
+// document or an image ("글.md#제목", "그림.png?v=2"). A % that starts no UTF-8 escape is a plain one ("100%DB").
+// The Markdown renderer has already turned a backslash into %5C.
+const PERCENT = /(%[0-7][\da-f]|%[cd][\da-f]%[89ab][\da-f]|%e[\da-f](?:%[89ab][\da-f]){2}|%f[0-7](?:%[89ab][\da-f]){3})|%/gi;
+const NAME_SIGN = /(?<!\.(?:md|markdown|ipynb|html?|pdf|txt|csv|png|jpe?g|jfif|gif|svg|webp|avif|bmp|ico)(?:[#?].*)?)[#?](?=.*\.[a-z])/gi;
+function resolveUrl(raw) {
+  if (isRemote(source.url) || /^[a-z][a-z\d+.-]+:/i.test(raw)) return new URL(raw, source.url);
+  const path = raw
+    .replace(/^[a-z]:(?:[\\/]|%5C).*/i, (drive) => `file:///${drive.replace(/%5C/gi, '/')}`)
+    .replace(PERCENT, (whole, escape) => escape ?? '%25')
+    .replace(NAME_SIGN, encodeURIComponent);
+  return new URL(path, source.url);
+}
+
 function cachedImage(raw) {
   try {
-    return imageCache.get(new URL(raw, source.url).href) ?? null;
+    return imageCache.get(resolveUrl(raw).href) ?? null;
   } catch {
     return null;
   }
@@ -538,14 +634,18 @@ async function resolveImages() {
     const raw = img.dataset.src;
     let url;
     try {
-      url = new URL(raw, source.url);
+      url = resolveUrl(raw);
     } catch {
+      // no address: lost, as below
+    }
+    // PC판: a picture that will not come is marked, for what waits for the pictures (src/md/export.ts, stage.js)
+    if (url?.protocol !== 'file:') {
+      img.dataset.lost = '';
       return;
     }
-    if (url.protocol !== 'file:') return;
     try {
       if (!imageCache.has(url.href)) {
-        const blob = await readFileUrl(url.href, 'blob');
+        const blob = await readFileUrl(url.href);
         imageCache.set(url.href, URL.createObjectURL(blob));
         imageSigs.set(url.href, await blobSignature(blob));
       }
@@ -558,6 +658,15 @@ async function resolveImages() {
     }
   });
   await Promise.all(jobs);
+}
+
+// Waits until every image is in or has failed, for `limit` ms at most. One
+// that loads only when it comes into view is not waited for.
+function imagesLoaded(limit) {
+  const jobs = [...doc.querySelectorAll('img:not([loading="lazy"])')].map(
+    (img) => img.complete || new Promise((r) => ['load', 'error'].forEach((type) => img.addEventListener(type, r, { once: true })))
+  );
+  return Promise.race([Promise.all(jobs), sleep(limit)]);
 }
 
 // ---------- live reload ----------
@@ -587,12 +696,33 @@ function stopPolling() {
   clearInterval(poll);
 }
 
-async function checkOnce() {
-  if (checking || !watching() || document.hidden) return;
+// Text that looks like a file emptied or cut while a program saves it. It is
+// drawn only when the next check finds it unchanged.
+let unfinished = null;
+function looksUnfinished(text) {
+  if (source.kind === 'md') return !text.trim();
+  try {
+    JSON.parse(text);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+// now: look once even when nothing is watched, and draw whatever is there.
+async function checkOnce({ now = false } = {}) {
+  if (checking || !(now || watching()) || document.hidden) return;
   checking = true;
+  const checked = source;
   try {
     const text = await readChanged();
+    if (source !== checked) return; // another file was opened meanwhile
     if (text !== null && text !== source.text) {
+      if (!now && text !== unfinished && looksUnfinished(text)) {
+        unfinished = text;
+        source.stamp = ''; // read it again even if it does not change
+        return;
+      }
       show({ ...source, text }, false);
       flashLive();
     } else if (source.url && settings.watchImages && (await refreshChangedImages())) {
@@ -607,29 +737,30 @@ async function checkOnce() {
 
 // The file's text when it may have changed, else null.
 async function readChanged() {
-  if (source.url) return readFileUrl(source.url);
+  if (source.url) return readText(await readFileUrl(source.url));
   const file = await source.handle.getFile();
   const stamp = `${file.lastModified}:${file.size}`;
   if (stamp === source.stamp) return null;
   source.stamp = stamp;
-  return file.text();
+  return readText(file);
 }
 
-// Reads the linked images again; a changed one gets a new blob URL in the
-// document and the minimap. Returns whether any changed.
+// Reads the linked images again; a changed or new one gets a new blob URL in
+// the document and the minimap. Returns whether any changed.
 async function refreshChangedImages() {
   const urls = new Set();
   for (const img of doc.querySelectorAll('img[data-src]')) {
     try {
-      const url = new URL(img.dataset.src, source.url);
-      if (url.protocol === 'file:' && imageCache.has(url.href)) urls.add(url.href);
+      const url = resolveUrl(img.dataset.src);
+      if (url.protocol === 'file:') urls.add(url.href);
     } catch {
       // not a URL
     }
   }
   let changed = false;
+  let added = false; // made after the document was opened
   for (const href of urls) {
-    const blob = await readFileUrl(href, 'blob').catch(() => null);
+    const blob = await readFileUrl(href).catch(() => null);
     if (!blob) continue;
     const sig = await blobSignature(blob, imageSigs.get(href));
     if (sig === imageSigs.get(href)) continue;
@@ -637,9 +768,17 @@ async function refreshChangedImages() {
     const next = URL.createObjectURL(blob);
     imageCache.set(href, next);
     imageSigs.set(href, sig);
+    changed = true;
+    if (!old) {
+      added = true;
+      continue;
+    }
     document.querySelectorAll(`img[src="${old}"]`).forEach((img) => (img.src = next));
     URL.revokeObjectURL(old);
-    changed = true;
+  }
+  if (added) {
+    await resolveImages();
+    refreshMinimap();
   }
   return changed;
 }
@@ -678,12 +817,14 @@ const CHEVRON = '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
 let parents = []; // index of each heading's parent heading, -1 at the top
 const folded = new Set(); // headings whose children are hidden
 
-function buildToc() {
+// foldedIds: the headings to show folded, by id.
+function buildToc(foldedIds = []) {
   toc.textContent = '';
   current = -1;
-  folded.clear();
   const levels = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].slice(0, settings.tocDepth).join(', ');
   headings = source ? [...doc.querySelectorAll(levels)].filter((h) => h.textContent.trim()) : [];
+  folded.clear();
+  headings.forEach((h, i) => foldedIds.includes(h.id) && folded.add(i));
   const minLevel = headings.reduce((m, h) => Math.min(m, Number(h.tagName[1])), 6);
   const stack = [];
   parents = headings.map((h) => {
@@ -707,7 +848,7 @@ function buildToc() {
     if (hasChildren) {
       twist.innerHTML = CHEVRON;
       twist.title = '접기/펴기';
-      twist.setAttribute('aria-expanded', 'true');
+      twist.setAttribute('aria-expanded', String(!folded.has(i)));
       twist.addEventListener('click', (event) => {
         event.stopPropagation();
         if (folded.has(i)) folded.delete(i);
@@ -773,6 +914,7 @@ filter.addEventListener('keydown', (event) => {
 function scrollToElement(el) {
   const top = el.getBoundingClientRect().top - viewer.getBoundingClientRect().top + viewer.scrollTop;
   viewer.scrollTo({ top: Math.max(0, top - 16), behavior: 'instant' });
+  if (el === doc) return;
   el.classList.remove('v-flash-target');
   void el.offsetWidth;
   el.classList.add('v-flash-target');
@@ -990,13 +1132,16 @@ viewer.addEventListener('scroll', () => {
   });
 });
 let resizeTimer = 0;
-new ResizeObserver(() => {
+const resized = new ResizeObserver(() => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
     fitTables();
     refreshMinimap();
+    if (picked) openMarker(); // follows its text
   }, 120);
-}).observe(viewer);
+});
+resized.observe(viewer);
+resized.observe(doc); // a <details> opened, images in, another font size
 
 // ---------- PDF ----------
 
@@ -1213,12 +1358,36 @@ let notebook = null; // the parsed .ipynb on screen
 let picked = null; // the selection the toolbar acts on: { range, units, covered }
 let saving = false;
 
-// The Markdown a node was rendered from: the file, or its notebook cell.
+// The Markdown a node was rendered from: the file (cell -1), or its notebook cell.
 function markdownOf(node) {
-  if (source.kind === 'md') return { cell: -1, text: source.text };
-  const cell = Number(node.parentElement.closest('[data-cell]')?.dataset.cell ?? -1);
+  const cell = source.kind === 'md' ? -1 : Number(node.parentElement.closest('[data-cell]')?.dataset.cell ?? -1);
+  return { cell, text: cellText(cell) };
+}
+function cellText(cell) {
+  if (source.kind === 'md') return source.text;
   const text = notebook?.cells[cell]?.source ?? '';
-  return { cell, text: Array.isArray(text) ? text.join('') : text };
+  return Array.isArray(text) ? text.join('') : text;
+}
+
+// Where each character of a line on screen, and its end, stands in the
+// Markdown from `at` on, and whether the two are the same there. The screen
+// shows "&amp;" as "&" and a table's "\|" as "|".
+const entity = document.createElement('textarea');
+function sourceSpots(line, text, at) {
+  const spots = [];
+  while (spots.length < line.length) {
+    const written = /^(?:\\\||&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);)/i.exec(text.slice(at, at + 40))?.[0];
+    let shown = text[at];
+    if (written) {
+      entity.innerHTML = written;
+      shown = written === '\\|' ? '|' : entity.value;
+    }
+    const same = line.startsWith(shown, spots.length);
+    const length = same ? shown.length : 1;
+    for (let i = 0; i < length; i++) spots.push({ at, same });
+    at += same && written ? written.length : 1;
+  }
+  return [...spots, { at, same: true }];
 }
 
 // The selected text as units that can be wrapped in the source: a text run
@@ -1253,18 +1422,9 @@ function pick(range) {
     const start = from + part.length - part.trimStart().length;
     const end = to - (part.length - part.trimEnd().length);
     if (start >= end) continue;
-    const offset = (index) => {
-      const lines = node.data.slice(0, index).split('\n');
-      return at[lines.length - 1] + lines[lines.length - 1].length;
-    };
-    // What is on screen must be what is in the file; "&amp;" shown as "&" is not.
-    let index = start;
-    const same = node.data.slice(start, end).split('\n').every((line) => {
-      const ok = text.startsWith(line, offset(index));
-      index += line.length + 1;
-      return ok;
-    });
-    if (same) add(node, node, cell, offset(start), offset(end));
+    // A line's end stands for its line break, so the places are the node's own.
+    const spots = node.data.split('\n').flatMap((line, i) => sourceSpots(line, text, at[i]));
+    if (spots.slice(start, end).every((spot) => spot.same)) add(node, node, cell, spots[start].at, spots[end].at);
   }
   return { range, units, covered };
 }
@@ -1277,10 +1437,93 @@ function pieces(units) {
   for (let i = 0; i < units.length; ) {
     let last = i;
     for (let k = i; k < units.length && units[k].block === units[i].block; k++) if (units[k].parent === units[i].parent) last = k;
-    out.push({ cell: units[i].cell, a: units[i].a, b: units[last].b });
+    out.push({ cell: units[i].cell, a: units[i].a, b: units[last].b, parent: units[i].parent });
     i = last + 1;
   }
   return out;
+}
+
+// The source range of an element with everything that writes it: emphasis or a
+// link, or a mark. Null for any other element.
+function rangeOf(el) {
+  const note = (child, key) => (child?.nodeType === Node.COMMENT_NODE && child.data.startsWith(key) ? child.data.slice(2).split(',').map(Number) : null);
+  if (!el.matches(MARK_TAGS)) return note(el.firstChild, 'w:');
+  const close = note(el.lastChild, 'x:');
+  return close && [Number(el.dataset.o.split(',')[0]), close[1]];
+}
+
+// Whether an element has text and all of it is selected.
+function isCovered(el, covered) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let any = false;
+  while (walker.nextNode()) {
+    if (!covered.get(walker.currentNode)) return false;
+    any = true;
+  }
+  return any;
+}
+
+// Pieces that fill emphasis or a link go around it: "**<mark>중요</mark>**한"
+// would no longer be bold (a closing ** between a sign and a letter does not
+// count), and a tag inside "<https://...>" or "[이름]" breaks the link.
+function widened(list, covered) {
+  const out = [];
+  for (const { cell, a, b, parent } of list) {
+    let piece = { cell, a, b };
+    for (let el = parent; doc.contains(el) && isCovered(el, covered); el = el.parentElement) {
+      const range = rangeOf(el);
+      if (!range) break;
+      piece = { cell, a: range[0], b: range[1] };
+    }
+    if (!out.some((other) => other.cell === cell && other.a <= piece.a && piece.b <= other.b)) out.push(piece);
+  }
+  return out;
+}
+
+// Edits that write the emphasis around the units as tags ("**" as <strong>),
+// which count wherever they stand. Emphasis inside one of the pieces may stay.
+function emphasisAsTags(units, pieces) {
+  const edits = [];
+  const seen = new Set();
+  for (const { node, cell } of units) {
+    for (let el = node.parentElement; el && el !== doc; el = el.parentElement) {
+      const range = ['STRONG', 'EM', 'DEL'].includes(el.tagName) && rangeOf(el);
+      if (!range || seen.has(el)) continue;
+      seen.add(el);
+      const [start, end] = range;
+      if (pieces.some((piece) => piece.cell === cell && piece.a <= start && end <= piece.b)) continue;
+      const sign = /^(?:\*\*|__|~+)/.exec(cellText(cell).slice(start, end))?.[0];
+      const cut = el.tagName === 'EM' ? 1 : sign.length;
+      const name = el.tagName.toLowerCase();
+      edits.push({ cell, at: start, cut }, { cell, at: start, add: `<${name}>` }, { cell, at: end - cut, cut }, { cell, at: end - cut, add: `</${name}>` });
+    }
+  }
+  return edits;
+}
+
+// Whether the document still reads the same with the edits: the same text and
+// structure once the marks are taken out. Taking a mark off may also mend
+// emphasis that the mark had broken, so signs may go from the text.
+function keepsShape(edits, erasing) {
+  const draw = (text) => {
+    const template = document.createElement('template');
+    template.innerHTML = aside(() =>
+      source.kind === 'md' ? renderMarkdown(text, { sourceMap: true }) : renderNotebook({ cells: [{ cell_type: 'markdown', source: text }] }, { sourceMap: true })
+    );
+    template.content.querySelectorAll('b, i, u, mark').forEach((el) => el.replaceWith(...el.childNodes));
+    const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_COMMENT);
+    const notes = [];
+    while (walker.nextNode()) notes.push(walker.currentNode);
+    notes.forEach((note) => note.remove());
+    template.content.normalize();
+    return template;
+  };
+  return [...new Set(edits.map((edit) => edit.cell))].every((cell) => {
+    const text = cellText(cell);
+    const was = draw(text);
+    const now = draw(edited(text, edits.filter((edit) => edit.cell === cell)));
+    return now.innerHTML === was.innerHTML || (erasing && now.content.textContent.length < was.content.textContent.length);
+  });
 }
 
 function holder(node, tag) {
@@ -1303,47 +1546,51 @@ function isOn(tag, color) {
 
 // The file's new text for a toolbar button: the mark goes on, or comes off
 // when the whole selection has it. No tag: every mark on the selection goes.
+// Null when there is nothing to change, or no way to write it that keeps the
+// document as it is.
 function marked(tag, color) {
   const { units, covered } = picked;
-  const edits = []; // { cell, at, cut } or { cell, at, add }
   let gone;
+  let ways = [[], emphasisAsTags(units, [])]; // of edits: { cell, at, cut } or { cell, at, add }
+  const erasing = !tag || isOn(tag, color);
   if (!tag) {
     gone = units.flatMap((unit) => {
       const all = [];
       for (let el = unit.node.parentElement.closest(MARK_TAGS); el && doc.contains(el); el = el.parentElement.closest(MARK_TAGS)) all.push(el);
       return all;
     });
-  } else if (isOn(tag, color)) {
+  } else if (erasing) {
     gone = units.map((unit) => holder(unit.node, tag));
   } else {
     // The same mark lying wholly inside the selection is replaced.
-    gone = [...doc.querySelectorAll(`${tag}[data-o]`)].filter((el) => {
-      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      let any = false;
-      while (walker.nextNode()) {
-        if (!covered.get(walker.currentNode)) return false;
-        any = true;
-      }
-      return any;
-    });
+    gone = [...doc.querySelectorAll(`${tag}[data-o]`)].filter((el) => isCovered(el, covered));
     const open = tag === 'mark' && HL[color] ? `<mark style="background-color:${HL[color]}">` : `<${tag}>`;
     const todo = units.filter((unit) => {
       const el = holder(unit.node, tag);
       return !el || gone.includes(el) || (tag === 'mark' && colorOf(el) !== color);
     });
-    for (const { cell, a, b } of pieces(todo)) edits.push({ cell, at: a, add: open }, { cell, at: b, add: `</${tag}>` });
+    const wrap = (list) => list.flatMap(({ cell, a, b }) => [{ cell, at: a, add: open }, { cell, at: b, add: `</${tag}>` }]);
+    const tight = pieces(todo);
+    const wide = widened(tight, covered);
+    ways = [wrap(tight), wrap(wide), [...wrap(wide), ...emphasisAsTags(todo, wide)]];
   }
+  const cuts = [];
   for (const el of new Set(gone)) {
     const { cell, text } = markdownOf(el);
     const [a, b] = el.dataset.o.split(',').map(Number);
     if (!new RegExp(`^<${el.tagName}[\\s>]`, 'i').test(text.slice(a, b))) continue;
-    edits.push({ cell, at: a, cut: b - a });
+    cuts.push({ cell, at: a, cut: b - a });
     const close = el.lastChild?.nodeType === Node.COMMENT_NODE && /^x:(\d+),(\d+)$/.exec(el.lastChild.data);
     if (close && new RegExp(`^</${el.tagName}\\s*>$`, 'i').test(text.slice(close[1], close[2]))) {
-      edits.push({ cell, at: Number(close[1]), cut: close[2] - close[1] });
+      cuts.push({ cell, at: Number(close[1]), cut: close[2] - close[1] });
     }
   }
-  if (edits.length === 0) return null;
+  if (!cuts.length && !ways[0].length) return null;
+  const edits = ways.map((way) => [...way, ...cuts]).find((way) => keepsShape(way, erasing));
+  if (!edits) {
+    toast('이 부분만 바꾸면 문서의 굵은 글씨나 링크가 깨져 저장하지 않았습니다. 앞뒤 글자나 링크 전체를 함께 골라 주세요', true);
+    return null;
+  }
   if (source.kind === 'md') return edited(source.text, edits);
   // A notebook: only the source of the cells that changed is rewritten, from
   // the last cell so the earlier ones stay where they are in the file.
@@ -1351,9 +1598,8 @@ function marked(tag, color) {
   for (const cell of [...new Set(edits.map((edit) => edit.cell))].sort((p, q) => q - p)) {
     const span = cellSourceSpan(json, cell);
     if (!span) return null;
-    const lines = notebook.cells[cell].source;
-    const text = edited(Array.isArray(lines) ? lines.join('') : lines, edits.filter((edit) => edit.cell === cell));
-    json = json.slice(0, span[0]) + sourceLiteral(json.slice(span[0], span[1]), text) + json.slice(span[1]);
+    const literal = editedLiteral(json.slice(span[0], span[1]), edits.filter((edit) => edit.cell === cell));
+    json = json.slice(0, span[0]) + literal + json.slice(span[1]);
   }
   return json;
 }
@@ -1430,14 +1676,41 @@ function cellSourceSpan(json, index) {
   return span;
 }
 
-// The cell source as JSON in the shape it had: one string, or a list of
-// lines with the same indentation.
-function sourceLiteral(was, text) {
-  if (!was.startsWith('[')) return JSON.stringify(text);
-  const lines = text.split(/(?<=\n)/).map((line) => JSON.stringify(line));
-  const indent = /\n[ \t]*(?=")/.exec(was)?.[0];
-  if (indent === undefined) return `[${lines.join(', ')}]`;
-  return `[${lines.map((line) => indent + line).join(',')}${/\n[ \t]*(?=\]$)/.exec(was)?.[0] ?? ''}]`;
+// The edits made in the cell source's JSON itself (one string, or a list of
+// lines), so its escapes, line breaks and spacing keep their exact bytes.
+function editedLiteral(literal, edits) {
+  const starts = []; // where each character of the source stands in the literal
+  const ends = [];
+  let inString = false;
+  for (const { 0: char, index } of literal.matchAll(/\\u.{4}|\\.|[^\\]/g)) {
+    if (char === '"') {
+      inString = !inString;
+    } else if (inString) {
+      starts.push(index);
+      ends.push(index + char.length);
+    }
+  }
+  return edited(
+    literal,
+    edits.map(({ at, cut, add }) =>
+      cut ? { at: starts[at], cut: ends[at + cut - 1] - starts[at] } : { at: starts[at] ?? ends.at(-1), add: JSON.stringify(add).slice(1, -1) }
+    )
+  );
+}
+
+// The file's text with its byte order mark, or null (and a message) when it is
+// not UTF-8: writing it back would turn what could not be read into U+FFFD.
+async function readExact(handle) {
+  const bytes = await (await handle.getFile()).arrayBuffer();
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    // UTF-16 without a byte order mark can pass for UTF-8, with NULs in it.
+    if (!text.includes('\0')) return text;
+  } catch {
+    // not UTF-8
+  }
+  toast('UTF-8로 읽을 수 없는 글자가 있어 원본에 저장하지 않았습니다. 파일을 UTF-8로 저장한 뒤 강조해 주세요', true);
+  return null;
 }
 
 // A file opened by its file:// URL has no handle to write through, so the
@@ -1460,8 +1733,9 @@ async function sourceHandle() {
   } catch {
     return null; // cancelled
   }
-  const file = await handle.getFile();
-  if (file.name !== source.name || (await file.text()) !== source.text) {
+  const text = await readExact(handle);
+  if (text === null) return null;
+  if (plainName(handle.name) !== plainName(source.name) || text.replace(/^\ufeff/, '') !== source.text) {
     toast(`지금 보고 있는 ${source.name} 파일이 아닙니다. 같은 파일을 골라 주세요`, true);
     return null;
   }
@@ -1469,17 +1743,15 @@ async function sourceHandle() {
   return handle;
 }
 
-function isUtf8(bytes) {
-  try {
-    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    return true;
-  } catch {
-    return false;
-  }
-}
+// A link may spell the name with other capitals, or with Hangul composed where
+// the disk has it in parts.
+const plainName = (name) => name.normalize('NFC').toLowerCase();
 
 // Writes the file's new text. False when it was not written.
 async function writeSource(text) {
+  // What the edits were made on: source.text may be read again while Chrome asks.
+  const was = source.text;
+  let out;
   try {
     const handle = await sourceHandle();
     if (!handle) return false;
@@ -1487,25 +1759,27 @@ async function writeSource(text) {
       toast('쓰기를 허용하지 않아 원본에 저장하지 못했습니다', true);
       return false;
     }
-    const file = await handle.getFile();
-    if ((await file.text()) !== source.text) {
+    const now = await readExact(handle);
+    if (now === null) return false;
+    const bom = now.startsWith('\ufeff') ? '\ufeff' : '';
+    let same = now === bom + was;
+    if (same) {
+      // Chrome writes to a copy that takes the file's place on close(), so the
+      // file is read once more just before that.
+      out = await handle.createWritable();
+      await out.write(bom + text);
+      same = (await readExact(handle)) === now;
+    }
+    if (!same) {
+      await out?.abort();
       toast('파일이 그사이 바뀌었습니다. 다시 그린 뒤에 강조해 주세요', true);
-      void checkOnce();
+      void checkOnce({ now: true });
       return false;
     }
-    // PC판: read as UTF-8, the letters of another encoding are lost, and would be written so.
-    if (!isUtf8(await file.arrayBuffer())) {
-      toast('글자가 UTF-8로 저장된 파일이 아니라서 강조를 원본에 저장하지 않았습니다. 편집기에서 UTF-8로 다시 저장해 주세요', true);
-      return false;
-    }
-    // file.text() drops a byte order mark; it is put back.
-    const head = new Uint8Array(await file.slice(0, 3).arrayBuffer());
-    const bom = head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? '﻿' : '';
-    const out = await handle.createWritable();
-    await out.write(bom + text);
     await out.close();
     return true;
   } catch (error) {
+    await out?.abort().catch(() => {}); // drops the unfinished copy
     // Chrome asks for write access only right after a click; picking the
     // file can use that click up.
     if (['NotAllowedError', 'SecurityError'].includes(error?.name)) toast('쓰기 허용이 필요합니다. 강조 단추를 한 번 더 눌러 주세요', true);
@@ -1601,6 +1875,8 @@ document.addEventListener('keydown', (event) => {
 window.addEventListener('resize', closeMarker);
 
 // ---------- misc ----------
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let toastTimer = 0;
 function toast(message, error = false) {
