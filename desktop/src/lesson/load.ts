@@ -10,8 +10,10 @@ import { find, partOf, type Places, type Target } from '../ink/steps.ts';
 import { plainPath } from '../md/paths.ts';
 import { looksSlidev } from '../slidev/kind.ts';
 import { ASKS, runsWith } from '../slidev/leave.ts';
-import { chaptersOf, framesOf, placed, read, timesOf, totalOf, viewOf, type Act, type Chapter, type Fault, type Kind, type Lesson, type Scene, type Timed, type Video } from './lesson.ts';
+import { chaptersOf, framesOf, placed, read, timesOf, totalOf, viewOf, type Act, type Caption, type Chapter, type Fault, type Kind, type Lesson, type Scene, type Timed, type Video } from './lesson.ts';
+import { cutOf, looksOf, scaleOf, type Page } from './looks.ts';
 import { asLame } from './mp3.ts';
+import { captionOn } from './picture.ts';
 import { fits } from './quiz.ts';
 import { Staged } from './stage.ts';
 
@@ -53,6 +55,8 @@ export interface Shown {
   lost?(scene: Scene): Lost[];
   /** What there is to read in what `scene` shows, which the editor's marks are put on. */
   words(scene: Scene): Promise<Word[]>;
+  /** What there is to look for faults in what `scene` shows. */
+  page(scene: Scene): Promise<Page>;
   sheet(scene: Scene): Promise<Sheet>;
   close(): void;
 }
@@ -85,6 +89,9 @@ async function readOf(path: string, file: string): Promise<ArrayBuffer> {
 
 /** Sound of any kind the web view reads, at `RATE`. */
 const decode = (bytes: ArrayBuffer): Promise<AudioBuffer> => new OfflineAudioContext(2, 1, RATE).decodeAudioData(asLame(bytes));
+
+/** A CSS pixel in points. */
+const UNIT = 1 / PX_PER_PT;
 
 class Pdf implements Shown {
   private readonly worker = new PdfWorker();
@@ -133,10 +140,14 @@ class Pdf implements Shown {
     return this.worker.request('words', this.doc, { page: page - 1 });
   }
 
+  async page(scene: Scene): Promise<Page> {
+    const [size, words] = [this.size(scene), await this.words(scene)];
+    return { size, scale: scaleOf(size, this.video), unit: UNIT, words, cut: cutOf(words, size) };
+  }
+
   async sheet(scene: Scene): Promise<Sheet> {
-    const [width, height] = this.size(scene);
-    const scale = Math.min(this.video.width / width, this.video.height / height);
-    return { picture: await this.worker.request('render', this.doc, { page: scene.page - 1, scale }), scale, unit: 1 / PX_PER_PT };
+    const scale = scaleOf(this.size(scene), this.video);
+    return { picture: await this.worker.request('render', this.doc, { page: scene.page - 1, scale }), scale, unit: UNIT };
   }
 
   close(): void {
@@ -147,7 +158,7 @@ class Pdf implements Shown {
 const noDocument = (error: unknown): Fault => ({ scene: null, message: `document: ${said(error)}` });
 
 /** What lesson.json comes to with its document and its voices. */
-export type Checked = { lesson: Lesson | null; times: Timed[]; total: number; chapters: Chapter[]; errors: Fault[]; warnings: Fault[] };
+export type Checked = { lesson: Lesson | null; times: Timed[]; total: number; chapters: Chapter[]; errors: Fault[]; warnings: Fault[]; /** What may be wrong and may not, for a person to look at. */ hints: Fault[] };
 
 export class Opened implements Checked {
   readonly path: string;
@@ -165,6 +176,7 @@ export class Opened implements Checked {
   chapters: Chapter[] = [];
   errors: Fault[] = [];
   warnings: Fault[] = [];
+  hints: Fault[] = [];
   /** Whether it waits for the user to let its code run. */
   asks = false;
   shown: Shown | null = null;
@@ -253,7 +265,7 @@ export class Opened implements Checked {
   protected async checked(value: unknown, allowed: boolean): Promise<Checked> {
     const { document } = this;
     const { lesson, errors, warnings } = this.reads(value, document?.kind);
-    const checked: Checked = { lesson, times: [], total: 0, chapters: [], errors, warnings };
+    const checked: Checked = { lesson, times: [], total: 0, chapters: [], errors, warnings, hints: [] };
     if (this.missed) errors.push(this.missed);
     if (!lesson) return checked;
     let { shown } = this;
@@ -285,6 +297,8 @@ export class Opened implements Checked {
     }
     if (refused) errors.push(refused);
     if (shown) await this.placeMarks(shown, document?.kind !== 'flow', checked);
+    // while it has errors, not all is in its place
+    if (shown && !errors.length) await this.look(shown, checked);
     if (!errors.length && !(total > 0)) errors.push({ scene: null, message: '강의의 길이가 0입니다' });
     return checked;
   }
@@ -298,6 +312,21 @@ export class Opened implements Checked {
     const text = new TextDecoder().decode(data);
     const slides = /\.html?$/i.test(file) ? /<meta[^>]+slidev:version/i.test(text) : looksSlidev(text);
     return { kind: slides ? 'slides' : 'flow', data };
+  }
+
+  /** The sentences of the voice of scene `i` and when each is said, from its start. */
+  protected saidIn(i: number, lesson: Lesson): Caption[] {
+    return lesson.scenes[i].captions ?? [];
+  }
+
+  /** Looks over what the scenes show and say (looks.ts). */
+  private async look(shown: Shown, { lesson, times, warnings, hints }: Checked): Promise<void> {
+    const { video } = lesson!;
+    const pages = await Promise.all(times.map(({ scene }) => (scene.quiz ? null : shown.page(scene))));
+    const context = new OffscreenCanvas(1, 1).getContext('2d')!;
+    const found = looksOf(times, pages, times.map((_, i) => this.saidIn(i, lesson!)), video, (text) => captionOn(context, text, video.width, video.height).box);
+    warnings.push(...found.warnings);
+    hints.push(...found.hints);
   }
 
   /** Finds what every mark is drawn on, telling of the pages and the targets that are not there. */

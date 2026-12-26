@@ -2,10 +2,10 @@
 // checked as those of the lecture it would be (src/lesson/load.ts), and what
 // the user approved of it.
 import { invoke } from '@tauri-apps/api/core';
-import type { Fault, Kind, Mark } from '../lesson/lesson.ts';
-import { Opened, type Checked } from '../lesson/load.ts';
+import type { Caption, Fault, Kind, Mark } from '../lesson/lesson.ts';
+import { Opened } from '../lesson/load.ts';
 import { changesSince, type Changes, type Standing } from './approval.ts';
-import { overlapsOf, readDraft, stageOf, type Draft } from './draft.ts';
+import { readDraft, stageOf, type Draft } from './draft.ts';
 
 export class OpenedDraft extends Opened {
   protected override readonly file = 'draft.json';
@@ -57,9 +57,9 @@ export class OpenedDraft extends Opened {
   }
 
   /** What there is to say of scene `id`, or of the whole for null. */
-  faultsOf(id: string | null): { errors: string[]; warnings: string[] } {
+  faultsOf(id: string | null): { errors: string[]; warnings: string[]; hints: string[] } {
     const of = (faults: Fault[]) => faults.flatMap(({ scene, message }) => (scene === id ? [message] : []));
-    return { errors: of(this.errors), warnings: of(this.warnings) };
+    return { errors: of(this.errors), warnings: of(this.warnings), hints: of(this.hints) };
   }
 
   protected override reads(value: unknown, kind?: Kind) {
@@ -68,9 +68,7 @@ export class OpenedDraft extends Opened {
     return lecture;
   }
 
-  protected override async checked(value: unknown, allowed: boolean): Promise<Checked> {
-    const checked = await super.checked(value, allowed);
-    checked.warnings.push(...overlapsOf(checked.times));
-    return checked;
+  protected override saidIn(i: number): Caption[] {
+    return this.draft!.scenes[i].sentences.map(({ from, length, text }) => ({ start_ms: from, end_ms: from + length, text }));
   }
 }

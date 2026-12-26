@@ -103,10 +103,10 @@ function tell(): void {
     $('copy').hidden = $('faults').hidden = $('standing').hidden = true;
     return;
   }
-  const { draft, errors, warnings, changes, approved, standing } = opened!;
+  const { draft, errors, warnings, hints, changes, approved, standing } = opened!;
   const { unsure, notes } = left();
   const cited = draft!.scenes.flatMap(({ sentences }) => sentences).filter(({ sources }) => sources.length).length;
-  $('summary').textContent = [`장면 ${draft!.scenes.length}개`, `약 ${minutesOf(draft!.about_ms)}`, `확인할 문장 ${unsure}개`, `근거 있는 문장 ${cited}개`, notes && `부탁 ${notes}건`, errors.length && `오류 ${errors.length}건`, warnings.length && `경고 ${warnings.length}건`].filter(Boolean).join(' · ');
+  $('summary').textContent = [`장면 ${draft!.scenes.length}개`, `약 ${minutesOf(draft!.about_ms)}`, `확인할 문장 ${unsure}개`, `근거 있는 문장 ${cited}개`, notes && `부탁 ${notes}건`, errors.length && `오류 ${errors.length}건`, warnings.length && `경고 ${warnings.length}건`, hints.length && `살펴볼 것 ${hints.length}건`].filter(Boolean).join(' · ');
   const { stage } = opened!;
   $('stages').replaceChildren(...STAGES.map((textContent) => make('li', { textContent, ariaCurrent: textContent === stage ? 'step' : null })));
   $('copy').hidden = stage !== '대본 쓰는 중';

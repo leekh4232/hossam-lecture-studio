@@ -186,7 +186,7 @@
         await drawn();
       }
     }
-    return { box: [left, top, width, height], scroll: [scrollX, scrollY], unit, shown, places: seek.map(told), words: places.words(root, [x0, y0, x1, y1]).map(([word, rects]) => [word, within(rects)]), lost: lostNow() };
+    return { box: [left, top, width, height], scroll: [scrollX, scrollY], unit, shown, places: seek.map(told), words: places.words(root, [x0, y0, x1, y1]).map(([word, rects]) => [word, within(rects)]), cut: places.cut(root, [x0, y0, x1, y1], !slides), lost: lostNow() };
   };
 
   window.__hvStage = {

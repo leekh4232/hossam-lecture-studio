@@ -7,10 +7,11 @@ import type { Rect } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
 import { find, type Place, type Places, type Target } from '../ink/steps.ts';
 import { viewOf, type Scene, type Timed, type Video } from './lesson.ts';
 import type { Lost, Shown, Sheet, Word } from './load.ts';
+import { scaleOf, type Page } from './looks.ts';
 
 type Told = { around: string; rects: Rect[] }[];
 /** What stage.js says of a view: where the document is in the window, its own pixel in the window's, and the places sought. */
-type Drawn = { error?: undefined; box: Rect; unit: number; shown: Told | null; places: Told[]; words: [text: string, rects: Rect[]][] };
+type Drawn = { error?: undefined; box: Rect; unit: number; shown: Told | null; places: Told[]; words: [text: string, rects: Rect[]][]; /** The words cut off. */ cut: string[] };
 /** With the web addresses the page was kept from, and the pictures it could not read. */
 type Said = ({ error: string } | Drawn) & { blocked?: string[]; lost?: Lost[] };
 type View = { said: Said; picture: Blob; sought: string[] };
@@ -125,6 +126,12 @@ export class Staged implements Shown {
 
   async words(scene: Scene): Promise<Word[]> {
     return (this.views.get(viewOf(scene))!.said as Drawn).words.map(([text, rects]) => ({ text, rects }));
+  }
+
+  async page(scene: Scene): Promise<Page> {
+    const { unit, cut } = this.views.get(viewOf(scene))!.said as Drawn;
+    const size = this.size(scene);
+    return { size, scale: scaleOf(size, this.video), unit, words: await this.words(scene), cut };
   }
 
   async sheet(scene: Scene): Promise<Sheet> {

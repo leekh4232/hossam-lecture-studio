@@ -2,6 +2,7 @@
 // its document on the background, the marks as far as they are drawn, and the
 // subtitle when it is on, on a canvas of the video's size. The player and the
 // video draw with this alone.
+import type { Rect } from '../../upstream/pdf-viewer/src/shared/protocol.ts';
 import { pathData } from '../export/layout.ts';
 import { PENS } from '../ink/ink.ts';
 import type { Shape } from '../ink/marks.ts';
@@ -30,6 +31,17 @@ function drawStroke(context: CanvasRenderingContext2D, stroke: Stroke, ms: numbe
     context.fill();
   }
   context.restore();
+}
+
+/** The subtitle `text` on a picture of `width`×`height`: its lines by the font `context` is given, and its box. */
+export function captionOn(context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, text: string, width: number, height: number): { lines: string[]; size: number; line: number; box: Rect } {
+  const size = Math.round(height * 0.04);
+  const line = Math.round(size * 1.4);
+  context.font = `600 ${size}px ${FONT}`;
+  const lines = wrap(context, text, width * 0.84);
+  const wide = Math.max(...lines.map((each) => context.measureText(each).width)) + size * 1.2;
+  const [left, bottom] = [(width - wide) / 2, height * 0.95];
+  return { lines, size, line, box: [left, bottom - lines.length * line - size * 0.5, left + wide, bottom] };
 }
 
 export class Picture {
@@ -150,19 +162,13 @@ export class Picture {
   /** `text` in white on a dark box along the bottom, on as many lines as it takes. */
   private drawCaption(context: CanvasRenderingContext2D, text: string): void {
     const { width, height } = this.opened.lesson!.video;
-    const size = Math.round(height * 0.04);
-    const line = Math.round(size * 1.4);
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.globalAlpha = 1;
-    context.font = `600 ${size}px ${FONT}`;
     context.textAlign = 'center';
     context.textBaseline = 'middle';
-    const lines = wrap(context, text, width * 0.84);
-    const wide = Math.max(...lines.map((each) => context.measureText(each).width)) + size * 1.2;
-    const high = lines.length * line + size * 0.5;
-    const top = height * 0.95 - high;
+    const { lines, size, line, box: [left, top, right, bottom] } = captionOn(context, text, width, height);
     context.fillStyle = 'rgba(0, 0, 0, .72)';
-    context.fillRect((width - wide) / 2, top, wide, high);
+    context.fillRect(left, top, right - left, bottom - top);
     context.fillStyle = '#ffffff';
     lines.forEach((each, i) => context.fillText(each, width / 2, top + size * 0.25 + line * (i + 0.5)));
   }
