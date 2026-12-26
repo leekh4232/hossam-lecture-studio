@@ -7,7 +7,7 @@ R='C:\\p1'; OUT=R+'\\out'; DL=os.path.expandvars('%USERPROFILE%\\Downloads'); os
 app.HERE=OUT; OWN={'form':'form','a1':'form','lock':'lock','perm':'perm','damaged':'damaged','not':'not','signed':'signed','tagged':'tagged','pens':'pens'}
 P=ctypes.c_void_p
 def fresh():
-    for n in ('s1 m1 p1 h5 f1 n1 n3 h1 h3 h4 v1 w1 k1 g1 g2 m9 esc real sys '+' '.join(OWN)).split():
+    for n in ('s1 m1 p1 h5 f1 bm n1 n3 h1 h3 h4 v1 w1 k1 g1 g2 m9 esc real sys '+' '.join(OWN)).split():
         if not (n in('n1',) and os.path.exists(R+f'\\doc\\{n}.pdf')): shutil.copy(R+f'\\src\\{OWN.get(n,"book")}.pdf',R+f'\\doc\\{n}.pdf')
 picks=queue.Queue(); asked=[]
 def kids(h):
@@ -55,7 +55,7 @@ def press_menu(i):
             n=look(x['items'])
             if n: return n
     n=look(menus()); U.PostMessageW(P(hwnd()),0x111,P(n or 0),P(0)); return n
-VK={'Escape':27,'F4':115,'f':70,'c':67}
+VK={'Enter':13,'Escape':27,'F4':115,'f':70,'c':67}
 def keys(l):
     for k in l:
         *m,k=k.split('+'); mod=2 if m else 0
@@ -87,7 +87,7 @@ def do(k,a):
     if k=='browser': return app.powershell("(Get-Process msedge -ErrorAction SilentlyContinue | ? {$_.MainWindowTitle}).MainWindowTitle")
     if k=='clip': return app.powershell("Add-Type -A System.Windows.Forms,System.Drawing; $i=[Windows.Forms.Clipboard]::GetImage(); if($i){\"$($i.Width)x$($i.Height)\"}else{'없음'}")
     if k=='cliptext': return app.powershell('Get-Clipboard -Raw').strip()
-    return {'sh':sh,'keys':keys,'drags':drags,'clicks':clicks,'later':later}[k](a)
+    return {'sh':sh,'keys':keys,'drags':drags,'clicks':clicks,'later':later,'type':lambda t:app._c.do('Input.insertText',text=t)}[k](a)
 proc=None
 for n in names:
     keep=n.endswith('+'); n=n.rstrip('+')
