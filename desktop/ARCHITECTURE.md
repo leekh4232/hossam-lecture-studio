@@ -42,7 +42,7 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
     UPSTREAM.json             있음. 가져온 저장소·커밋·복사한 날·경로·뺀 것·고친 파일
     pdf-viewer/src/           있음. viewer/, worker/, shared/와 .d.ts 4개(AGPL-3.0-or-later)
     pdf-viewer/static/        있음. viewer.html, app.css, fonts/
-    md-viewer/                있음. hossam-md-viewer b37cf91 사본(MIT)
+    md-viewer/                있음. hossam-md-viewer v0.1.12(980d19e) 사본(MIT)
   scripts/
     build.mjs                 있음. upstream 정적 파일과 mupdf를 복사하고 진입점을 묶음
     sync-upstream.mjs         나중. 원본 확장 변경 따라가기
@@ -85,10 +85,10 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 
 - 1판 기준(2026-12-19, 로컬 사본과 원격 main이 같음을 확인)
   - `leekh4232/hossam-pdf-viewer` 64ee14ec7f927ba8037256f4e42e345e0ca717cf
-  - `leekh4232/hossam-md-viewer` b37cf91392736bf065922e4e9a3e881141237577
+  - `leekh4232/hossam-md-viewer` 980d19efa21380890ca4fd8ce51fcd58b0f24173(v0.1.12)
   - `open-with-slidev` e14f6469273045481be24eea40703f599387a848(코드는 가져오지 않고 찾기 규칙만 Rust로 다시 씀)
 - PDF 확장은 64ee14e를 2026-12-19에 복사함(확인, `upstream/UPSTREAM.json`)
-- md 확장은 b37cf91을 2026-12-20에 복사함(확인, `upstream/UPSTREAM.json`)
+- md 확장은 b37cf91을 2026-12-20에 복사하고, v0.1.12(980d19e)까지의 고침 가운데 앱에 맞는 것을 2026-12-26에 옮김(확인, `upstream/UPSTREAM.json`)
 
 ### UPSTREAM.json
 
@@ -854,18 +854,20 @@ object-src 'none';
 - Tauri 소스(`tauri-apps/tauri` dev 가지): `crates/tauri/src/app.rs`(URI 스킴), `crates/tauri/src/webview/webview_window.rs`(`initialization_script`, `print`), `crates/tauri-utils/src/config.rs`(`FileAssociation`)
 - 판: https://crates.io, https://registry.npmjs.org, https://nodejs.org/dist/index.json, https://github.com/nodejs/Release, https://static.rust-lang.org/dist/channel-rust-stable.toml, https://api.github.com/repos/tauri-apps/tauri-action/releases/latest
 - Slidev: https://sli.dev/guide/, https://sli.dev/features/drawing
-- 원본: `hossam-pdf-viewer` 64ee14e, `hossam-md-viewer` b37cf91, `open-with-slidev` e14f646의 README·DESIGN·소스
+- 원본: `hossam-pdf-viewer` 64ee14e, `hossam-md-viewer` 980d19e, `open-with-slidev` e14f646의 README·DESIGN·소스
 
 ## md·html 보기와 판서
 
 ### md 가져오기
 
-- `upstream/md-viewer/`: hossam-md-viewer b37cf91의 extension(뷰어·설정 페이지·테마·media·빌드된 vendor)과 src 3개, LICENSE(MIT). 뺀 것과 고친 곳은 `UPSTREAM.json`
+- `upstream/md-viewer/`: hossam-md-viewer v0.1.12의 extension(뷰어·설정 페이지·테마·media·빌드된 vendor)과 src 3개, LICENSE(MIT). 뺀 것과 고친 곳은 `UPSTREAM.json`
 - 원본 `viewer.js`에서 고친 곳: 파일 읽기(`window.hvReadFileUrl`), 텍스트 강조의 쓰기 핸들(`window.hvHandleOf`), 수식(`src/md/math.ts`를 거쳐 그리고, 제목과 목차의 글을 적은 글로 읽음)
 - `src/md/chrome.ts`가 `window.chrome`을 대신함: storage.local은 앱 저장소의 `md` 목록(`store_*`), 바뀐 설정은 모든 탭에 알림, 설정 페이지는 앱의 설정 패널에 `md/options.html`로 띄움
 - 파일 읽기: 문서는 `read_file`, 문서가 링크한 그림은 새 명령 `read_near`(고른 문서의 폴더와 그 아래, 그림 확장자만)
 - 링크: `src/md/entry.ts`가 누름을 받아 웹 주소는 `open_web`(http·https·mailto만 기본 브라우저), 파일은 `open_linked(doc, path)`(고른 문서가 링크한, 앱이 여는 형식의 파일)로 새 탭에 엶. 새 창을 여는 링크(PDF의 웹 링크 포함)는 창의 `on_new_window`가 받아 같은 규칙으로 브라우저에 넘기고 창은 열지 않음
-- 읽지 못한 그림에는 `data-lost`를 두어 PDF 내보내기가 기다리지 않음
+- 읽지 못했거나 파일이 아닌 그림에는 `data-lost`를 두어 PDF 내보내기와 강의가 기다리지 않음
+- 글자: UTF-8, 아니면 CP949로 읽고 UTF-16은 첫 두 바이트로 알아봄(`viewer.js`의 `readText`). 텍스트 강조는 UTF-8 파일에만 씀
+- 텍스트 강조를 쓰기 전에 바뀐 글을 다시 그려 견줌(`keepsShape`). 굵은 글씨나 링크가 깨지면 쓰지 않고 알림
 - 파일 감시는 원본의 주기 확인을 그대로 씀
 - 빌드: `scripts/build.mjs`가 media·CSS를 `dist/md/`에 복사하고 두 페이지의 스크립트를 앱 번들(`md.js`, `md-options.js`)로 바꿔 씀. PDF 내보내기 모듈(`encrypt.js`)은 묶지 않음
 
@@ -889,7 +891,7 @@ object-src 'none';
 ### 판서·지우기·확대
 
 - `src/ink/ink.ts`: 도구 띠와 SVG 판. 획 매끄럽게·지우기는 upstream `shared/ink.ts`. 「단축키」 설정을 PDF와 같이 씀
-- md·ipynb 자리: 블록(`data-line`·`data-cell`) 기준. 가로는 블록 폭 비율, 세로는 블록 위에서 확대를 뺀 픽셀
+- md·ipynb 자리: 블록(문단·제목·목록 항목·표 줄·코드·셀, `src/md/blocks.ts`) 기준. 가로는 블록 폭 비율, 세로는 블록 위에서 확대를 뺀 픽셀
 - html 자리: 페이지의 문서 좌표(스크롤 더함, 확대를 뺌)
 - 판서 지우기: md·ipynb·html은 `Ink.clear()`가 모든 획을 한 단계로 지움. PDF는 `markup.clearPage(page)`가 쪽 전체를 덮는 지우개 한 번(`op: 'erase'`, 획 전체, `drawn: true`)을 보냄. `drawn`은 글자 강조(Highlight)를 남기므로 편집할 수 있고 숨기지 않은 Ink만 지우고 실행 취소 한 번으로 돌아옴
 - PDF 지우개와 글자 강조: 작업자의 `op: 'erase'`가 Highlight의 QuadPoints도 다룸(`engine.ts` `eraseMark`). 「지나간 부분」은 쪽의 글자 상자로 줄을 나눠 닿은 글자를 빼고 남은 구간을 새 quad로 씀. 글자가 없으면 2pt 조각으로 나눔. 세로쓰기와 돌린 쪽은 글자가 놓인 방향으로 가름(실제 문서로는 확인하지 않음). 자동 시험 `test/erase.test.ts`
@@ -998,7 +1000,7 @@ object-src 'none';
     - Windows: 없는 프록시로 보내는 실행 옵션(`ARGS`)과 `Connection-Allowlist` 머리말. 옵션이 앱 창과 달라 자료 폴더를 따로 둠. WebView2에서는 돌려 보지 않음
     - 화면 옮기기는 자기 출처만 받고, 새 창과 내려받기는 거부함. 저장 자료는 매번 새것(`incognito`)
   - Slidev md의 코드 실행 허락: `stage.rs`의 `may_run`이 Node를 켜기 직전에 판정하고, 허락이 없으면 `asks:run`을 돌려줌. 허락은 재생 탭의 단추와 「영상 만들기」의 확인 창만 넘기고 MCP 도구는 넘기지 않음. 일반 탭의 허락(`slidevFolders`)은 보지 않음
-  - md·ipynb의 읽지 못한 그림: `src/md/lesson.ts`가 읽기에 실패한 주소를 `hvLost`에 모으고, `stage.js`가 그 그림은 기다리지 않고 장면마다 보이는지와 함께 돌려줌. `load.ts`가 처음 보이는 장면의 오류로 적음
+  - md·ipynb의 읽지 못한 그림: `viewer.js`가 `data-lost`로 적고, `stage.js`가 그 그림은 기다리지 않고 장면마다 보이는지와 함께 돌려줌. `load.ts`가 처음 보이는 장면의 오류로 적음
   - 스크롤 막대는 `bare.js`가 모든 틀에서 없앰. 페이지의 스크립트가 폭을 재기 전에 넣음
   - 숨은 창은 `requestAnimationFrame`이 멈추고 타이머가 느림. `stage.js`가 가로채, Rust가 16ms마다 부를 때 실행함
   - 다 그려졌는지는 글꼴, 그림, Mermaid, 보이는 슬라이드 하나, 300ms 동안 변화 없음으로 봄. 끊이지 않고 바뀌는 문서는 5초 뒤에 찍음

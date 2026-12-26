@@ -64,6 +64,8 @@ export function handleOf(path: string): FileSystemFileHandle {
         written: undefined as Written | undefined,
         seek: async (position: number) => void (keep = position),
         write: async (data: Uint8Array | string) => void parts.push(data),
+        // nothing is in the file before close
+        abort: async () => void parts.splice(0),
         close: async () => {
           const [first] = parts;
           // the md viewer writes text; the bytes of a document are not copied
