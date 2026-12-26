@@ -25,10 +25,10 @@ export function makingOf(text: string | null): Making | null {
   return whole ? (made as Making) : null;
 }
 
-/** The fields in the JSON `text`; null for none. */
+/** The fields in the JSON `text`, also behind the mark (BOM) that some editors of Windows put first; null for none. */
 export function fieldsOf(text: string | null): Fields | null {
   try {
-    const value: unknown = JSON.parse(text ?? 'null');
+    const value: unknown = JSON.parse((text ?? 'null').replace(/^\uFEFF/, ''));
     return isFields(value) ? value : null;
   } catch {
     return null;

@@ -36,6 +36,10 @@ export type FinishHost = {
   make(): void;
   /** Shows scene `at` in the scene editor. */
   edit(at: number): void;
+  /** It shows now in place of the lecture. */
+  shown(): void;
+  /** Whether what is typed could not be written changed (`failed`). */
+  changed(): void;
 };
 
 /** How often the files are looked at, in milliseconds. */
@@ -60,7 +64,7 @@ export class Finish {
   /** Whether something was typed since it was last written. */
   private dirty = false;
   /** Whether what is typed could not be written. */
-  private failed = false;
+  failed = false;
 
   private readonly said = make('span', { role: 'status' });
   private readonly again = button('영상 다시 만들기…', () => this.host.make());
@@ -124,6 +128,7 @@ export class Finish {
     await this.read().catch(fail('완성본을 보여 주지 못했습니다'));
     if (!this.finished) return void choose('아직 만든 영상이 없습니다', '「영상 만들기…」로 영상을 만든 뒤에 확인하세요.', ['확인']);
     if (this.on) return;
+    this.host.shown();
     this.box.hidden = false;
     this.behind.hidden = true;
     void this.look();
@@ -139,12 +144,20 @@ export class Finish {
     this.video.pause();
   }
 
+  /** Lets go of what is typed and could not be written once the user says so, `asking` before they are asked; false when they stay. */
+  async leave(asking = () => {}): Promise<boolean> {
+    await this.saving;
+    if (!this.failed) return true;
+    asking();
+    return !(await choose('제목과 설명을 저장하지 못했습니다', '지금 닫으면 완성본 확인에서 쓴 제목과 설명이 없어집니다.', ['닫기', '계속하기']));
+  }
+
   // ---------- the files ----------
 
   private readonly glance = () => invoke<string>('finish_glance', { path: this.path });
 
-  /** Takes the files as they are now, and what they say in place of what is typed when `anew`. */
-  private async read(anew = !this.saving): Promise<void> {
+  /** Takes the files as they are now, and what they say in place of what is typed when `anew`, which what could not be written is not lost by. */
+  private async read(anew = !this.saving && !this.failed): Promise<void> {
     // before they are read, so that one changed meanwhile is seen
     const seen = await this.glance().catch(() => '');
     const finished = await invoke<Finished | null>('finish_standing', { path: this.path });
@@ -155,7 +168,6 @@ export class Finish {
       Object.assign(this.title, { value: title });
       Object.assign(this.description, { value: description });
       this.text = finished.about;
-      this.failed = false;
     }
     this.render();
   }
@@ -179,15 +191,21 @@ export class Finish {
     // not what was approved, nor what can be until it is read
     Object.assign(this.finished!, { approved: false, files: null });
     this.dirty = true;
-    this.failed = false;
+    this.fails(false);
     this.render();
     this.saving ??= this.save()
       .catch((error) => {
-        this.failed = true;
+        this.fails(true);
         this.render();
         fail('저장하지 못했습니다')(error);
       })
       .finally(() => (this.saving = null));
+  }
+
+  private fails(on: boolean): void {
+    if (this.failed === on) return;
+    this.failed = on;
+    this.host.changed();
   }
 
   private async save(): Promise<void> {
@@ -290,6 +308,7 @@ export class Finish {
     const { redo, draft } = this.finished!;
     const marked = redo.includes(scene.id);
     const check = make('input', { type: 'checkbox', checked: marked });
+    check.dataset.key = `redo-${scene.id}`;
     check.addEventListener('change', () => {
       const others = redo.filter((id) => id !== scene.id);
       void invoke('finish_redo', { path: this.path, redo: check.checked ? [...others, scene.id] : others })
@@ -303,7 +322,10 @@ export class Finish {
         this.host.edit(at);
       }),
     ];
-    const line = make('div', { className: 'line' }, button(`${at + 1}. ${scene.chapter ?? scene.id} · ${clock(start)}`, () => this.goTo(at)), make('label', { className: 'check' }, check, '고칠 장면'));
+    const go = button(`${at + 1}. ${scene.chapter ?? scene.id} · ${clock(start)}`, () => this.goTo(at));
+    // its name changes as the lecture is checked
+    go.dataset.key = `scene-${scene.id}`;
+    const line = make('div', { className: 'line' }, go, make('label', { className: 'check' }, check, '고칠 장면'));
     return make('li', {}, line, ...(marked ? [make('div', { className: 'row' }, ...ways)] : []));
   }
 }

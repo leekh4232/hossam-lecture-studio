@@ -37,7 +37,9 @@ const win = getCurrentWebviewWindow();
  * what it shows; `failed` when it could not open it, `dirty` with changes
  * not saved.
  * `ready` once its viewer has started (`started`), `next` while its document
- * closes for another to take its place.
+ * closes for another to take its place. `asleep` reads its document, put off
+ * until the tab is first shown: of many opened at once only the one shown
+ * takes the time and memory of being read.
  */
 type Tab = {
   id: number;
@@ -51,6 +53,7 @@ type Tab = {
   dirty: boolean;
   ready: boolean;
   next: boolean;
+  asleep: (() => void) | null;
   started: Promise<void>;
   start: () => void;
 };
@@ -75,9 +78,8 @@ const focusShown = () => shown && viewOf(shown)?.focus();
 /** 「화면 모양」 and whether 한 줄 정리's tools are folded, which every viewer shows (platform/look.ts). */
 let look: Look = APP_DEFAULTS.look;
 let folded = APP_DEFAULTS.toolsFolded;
-/** Whether documents open in tabs, and how many at most (설정 「창과 탭」, kept by the app as `app`). */
-let tabsOn = false;
-let maxTabs = 5;
+/** Whether documents open in tabs (설정 「창과 탭」, kept by the app as `app`). */
+let tabsOn = APP_DEFAULTS.tabs;
 /** The Markdown documents seen as Slidev slides (「Slidev로 보기」), by path. */
 let slidevDocs: string[] = [];
 
@@ -85,7 +87,6 @@ async function readSettings(): Promise<void> {
   const app = await readApp();
   ({ look, toolsFolded: folded } = app);
   tabsOn = app.tabs === true;
-  maxTabs = Math.min(10, Math.max(2, Number(app.maxTabs) || 5));
   slidevDocs = Array.isArray(app.slidevDocs) ? app.slidevDocs.filter((each): each is string => typeof each === 'string') : [];
   await readRecordKeys();
 }
@@ -177,6 +178,7 @@ function given(tab: Tab, name: string, path: string | null): void {
  */
 function load(tab: Tab, opening?: Opening): void {
   tab.ready = false;
+  tab.asleep = null;
   const started = (tab.started = new Promise<void>((resolve) => (tab.start = resolve)));
   tab.view = opening ? viewOfPath(opening.path) : 'pdf';
   if (!opening) {
@@ -224,12 +226,18 @@ function onTabKey(event: KeyboardEvent): void {
   event.stopImmediatePropagation();
 }
 
-/** A new tab with the viewer, given the document `opening` or none. */
-function add(opening?: Opening): Tab {
+/** Gives the tab the document `name` as `given` does, which `read` reads once the tab is shown. */
+function sleep(tab: Tab, name: string, path: string | null, read: () => void): void {
+  given(tab, name, path);
+  tab.view = path ? viewOfPath(path) : 'pdf';
+  tab.asleep = read;
+}
+
+/** A new tab, its frame empty until it loads a viewer. */
+function add(): Tab {
   const frame = document.createElement('iframe');
   // load() gives it its own `started`
-  const tab: Tab = { id: ++lastId, view: 'pdf', frame, ...NO_DOC, ready: false, next: false, started: Promise.resolve(), start: () => {} };
-  load(tab, opening);
+  const tab: Tab = { id: ++lastId, view: 'pdf', frame, ...NO_DOC, ready: false, next: false, asleep: null, started: Promise.resolve(), start: () => {} };
   frame.addEventListener('load', () => frame.contentWindow?.addEventListener('keydown', onTabKey, true));
   frames.append(frame);
   tabs.push(tab);
@@ -241,6 +249,7 @@ function show(tab: Tab): void {
   // a lecture is not heard from a tab out of sight
   if (shown && shown !== tab) viewOf(shown)?.hvLesson?.pause();
   shown = tab;
+  tab.asleep?.();
   for (const each of tabs) each.frame.classList.toggle('shown', each === tab);
   focusShown();
   changed();
@@ -273,10 +282,10 @@ function remove(tab: Tab): void {
 /**
  * The tab's 닫기 button: as 문서 닫기, shown first, as the viewer asks there
  * about changes not saved; the tab goes once its document closed. One whose
- * viewer has not started goes at once.
+ * viewer has not started goes at once, and one asleep without being shown.
  */
 async function close(tab: Tab): Promise<void> {
-  if (await closeShown(tab)) remove(tab);
+  if (tab.asleep || (await closeShown(tab))) remove(tab);
 }
 
 /** Shows the tab and closes its document there; true when it closed, or its viewer has not started. */
@@ -305,11 +314,14 @@ async function replace(tab: Tab, then: () => void): Promise<boolean> {
 /** Opens a file the app knows no path of, as a dropped one on Windows: the tab showing it already, or one of its own (place). */
 async function openIn(handle: FileSystemFileHandle, batch: Batch): Promise<void> {
   const same = await tabWith(handle);
-  if (same) return show(same);
-  await place(handle.name, (tab) => {
-    given(tab, handle.name, null);
+  if (same) return bring(same, batch);
+  const read = (tab: Tab) => {
+    tab.asleep = null;
+    // also in place of an md or HTML, whose viewer opens no handle
+    if (!tab.ready || !viewOf(tab)?.viewerOpen) load(tab);
     void tab.started.then(() => viewOf(tab)?.viewerOpen?.(handle));
-  }, batch);
+  };
+  await place((tab) => sleep(tab, handle.name, null, () => read(tab)), batch);
 }
 
 /** Tells of the files dropped that the app does not open. */
@@ -317,57 +329,65 @@ async function tellUnopened(names: string[]): Promise<void> {
   await message(`열 수 없는 파일입니다. PDF · md · ipynb · html · 강의 파일(.lecture, lesson.json)과 초안(draft.json)을 엽니다.\n\n열지 않은 파일: ${names.join(', ')}`, { title: APP, kind: 'info' });
 }
 
-/** Tells which documents did not open as no more tabs could. */
-async function tellLeft(names: string[]): Promise<void> {
-  if (names.length) await message(`탭을 더 열 수 없습니다. 탭은 ${maxTabs}개까지 엽니다.\n\n열지 않은 문서: ${names.join(', ')}`, { title: APP, kind: 'info' });
+/**
+ * Documents opened together: the tab to show once all have theirs, and
+ * whether the user kept the document shown (취소), after which the rest of
+ * them does not open. `inTabs`: each in a tab of its own.
+ */
+type Batch = { shows: Tab | null; kept: boolean; inTabs: boolean };
+
+/** Shows the tab once the batch is through; at once with tabs off, where the next document takes its place. */
+function bring(tab: Tab, batch: Batch): void {
+  if (batch.inTabs) batch.shows = tab;
+  else show(tab);
 }
 
 /**
  * Where a document opens (DESIGN 「창과 탭」): the tab shown if it shows
- * none, else with tabs on a new tab while there are fewer than the most,
- * with tabs off the tab shown in place of its document, never refused.
- * `put` gives the tab its document. The names of those over the most go to
- * `left`; once the user keeps the document shown (취소), the rest of the
- * batch does not open either.
+ * none, else with tabs on a new tab, with tabs off the tab shown in place of
+ * its document. `put` gives the tab its document.
  */
-type Batch = { left: string[]; kept: boolean };
-async function place(name: string, put: (tab: Tab) => void, batch: Batch): Promise<void> {
+async function place(put: (tab: Tab) => void, batch: Batch): Promise<void> {
   if (batch.kept) return;
-  if (shown && showsNone(shown)) {
-    put(shown);
-    show(shown);
-  } else if (tabsOn && tabs.length >= maxTabs) {
-    batch.left.push(name);
-  } else if (tabsOn) {
-    const tab = add();
-    put(tab);
-    show(tab);
-  } else batch.kept = !(await replace(shown!, () => put(shown!)));
+  if (shown && !showsNone(shown) && !batch.inTabs) {
+    const tab = shown;
+    batch.kept = !(await replace(tab, () => put(tab)));
+    return;
+  }
+  const tab = shown && showsNone(shown) ? shown : add();
+  put(tab);
+  bring(tab, batch);
 }
 
 /** One opening after another, so a question about one is answered before the next. */
 let taking = Promise.resolve();
 const queued = (task: () => Promise<void>) => (taking = taking.then(task).catch((error) => console.error('cannot open', error)));
 
-/** Opens documents one batch after another, and tells of those not opened. */
-const inBatch = (open: (batch: Batch) => Promise<void>) =>
+/** Opens documents one batch after another; `again` those that were open together, in tabs also with tabs off. */
+const inBatch = (open: (batch: Batch) => Promise<void>, again = false) =>
   queued(async () => {
-    const batch: Batch = { left: [], kept: false };
-    await open(batch);
-    await tellLeft(batch.left);
+    const batch: Batch = { shows: null, kept: false, inTabs: again || tabsOn };
+    try {
+      await open(batch);
+    } finally {
+      // the user may have closed it meanwhile
+      if (batch.shows && tabs.includes(batch.shows)) show(batch.shows);
+    }
   });
 
-/** Opens the documents the app handed over. */
-const takeAll = (openings: Opening[]) =>
+/** Opens the documents the app handed over, and shows the last of them, or the one at `path`. */
+const takeAll = (openings: Opening[], path?: string | null, again = false) =>
   inBatch(async (batch) => {
     for (const opening of openings) {
       const showing = tabs.find((tab) => tab.path === opening.path);
       // one that failed to open is read again; one being read or asking (a password) is only shown
       if (showing?.failed) load(showing, opening);
-      if (showing) show(showing);
-      else await place(baseName(opening.path), (tab) => load(tab, opening), batch);
+      if (showing) bring(showing, batch);
+      else await place((tab) => sleep(tab, baseName(opening.path), opening.path, () => load(tab, opening)), batch);
     }
-  });
+    const last = path && tabs.find((tab) => tab.path === path);
+    if (last) bring(last, batch);
+  }, again);
 /** Opens the lecture or the draft at `path`, which the app made. */
 const openPicked = (path: string) => void takeAll([{ path }]);
 /** The page of the lecture or the draft at `path`, shown in its tab; none where it could not be opened. */
@@ -384,10 +404,7 @@ async function openLesson(path: string): Promise<Tab> {
   if (showing) {
     load(showing, { path });
     show(showing);
-  } else {
-    if (tabsOn && tabs.length >= maxTabs && !(shown && showsNone(shown))) throw new Error(`탭이 ${maxTabs}개까지 열려 더 열 수 없습니다. 사용자에게 탭을 닫아 달라고 하세요`);
-    await takeAll([{ path }]);
-  }
+  } else await takeAll([{ path }]);
   const tab = tabs.find((each) => each.path === path);
   if (!tab) throw new Error('강의 파일을 열지 않았습니다. 사용자가 열린 문서를 닫지 않았을 수 있습니다');
   await tab.started;
@@ -498,7 +515,8 @@ const shell: Shell = {
   print,
   report(frame, { name, failed, dirty }) {
     const tab = tabOf(frame);
-    if (!tab) return;
+    // the first screen still in the frame of a tab asleep
+    if (!tab || tab.asleep) return;
     tab.dirty = dirty;
     // the empty screen a viewer starts with, before it reads the document it was given
     if (tab.loading && name === null && !tab.ready) return changed();
@@ -729,8 +747,7 @@ document.addEventListener('drop', (event) => {
 
 // ---------- start ----------
 
-// the documents the app was given to start with: the first in the first tab,
-// the others as any opened after (DESIGN 「창과 탭」)
+// the documents the app was given to start with, as any opened after (DESIGN 「창과 탭」)
 const [, handed] = await Promise.all([
   // one that cannot be read, as while another program holds it, is not to keep the documents from opening
   readSettings().catch((error) => {
@@ -739,12 +756,14 @@ const [, handed] = await Promise.all([
   }),
   invoke<Opening[]>('take_openings'),
 ]);
-const first = [...openAgain(), ...handed];
-show(add(first[0]));
-void takeAll(first.slice(1)).then(() => {
-  const tab = before && !handed.length && tabs.find(({ path }) => path && path === before.shown);
-  if (tab) show(tab);
-});
+const again = openAgain();
+const first = [...again, ...handed];
+if (first.length) void takeAll(first, handed.length ? null : before?.shown, again.length > 0);
+else {
+  const tab = add();
+  load(tab);
+  show(tab);
+}
 // the items of the menu bar for the document go to the tab shown (platform/menu.ts), 설정 to this page
 await Promise.all([
   // while 설정 shows, an item for the document closes it first, rather than acting on a document out of sight

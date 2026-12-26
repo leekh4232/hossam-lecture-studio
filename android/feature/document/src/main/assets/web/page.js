@@ -1,5 +1,5 @@
 // 문서 화면. 앱(WebPage.kt)이 window.page의 함수를 부르고, 화면은 window.native로 알림.
-// 글자 크기, 표 맞춤, 제목 id, 지금 제목은 hossam-md-viewer 478f9b2의 extension/viewer.js에서 옮김(MIT, Copyright (c) 2026 이광호)
+// 글자 크기, 표 맞춤, 제목 id, 지금 제목은 hossam-md-viewer 980d19e의 extension/viewer.js에서 옮김(MIT, Copyright (c) 2026 이광호)
 
 import './katex/katex.min.js';
 import { renderMarkdown } from './md-viewer/render.js';
@@ -149,18 +149,19 @@ function setTheme(name) {
 // 한 줄에 들어가는 표는 앞 칸들을 글에 맞추고 마지막 칸이 남는 폭을 씀. 표마다 다시 배치하지 않게 재기와 바꾸기를 모아서 함
 function fitTables() {
   const tables = [...doc.querySelectorAll('table')];
-  tables.forEach((table) => table.classList.remove('v-fit'));
-  const rooms = tables.map((table) => table.parentElement.clientWidth);
-  tables.forEach((table) => {
-    table.style.width = 'max-content';
-    table.style.maxWidth = 'none';
-  });
-  const naturals = tables.map((table) => table.offsetWidth);
+  tables.forEach((table) => table.classList.remove('v-fit', 'v-wrap', 'v-break'));
+  const rooms = new Map(tables.map((table) => [table, table.parentElement.clientWidth]));
+  tables.forEach((table) => table.classList.add('v-measure'));
+  const fits = tables.map((table) => table.offsetWidth > 0 && table.offsetWidth <= rooms.get(table));
   tables.forEach((table, i) => {
-    table.style.width = '';
-    table.style.maxWidth = '';
-    if (naturals[i] > 0 && naturals[i] <= rooms[i]) table.classList.add('v-fit');
+    table.classList.remove('v-measure');
+    if (fits[i] && !table.hasAttribute('width')) table.classList.add('v-fit');
   });
+  let wide = tables;
+  for (const cls of ['v-wrap', 'v-break']) {
+    wide = wide.filter((table) => table.offsetWidth > rooms.get(table));
+    wide.forEach((table) => table.classList.add(cls));
+  }
 }
 
 // 글이 다시 흐른 뒤. 읽던 글을 제자리에 두고 판서를 다시 그림

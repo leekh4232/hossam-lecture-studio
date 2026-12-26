@@ -109,8 +109,7 @@ export abstract class Edits<Host extends EditsHost> {
     this.host = host;
     this.panel = panel;
     this.past = new Past(host.opened.value);
-    // typing not yet taken is lost with the page too
-    panel.addEventListener('input', () => host.changed(true));
+    panel.addEventListener('input', () => this.typed(true));
   }
 
   /** Shows the panel as things are now (`fill`). */
@@ -132,8 +131,7 @@ export abstract class Edits<Host extends EditsHost> {
   }
 
   private async write(): Promise<boolean> {
-    this.flush();
-    await this.checking;
+    await this.settle();
     if (!this.dirty) return true;
     const why = this.refuses();
     if (why) return this.tell(why);
@@ -170,6 +168,12 @@ export abstract class Edits<Host extends EditsHost> {
     }
   }
 
+  /** Takes in what is typed, and waits until the screen has it as the file would. */
+  async settle(): Promise<void> {
+    this.flush();
+    await this.checking;
+  }
+
   /** Lets go of what is not saved once the user says so, `asking` before they are asked; false when they stay. */
   async leave(asking = () => {}): Promise<boolean> {
     this.flush();
@@ -193,6 +197,13 @@ export abstract class Edits<Host extends EditsHost> {
   /** Takes in what is being typed. */
   protected flush(): void {
     if (this.panel.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  }
+
+  /** Tells whether there is something typed that is not taken yet: it is lost with the page too, and the press that leaves it may save it or take it back. */
+  private typed(on: boolean): void {
+    this.host.changed(on || this.dirty);
+    const can = { 되돌리기: on || this.past.can(false), 저장: on || this.dirty };
+    for (const [key, is] of Object.entries(can)) this.panel.querySelector<HTMLButtonElement>(`[data-key=${key}]`)!.disabled = !is;
   }
 
   /** Has the file checked as it is now, and then `done` before it shows. */
@@ -229,12 +240,22 @@ export abstract class Edits<Host extends EditsHost> {
       if (this.showing) return;
       // those of the field it stayed in place of (`fill`)
       const { was, take } = this.takes.get(el)!;
-      if (el.value === was) return this.host.changed(this.dirty);
+      if (el.value === was) return this.typed(false);
       this.next = (event as FocusEvent).relatedTarget as Element | null;
       take(el.value);
       this.next = null;
     });
     if (!rows) el.addEventListener('keydown', (event) => (event as KeyboardEvent).key === 'Enter' && !isComposing(event as KeyboardEvent) && el.blur());
+    return make('label', {}, label, el);
+  }
+
+  /** A line of the panel: `label` over a choice of `all`, by their values. */
+  protected pickOf<T extends string>(key: string, label: string, was: T, all: Record<T, string>, take: (now: T) => void): HTMLElement {
+    const el = make('select', {}, ...Object.entries<string>(all).map(([value, name]) => new Option(name, value, false, value === was)));
+    el.dataset.key = key;
+    el.dataset.was = was;
+    this.takes.set(el, { was, take: take as (now: string) => void });
+    el.addEventListener('change', () => this.takes.get(el)!.take(el.value));
     return make('label', {}, label, el);
   }
 
@@ -251,6 +272,13 @@ export abstract class Edits<Host extends EditsHost> {
     const { scrollTop } = panel;
     this.showing = true;
     if (field && putAround(panel, fresh, held, again)) {
+      // the list of a choice may be open, which goes on as it is unless there is another
+      if (held.tagName === 'SELECT' && held.innerHTML !== again.innerHTML) {
+        const { value } = held;
+        held.replaceChildren(...again.childNodes);
+        // Chromium picks the last of those put in one by one
+        held.value = value;
+      }
       // set only when it is another, as that moves the cursor
       if (held.value === held.dataset.was && held.value !== field.was) held.value = field.was;
       held.dataset.was = field.was;
@@ -261,6 +289,8 @@ export abstract class Edits<Host extends EditsHost> {
       if (field) again!.value = held!.value;
     }
     this.showing = false;
+    // the buttons made anew know nothing of it
+    if (field && held!.value !== field.was) this.typed(true);
     panel.scrollTop = scrollTop;
   }
 

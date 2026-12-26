@@ -1,9 +1,10 @@
 //! HTML documents (DESIGN 「html」): a page the user picked shows in a frame
-//! of an origin of its own, `hvdoc:` (http://hvdoc.localhost on Windows),
-//! which serves only the files of the document's folder and below, so the
-//! page has neither the app's commands nor any file outside that folder.
-//! A deck Slidev built has an origin to itself, at its top: its router takes
-//! the path for the slide's number, and it looks for its files from there.
+//! of an origin of its own, `hvdoc://<id>` (http://hvdoc.<id>.localhost on
+//! Windows), which serves only the files of the document's folder and below, so
+//! the page has neither the app's commands, nor any file outside that folder,
+//! nor the page and the files of another document.
+//! A deck Slidev built is at the top of its origin: its router takes the path
+//! for the slide's number, and it looks for its files from there.
 //! Every HTML file it serves takes a small script first (html-bridge.js) that
 //! tells the tab's page where the document scrolled and hands it the app's
 //! keys; the page talks to it by `postMessage` only.
@@ -12,26 +13,27 @@ use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
 
+use percent_encoding::{percent_decode_str, utf8_percent_encode, NON_ALPHANUMERIC};
 use sha2::{Digest, Sha256};
 use tauri::http::{header, Request, Response, StatusCode, Uri};
-use tauri::{Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
+use tauri::{AppHandle, Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 
+use crate::docs;
 use crate::files::{self, Picked};
 use crate::store::Store;
 
 /// The scheme of the documents' origin.
 pub const SCHEME: &str = "hvdoc";
 
-/// Each HTML document opened, by the id in its URLs.
+/// Each HTML document opened, by the id that is its host.
 #[derive(Default)]
 pub struct Opened(Mutex<HashMap<String, Document>>);
 
 #[derive(Clone)]
 struct Document {
     folder: PathBuf,
-    /// Its file when it is a deck Slidev built, whose id is its host.
+    /// Its file when it is a deck Slidev built.
     deck: Option<PathBuf>,
 }
 
@@ -56,9 +58,8 @@ pub fn csp_offline() -> String {
 pub const BRIDGE: &str = concat!(include_str!("places.js"), include_str!("html-bridge.js"));
 
 /// The URL of the HTML document at `path`, one the user picked, as the tab's
-/// page shows it. Its id is not one a page could guess, as every document but
-/// a deck shares the one origin; a deck's stays the same, and with it what the
-/// deck keeps in its origin.
+/// page shows it. Its id is one no page could guess, made of a secret of this
+/// computer, and stays the same, and with it what the page keeps in its origin.
 #[tauri::command]
 pub fn html_open(
     path: PathBuf,
@@ -72,26 +73,33 @@ pub fn html_open(
     let name = file.file_name().ok_or("no name")?.to_string_lossy();
     let deck = is_deck(&std::fs::read(&file).map_err(|e| e.to_string())?);
     let mut hash = Sha256::new();
-    if !deck {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH);
-        hash.update(format!("{:?}", now.unwrap_or_default()));
-    }
+    hash.update(store.secret("htmlSecret")?);
     hash.update(file.display().to_string());
     let id: String = hash.finalize()[..12]
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    let name = percent_encoding::utf8_percent_encode(&name, percent_encoding::NON_ALPHANUMERIC);
-    let url = match (deck, cfg!(windows)) {
-        (true, true) => format!("http://{SCHEME}.{id}.localhost/"),
-        (true, false) => format!("{SCHEME}://{id}/"),
-        (false, true) => format!("http://{SCHEME}.localhost/{id}/{name}"),
-        (false, false) => format!("{SCHEME}://localhost/{id}/{name}"),
+    let mut url = if cfg!(windows) {
+        format!("http://{SCHEME}.{id}.localhost/")
+    } else {
+        format!("{SCHEME}://{id}/")
     };
+    if !deck {
+        url.extend(utf8_percent_encode(&name, NON_ALPHANUMERIC));
+    }
     let deck = deck.then(|| file.clone());
     let document = Document { folder, deck };
     opened.0.lock().unwrap().insert(id, document);
     Ok(url)
+}
+
+/// Opens the file at `url`, which an HTML document links and the user pressed,
+/// as one an md links (docs.rs `open_linked`). The URL is of the document's
+/// origin, so the file is in its folder or below.
+#[tauri::command]
+pub fn open_beside(app: AppHandle, url: String, opened: State<Opened>) -> Result<(), String> {
+    let url = url.parse().map_err(|_| "파일의 주소가 아닙니다")?;
+    docs::open_found(&app, file_of(&opened, &url))
 }
 
 /// Whether `page` is one Slidev built, by the meta tag it puts in.
@@ -100,8 +108,8 @@ fn is_deck(page: &[u8]) -> bool {
     page.windows(tag.len()).any(|at| at == tag)
 }
 
-/// Serves `/<id>/<path in the folder>`, or a deck's own origin: the file, or
-/// 404 for one outside the folder or not there. On a thread of its own, as a
+/// Serves a document's origin: the file at the path in its folder, or 404 for
+/// one outside the folder or not there. On a thread of its own, as a
 /// video may take long to read and the app's windows wait on this one.
 pub fn serve<R: Runtime>(
     ctx: UriSchemeContext<'_, R>,
@@ -203,20 +211,16 @@ fn in_utf8(page: Vec<u8>) -> (Vec<u8>, &'static str) {
 
 /// The file at `url`, when it is in the folder of its document or below.
 fn file_of(opened: &Opened, url: &Uri) -> Option<PathBuf> {
-    let get = |id: &str| opened.0.lock().unwrap().get(id).cloned();
     // on Windows a host ends with .localhost
     let host = url.host()?;
-    if let Some(document) = get(host.strip_suffix(".localhost").unwrap_or(host)) {
-        return asked(&document.folder, &document.deck?, url.path());
+    let id = host.strip_suffix(".localhost").unwrap_or(host);
+    let Document { folder, deck } = opened.0.lock().unwrap().get(id).cloned()?;
+    if let Some(deck) = deck {
+        return asked(&folder, &deck, url.path());
     }
-    let (id, rest) = url.path().trim_start_matches('/').split_once('/')?;
-    let Document { folder, deck: None } = get(id)? else {
-        return None;
-    };
-    let rest = percent_encoding::percent_decode_str(rest)
-        .decode_utf8()
-        .ok()?;
-    file_in(&folder, &folder, &rest)
+    let name = url.path().trim_start_matches('/');
+    let name = percent_decode_str(name).decode_utf8().ok()?;
+    file_in(&folder, &folder, &name)
 }
 
 /// The file `name` beside `from`, when it is in `folder` or below.
@@ -235,9 +239,7 @@ fn file_in(folder: &Path, from: &Path, name: &str) -> Option<PathBuf> {
 /// go; and a page of the deck itself is the document again.
 pub fn asked(folder: &Path, file: &Path, url: &str) -> Option<PathBuf> {
     let path = url.split(['?', '#']).next()?;
-    let path = percent_encoding::percent_decode_str(path)
-        .decode_utf8()
-        .ok()?;
+    let path = percent_decode_str(path).decode_utf8().ok()?;
     let mut rest = path.trim_start_matches('/');
     let page = !rest.rsplit('/').next()?.contains('.');
     while !rest.is_empty() {
@@ -401,7 +403,16 @@ mod tests {
     }
 
     #[test]
-    fn keeps_a_deck_to_its_own_origin() {
+    fn knows_the_files_the_bridge_leaves_in_place() {
+        let (_, shown) = BRIDGE.split_once(r"const SHOWN = /\.(").unwrap();
+        for ext in shown.split_once(')').unwrap().0.split('|') {
+            let kind = kind_of(Path::new(&format!("a.{ext}")));
+            assert_ne!(kind, "application/octet-stream", "{ext}");
+        }
+    }
+
+    #[test]
+    fn keeps_a_document_to_its_own_origin() {
         let folder = std::env::temp_dir().canonicalize().unwrap();
         let file = folder.join(format!("hv-deck-{}.html", std::process::id()));
         std::fs::write(&file, "x").unwrap();
@@ -417,11 +428,24 @@ mod tests {
             assert_eq!(at(format!("hvdoc://{host}/")).as_ref(), Some(&file));
             assert_eq!(at(format!("hvdoc://{host}/3")).as_ref(), Some(&file));
         }
+        for host in ["bb", "bb.localhost"] {
+            assert_eq!(at(format!("hvdoc://{host}/{name}")).as_ref(), Some(&file));
+            assert_eq!(at(format!("hvdoc://{host}/3")), None);
+        }
+        // a link's address: with its part, and never out of the folder
         assert_eq!(
-            at(format!("hvdoc://localhost/bb/{name}")).as_ref(),
+            at(format!("hvdoc://bb/{name}?a#page=2")).as_ref(),
             Some(&file)
         );
-        for url in ["localhost/aa/", "bb/", "localhost/", "cc/"] {
+        let above = folder.file_name().unwrap().to_str().unwrap();
+        for out in ["..%2F", "%2e%2e%2f", "x%2F..%2F..%2F", "%2F"] {
+            assert_eq!(
+                at(format!("hvdoc://bb/{out}{above}%2F..%2F..%2Fetc%2Fhosts")),
+                None,
+                "{out}"
+            );
+        }
+        for url in ["bb/aa/", "localhost/bb/", "localhost/", "cc/"] {
             assert_eq!(at(format!("hvdoc://{url}{name}")), None, "{url}");
         }
         std::fs::remove_file(file).unwrap();

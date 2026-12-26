@@ -78,11 +78,9 @@ const app = await readApp();
 const range = (from: number, to: number): [number, string][] => Array.from({ length: to - from + 1 }, (_, i) => [from + i, `${from + i}개`]);
 
 const [tabsRow, tabsOn] = switchRow('탭 사용', '켜면 문서를 한 창의 탭으로 엽니다. 끄면 보고 있는 문서 대신 엽니다');
-const [maxRow, maxTabs] = listRow('최대 탭 수', range(2, 10), '탭을 쓸 때 한 창에 여는 문서 수');
 const [placeRow, place] = switchRow('창 크기와 자리 기억', '끄면 1280×860 크기로 화면 가운데에 엽니다');
 const [recentRow, recentCount] = listRow('최근 문서 개수', range(0, 20), '0개이면 최근 문서를 남기지 않습니다');
 setOn(tabsOn, app.tabs === true);
-maxTabs.value = String(app.maxTabs);
 setOn(place, app.rememberWindow !== false);
 recentCount.value = String(app.recentCount);
 for (const [button, id] of [[tabsOn, 'tabs'], [place, 'rememberWindow']] as const) {
@@ -91,13 +89,13 @@ for (const [button, id] of [[tabsOn, 'tabs'], [place, 'rememberWindow']] as cons
     void keepApp(id, isOn(button));
   });
 }
-for (const [select, id] of [[maxTabs, 'maxTabs'], [recentCount, 'recentCount']] as const) select.addEventListener('change', () => void keepApp(id, Number(select.value)));
+recentCount.addEventListener('change', () => void keepApp('recentCount', Number(recentCount.value)));
 
 const section = Object.assign(document.createElement('section'), { id: 'sec-window' });
 section.setAttribute('role', 'tabpanel');
 section.innerHTML = '<h3>창과 탭</h3><div class="group"></div><p>탭 설정은 다음에 여는 문서부터 씁니다. 이미 열린 탭은 그대로 둡니다.</p><div class="group-h">창</div><div class="group"></div><div class="group-h">최근 문서</div><div class="group"></div>';
 const [tabGroup, windowGroup, recentGroup] = section.querySelectorAll('.group');
-tabGroup.append(tabsRow, maxRow);
+tabGroup.append(tabsRow);
 windowGroup.append(placeRow);
 recentGroup.append(recentRow);
 

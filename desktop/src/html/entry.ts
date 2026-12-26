@@ -23,8 +23,10 @@ import { takeDrops } from '../platform/drop.ts';
 import { exportButton, exportPdf } from '../platform/export.ts';
 import { windowsKey } from '../platform/os.ts';
 import { shell } from '../platform/shell.ts';
+import { toast } from '../platform/toast.ts';
 import { DeckClass, type SlidePlace } from './class.ts';
 import { plainPath } from '../md/paths.ts';
+import { OPENING } from '../shell/pages.ts';
 import { runsWith } from '../slidev/leave.ts';
 import { slideUrl } from '../slidev/url.ts';
 
@@ -161,19 +163,24 @@ type Said =
   | { kind: 'scroll'; x: number; y: number; w: number; h: number }
   | { kind: 'slide'; n: number | null; hash: boolean; total: number | null; box: SlideBox | null }
   | ({ kind: 'place' } & SlidePlace)
-  | { kind: 'read'; id: number; shown: string; selected: string; all: string; box: SlideBox | null; pictures: [number, number, number, number][] }
+  | { kind: 'read'; id: number; shown: string; selected: string; all: string; box: SlideBox | null; pictures: [number, number, number, number][]; loading: boolean }
   | { kind: 'sought'; id: number; places: { around: string; shown: boolean }[] }
   | { kind: 'places'; scale: number; moved: { id: number; rects: Rect[] | null }[] }
   | { kind: 'menu'; x: number; y: number }
   | { kind: 'drag' }
-  | { kind: 'link'; href: string }
+  | { kind: 'link' | 'file'; href: string }
   | { kind: 'went'; how: string; href: string }
   | { kind: 'key'; code: string; key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean };
+
+/** Done once the page hears what it is asked, which is lost on it before. */
+let greet = () => {};
+const greeted = new Promise<void>((resolve) => (greet = resolve));
 
 addEventListener('message', (event: MessageEvent) => {
   const said = event.data as Said & { hv?: unknown };
   if (event.source !== frame.contentWindow || said?.hv !== true) return;
   if (said.kind === 'hello') {
+    greet();
     // a page that has the app's commands is a fault of the isolation (DESIGN 「html」)
     if (said.ipc) console.error('the HTML page has Tauri');
     document.body.dataset.ipc = String(said.ipc);
@@ -203,7 +210,9 @@ addEventListener('message', (event: MessageEvent) => {
   } else if (said.kind === 'drag') {
     letThrough();
   } else if (said.kind === 'link') {
-    openWeb(said.href);
+    openLink('open_web', said.href);
+  } else if (said.kind === 'file') {
+    openLink('open_beside', said.href);
   } else if (said.kind === 'key') {
     key(said);
   }
@@ -212,10 +221,10 @@ addEventListener('message', (event: MessageEvent) => {
 /** When a link was last opened. */
 let openedAt = -Infinity;
 /** A press in the page counts here too, for a few seconds: a page may post links without one, or many for one, of which one a second opens. */
-function openWeb(url: string): void {
+function openLink(command: 'open_web' | 'open_beside', url: string): void {
   if (performance.now() - openedAt < 1000 || !navigator.userActivation?.isActive) return;
   openedAt = performance.now();
-  void invoke('open_web', { url });
+  invoke(command, { url }).catch((why) => toast($('toast'), `링크를 열지 못했습니다. ${why}`));
 }
 
 /** A key the page passed on, as a key pressed in this page. */
@@ -248,22 +257,28 @@ let reading: Promise<Extract<Said, { kind: 'read' }>> | null = null;
 function readPage(): Promise<Extract<Said, { kind: 'read' }>> {
   return (reading ??= askPage<'read'>({ hv: 'read' }).finally(() => (reading = null)));
 }
+/** As readPage, for its text: one still coming in with none yet is not one without text. */
+async function readText(): Promise<Extract<Said, { kind: 'read' }>> {
+  const said = await readPage();
+  if (said.loading && !said.all) throw new Error(OPENING);
+  return said;
+}
 /** Asks the page and gives what it says with the same id. */
 function askPage<K extends 'read' | 'sought'>(message: { hv: string; [key: string]: unknown }): Promise<Extract<Said, { kind: K }>> {
   if (!$('asks').hidden) return Promise.reject(new Error('사용자가 앱에서 이 덱의 코드 실행을 허락해야 슬라이드가 열립니다. AI 연결로는 허락할 수 없습니다'));
   const id = ++askId;
   return new Promise((resolve, reject) => {
     asked.set(id, (said) => resolve(said as Extract<Said, { kind: K }>));
-    post({ ...message, id });
+    void greeted.then(() => post({ ...message, id }));
     setTimeout(() => asked.delete(id) && reject(new Error(NO_ANSWER)), PAGE_WAIT);
   });
 }
 window.hvRead = {
   where: () => ({ page: slide ?? null, pages: slide === undefined ? null : slides, kind: kind() }),
-  shown: async () => (await readPage()).shown,
+  shown: async () => (await readText()).shown,
   selected: async () => (await readPage()).selected,
   // of a deck's Markdown the page has the slide shown alone: the app reads the file
-  ...(deck ? {} : { all: async () => (await readPage()).all }),
+  ...(deck ? {} : { all: async () => (await readText()).all }),
   // the page's pictures, in its pixels, as this page shows them zoomed
   pictures: async () => {
     const { left, top } = frame.getBoundingClientRect();

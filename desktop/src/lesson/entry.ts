@@ -13,6 +13,7 @@ import { clock, faultLine, sceneAt } from './lesson.ts';
 import { Opened, runsText } from './load.ts';
 import { Picture } from './picture.ts';
 import { Player } from './player.ts';
+import { keepPresses } from './presses.ts';
 import { boxesOf, namesOf } from './quiz.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -27,6 +28,7 @@ let editor: Editor | null = null;
 let finish: Finish | null = null;
 
 const board = new Board($('view'), $('sheet'), canvas);
+keepPresses(document);
 
 // ---------- what shows ----------
 
@@ -169,6 +171,8 @@ scenes.addEventListener('change', () => goTo(scenes.selectedIndex));
 captions.addEventListener('click', () => caption(!picture?.captions));
 /** Whether the file is what the editor has, saved by the answer `yes` to `why` it has to be. */
 async function savedFor(why: string, yes: string): Promise<boolean> {
+  // also what was only taken back, whose scenes are still being read
+  await editor?.settle();
   return !editor?.dirty || (!(await choose('저장하지 않은 편집이 있습니다', why, [yes, '취소'])) && editor.save());
 }
 $('make').addEventListener('click', async () => {
@@ -210,7 +214,7 @@ document.addEventListener('keydown', (event) => {
 // ---------- the window's page ----------
 
 takeDrops();
-board.serve(() => editor, { prev: () => step(-1), next: () => step(1), page: (n) => goTo(Number(n) - 1) });
+board.serve(() => editor, { prev: () => step(-1), next: () => step(1), page: (n) => goTo(Number(n) - 1) }, async (asking) => finish?.leave(asking) ?? true);
 // a scene is to the AI what a page is (src/shell/mcp.ts)
 window.hvRead = {
   where: () => ({ page: opened && player ? sceneAt(opened.times, player.now) + 1 : null, pages: opened?.times.length ?? null, kind: '강의 파일(쪽 번호는 장면 번호)' }),
@@ -273,6 +277,7 @@ if (opened.errors.length) {
 } else {
   const { times, lesson } = opened;
   Object.assign(canvas, { width: lesson!.video.width, height: lesson!.video.height });
+  const report = (dirty: boolean) => shell.report(window, { name, failed: false, dirty: dirty || !!finish?.failed });
   picture = new Picture(opened, false);
   player = new Player(opened);
   picture.picked = null;
@@ -297,7 +302,7 @@ if (opened.errors.length) {
         choices.replaceChildren();
         show();
       },
-      changed: (dirty) => shell.report(window, { name, failed: false, dirty }),
+      changed: report,
       goTo(to) {
         // what waited for the save, as making the video, is of the new file
         path = to;
@@ -314,6 +319,9 @@ if (opened.errors.length) {
       goTo(at);
       editing(true);
     },
+    // what is not seen is not changed by the keys either
+    shown: () => editing(false),
+    changed: () => report(editor!.dirty),
   });
   list();
   $('stage').hidden = false;

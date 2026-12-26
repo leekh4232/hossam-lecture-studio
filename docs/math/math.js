@@ -6,7 +6,7 @@ const OPEN = '\ufdd0';
 const FILL = '\ufdd1';
 const DIGIT = 0xe000;
 const BASE = 6400;
-const HIDDEN = new RegExp(`${OPEN}\\s*([\ue000-\uf8ff])\\s*([\ue000-\uf8ff])(?:\\s*${FILL})*`, 'g');
+export const HIDDEN = new RegExp(`${OPEN}\\s*([\ue000-\uf8ff])\\s*([\ue000-\uf8ff])(?:\\s*${FILL})*`, 'g');
 
 /** 목록과 인용의 앞머리 */
 const LEAD = /(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*/y;
@@ -17,7 +17,8 @@ const COMMENT = /<!--[^]*?-->/y;
 const VERBATIM = /<(pre|code|kbd|samp|script|style|textarea)\b[^>]*>[^]*?<\/\1\s*>/iy;
 const TAG = /<\/?[a-z][\w-]*(?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>|<[a-z][a-z\d+.-]*:[^\s<>]*>/iy;
 const ADDRESS = /https?:\/\/[^\s<]+/y;
-const DESTINATION = /\]\((?:<[^<>\n]*>|(?:[^\s()\\]|\\.|\([^\s()]*\))*)/y;
+// 글자마다가 아니라 묶음으로 셈: 수십 MB인 data 그림에서 정규식의 자리가 모자람
+const DESTINATION = /\]\((?:<[^<>\n]*>|(?:[^\s()\\]+|\\.|\([^\s()]*\))*)/y;
 const BLANK = /\n[ \t\r>]*(?=\n|$)/g;
 
 /** 한 문서의 수식. [hide]는 셀마다 부르고 [draw]는 다 붙인 뒤에 부름 */
@@ -29,9 +30,9 @@ export class MathText {
     if (!/\$|\\[([]/.test(text) || text.includes(OPEN)) return text;
     let hidden = '';
     let from = 0;
-    for (const { start, end, ...formula } of formulasIn(text)) {
-      hidden += text.slice(from, start) + this.#cover(text.slice(start, end), formula);
-      from = end;
+    for (const formula of formulasIn(text)) {
+      hidden += text.slice(from, formula.start) + this.#cover(text.slice(formula.start, formula.end), formula);
+      from = formula.end;
     }
     return hidden + text.slice(from);
   }
@@ -66,11 +67,12 @@ export class MathText {
     }
   }
 
-  #of = (high, low) => this.formulas[(high.charCodeAt() - DIGIT) * BASE + low.charCodeAt() - DIGIT];
+  /** 자리표의 두 글자가 가리키는 수식. `start`와 `end`는 원문에서 그 수식의 자리 */
+  of = (high, low) => this.formulas[(high.charCodeAt() - DIGIT) * BASE + low.charCodeAt() - DIGIT];
 
   #written(text) {
     return text.replace(HIDDEN, (covered, high, low) => {
-      const { pieces } = this.#of(high, low);
+      const { pieces } = this.of(high, low);
       let i = 0;
       return covered.replace(/\S+/g, () => pieces[i++].replace('\r', ''));
     });
@@ -80,7 +82,7 @@ export class MathText {
     const nodes = [];
     let from = 0;
     for (const { 0: covered, 1: high, 2: low, index } of text.matchAll(HIDDEN)) {
-      nodes.push(text.slice(from, index), drawOne(this.#of(high, low), katex) ?? this.#written(covered));
+      nodes.push(text.slice(from, index), drawOne(this.of(high, low), katex) ?? this.#written(covered));
       from = index + covered.length;
     }
     return [...nodes, text.slice(from)].filter((node) => node !== '');

@@ -5,6 +5,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { written } from '../lesson/edit.ts';
 import { button, choose, make } from '../lesson/edits.ts';
+import { forgetPress } from '../lesson/presses.ts';
 import { AROUND, fitting } from '../platform/fitting.ts';
 import { askClashes } from './clashes.ts';
 import { minutesOf } from './draft.ts';
@@ -143,6 +144,7 @@ export abstract class Voicing {
   }
 
   protected turn(to: Place): void {
+    forgetPress();
     const turned = to.scene !== this.at.scene || !this.box.childElementCount;
     this.at = to;
     if (turned) this.host.shown(to.scene);
@@ -247,6 +249,8 @@ export abstract class Voicing {
       const asked = await this.asked();
       if (!asked) return;
       const { lesson, voices, made, was } = asked;
+      // it may have been read anew as this screen opened
+      if (!this.host.opened.approved) throw '그 사이에 초안이나 문서가 바뀌어 강의를 만들지 않았습니다. 「음성 화면 닫기」를 누르고 바뀐 곳을 확인해 다시 승인하세요';
       this.notice = '강의를 만드는 중입니다…';
       this.render();
       const result = await invoke<{ path: string; quiet: boolean }>('voice_make', {
@@ -312,7 +316,10 @@ export abstract class Voicing {
 
   /** The button that plays the sentence shown, under the key R. */
   protected get listen(): HTMLButtonElement {
-    return this.act(this.playing ? '처음부터 듣기' : '듣기', 'R', this.replay, this.busy || !this.part);
+    const el = this.act(this.playing ? '처음부터 듣기' : '듣기', 'R', this.replay, this.busy || !this.part);
+    // its name changes as the sound ends
+    el.dataset.key = 'listen';
+    return el;
   }
   protected readonly replay = (): void => void this.play().catch((error) => this.tell(error));
 

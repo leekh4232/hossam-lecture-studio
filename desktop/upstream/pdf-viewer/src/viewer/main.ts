@@ -117,7 +117,7 @@ const selection = new TextSelection(
   main,
   () => permissions.permit('copy'),
   () => markup.textChanged(),
-  (page, selected) => void markup.markCut(page, selected),
+  (page, selected, mode) => void edits.track(markup.markCut(page, selected, mode)),
 );
 // made before the 메모·펜 mode, so that its Escape comes first (「Esc의 차례」)
 const capture = new Capture(view, worker, main);
