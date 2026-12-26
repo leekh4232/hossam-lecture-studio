@@ -94,6 +94,8 @@ function tell(): void {
   $('read').hidden = $('back').hidden = $('make').hidden = !voices;
   $('voice').hidden = voices || !opened!.approved;
   $('approve').hidden = voices || opened!.approved;
+  const stage = voices ? '음성과 영상' : opened!.stage;
+  $('stages').replaceChildren(...STAGES.map((textContent) => make('li', { textContent, ariaCurrent: textContent === stage ? 'step' : null })));
   if (voicing) {
     const { said, whole } = voicing.summary;
     $('summary').textContent = said;
@@ -106,8 +108,6 @@ function tell(): void {
   const { unsure, notes } = left();
   const cited = draft!.scenes.flatMap(({ sentences }) => sentences).filter(({ sources }) => sources.length).length;
   $('summary').textContent = [`장면 ${draft!.scenes.length}개`, `약 ${minutesOf(draft!.about_ms)}`, `확인할 문장 ${unsure}개`, `근거 있는 문장 ${cited}개`, notes && `부탁 ${notes}건`, errors.length && `오류 ${errors.length}건`, warnings.length && `경고 ${warnings.length}건`, hints.length && `살펴볼 것 ${hints.length}건`].filter(Boolean).join(' · ');
-  const { stage } = opened!;
-  $('stages').replaceChildren(...STAGES.map((textContent) => make('li', { textContent, ariaCurrent: textContent === stage ? 'step' : null })));
   $('copy').hidden = stage !== '대본 쓰는 중';
   const whole = opened!.faultsOf(null);
   $('faults').hidden = !whole.errors.length && !whole.warnings.length && !standing.wrong;
