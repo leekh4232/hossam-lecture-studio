@@ -211,7 +211,6 @@
      * is above and below is scrolled to.
      */
     cut: (root, view, flows) => {
-      const { text, at } = flatten(root);
       const boxes = new Map();
       /** What the text of `el` shows within; null where all is hidden on purpose, as what only a screen reader reads is. */
       const boxOf = (el) => {
@@ -228,13 +227,14 @@
         return box;
       };
       const part = (from, to, least, most) => Math.max(0, Math.min(to, most) - Math.max(from, least)) / (to - from);
-      return [...text.matchAll(/\S+/g)].flatMap(({ 0: word, index }) => {
-        const places = at.slice(index, index + word.length);
+      return wordsOf(root).flatMap(({ word, places }) => {
         const box = boxOf(places[0][0].parentElement);
         if (!box) return [];
+        // its boxes are only of what it shows
+        const wide = places.some(([node]) => node.nodeType !== Node.TEXT_NODE && node.matches('.hv-wide'));
         const hidden = lines(rangesOf(places)).some(([left, top, right, bottom]) => {
           if (flows && (bottom <= view[1] || top >= view[3])) return false;
-          return part(left, right, box[0], box[2]) < 0.8 || (!flows && part(top, bottom, box[1], box[3]) < 0.6);
+          return wide || part(left, right, box[0], box[2]) < 0.8 || (!flows && part(top, bottom, box[1], box[3]) < 0.6);
         });
         return hidden ? [word] : [];
       });

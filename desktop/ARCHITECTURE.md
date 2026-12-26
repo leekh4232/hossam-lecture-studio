@@ -380,6 +380,7 @@ object-src 'none';
 | 항목 | 판 | 근거 |
 | --- | --- | --- |
 | `mupdf`(mupdf.js) | 1.28.6 | `hossam-pdf-viewer/package.json`. npm `latest`도 1.28.6 |
+| `katex` | 0.19.2 | 저장소 루트의 `docs/MATH.md`. Android판과 같은 판. 스타일과 `woff2` 글꼴은 `scripts/build.mjs`가 `dist/md/katex/`에 담음 |
 | `marked` | 12.0.2 | `hossam-md-viewer/package.json`. npm `latest`는 18.4.2지만 원본과 같은 모양을 위해 올리지 않음 |
 | `highlight.js` | 11.11.1 | 같은 파일. npm `latest`는 11.13.0 |
 | `dompurify` | 3.5.1 | 같은 파일. npm `latest`도 3.5.1 |
@@ -797,7 +798,7 @@ object-src 'none';
 ### md 가져오기
 
 - `upstream/md-viewer/`: hossam-md-viewer b37cf91의 extension(뷰어·설정 페이지·테마·media·빌드된 vendor)과 src 3개, LICENSE(MIT). 뺀 것과 고친 곳은 `UPSTREAM.json`
-- 원본 `viewer.js`는 두 곳만 고침: 파일 읽기(`window.hvReadFileUrl`)와 텍스트 강조의 쓰기 핸들(`window.hvHandleOf`)
+- 원본 `viewer.js`에서 고친 곳: 파일 읽기(`window.hvReadFileUrl`), 텍스트 강조의 쓰기 핸들(`window.hvHandleOf`), 수식(`src/md/math.ts`를 거쳐 그리고, 제목과 목차의 글을 적은 글로 읽음)
 - `src/md/chrome.ts`가 `window.chrome`을 대신함: storage.local은 앱 저장소의 `md` 목록(`store_*`), 바뀐 설정은 모든 탭에 알림, 설정 페이지는 앱의 설정 패널에 `md/options.html`로 띄움
 - 파일 읽기: 문서는 `read_file`, 문서가 링크한 그림은 새 명령 `read_near`(고른 문서의 폴더와 그 아래, 그림 확장자만)
 - 파일 감시는 원본의 주기 확인을 그대로 씀

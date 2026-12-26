@@ -8,6 +8,16 @@ import * as render from '../../upstream/md-viewer/extension/vendor/render.js';
 
 export { textOf };
 
+/** The text `el` shows, its formulas as written. */
+export const shownOf = (el: HTMLElement): string => (el.querySelector('.hv-math') ? textOf(el) : el.innerText);
+
+/** The text selected, its formulas as written, as when it is copied. */
+export function selectedText(): string {
+  let text = String(getSelection());
+  copyMath({ clipboardData: { setData: (type: string, data: string) => type === 'text/plain' && (text = data) }, preventDefault() {} } as unknown as ClipboardEvent);
+  return text;
+}
+
 type Cell = { cell_type: string; source: string | string[] };
 
 /** The formulas of the document drawn last. */
