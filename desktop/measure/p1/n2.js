@@ -1,0 +1,10 @@
+const S='/tmp/p1/doc/';await open(S+'n1.pdf');
+const hits=()=>$$('.hit').map(h=>h.dataset.kind+h.dataset.ref);
+const bar=()=>$$('.minibar button').map(b=>(b.getAttribute('aria-label')||b.title));
+for(const [t,y] of [['hl',.173],['ul',.192],['st',.212]])await T('글 '+t,async()=>{tool(t);await zz(250);mdrag([.13,y],[.55,y]);await until(()=>$('.minibar'),3000);const b=bar();$$('.minibar button').find(b=>b.getAttribute('aria-pressed')==='true')?.click();await zz(900);return[b,hits()]});
+await T('고른 글에 메모',async()=>{mdrag([.13,.249],[.55,.249]);await until(()=>$('.minibar'),3000);$$('.minibar button').find(b=>/메모/.test(b.title)).click();await zz(500);D().execCommand('insertText',false,'글에 단 메모');D().activeElement.blur();await zz(900);return hits()});
+await mode('view');
+for(const y of [.173,.2,.212,.249]) await T('보기에서 고르기 '+y,async()=>{mdrag([.13,y],[.55,y]);await zz(800);return[$$('.sel *').length,await W().hvRead.selected(),$('#modes [aria-pressed=true]').dataset.mode]});
+await T('두 번·세 번 누르기',async()=>{const r=[];for(const d of [2,3]){const c=xy(.2,.3);const o={pointerType:'mouse',detail:d};ev('mousedown',c,o);ev('mouseup',c,{...o,buttons:0});await zz(700);r.push(await W().hvRead.selected())}return r});
+await T('복사 이벤트',async()=>{const dt=new (W().DataTransfer)();const e=new (W().ClipboardEvent)('copy',{bubbles:true,cancelable:true,clipboardData:dt});D().body.dispatchEvent(e);return[e.defaultPrevented,dt.getData('text/plain')]});
+await T('Esc로 풀기',async()=>{await key('Escape',{on:$('#main')});return[$$('.sel *').length]});

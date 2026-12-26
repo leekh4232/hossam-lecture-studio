@@ -1,0 +1,12 @@
+await open('/tmp/p1/doc/not.pdf',false);await until(sheet,5000);await T('PDF 아님',()=>[sheet(),sheetText()]);await press('닫기');
+await open('/tmp/p1/doc/damaged.pdf');await T('고장 난 PDF',()=>[name(),$('#doc-sub').textContent,$$('#pages .page').length]);
+await T('고장 난 PDF 판서와 저장',async()=>{tool('pen');await zz(300);line([.1,.75],[.5,.75]);await zz(1200);return[kinds(),await saveNow()]});
+await open('/tmp/p1/doc/lock.pdf',false);await until(sheet,5000);await T('암호 물음',sheetText);
+const pw=async(v,b)=>{const i=$('.sheet[open] input');i.focus();fill(i,v);await press(b);await zz(900)};
+await pw('wrong','열기');await T('틀린 암호',()=>[sheet(),$('.sheet[open]').innerText]);
+await pw('user','열기');await until(()=>$('#empty').hidden&&$('.page canvas'));await zz(800);
+await T('연 뒤',()=>[sheet(),name(),!$('#doc-lock').hasAttribute('hidden'),$('#banner').hidden,$('#banner-text').textContent]);
+await T('권한으로 막힌 것',async()=>{const r=[];M('print');await zz(500);r.push(['인쇄',sheet(),toast(),$('#perm-pop').matches(':popover-open')]);$('#modes [data-mode=markup]').click();await zz(300);r.push(['판서',$('#modes [aria-pressed=true]')?.dataset.mode,toast(),$('#perm-list').innerText]);return r});
+await T('권한 풀기',async()=>{$('#perm-pop').matches(':popover-open')&&$('#perm-pop').hidePopover();$('#unlock-btn').click();await zz(500);const a=sheetText();await pw('nope',$$('.sheet[open] .btn').map(b=>b.textContent).find(t=>/풀|확인|열/.test(t)));const b=sheetText();await pw('owner',$$('.sheet[open] .btn').map(b=>b.textContent).find(t=>/풀|확인|열/.test(t)));await zz(600);return[a,b,sheet(),$('#banner').hidden]});
+await T('풀고 판서·저장',async()=>{tool('pen');await zz(300);line([.1,.75],[.5,.75]);await zz(1200);const r=[kinds(),await saveNow()];await sh('cp /tmp/p1/doc/lock.pdf /tmp/p1/doc/lock1.pdf');return r});
+await open('/tmp/p1/doc/perm.pdf');await T('소유자 암호만',()=>[name(),$('#banner').hidden,$('#banner-text').textContent]);

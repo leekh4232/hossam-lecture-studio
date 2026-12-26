@@ -1,0 +1,4 @@
+await open('/tmp/p1/doc/lock.pdf',false);await until(sheet,8000);
+const P=W().Worker.prototype,pm=P.postMessage;let hold=0;P.postMessage=function(m,...a){if(/"password"/.test(JSON.stringify(m).slice(0,300))){hold++;setTimeout(()=>pm.call(this,m,...a),4000);return}return pm.call(this,m,...a)};
+await T('처리 중 Esc 두 번',async()=>{const i=$('.sheet[open] input');i.focus();fill(i,'wrong');btn('열기').click();await zz(400);await rkey('Escape');await zz(300);const a=sheet();await rkey('Escape');await zz(300);const b=sheet();await rkey('Escape');await zz(300);const c=sheet();await until(()=>/맞지 않/.test(sheetText()),8000);return[hold,a,b,c,sheetText()]});
+await T('그 뒤 취소와 단축키',async()=>{P.postMessage=pm;await rkey('Escape');await zz(700);const a=sheet();await open('/tmp/p1/doc/esc.pdf');await rkey('Control+f');await zz(500);const b=!$('#find-box').hidden;await rkey('Escape');M('last');await zz(500);return[a,b,$('#doc-sub').textContent]});

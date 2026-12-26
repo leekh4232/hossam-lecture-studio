@@ -1,0 +1,12 @@
+const F='/tmp/p1/doc/form.pdf';
+await open(F);
+await T('칸',()=>$$('.field').map(f=>[f.tagName,f.type||f.getAttribute('role'),f.getAttribute('aria-label'),f.value||f.getAttribute('aria-checked')].join('/')));
+const val=async(l,v)=>{const f=$$('.field').find(f=>(f.getAttribute('aria-label')||'').includes(l));f.focus();f.value=v;f.dispatchEvent(new (W().Event)('change',{bubbles:true}));f.blur();await zz(500);return $$('.field').find(f=>(f.getAttribute('aria-label')||'').includes(l)).value};
+await T('판서',async()=>{tool('pen');await zz(300);line([.5,.2],[.8,.2]);await zz(900);return kinds()});
+await T('저장1',async()=>{const r=await saveNow();await sh('cp /tmp/p1/doc/form.pdf /tmp/p1/doc/form1.pdf');return r});
+await T('양식',async()=>{await mode('view');return[await val('Applicant','Hong Gildong'),await val('phone','010-1234-5678'),await val('plot','B-12')]});
+await T('체크',async()=>{$$('.field[role=checkbox]')[0].click();await zz(500);$$('.field[role=radio]')[1].click();await zz(500);return $$('.field.cb').map(f=>f.getAttribute('aria-checked'))});
+await T('펜 더',async()=>{tool('pen');await zz(300);line([.5,.25],[.8,.25]);await zz(900);return kinds()});
+await T('저장2',async()=>{const r=await saveNow();if(sheet())await say('물음',sheetText());await sh('cp /tmp/p1/doc/form.pdf /tmp/p1/doc/form2.pdf');return r});
+await T('되돌림',async()=>{M('undo');M('undo');await zz(900);const a=[kinds(),$$('.field.cb').map(f=>f.getAttribute('aria-checked')),dirty()];M('redo');M('redo');await zz(900);return[a,kinds(),dirty()]});
+await T('저장 뒤 더 고침',async()=>{await mode('view');await val('Applicant','Kim Cheolsu');tool('pen');await zz(300);line([.5,.3],[.8,.3]);await zz(900);const r=await saveNow();await sh('cp /tmp/p1/doc/form.pdf /tmp/p1/doc/form3.pdf');return[r,kinds()]});

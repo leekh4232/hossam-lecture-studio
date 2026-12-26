@@ -1,23 +1,23 @@
 # Not for merge: looks at the built app on a Windows x64 computer.
 name: desktop
-on: { workflow_dispatch: }
+on: { workflow_dispatch: { inputs: { run: { required: true }, what: { required: true } } } }
 permissions: { contents: read, actions: read }
 jobs:
   app:
     runs-on: windows-latest
-    timeout-minutes: 9
+    timeout-minutes: 14
     strategy:
       fail-fast: false
-      matrix: { what: [app.py f5 find, app.py kill, app.py logoff plainclose] }
+      matrix: { what: "${{ fromJSON(inputs.what) }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - shell: bash
-        env: { GH_TOKEN: "${{ github.token }}", PYTHONUTF8: "1" }
+        env: { GH_TOKEN: "${{ github.token }}", PYTHONUTF8: "1", RUN: "${{ inputs.run }}", WHAT: "${{ matrix.what }}" }
         run: |
-          gh run download 51934453029 -n hossam-lecture-studio-windows-x64 -D got
+          gh run download "$RUN" -n hossam-lecture-studio-windows-x64 -D got
           mkdir app && cd app && 7z x -y "$(find ../got -name '*portable.zip')" > /dev/null && cd ..
           powershell -c "New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' | New-ItemProperty -Name 'hossam-lecture-studio.exe' -Value '--remote-debugging-port=9333 --mute-audio'"
-          set -- ${{ matrix.what }}; one=$1; shift; python "desktop/measure/audit/$one" "$(find app -name 'hossam-lecture-studio.exe' | head -1)" "$@"
+          python desktop/measure/p1/win.py "$(find app -name 'hossam-lecture-studio.exe' | head -1)" $WHAT
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with: { name: "shots-${{ strategy.job-index }}", path: desktop/measure/audit/shot-*.png, retention-days: 1 }
+        with: { name: "p1-${{ strategy.job-index }}", path: "C:/p1/doc\nC:/p1/out", retention-days: 1 }

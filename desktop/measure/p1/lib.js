@@ -1,0 +1,40 @@
+const zz=async ms=>{if(ms>150)return new Promise(r=>setTimeout(r,ms));const {port1,port2}=new MessageChannel();for(const end=performance.now()+ms;performance.now()<end;)await new Promise(r=>{port1.onmessage=r;port2.postMessage(0)})},inv=(c,a)=>c.startsWith('test_')?br(c,a):window.__TAURI_INTERNALS__.invoke(c,a);
+window.__req=[];window.__ans={};let brn=0;const br=(kind,arg)=>new Promise(r=>{const id=++brn;window.__ans[id]=r;window.__req.push({id,kind,arg})});
+const out=[];const say=(k,v)=>{out.push([k,v===undefined?null:v]);return inv('test_log',{path:'/tmp/p1/out/NAME.out',text:out.map(x=>JSON.stringify(x)).join('\n')})};
+const fr=()=>[...document.querySelectorAll('#frames iframe')].find(f=>f.classList.contains('shown'));
+const W=()=>fr().contentWindow,D=()=>W().document,$=s=>D().querySelector(s),$$=s=>[...D().querySelectorAll(s)];
+const until=async(f,ms=15000)=>{const e=Date.now()+ms;for(;;){let v;try{v=await f()}catch{}if(v)return v;if(Date.now()>e)return null;await zz(60)}};
+const errs=[];const hear=w=>{if(w.p1)return;w.p1=1;w.addEventListener('error',e=>{errs.push('error '+e.message);say('!!',errs.at(-1))});w.addEventListener('unhandledrejection',e=>{errs.push('reject '+(e.reason?.stack||e.reason));say('!!',errs.at(-1))});const c=w.console.error;w.console.error=(...a)=>{say('!console',a.map(String).join(' '));c(...a)}};
+const next=(...p)=>inv('test_log',{path:'/tmp/p1/next',text:p.join('\n')+'\n'});
+const sheet=()=>$('.sheet[open] h3')?.textContent??null;
+const sheetText=()=>$('.sheet[open]')?.innerText??null;
+const btn=t=>$$('.sheet[open] button').find(b=>b.textContent.trim()===t);
+const press=async t=>{const b=await until(()=>btn(t),4000);if(!b)throw Error('no button '+t+' in '+sheetText());b.click();await zz(250)};
+const toast=()=>$('#toast')?.textContent??'';
+const name=()=>$('#doc-name').textContent,dirty=()=>!$('#doc-dirty').hidden;
+const open=async(p,wait=true)=>{await inv('test_pick',{path:p});const n=p.split('/').at(-1);await until(()=>name()===n);hear(W());hear(window);setup();if(wait)await until(()=>$('#empty').hidden&&$('.page canvas'));await zz(700);if(wait){W().viewerMenu.first();await zz(400)}};
+const pg=(i=0)=>$$('#pages .page')[i];
+const xy=(fx,fy,p=0)=>{const r=pg(p).getBoundingClientRect();return{clientX:r.left+r.width*fx,clientY:r.top+r.height*fy}};
+const ev=(type,at,o={})=>{const w=W(),C=type.startsWith('pointer')?w.PointerEvent:w.MouseEvent;
+ const t=o.on||D().elementFromPoint(at.clientX,at.clientY)||pg();
+ const e=new C(type,{bubbles:true,cancelable:true,composed:true,button:0,buttons:1,detail:1,pointerId:1,pointerType:'pen',isPrimary:true,pressure:.5,view:w,...at,...o});t.dispatchEvent(e);return e};
+const line=(a,b,o={},p=0)=>{seen(a,p);ev('pointerdown',xy(...a,p),o);for(let i=1;i<=6;i++)ev('pointermove',xy(a[0]+(b[0]-a[0])*i/6,a[1]+(b[1]-a[1])*i/6,p),{...o,on:pg(p)});ev('pointerup',xy(...b,p),{...o,buttons:0,on:pg(p)})};
+// a mouse as a browser sends it: pointer and mouse events, and the click
+const seen=(at,p)=>{const c=xy(...at,p);if(!D().elementFromPoint(c.clientX,c.clientY)?.closest('.page'))say('!! 화면 밖',[at,c])};
+const mdrag=(a,b,p=0,o={})=>{seen(a,p);const q={pointerType:'mouse',pointerId:1,...o};ev('pointerdown',xy(...a,p),q);ev('mousedown',xy(...a,p),q);for(let i=1;i<=6;i++){const at=xy(a[0]+(b[0]-a[0])*i/6,a[1]+(b[1]-a[1])*i/6,p);ev('pointermove',at,{...q,on:q.on||pg(p)});ev('mousemove',at,{...q,on:q.on||pg(p)})}ev('pointerup',xy(...b,p),{...q,buttons:0,on:q.on||pg(p)});ev('mouseup',xy(...b,p),{...q,buttons:0,on:q.on||pg(p)})};
+const mclick=(at,p=0,o={})=>{if(Array.isArray(at))seen(at,p);const c=Array.isArray(at)?xy(...at,p):at,q={pointerType:'mouse',...o};const t=o.on||D().elementFromPoint(c.clientX,c.clientY);ev('pointerdown',c,{...q,on:t});ev('mousedown',c,{...q,on:t});ev('pointerup',c,{...q,buttons:0,on:t});ev('mouseup',c,{...q,buttons:0,on:t});ev('click',c,{...q,buttons:0,on:t});return t};
+const center=el=>{const r=el.getBoundingClientRect();return{clientX:r.left+r.width/2,clientY:r.top+r.height/2}};
+const setup=()=>{const P=W().Element.prototype;P.setPointerCapture=()=>{};P.releasePointerCapture=()=>{}};
+const kinds=(p)=>(p===undefined?$$('.hit'):[...pg(p).querySelectorAll('.hit')]).map(h=>h.dataset.kind);
+const M=(n,a)=>W().viewerMenu[n](a);
+const tool=n=>W().viewerMenu.tool(n);
+const mode=m=>{$(`#modes [data-mode=${m}]`).click();return zz(300)};
+const key=async(code,o={})=>{if(o.metaKey){o={...o,ctrlKey:true};delete o.metaKey}const t=o.on||D().activeElement||D().body;const k=o.key||{Escape:'Escape',ArrowDown:'ArrowDown'}[code]||code.replace(/^Key|^Digit/,'').toLowerCase();const e=new (W().KeyboardEvent)('keydown',{code,key:k,bubbles:true,cancelable:true,...o});t.dispatchEvent(e);t.dispatchEvent(new (W().KeyboardEvent)('keyup',{code,key:k,bubbles:true,cancelable:true,...o}));await zz(200);return e.defaultPrevented};
+const fill=(el,v)=>{el.focus();el.value=v;el.dispatchEvent(new (W().Event)('input',{bubbles:true}))};
+const saveNow=async()=>{const w=toast();$('#save-btn').click();await until(()=>!dirty()||sheet(),20000);await zz(400);return[dirty(),sheet(),toast()]};
+const T=async(k,f)=>{try{const v=await f();await say(k,v)}catch(e){await say('ERR '+k,String(e)+' '+(e.stack||'').slice(0,200))}};
+const sh=c=>br('sh',c);
+
+// 진짜 입력: 창 안의 자리로
+const at=c=>{const f=fr().getBoundingClientRect();return[f.left+c.clientX,f.top+c.clientY]};
+const rkey=(...k)=>br('keys',k);const rdrag=(l)=>br('drags',l);

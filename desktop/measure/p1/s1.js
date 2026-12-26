@@ -1,0 +1,17 @@
+const S='/tmp/p1/doc/';const inp=()=>$$('.sheet[open] input'),sel=()=>$$('.sheet[open] select');
+const choose=async(s,v)=>{s.value=v;s.dispatchEvent(new (W().Event)('change',{bubbles:true}));await zz(100)};
+await open(S+'s1.pdf');
+tool('pen');await zz(300);line([.1,.75],[.5,.75]);await zz(1200);
+await T('다른 이름 창',async()=>{M('save-as');await until(sheet);return[sheetText(),inp().map(i=>i.value),sel().map(s=>[...s.options].map(o=>o.value+'='+o.textContent))]});
+await T('이름이 비면',async()=>{fill(inp()[0],'');await press('저장');const r=$('.sheet[open] [role=alert], .sheet[open] .error')?.textContent??sheetText();fill(inp()[0],'사본 하나');return r});
+await T('내려받기 폴더에 저장',async()=>{await choose(sel()[0],'downloads');await press('저장');await until(()=>!sheet());await zz(900);return[name(),dirty(),toast()]});
+await T('이어서 저장',async()=>{line([.1,.8],[.5,.8]);await zz(1200);const r=await saveNow();await sh('ls -la /tmp/p1/home/Downloads; cp "/tmp/p1/home/Downloads/사본 하나.pdf" /tmp/p1/doc/s1-dl.pdf');return[r,name()]});
+await T('고른 자리에 저장',async()=>{M('save-as');await until(sheet);await next(S+'s1-pick.pdf');fill(inp()[0],'s1-pick');await choose(sel()[0],'pick');await press('저장');await until(()=>!sheet());await zz(900);await sh('cat /tmp/p1/asked; ls -la /tmp/p1/doc/s1*');return[name(),dirty(),toast()]});
+await T('저장 창 취소',async()=>{line([.1,.85],[.5,.85]);await zz(1200);M('save-as');await until(sheet);await next('-');const n=name();await choose(sel()[0],'pick');return[n]});
+await T('  닫음',async()=>{await press('취소');return[sheet(),dirty()]});
+await T('굳혀 저장',async()=>{M('save-as');await until(sheet);fill(inp()[0],'굳힘');await choose(sel().at(-1),'flat');await choose(sel()[0],'downloads');await press('저장');await until(()=>!sheet());await zz(900);await sh('cp /tmp/p1/home/Downloads/굳힘.pdf /tmp/p1/doc/s1-flat.pdf');return[name(),dirty(),toast(),kinds()]});
+await T('암호 창',async()=>{$('#more-menu [data-act=secure]').click();await until(sheet);return[sheetText(),inp().length]});
+await T('암호 걸기',async()=>{fill(inp()[0],'new');fill(inp()[1],'boss');await press('적용');await until(()=>!sheet());const a=[toast(),dirty()];const r=await saveNow();await sh('cp /tmp/p1/doc/s1-pick.pdf /tmp/p1/doc/s1-sec.pdf');return[a,r,!$('#doc-lock').hasAttribute('hidden')]});
+await T('권한 바꾸기',async()=>{$('#more-menu [data-act=secure]').click();await until(sheet);const t=sheetText();fill(inp()[0],'');fill(inp()[1],'boss');await choose(sel()[0],'no');await press('적용');await until(()=>!sheet());const r=await saveNow();await sh('cp /tmp/p1/doc/s1-pick.pdf /tmp/p1/doc/s1-perm.pdf');return[t,r]});
+await T('암호 없애기',async()=>{$('#more-menu [data-act=secure]').click();await until(sheet);await press('암호 없애기');await until(()=>!sheet());const a=toast();const r=await saveNow();await sh('cp /tmp/p1/doc/s1-pick.pdf /tmp/p1/doc/s1-free.pdf');return[a,r,$('#doc-lock').hasAttribute('hidden')]});
+await T('줄이기',async()=>{$('#more-menu [data-act=compress]').click();await until(()=>sheet()&&!/줄이는 중/.test(sheet()),20000);const t=sheetText();if(btn('저장')){fill(inp()[0],'줄임');await choose(sel()[0],'downloads');await press('저장');await until(()=>!sheet());await zz(800);await sh('cp /tmp/p1/home/Downloads/줄임.pdf /tmp/p1/doc/s1-small.pdf; ls -la /tmp/p1/home/Downloads')}return[t,toast(),name(),sheet()]});

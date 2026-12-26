@@ -1,0 +1,6 @@
+const S='/tmp/p1/doc/';await open(S+'sys.pdf');const win=()=>[window.innerWidth,window.innerHeight,screen.width,screen.height,W().innerWidth,W().innerHeight,!!D().fullscreenElement,D().body.hasAttribute('data-present')];
+await T('전체 화면 발표(F4)',async()=>{const a=win();$('#main').focus();await rkey('F4');await zz(1800);const b=win();await br('shot','present');await rkey('Escape');await zz(900);const c=win();if(c[7]){await rkey('Escape');await zz(700)}return[a,b,c,win()]});
+await T('영역 캡처와 진짜 클립보드',async()=>{await mode('view');M('first');await zz(500);$('#more-menu [data-act=capture]').click();await zz(500);await rdrag([[...at(xy(.12,.1)),...at(xy(.5,.2))]]);await zz(2000);return[toast(),await br('clip')]});
+await T('글 복사',async()=>{await rdrag([[...at(xy(.17,141/842)),...at(xy(.4,141/842))]]);await zz(700);await rkey('Control+c');await zz(500);return br('cliptext')});
+await T('인쇄 창',async()=>{M('print');await until(sheet);await press('인쇄 창 열기');await zz(9000);await br('shot','print');await rkey('Escape');await zz(1500);const w=await br('closeprint');return[sheet(),$$('#print-out img').length,w]});
+await T('인쇄 뒤에도 됨',async()=>{M('last');await zz(700);return $('#doc-sub').textContent});
