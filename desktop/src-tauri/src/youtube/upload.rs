@@ -91,6 +91,11 @@ impl Record {
         self.path.join(&self.channel.id)
     }
 
+    /// Its name in the store of credentials, and in a question about it.
+    fn name(&self) -> String {
+        hex(&Sha256::digest(self.key().to_string_lossy().as_bytes()))
+    }
+
     fn done(&self) -> bool {
         self.checked && self.shown && self.cover != Some(false) && self.subtitles != Some(false)
     }
@@ -104,8 +109,8 @@ pub struct Wish {
     /// The channel's id.
     pub channel: String,
     pub privacy: Privacy,
-    /// To begin anew though it may be there already.
-    pub anew: bool,
+    /// The uploads, by their names, that the user was asked about and said to go on.
+    pub anew: Vec<String>,
     /// To become what was picked without the cover or the subtitles that failed.
     pub without: bool,
 }
@@ -172,11 +177,18 @@ pub fn forget_places(root: &Path) {
     }
 }
 
+/// Whether to send again what may be there already.
+fn maybe(record: &Record) -> Fail {
+    Fail::Ask {
+        about: record.name(),
+        why: MAYBE.into(),
+    }
+}
+
 /// The place of the address where the upload of `record` goes on.
 fn place(record: &Record) -> Place {
-    let name = hex(&Sha256::digest(record.key().to_string_lossy().as_bytes()));
     Place {
-        service: format!("kr.hossam.lecturestudio.desktop.youtube.{name}").into(),
+        service: format!("kr.hossam.lecturestudio.desktop.youtube.{}", record.name()).into(),
         account: "upload",
     }
 }
@@ -380,12 +392,33 @@ impl Upload<'_> {
         channel: &Channel,
         wish: &Wish,
     ) -> Result<Option<Record>, Fail> {
-        let all = records(self.root).into_iter();
         // of this lecture, or of the same video in another place
-        for record in all.filter(|record| record.path == path || record.hash == goods.hash) {
-            let here = record.channel.id == channel.id;
-            let own = record.path == path;
-            if let (Some(video), true) = (&record.video, here) {
+        let of = |record: &Record| record.path == path || record.hash == goods.hash;
+        let mut all: Vec<_> = records(self.root).into_iter().filter(of).collect();
+        let is_here = |record: &Record| record.channel.id == channel.id;
+        // of this channel first, and there what it has: it is not asked of
+        // another channel for what is left to do here
+        all.sort_by_key(|record| (!is_here(record), record.video.is_none()));
+        let mut over = Vec::new();
+        for record in all {
+            let (here, own) = (is_here(&record), record.path == path);
+            let answered = wish.anew.contains(&record.name());
+            if !here {
+                if (record.video.is_some() || record.maybe) && !answered {
+                    let went = if record.video.is_some() {
+                        "이미 올렸습니다"
+                    } else {
+                        "이미 올라갔을 수 있습니다"
+                    };
+                    return Err(Fail::Ask {
+                        about: record.name(),
+                        why: format!(
+                            "이 강의는 다른 채널 「{}」에 {went}. 지금 연결된 「{}」 채널에도 올릴까요?",
+                            record.channel.title, channel.title
+                        ),
+                    });
+                }
+            } else if let Some(video) = &record.video {
                 if self.status(video)?.is_none() {
                     // the user removed it on YouTube
                     forget(self.root, &record);
@@ -394,20 +427,17 @@ impl Upload<'_> {
                 } else {
                     return Err(Fail::Say("이미 이 채널에 올린 강의입니다. 새로 올리려면 유튜브 스튜디오에서 앞의 영상을 먼저 지우세요."));
                 }
-            } else if record.video.is_some() {
-                if !wish.anew {
-                    return Err(Fail::Ask(format!(
-                        "이 강의는 다른 채널 「{}」에 이미 올렸습니다. 지금 연결된 「{}」 채널에도 올릴까요?",
-                        record.channel.title, channel.title
-                    )));
-                }
-            } else if own && here && record.files == goods.files && !wish.anew {
+            } else if own && record.files == goods.files && !(record.maybe && answered) {
                 return Ok(Some(record));
-            } else if record.maybe && !wish.anew {
-                return Err(Fail::Ask(MAYBE.into()));
+            } else if record.maybe && !answered {
+                return Err(maybe(&record));
             } else if own {
-                forget(self.root, &record);
+                over.push(record);
             }
+        }
+        // only now that nothing is left to ask
+        for record in &over {
+            forget(self.root, record);
         }
         Ok(None)
     }
@@ -420,7 +450,7 @@ impl Upload<'_> {
             let kept = credential::load(&place).filter(|_| record.sent > 0 || record.maybe);
             let (address, goes_on) = match kept {
                 Some(address) => (address, true),
-                None if record.maybe => return Err(Fail::Ask(MAYBE.into())),
+                None if record.maybe => return Err(maybe(record)),
                 None => (self.begin(goods)?, false),
             };
             if !goes_on {
@@ -520,7 +550,7 @@ impl Upload<'_> {
                     let video = answer.json()["id"].as_str().map(str::to_string);
                     return match video.filter(|id| is_id(id)) {
                         Some(video) => Ok(Some(video)),
-                        None => Err(Fail::Ask(MAYBE.into())),
+                        None => Err(maybe(record)),
                     };
                 }
                 Ok(answer) if answer.status == 308 => Some(has_of(&answer).min(size)),

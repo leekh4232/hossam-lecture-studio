@@ -58,8 +58,11 @@ pub enum Fail {
     /// In words for the user.
     Say(&'static str),
     Words(String),
-    /// Nothing is done until the user says to go on.
-    Ask(String),
+    /// Nothing is done until the user says to go on, about the upload named so.
+    Ask {
+        about: String,
+        why: String,
+    },
 }
 
 const NO_STORE: Fail =

@@ -87,7 +87,7 @@ impl Note {
             Fail::SignedOut => Self::new("구글 로그인이 끝났습니다. 다시 연결하세요."),
             Fail::Say(why) => Self::new(why),
             Fail::Words(why) => Self::new(why),
-            Fail::Ask(why) => Self::with(&why, "studio", "유튜브 스튜디오 열기"),
+            Fail::Ask { why, .. } => Self::with(&why, "studio", "유튜브 스튜디오 열기"),
             Fail::Refused { status, reason } => match reason.as_str() {
                 "accessNotConfigured" | "SERVICE_DISABLED" => Self::with(
                     "구글 프로젝트에서 YouTube Data API v3가 꺼져 있습니다. 앱에 연결한 프로젝트를 골라 켜고, 몇 분 뒤에 다시 하세요.",
@@ -147,8 +147,8 @@ struct Now {
     lecture: Option<Lecture>,
     step: Option<Step>,
     note: Note,
-    /// The note is a question: whether to begin anew.
-    asks: bool,
+    /// The upload that the note asks about: whether to go on all the same.
+    asks: Option<String>,
 }
 
 #[derive(Default)]
@@ -186,7 +186,7 @@ impl Youtube {
                 inner.job = Some(job.clone());
                 inner.now.phase = phase;
                 inner.now.note = Note::default();
-                inner.now.asks = false;
+                inner.now.asks = None;
             }
             free
         });
@@ -194,7 +194,10 @@ impl Youtube {
             return;
         }
         let result = work(&job);
-        let asks = matches!(result, Err(Fail::Ask(_)));
+        let asks = match &result {
+            Err(Fail::Ask { about, .. }) => Some(about.clone()),
+            _ => None,
+        };
         let note = result.unwrap_or_else(Note::of);
         let stage = self.google.stage();
         self.change(|inner| {
@@ -413,7 +416,7 @@ fn refresh(app: &AppHandle) {
         // not of an upload that goes on
         if inner.job.is_none() {
             inner.now.note = Note::default();
-            inner.now.asks = false;
+            inner.now.asks = None;
         }
     });
     if stage == Stage::Connected {

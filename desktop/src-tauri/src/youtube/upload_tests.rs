@@ -201,7 +201,7 @@ impl Desk {
             files,
             channel: self.youtube.lock().unwrap().channel.into(),
             privacy,
-            anew: false,
+            anew: Vec::new(),
             without: false,
         }
     }
@@ -251,6 +251,17 @@ impl Desk {
     }
 }
 
+/// What `result` asks about, and the wish of one who read `why` and says to go on.
+fn answered(wish: Wish, result: Result<Outcome, Fail>, says: &str) -> Wish {
+    let Err(Fail::Ask { about, why }) = result else {
+        panic!("{result:?}");
+    };
+    assert!(why.contains(says), "{why}");
+    let anew = [wish.anew, vec![about]].concat();
+    Wish { anew, ..wish }
+}
+
+const LOST: &str = "답을 받지 못했습니다";
 const PART_GOES: &str = "PUT /upload/";
 
 fn whole(outcome: Result<Outcome, Fail>) {
@@ -390,9 +401,9 @@ fn begins_anew_only_when_no_video_can_be_there() {
     desk.on(|_| {});
     desk.fails(Vec::new());
     desk.youtube.lock().unwrap().ended = true;
-    for _ in 0..2 {
-        assert!(matches!(desk.go(&wish), Err(Fail::Ask(_))));
-    }
+    answered(desk.wish(Privacy::Private), desk.go(&wish), LOST);
+    let result = desk.go(&wish);
+    let wish = answered(wish, result, LOST);
     let begun = |desk: &Desk| {
         let asked = desk.youtube.lock().unwrap().asked.clone();
         asked
@@ -401,7 +412,7 @@ fn begins_anew_only_when_no_video_can_be_there() {
             .count()
     };
     assert_eq!(begun(&desk), 1);
-    whole(desk.go(&Wish { anew: true, ..wish }));
+    whole(desk.go(&wish));
     assert_eq!(begun(&desk), 2);
 }
 
@@ -410,7 +421,7 @@ fn not_twice_to_a_channel() {
     let desk = desk("twice");
     let wish = desk.wish(Privacy::Private);
     whole(desk.go(&wish));
-    for anew in [false, true] {
+    for anew in [vec![], vec![desk.record().name()]] {
         let again = Wish {
             anew,
             ..desk.wish(Privacy::Public)
@@ -422,22 +433,23 @@ fn not_twice_to_a_channel() {
     // another channel, once the user says so
     desk.youtube.lock().unwrap().channel = "UC2";
     let wish = desk.wish(Privacy::Private);
-    assert!(matches!(desk.go(&wish), Err(Fail::Ask(why)) if why.contains("다른 채널")));
+    let result = desk.go(&wish);
+    let wish = answered(wish, result, "다른 채널 「나의 채널」에 이미 올렸습니다");
     // the stand-in tells videos by their bytes
     desk.youtube
         .lock()
         .unwrap()
         .videos
         .push((vec![1], json!({})));
-    whole(desk.go(&Wish { anew: true, ..wish }));
+    // its cover fails, and what is left is done without another question
+    desk.fails(vec![("/thumbnails", Fault::Says(403, "forbidden"))]);
+    assert_eq!(desk.go(&wish).unwrap().failed.len(), 1);
+    whole(desk.go(&desk.wish(Privacy::Private)));
     assert_eq!(desk.videos(), 3);
 
     // the first channel is remembered, and one the user removed may go again
     desk.youtube.lock().unwrap().channel = "UC1";
-    let wish = Wish {
-        anew: true,
-        ..desk.wish(Privacy::Private)
-    };
+    let wish = desk.wish(Privacy::Private);
     assert!(matches!(desk.go(&wish), Err(Fail::Say(_))));
     desk.youtube.lock().unwrap().videos[0].0.clear();
     desk.youtube
@@ -445,7 +457,43 @@ fn not_twice_to_a_channel() {
         .unwrap()
         .videos
         .push((vec![1], json!({})));
-    whole(desk.go(&wish));
+    let result = desk.go(&wish);
+    whole(desk.go(&answered(wish, result, "다른 채널")));
+}
+
+#[test]
+fn an_answer_is_to_its_own_question_only() {
+    let desk = desk("two");
+    whole(desk.go(&desk.wish(Privacy::Private)));
+    let there = desk.record();
+    // to a second channel, where it may be too
+    desk.youtube.lock().unwrap().channel = "UC2";
+    let mut lost = desk.record();
+    lost.channel.id = "UC2".into();
+    lost.video = None;
+    lost.maybe = true;
+    write(&desk.root, &lost).unwrap();
+
+    let first = desk.wish(Privacy::Private);
+    let of_lost = answered(desk.wish(Privacy::Private), desk.go(&first), LOST);
+    let result = desk.go(&of_lost);
+    let both = answered(of_lost, result, "다른 채널");
+    // nothing is forgotten while a question is open, and neither answer is the other's
+    answered(desk.wish(Privacy::Private), desk.go(&first), LOST);
+    let of_there = Wish {
+        anew: vec![there.name()],
+        ..first
+    };
+    answered(desk.wish(Privacy::Private), desk.go(&of_there), LOST);
+    assert_eq!(desk.videos(), 1);
+
+    desk.youtube
+        .lock()
+        .unwrap()
+        .videos
+        .push((vec![1], json!({})));
+    whole(desk.go(&both));
+    assert_eq!(desk.videos(), 3);
 }
 
 #[test]
