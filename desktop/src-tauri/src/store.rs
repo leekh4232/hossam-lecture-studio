@@ -318,6 +318,9 @@ pub fn store_put(
         picked.check(&store, &path)?;
     }
     let mut kept = store.change(name, |list| {
+        if name == "recent" {
+            drop_others_of_its_file(list, &value);
+        }
         match list.iter_mut().find(|v| id_of(v) == Some(&id)) {
             Some(old) => *old = value,
             None => list.push(value),
@@ -388,6 +391,15 @@ pub fn store_delete(
     let kept = store.change(name, |list| list.retain(|v| id_of(v) != Some(&id)));
     refresh_menu(&app, name);
     told(&app, name, kept)
+}
+
+/// Takes the entries of the file of `entry` under another id out of the recent
+/// documents `list`: with 최근 문서 개수 0 the page sees none of them, and
+/// gives a file that is there already an id of its own.
+fn drop_others_of_its_file(list: &mut Vec<Value>, entry: &Value) {
+    if let Some(path) = entry.get("path").and_then(Value::as_str) {
+        list.retain(|v| id_of(v) == id_of(entry) || !same_path(v, path));
+    }
 }
 
 /// Whether recent entry `entry` is of the file at `path`.
@@ -550,6 +562,21 @@ mod tests {
         assert!(store.recent_has(path));
         assert_eq!(store.remember(path), id);
         std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn a_file_is_once_in_the_recent_list() {
+        let entry = |id, path| json!({ "id": id, "path": path });
+        let mut list = vec![entry("1", "/a.pdf"), entry("2", "/b.pdf")];
+        // the same entry again, a file under a new id, and a file not there yet
+        for (id, path, left) in [
+            ("1", "/a.pdf", vec!["1", "2"]),
+            ("3", "/a.pdf", vec!["2"]),
+            ("4", "/c.pdf", vec!["2"]),
+        ] {
+            drop_others_of_its_file(&mut list, &entry(id, path));
+            assert_eq!(list.iter().filter_map(id_of).collect::<Vec<_>>(), left);
+        }
     }
 
     #[test]
