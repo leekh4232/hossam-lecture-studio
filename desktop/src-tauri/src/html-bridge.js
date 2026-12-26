@@ -20,6 +20,7 @@
   const LINK = 'a[*|href], area[href]';
   /** What an event is of, also in a shadow tree. */
   const targetOf = (e) => e.composedPath()[0];
+  const linkOf = (e) => e.composedPath().find((el) => el.matches?.(LINK));
   /** Whether `el` is of a field or an editor, also of a page that is one (designMode). */
   const isWriting = (el) => el.isContentEditable || !!el.closest?.('input, textarea, select, [contenteditable]');
   /** The body of `doc`, which `document.body` is not in a page with a frame named body. */
@@ -199,7 +200,7 @@
   // own menu gives way to it; another page's own (one that took the event) stays.
   const menu = (e) => {
     const el = targetOf(e);
-    if (el.closest?.(LINK) || isWriting(el) || String(getSelection()).trim()) return;
+    if (linkOf(e) || isWriting(el) || String(getSelection()).trim()) return;
     if (!slides() && e.defaultPrevented) return;
     e.preventDefault();
     if (slides()) e.stopImmediatePropagation();
@@ -215,7 +216,7 @@
   // to a file the web view shows as bytes, or that the app opens itself (PDF,
   // md, notebook), goes to the app, which opens it or tells why not.
   /** The files that show in place of the page, of those html.rs `kind_of` knows. */
-  const SHOWN = /\.(html|htm|css|js|mjs|json|map|svg|png|jpg|jpeg|gif|webp|avif|ico|mp4|webm|mp3|wav|ogg|txt)$/i;
+  const SHOWN = /\.(html|htm|css|js|mjs|json|map|svg|png|jpg|jpeg|gif|webp|avif|ico|mp4|webm|mp3|wav|ogg|txt|csv|tsv|log|xml|xhtml|yaml|yml|toml|ini|py|java|kt|c|h|cpp|hpp|cs|go|rs|rb|php|swift|r|ts|tsx|jsx|vue|scss|sql|sh|bat|ps1)$/i;
   /** Whether a page is one of the document's own: the tab's, over it, and a frame of another site are of another origin. */
   const isOurs = (page) => {
     try {
@@ -231,6 +232,14 @@
   const isServed = home.protocol === 'hvdoc:' || home.host.startsWith('hvdoc.');
   /** Whether `url` is of a file, by its name, that does not show in place of the page. */
   const isForApp = ({ pathname }) => isServed && /\.[^./]+$/.test(pathname) && !SHOWN.test(pathname);
+  /** Whether `url` is of a folder with no page of its own: a file asked for on this computer, so at once. */
+  const isBareFolder = ({ pathname, href }) => {
+    if (!isServed || slides() || !pathname.endsWith('/')) return false;
+    const ask = new XMLHttpRequest();
+    ask.open('GET', href, false);
+    ask.send();
+    return ask.status === 404;
+  };
   const outermost = () => {
     let page = window;
     while (page.parent !== page && isOurs(page.parent)) page = page.parent;
@@ -254,7 +263,7 @@
     }
   };
   addEventListener('click', (e) => {
-    const a = e.target.closest?.(LINK);
+    const a = linkOf(e);
     if (!a || e.defaultPrevented || a.isContentEditable || a.hasAttribute('download')) return;
     const url = urlOf(a.getAttribute('href') ?? a.getAttribute('xlink:href'));
     if (!url) return;
@@ -262,7 +271,7 @@
     const named = a.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target') ?? '';
     const name = named.startsWith('_') ? named.toLowerCase() : named;
     const own = isOwn(url);
-    if (own && isForApp(url)) {
+    if (own && (isForApp(url) || isBareFolder(url))) {
       e.preventDefault();
       return up({ kind: 'file', href });
     }
@@ -441,9 +450,11 @@
     if (away()) scroller().scrollBy({ top: top() + (from + to - innerHeight) / 2, behavior: 'instant' });
   };
 
+  /** What the tab's page and the frames ask of a page. */
+  const ASKED = ['open', 'wheel', 'go', 'read', 'seek', 'watch', 'hold', 'drop', 'reveal'];
   addEventListener('message', (e) => {
     // what is said for the app is not for the page's own scripts
-    if (e.data?.hv) e.stopImmediatePropagation();
+    if (e.data?.hv === true || ASKED.includes(e.data?.hv)) e.stopImmediatePropagation();
     // a turn asked by another page than the tab's is not taken; the check reads that it came
     if (e.source !== parent && e.data?.hv === 'go') up({ kind: 'went', how: 'refused', href: e.source === top ? 'from the window' : 'from another page' });
     if (e.source !== parent) {
