@@ -11,7 +11,7 @@ import { followMcp } from '../platform/mcp-switch.ts';
 import { shell } from '../platform/shell.ts';
 import { plainPath } from '../md/paths.ts';
 import { Board } from '../lesson/board.ts';
-import { choose, make } from '../lesson/edits.ts';
+import { choose, copy, make, timeOf } from '../lesson/edits.ts';
 import { runsText } from '../lesson/load.ts';
 import { Picture } from '../lesson/picture.ts';
 import { minutesOf, STAGES } from './draft.ts';
@@ -81,7 +81,6 @@ async function replay(at: number, n: number): Promise<void> {
 
 // ---------- the draft as a whole ----------
 
-const timeOf = (at: number) => new Date(at).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 const left = () => {
   const { scenes } = opened!.draft!;
   return { unsure: scenes.flatMap(({ sentences }) => sentences).filter(({ unsure }) => unsure).length, notes: scenes.filter(({ note }) => note).length };
@@ -217,15 +216,17 @@ async function read(place?: Place): Promise<void> {
 }
 
 /** Has the computer say it in the voice picked. */
-const speak = () => begin(new Speaker(voicingHost, ...parts()));
+const speak = (place?: Place) => begin(new Speaker(voicingHost, ...parts()), place);
 const fail = (error: unknown) => {
   if (voicing) closeVoicing();
   void message(String(error), { title: '음성을 만들지 못했습니다', kind: 'error' });
 };
 
+const READY = '음성은 승인한 초안으로 만듭니다.';
+
 /** Gives the draft a voice, once it is known to be as the user approved it and whose voice. */
 $('voice').addEventListener('click', async () => {
-  if (!(await saved('음성은 승인한 초안으로 만듭니다.'))) return;
+  if (!(await saved(READY))) return;
   if ((await glance()) !== seen) await reread();
   if (!opened!.approved || voicing) return;
   try {
@@ -251,6 +252,19 @@ function closeVoicing(): void {
 $('back').addEventListener('click', closeVoicing);
 $('make').addEventListener('click', () => void voicing?.make());
 
+window.hvVoiceAgain = async (id) => {
+  await window.hvDraft;
+  const scene = opened?.draft?.scenes.findIndex((each) => each.id === id) ?? -1;
+  if (scene < 0) return void choose('초안에 없는 장면입니다', `장면 「${id}」은(는) 강의에만 있어 음성을 새로 만들 수 없습니다. 강의의 장면 편집에서 고치세요.`, ['확인']);
+  if (voicing && !voicing.idle) return void choose('음성을 만드는 중입니다', '멈추거나 끝난 뒤에 이 장면을 고치세요.', ['확인']);
+  if (voicing) closeVoicing();
+  review!.goTo(scene);
+  if (!(await saved(READY))) return;
+  if ((await glance()) !== seen) await reread();
+  if (!opened!.approved) return void choose('대본을 먼저 승인하세요', '초안이 승인된 상태가 아니어서 음성 화면을 열지 않았습니다. 이 장면의 대본을 확인하고 승인한 뒤 「음성 만들기」를 누르세요.', ['확인']);
+  const place = { scene, n: 0 };
+  await ((await readPick()) ? speak(place) : read(place)).catch(fail);
+};
 window.hvSpeaking = {
   async start() {
     if (voicing) throw new Error('사용자가 앱에서 이 초안의 음성을 만들고 있습니다');
@@ -270,16 +284,6 @@ window.hvSpeaking = {
 const letter = (writes: boolean) => `Hossam Lecture Studio의 ${writes ? 'draft_guide 도구로 쓰는 방법을 읽고, 이 강의 초안에 슬라이드와 대본을 써 주세요' : 'draft_status와 draft_check 도구로 남은 부탁과 오류를 보고, 이 강의 초안을 고쳐 주세요'}.\n${plainPath(path)}`;
 const start = $('start');
 start.querySelector('pre')!.textContent = letter(true);
-async function copy(button: HTMLButtonElement, text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    return void message(text, { title: '복사하지 못했습니다. 이 글을 AI에게 보내세요', kind: 'warning' });
-  }
-  const label = button.textContent;
-  Object.assign(button, { textContent: '복사했습니다', disabled: true });
-  setTimeout(() => Object.assign(button, { textContent: label, disabled: false }), 1500);
-}
 const first = start.querySelector<HTMLButtonElement>('[value=copy]')!;
 first.addEventListener('click', () => void copy(first, letter(true)));
 $('copy').addEventListener('click', async () => {

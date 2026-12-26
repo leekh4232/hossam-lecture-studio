@@ -369,7 +369,7 @@ fn tools() -> Value {
         tool
     };
     let lesson_check = with_path(tool("lesson_check", "강의 파일 검사",
-        "강의 파일(문서, 장면별 음성, 판서를 lesson.json으로 묶은 것)을 검사합니다. 찾은 문제를 하나에서 멈추지 않고 모두 장면 id와 함께 errors(고쳐야 함), warnings(그대로도 됨), hints(앱이 어림으로 찾은 살펴볼 것: 어긋난 판서, 작은 글, 자막에 가린 글, 길이가 이상한 음성)로 돌려주고, 전체 길이, 장면마다의 시작 시각, 챕터 목록(chapters), 대본이 바뀌어 음성을 다시 만들어야 하는 장면(voices_to_remake)을 알려 줍니다. 화면은 바뀌지 않습니다. 재생이나 영상 만들기 전에 부르고, 파일을 고친 뒤 다시 부릅니다. 문서는 PDF, Slidev(빌드한 html, md), html, md, ipynb가 됩니다. PDF가 아니면 장면마다의 화면을 그려 보므로 시간이 더 걸립니다. 문서는 인터넷에 연결하지 못하며, 쓰인 인터넷 주소는 warnings로 알려 주니 그 파일을 강의 폴더에 넣습니다. Slidev md는 강의에 든 코드를 실행하므로 사용자가 앱에서 허락해야 하고, 이 도구로는 허락할 수 없습니다.",
+        "강의 파일(문서, 장면별 음성, 판서를 lesson.json으로 묶은 것)을 검사합니다. 찾은 문제를 하나에서 멈추지 않고 모두 장면 id와 함께 errors(고쳐야 함), warnings(그대로도 됨), hints(앱이 어림으로 찾은 살펴볼 것: 어긋난 판서, 작은 글, 자막에 가린 글, 길이가 이상한 음성)로 돌려주고, 전체 길이, 장면마다의 시작 시각, 챕터 목록(chapters), 대본이 바뀌어 음성을 다시 만들어야 하는 장면(voices_to_remake)을 알려 줍니다. 만든 영상이 있으면 video에 파일의 경로, 지금 강의의 영상인지(of_this_lecture), 유튜브 자료의 문제(about_errors), 사용자가 표시한 고칠 장면(scenes_to_fix), 사용자가 승인했는지(approved)를 줍니다. 영상의 승인은 사용자가 앱에서만 하며 도구로는 할 수 없습니다. 화면은 바뀌지 않습니다. 재생이나 영상 만들기 전에 부르고, 파일을 고친 뒤 다시 부릅니다. 문서는 PDF, Slidev(빌드한 html, md), html, md, ipynb가 됩니다. PDF가 아니면 장면마다의 화면을 그려 보므로 시간이 더 걸립니다. 문서는 인터넷에 연결하지 못하며, 쓰인 인터넷 주소는 warnings로 알려 주니 그 파일을 강의 폴더에 넣습니다. Slidev md는 강의에 든 코드를 실행하므로 사용자가 앱에서 허락해야 하고, 이 도구로는 허락할 수 없습니다.",
         json!({ "path": lecture })));
     let lesson_play = with_path(changing("lesson_play", "강의 재생",
         "강의 파일을 앱의 탭에 열어 음성, 쪽, 판서를 맞춰 재생하고 바로 답합니다. 소리가 납니다. 이미 열린 강의면 파일을 다시 읽습니다. 오류가 있으면 재생하지 않고 모두 알려 줍니다. 창을 앞으로 가져오지는 않습니다. 멈춤 문제가 있는 장면에서는 사용자가 앱에서 답하거나 건너뛸 때까지 기다리며, 도구로 대신 답할 수 없습니다.",
@@ -382,13 +382,13 @@ fn tools() -> Value {
         "재생 중인 강의를 그 자리에서 멈추고, 멈춘 장면과 시각을 돌려줍니다. making이 true면 만들고 있는 영상도 취소하고 만들다 만 파일을 지웁니다.",
         json!({ "making": { "type": "boolean", "description": "만들고 있는 영상도 취소할지. 기본 false" } }));
     let lesson_make = with_path(changing("lesson_make", "강의 영상 만들기",
-        "강의 파일을 검사하고 MP4 영상과 SRT 자막, 유튜브 챕터 목록 만들기를 시작한 뒤 바로 답합니다. 화면을 녹화하지 않으므로 만드는 동안 창을 가리거나 다른 일을 해도 됩니다. 오류가 있으면 만들지 않고 모두 알려 줍니다. 한 번에 하나만 만들며, 영상은 앱의 녹화 저장 폴더에만 저장하고 같은 이름이 있으면 번호를 붙입니다. 진행률과 끝난 파일의 경로는 lesson_status로 봅니다.",
+        "강의 파일을 검사하고 MP4 영상과 SRT 자막, 유튜브에 쓸 제목·설명·챕터 목록·표지 그림 만들기를 시작한 뒤 바로 답합니다. 화면을 녹화하지 않으므로 만드는 동안 창을 가리거나 다른 일을 해도 됩니다. 오류가 있으면 만들지 않고 모두 알려 줍니다. 한 번에 하나만 만들며, 영상은 앱의 녹화 저장 폴더에만 저장하고 같은 이름이 있으면 번호를 붙입니다. 진행률과 끝난 파일의 경로는 lesson_status로 봅니다. 끝나면 사용자가 앱의 「완성본 확인」에서 보고 승인하게 합니다.",
         json!({
             "path": lecture,
             "captions": { "type": "boolean", "description": "자막을 영상 안에도 넣을지. 기본 false(SRT 파일로만)" }
         })));
     let lesson_status = tool("lesson_status", "강의 영상 진행",
-        "만들고 있거나 마지막으로 만든 강의 영상을 돌려줍니다. state는 idle, making, done, failed, cancelled 가운데 하나이고, 진행률(progress, 0~1), 지금 장면, 남은 장면 수, 끝난 영상(video), 자막(subtitles), 챕터 목록(chapters)의 경로, 실패한 까닭(error)이 있습니다. waiting_for_answer는 재생하다 멈춤 문제에서 사용자의 답을 기다리는 장면의 id 목록입니다.",
+        "만들고 있거나 마지막으로 만든 강의 영상을 돌려줍니다. state는 idle, making, done, failed, cancelled 가운데 하나이고, 진행률(progress, 0~1), 지금 장면, 남은 장면 수, 끝난 영상(video), 자막(subtitles), 챕터 목록(chapters), 유튜브의 제목과 설명(about. 첫 줄이 제목이고 빈 줄 뒤가 설명이며, 직접 고칠 수 있음. 제목 100자, 설명 5,000자까지이고 <와 >는 쓰지 않음), 표지 그림(cover)의 경로, 실패한 까닭(error)이 있습니다. waiting_for_answer는 재생하다 멈춤 문제에서 사용자의 답을 기다리는 장면의 id 목록입니다.",
         json!({}));
     let draft = json!({ "type": "string", "description": "초안의 전체 경로. 강의 폴더나 그 안의 draft.json" });
     let draft_guide = tool("draft_guide", "강의 쓰는 방법",

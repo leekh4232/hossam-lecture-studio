@@ -8,9 +8,12 @@
 // sight to one in half a second and more, and not the answers of the app.
 import { invoke } from '@tauri-apps/api/core';
 import { ask, message } from '@tauri-apps/plugin-dialog';
+import { readDraft, type Draft } from '../draft/draft.ts';
+import { aboutFaults, aboutOf, aboutText, readAbout } from '../lesson/about.ts';
+import type { Finished } from '../lesson/finish.ts';
 import { captionsOf, chapterLines, faultLine, sceneAt, srtOf } from '../lesson/lesson.ts';
 import { Opened, RATE, runsText } from '../lesson/load.ts';
-import { Picture } from '../lesson/picture.ts';
+import { Picture, pictureAt } from '../lesson/picture.ts';
 import { fitting } from '../platform/fitting.ts';
 
 const APP = 'Hossam Lecture Studio';
@@ -18,6 +21,8 @@ const APP = 'Hossam Lecture Studio';
 /** The video being made or made last, as lesson_status tells it. */
 type Status = {
   state: 'idle' | 'making' | 'done' | 'failed' | 'cancelled';
+  /** The lecture it is of. */
+  path?: string;
   title?: string;
   total_ms?: number;
   /** From 0 to 1. */
@@ -28,6 +33,9 @@ type Status = {
   subtitles?: string | null;
   /** The list of chapters for YouTube. */
   chapters?: string | null;
+  /** The title and the description for YouTube, and the picture for it. */
+  about?: string | null;
+  cover?: string | null;
   error?: string;
   took_ms?: number;
 };
@@ -63,8 +71,18 @@ async function soundOf(opened: Opened, from: number, to: number): Promise<Float3
   return mixed;
 }
 
-/** Draws every frame of `opened` and hands them over with the sound, half a second at a time. */
-async function write(opened: Opened, captions: boolean): Promise<Pick<Status, 'video' | 'subtitles' | 'chapters'>> {
+/** The draft the lecture at `path` was made of, when it is beside it: for its sources. */
+const draftOf = (path: string): Promise<Draft | null> =>
+  invoke<ArrayBuffer>('lesson_read', { path, file: 'draft.json' }).then((bytes) => readDraft(JSON.parse(new TextDecoder().decode(bytes))).draft).catch(() => null);
+
+/** The cover until the user takes another: the end of the first scene that shows the document. */
+function coverOf({ times }: Opened): number {
+  const { start, length } = times.find(({ scene }) => !scene.quiz) ?? times[0];
+  return start + length - 1;
+}
+
+/** Draws every frame of `opened`, which was of `seal`, and hands them over with the sound, half a second at a time. */
+async function write(opened: Opened, captions: boolean, seal: string | null): Promise<Pick<Status, 'video' | 'subtitles' | 'chapters' | 'about' | 'cover'>> {
   const { video, title } = opened.lesson!;
   const { width, height, fps } = video;
   const { frames, times } = opened;
@@ -105,16 +123,18 @@ async function write(opened: Opened, captions: boolean): Promise<Pick<Status, 'v
     tell({ progress: next / frames, scene: times[at].scene.id, scenes_left: times.length - 1 - at });
   }
   const srt = srtOf(captionsOf(times));
-  return invoke('lesson_make_end', { srt: srt || null, chapters: chapterLines(opened.chapters, opened.total) || null });
+  await invoke('lesson_make_cover', await pictureAt(opened, coverOf(opened)));
+  const about = aboutOf(opened.lesson!, opened.chapters, opened.total, await draftOf(opened.path));
+  return invoke('lesson_make_end', { path: opened.path, seal, srt: srt || null, chapters: chapterLines(opened.chapters, opened.total) || null, about: aboutText(about) });
 }
 
 /** Makes the video of `opened`, which it lets go of at the end. */
-async function make(opened: Opened, captions: boolean): Promise<void> {
+async function make(opened: Opened, captions: boolean, seal: string | null): Promise<void> {
   const began = performance.now();
-  status = { state: 'making', title: opened.lesson!.title, total_ms: Math.round(opened.total), progress: 0, scene: opened.times[0].scene.id, scenes_left: opened.times.length - 1 };
+  status = { state: 'making', path: opened.path, title: opened.lesson!.title, total_ms: Math.round(opened.total), progress: 0, scene: opened.times[0].scene.id, scenes_left: opened.times.length - 1 };
   tell({});
   try {
-    const made = await write(opened, captions);
+    const made = await write(opened, captions, seal);
     tell({ state: 'done', progress: 1, ...made });
   } catch (error) {
     await invoke('lesson_make_cancel');
@@ -132,6 +152,8 @@ async function begin(path: string, captions: boolean, allowed = false): Promise<
   busy = true;
   cancelled = false;
   let opened: Opened | undefined;
+  // before it is read, so that one changed meanwhile is not taken for what the video shows
+  const seal = await invoke<string | null>('finish_seal', { path });
   try {
     opened = await Opened.at(path, allowed);
     refuse(opened);
@@ -140,7 +162,7 @@ async function begin(path: string, captions: boolean, allowed = false): Promise<
     busy = false;
     throw error;
   }
-  void make(opened, captions);
+  void make(opened, captions, seal);
   return opened;
 }
 
@@ -187,9 +209,13 @@ async function askHow(): Promise<boolean | null> {
 
 const panel = Object.assign(document.createElement('div'), { className: 'hv-making', hidden: true });
 panel.setAttribute('role', 'status');
-panel.innerHTML = '<b></b><span></span><progress max="1"></progress><div class="acts"><button type="button" class="btn" value="show">폴더에서 보기</button><button type="button" class="btn" value="end"></button></div>';
+panel.innerHTML = '<b></b><span></span><progress max="1"></progress><div class="acts"><button type="button" class="btn main" value="finish">완성본 확인</button><button type="button" class="btn" value="show">폴더에서 보기</button><button type="button" class="btn" value="end"></button></div>';
 document.body.append(panel);
-const [head, text, bar, reveal, end] = ['b', 'span', 'progress', '[value=show]', '[value=end]'].map((each) => panel.querySelector(each)!) as [HTMLElement, HTMLElement, HTMLProgressElement, HTMLButtonElement, HTMLButtonElement];
+const [head, text, bar, look, reveal, end] = ['b', 'span', 'progress', '[value=finish]', '[value=show]', '[value=end]'].map((each) => panel.querySelector(each)!) as [HTMLElement, HTMLElement, HTMLProgressElement, HTMLButtonElement, HTMLButtonElement, HTMLButtonElement];
+look.addEventListener('click', () => {
+  panel.hidden = true;
+  window.hvShell!.finishLesson(status.path!);
+});
 reveal.addEventListener('click', () => void invoke('rec_reveal', { path: status.video }));
 end.addEventListener('click', () => (status.state === 'making' ? cancelLesson() : (panel.hidden = true)));
 
@@ -205,7 +231,7 @@ function tell(more: Partial<Status>): void {
   text.textContent = making ? `${title} · ${Math.floor(progress * 100)}% · 남은 장면 ${scenes_left}개` : (video ?? error ?? title ?? '');
   bar.hidden = !making;
   bar.value = progress;
-  reveal.hidden = state !== 'done';
+  look.hidden = reveal.hidden = state !== 'done';
   end.textContent = making ? '취소' : '닫기';
 }
 
@@ -229,6 +255,24 @@ function summaryOf(opened: Opened): Record<string, unknown> {
     chapters: chapters.map((chapter) => ({ ...chapter, start_ms: whole(chapter.start_ms) })),
     voices_to_remake: times.filter(({ scene }) => scene.stale).map(({ scene }) => scene.id),
     scenes: times.map(({ scene, start, length, voice, voice_ms }) => ({ id: scene.id, page: scene.page || undefined, click: scene.click || undefined, quiz: scene.quiz ? true : undefined, start_ms: whole(start), voice_ms: whole(voice), voice_length_ms: whole(voice_ms), length_ms: whole(length) })),
+  };
+}
+
+/** How the video last made of the lecture at `path` stands, as the user sees it in 「완성본 확인」; undefined without one. */
+async function videoOf(path: string): Promise<Record<string, unknown> | undefined> {
+  const finished = await invoke<Finished | null>('finish_standing', { path });
+  if (!finished) return undefined;
+  const { at, made, about, same, wrong, redo, approved, approved_at } = finished;
+  return {
+    made_at: new Date(at).toISOString(),
+    ...made,
+    missing: wrong ?? undefined,
+    // null where that cannot be told
+    of_this_lecture: same,
+    approved,
+    approval_lifted: approved_at !== null && !approved ? true : undefined,
+    about_errors: aboutFaults(readAbout(about)),
+    scenes_to_fix: redo,
   };
 }
 
@@ -256,7 +300,7 @@ export async function answerLesson({ what, path, scene, captions, making }: Less
   if (what === 'check') {
     const opened = await Opened.at(path!);
     opened.close();
-    return summaryOf(opened);
+    return { ...summaryOf(opened), video: await videoOf(opened.path) };
   }
   const playing = await show(path!);
   const opened = await playing.opened;

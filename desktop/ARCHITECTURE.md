@@ -256,10 +256,12 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 
 ```text
 default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self';
-style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:;
+style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: asset: http://asset.localhost;
+media-src 'self' asset: http://asset.localhost; font-src 'self' blob: data:;
 connect-src 'self' ipc: http://ipc.localhost
 ```
 
+- asset 프로토콜은 처음에 아무 파일도 주지 않음(`scope: []`). 완성본 확인 화면을 열 때 그 영상과 표지 파일만 더함(`finish_standing`)
 - md·Slidev 단계의 목표 값(초안, 확인 필요). asset 프로토콜과 `object-src 'none'`을 더함
 
 ```text
@@ -359,6 +361,7 @@ object-src 'none';
 | 항목 | 판 | 출처 |
 | --- | --- | --- |
 | `tauri`(크레이트) | 2.13.1 | crates.io `max_stable_version`, 2026-12-13 |
+| `http-range` | 0.1.7 | `Cargo.lock`. `tauri`의 `protocol-asset` 기능이 가져옴. 영상의 필요한 부분만 읽음. MIT |
 | `tauri` 최소 Rust | 1.92 | crates.io `rust_version` |
 | `tauri-build` | 2.8.1 | crates.io, 2026-12-13 |
 | `@tauri-apps/cli` | 2.13.1 | npm 레지스트리 `latest` |
@@ -934,6 +937,14 @@ object-src 'none';
   - Windows `win.rs`: 녹화와 같은 Media Foundation Sink Writer. 실제로 돌려 보지 않음
   - 녹화와 함께 쓰는 압축 설정: `swift/Mp4.swift`, `record/quality.rs`, `record/convert.rs`
 - 파일은 `.hv-lesson-<프로세스 번호>.mp4`로 쓰고 끝난 뒤에만 이름을 붙임
+- 유튜브 자료와 완성본 확인
+  - 제목과 설명을 만들고 검사하는 것은 `src/lesson/about.ts`(화면과 AI 도구가 함께 씀), 화면은 재생 탭 안의 `src/lesson/finish.ts`
+  - 기록은 `src-tauri/src/lesson/finish.rs`가 앱 자료 폴더의 `finished/<강의 경로의 SHA-256>.json`에 적음. 만든 파일의 경로, 만들 때의 강의 봉인, 고칠 장면, 승인한 때와 파일들의 SHA-256이 듦
+  - 강의의 봉인은 영상을 만들기 시작할 때와 끝날 때 재고, 다르면 비워 두어 승인할 수 없게 함. 초안의 문서 봉인(`approve.rs`)에 `lesson.json`과 장면의 음성을 더한 것이며, 영상과 함께 만든 파일은 뺌. 저장 폴더가 강의 폴더일 수 있기 때문임
+  - 영상은 asset 프로토콜로 필요한 부분만 읽음. 몇 GB인 파일을 웹뷰의 메모리에 올리지 않기 위함
+  - 화면은 1초마다 파일의 크기와 고친 때(`finish_glance`)를 보고, 두 번 이어 같을 때만 다시 읽음
+  - 글은 파일에 있던 글(`was`)이 그대로일 때만 덮어씀
+  - 숨긴 웹뷰는 영상의 그림을 그리지 않음(검은 화면). 작은 WebKit 창으로 같은 파일을 숨긴 채와 보인 채로 견주어 확인함
 - 수업을 강의로 저장하기
   - 창 화면 `src/shell/class.ts`가 시작·멈춤·끝을 맡고, 보이는 뷰어의 `window.hvClass`(`src/pdf/class.ts`, `src/html/class.ts`)가 쪽과 획을 알림. 획의 시각은 뷰어의 시계로 오므로 창의 시계로 옮김
   - 바뀐 뒤의 획 목록을 앞의 것과 견주어(`src/class/lines.ts`) 새 획과 사라진 획을 찾음. 지우개, 되돌리기, 옮기기를 따로 다루지 않음

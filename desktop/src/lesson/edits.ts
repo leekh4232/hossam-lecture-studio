@@ -4,6 +4,7 @@
 // 「저장」, the questions before one is lost, and a panel of fields that is made
 // anew with each change while what is being typed goes on.
 import { invoke } from '@tauri-apps/api/core';
+import { message } from '@tauri-apps/plugin-dialog';
 import { Past, written } from './edit.ts';
 import type { Opened } from './load.ts';
 
@@ -36,6 +37,19 @@ export function choose(title: string, text: string, answers: string[]): Promise<
     dialog.showModal();
   });
 }
+/** Puts `text` on the clipboard, and tells on `button` that it did. */
+export async function copy(button: HTMLButtonElement, text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    return void message(text, { title: '복사하지 못했습니다. 이 글을 직접 옮기세요', kind: 'warning' });
+  }
+  const label = button.textContent;
+  Object.assign(button, { textContent: '복사했습니다', disabled: true });
+  setTimeout(() => Object.assign(button, { textContent: label, disabled: false }), 1500);
+}
+/** When `at` was, in milliseconds since 1970, as the user is told it. */
+export const timeOf = (at: number) => new Date(at).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 /** A list of `lines`, as text alone. */
 export const listOf = (className: string, lines: string[]) => make('ul', { className }, ...lines.map((textContent) => make('li', { textContent })));
 
