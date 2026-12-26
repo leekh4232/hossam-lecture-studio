@@ -172,7 +172,7 @@ else:
     VIEWER=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
     def shot(n): pass
     class App:
-        PORT=47911
+        PORT=int(os.environ.get('P4_PORT','47911'))
         def __init__(s,exe,*files,env={}):
             s.err=open(os.path.join(HERE,'stderr.txt'),'ab'); s.n=0; APPS.append(s)
             s.p=subprocess.Popen([exe,*files],stderr=s.err,stdout=s.err,env={**os.environ,'HV_TEST_HIDDEN':'1','HV_TEST_CAST':'1','HV_TEST_PORT':str(s.PORT),**env})

@@ -191,3 +191,137 @@ def decks():
             a.dialog(1); time.sleep(1)
         p=a.js(f"{FW}.hvRead?.where().page"); check('182',name+'의 덱',p==1,p); shot('decks-'+name[:2]);
         t=next((t for t in targets(9333) if t['type']=='iframe'),None); c=t and CDP(t['webSocketDebuggerUrl']); time.sleep(2); log('v-click',c and c.js("JSON.stringify([document.querySelectorAll('v-click').length,document.querySelectorAll('.slidev-vclick-target').length,document.querySelector('.slidev-page-1')?.innerHTML.slice(0,700)])")); check('182',name+'의 v-click',c and c.js("document.querySelectorAll('.slidev-vclick-target').length")==2); 0 if p else deckwhy(a); a.kill()
+DECK="---\ntheme: default\ntitle: 시험 덱\n---\n\n# NAME 하나\n\n<v-click>가</v-click>\n\n<v-click>나</v-click>\n\n<div v-click>다</div>\n\n---\n\n# 둘\n\n<v-clicks>\n\n- 라\n- 마\n- 바\n\n</v-clicks>\n\n---\n\n# 셋\n\n<Hello/>\n\n<Arrow/>\n\n<Toc/>\n"
+def putdeck(top,name):
+    os.makedirs(os.path.join(top,'components'),exist_ok=True); md=os.path.join(top,name+'.md'); open(md,'w').write(DECK.replace('NAME',name)); open(os.path.join(top,'components','Hello.vue'),'w').write('<template><p class="hello-own">덱의 부품</p></template>\n')
+    for n in ('Arrow','Toc'): open(os.path.join(top,'components',n+'.vue'),'w').write(f'<template><p class="over-own">덱의 {n}</p></template>\n')
+    return md
+def deckup(a,secs=100):
+    """the shown tab's deck, with its leave given"""
+    asked=0; end=time.time()+secs
+    while time.time()<end:
+        if a.js(f"{FW}.hvRead?.where().page"): return a.js(f"{FR}.querySelector('iframe').src")
+        q=a.js(f"(b=>b?(b.click(),b.textContent.trim()):null)([...{FR}.querySelectorAll('button')].find(b=>b.checkVisibility()&&/Slidev로 보기|허락/.test(b.textContent)))") if asked<4 else None
+        if q: asked+=1; log('단추',q)
+        time.sleep(.7)
+    log('뜨지 않음',a.js(f"{FR}.body.innerText.slice(0,900)"))
+went=lambda a: re.sub(r'^\S+ https?://[^/]+','',a.js(f"{FR}.body.dataset.went||''"))
+def step(a,to):
+    a.js(f"({FR}.body.dataset.went='',{FW}.viewerMenu.{to}(),1)"); until(lambda: went(a),5); return went(a)
+SEQ=['/1?clicks=1','/1?clicks=2','/1?clicks=3','/2','/2?clicks=1','/2?clicks=2','/2?clicks=3','/3']
+def inchrome(url,name):
+    """the same server in a browser, where the deck's own page can be read"""
+    import tempfile; d=tempfile.mkdtemp(prefix='p4-viewer'); port=int(os.environ.get('P4_CHROME','9455'))
+    p=subprocess.Popen([VIEWER[0],'--headless=new','--no-first-run',f'--remote-debugging-port={port}',f'--user-data-dir={d}','--window-size=1280,720',url+'1?clicks=1'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        c=until(lambda: page(port,re.escape(url.rstrip('/'))),25); see=lambda n: c.js(f"(e=>e&&JSON.stringify({{all:e.querySelectorAll('.slidev-vclick-target').length,off:e.querySelectorAll('.slidev-vclick-hidden').length,raw:e.querySelectorAll('v-click,v-clicks,hello').length,own:e.querySelectorAll('.hello-own').length,over:e.querySelectorAll('.over-own').length,text:e.innerText}}))(document.querySelector('.slidev-page-{n}'))")
+        got=[]
+        for n,u,all_,off in ((1,'1?clicks=1',3,2),(2,'2?clicks=2',3,1),(3,'3',0,0)):
+            if n>1: c.do('Page.navigate',url=url+u)
+            until(lambda: see(n),25); time.sleep(1.5); v=json.loads(see(n) or '{}'); got.append(v); check('덱',f'{name} {n}쪽의 v-click과 부품',v.get('all')==all_ and v.get('off')==off and v.get('raw')==0 and v.get('own')==(n==3) and v.get('over')==(2 if n==3 and name=='프로젝트' else 0),v)
+            open(os.path.join(HERE,f'chrome-{name}-{n}.png'),'wb').write(base64.b64decode(c.do('Page.captureScreenshot',format='png')['data']))
+        check('덱',name+' 자기 덱이 뜸',name in got[0].get('text',''),got[0])
+    finally:
+        p.terminate(); time.sleep(.5); shutil.rmtree(d,ignore_errors=True)
+def walk(a,name,url):
+    time.sleep(float(os.environ.get('P4_WAIT','0'))); s=[step(a,'next') for _ in SEQ]; check('덱',name+' 다음으로 클릭과 쪽',s==SEQ,s); check('덱',name+' 쪽 표시',a.js(f"JSON.stringify({FW}.hvRead.where())").startswith('{"page":3,"pages":3'),a.js(f"JSON.stringify({FW}.hvRead.where())"))
+    b=[step(a,'prev') for _ in range(2)]; check('덱',name+' 이전으로',b[0].startswith('/2') and b[1].startswith('/2') and b[0]!=b[1],b); inchrome(url,name)
+def deckone(name,top):
+    a=App(EXE,putdeck(top,name),env=ENV); url=deckup(a); check('덱',name+' 열림',url); url and walk(a,name,url); a.kill()
+def deckbracket(): deckone('대괄호폴더',os.path.join(HERE,'[01] 강의 (봄)','덱 1'))
+def deckproject(): deckone('프로젝트',os.path.join(os.environ['P4_PROJ'],'deck-in'))
+def deckvolume(): deckone('다른디스크',os.path.join(os.environ['P4_DISK'],'deck'))
+def owner(url): return subprocess.run(['lsof','-nP','-t','-iTCP:'+re.search(r':(\d+)',url)[1],'-sTCP:LISTEN'],capture_output=True,text=True).stdout.split()
+def lives(pid): return subprocess.run(['kill','-0',pid],capture_output=True).returncode==0
+def freeport():
+    for p in range(3030,3100):
+        if subprocess.run(['lsof','-nP','-t',f'-iTCP:{p}','-sTCP:LISTEN'],capture_output=True).returncode: return p
+def deckrunning():
+    """another program's Slidev is up on the first port; two decks in two tabs; back to one that runs"""
+    mine=putdeck(os.path.join(HERE,'남의덱'),'남의것'); port=freeport(); cli=os.path.join(os.environ['P4_PROJ'],'node_modules/@slidev/cli/bin/slidev.mjs'); other=subprocess.Popen(['node',cli,os.path.basename(mine),'--port',str(port)],cwd=os.path.dirname(mine),stdin=subprocess.DEVNULL,stdout=open(os.path.join(HERE,'other.txt'),'w'),stderr=subprocess.STDOUT)
+    own=f'http://localhost:{port}/'; up=lambda: urllib.request.urlopen(own,timeout=5).status==200
+    try:
+        check('덱','남의 Slidev가 먼저 떠 있음',until(up,40) and other.poll() is None); f1=putdeck(os.path.join(HERE,'덱가'),'첫덱'); f2=putdeck(os.path.join(HERE,'덱나'),'둘째덱')
+        a=App(EXE,f1,f2,env=ENV); tabs=lambda: json.loads(a.js("JSON.stringify(window.hvShell.tabs())")); log('탭',tabs()); ids=[t['id'] for t in tabs() if t['path']]; urls={}
+        for i in ids: a.js(f"(window.hvShell.showTab({i}),1)"); time.sleep(1); urls[i]=deckup(a)
+        check('덱','두 덱과 남의 것의 주소가 다름',len({*urls.values(),own})==3 and all(urls.values()),urls)
+        a.js(f"(window.hvShell.showTab({ids[0]}),1)"); time.sleep(1); check('덱','첫 덱에서 넘김',[step(a,'next') for _ in range(5)]==SEQ[:5],went(a))
+        a.js(f"(window.hvShell.showTab({ids[1]}),1)"); time.sleep(1); w=a.js(f"JSON.stringify({FW}.hvRead.where())"); check('덱','둘째 덱은 제자리',json.loads(w)['page']==1 and step(a,'next')==SEQ[0],w)
+        a.js(f"(window.hvShell.showTab({ids[0]}),1)"); time.sleep(1); check('덱','띄워 둔 덱으로 돌아오면 그 자리에서 이어짐',a.js(f"{FR}.querySelector('iframe').src")==urls[ids[0]] and step(a,'next')==SEQ[5],went(a))
+        for i,n in zip(ids,[t['name'] for t in tabs() if t['path']]): inchrome(urls[i],n[:-3])
+        pids={i:owner(urls[i]) for i in ids}; a.js(f"(window.hvShell.closeTab({ids[0]}),1)"); time.sleep(3); check('덱','탭을 닫으면 그 덱의 서버만 끝남',not any(map(lives,pids[ids[0]])) and all(map(lives,pids[ids[1]])),(pids,tabs()))
+        # the same file opened again while its server runs, from Finder
+        n=len(tabs()); subprocess.run([EXE,f2],env={**os.environ,**ENV,'HV_TEST_HIDDEN':'1','HV_TEST_CAST':'1'},timeout=20,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(2); check('덱','이미 띄운 덱을 다시 열면 그 탭',len(tabs())==n and [t for t in tabs() if t['shown']][0]['path'].endswith('둘째덱.md') and deckup(a,20)==urls[ids[1]],tabs())
+        a.answer(True); a.close(); check('덱','앱을 끝냄',a.gone(20) is not None); time.sleep(2); check('덱','끝난 뒤 앱의 서버는 없고 남의 것은 남음',up() and other.poll() is None and not any(lives(x) for v in pids.values() for x in v),pids)
+    finally: other.kill()
+def hpages():
+    """a document with all it may use, one beside it, and one of another folder that tries to read them"""
+    import zlib; a,b=os.path.join(HERE,'가 폴더'),os.path.join(HERE,'나'); w=lambda *p: open(os.path.join(*p[:-1]),'w',encoding='utf-8').write(p[-1])
+    os.makedirs(os.path.join(a,'sub'),exist_ok=True); os.makedirs(b,exist_ok=True)
+    ch=lambda k,d: struct.pack('>I',len(d))+k+d+struct.pack('>I',zlib.crc32(k+d)); open(os.path.join(a,'그림 1.png'),'wb').write(b'\x89PNG\r\n\x1a\n'+ch(b'IHDR',struct.pack('>IIBBBBB',3,2,8,2,0,0,0))+ch(b'IDAT',zlib.compress((b'\0'+b'\xff\0\0'*3)*2))+ch(b'IEND',b''))
+    v=os.environ.get('P4_VIDEO'); v and shutil.copy(v,os.path.join(a,'v.mp4'))
+    w(a,'memo.txt','비밀 메모'); w(a,'s.js','window.besides=1'); w(a,'m.mjs','export default 7'); w(a,'s.css','#c{color:rgb(1, 2, 3)}'); w(a,'sub','f.html','<p id=in>틀 안의 글</p>')
+    tell="<script>const tell=(k,v)=>parent.postMessage({p4:k,v},'*');"
+    w(a,'정상 문서.html','<!doctype html><meta charset=utf-8><link rel=stylesheet href=s.css><p id=c>정상 문서의 글</p><img id=i src="그림 1.png"><script src=s.js></script><iframe name=in src="sub/f.html"></iframe><video id=v src=v.mp4 muted preload=auto></video><a id=l href="둘째.html">다음</a>'+tell+"""
+    const n=+(localStorage.n||0)+1;localStorage.n=n;tell('step','시작');addEventListener('error',e=>tell('step',String(e.message)));addEventListener('unhandledrejection',e=>tell('step',String(e.reason)));addEventListener('load',async()=>{tell('step','불림');const v=document.getElementById('v');await new Promise(r=>{v.readyState>1?r():(v.onloadeddata=r,v.onerror=r,setTimeout(r,6000))});let sought=null;tell('step','동영상 '+v.readyState);if(v.duration){const t=v.duration*.6;v.currentTime=t;await new Promise(r=>{v.onseeked=r;setTimeout(r,5000)});sought=Math.abs(v.currentTime-t)<.2}
+    tell('ok',{n,img:document.getElementById('i').naturalWidth,css:getComputedStyle(document.getElementById('c')).color,js:window.besides,mod:(await import('./m.mjs').catch(e=>({default:String(e)}))).default,frame:frames[0].document.body.innerText,fetch:await fetch('memo.txt').then(r=>r.text(),String),up:await fetch('../나/x.txt').then(r=>r.status,String),video:[v.videoWidth,v.duration,sought],href:location.href})})</script>""")
+    spy="""const look=async()=>{const out={docs:[],n:0};for(let i=0;i<top.length;i++)for(let j=0;j<top[i].length;j++){const f=top[i][j];if(f===window)continue;out.n++;let r={};try{r.href=f.location.href}catch(e){r.href='막힘'}try{r.text=f.document.body.innerText;r.store=JSON.stringify(f.localStorage)}catch(e){r.text='막힘'}out.docs.push(r)}
+    out.mine=JSON.stringify(localStorage);const t=window.name0;if(t){out.fetch=await fetch(t).then(r=>r.text(),()=>'막힘');out.fetch2=await fetch(t.replace(/[^/]*$/,'memo.txt')).then(async r=>r.ok?await r.text():'막힘 '+r.status,()=>'막힘');out.frame=await new Promise(r=>{const f=document.createElement('iframe');f.src=t;f.onload=()=>{try{r(f.contentDocument.body.innerText)}catch(e){r('막힘')}};setTimeout(()=>r('뜨지 않음'),3000);document.body.append(f)});
+    out.id=await fetch('/'+new URL(t).host+'/memo.txt').then(async r=>r.ok?await r.text():'막힘 '+r.status,()=>'막힘')}tell('spy',out)};addEventListener('message',e=>{if(e.data?.go!==undefined){window.name0=e.data.go;look()}});tell('up',location.href)</script>"""
+    w(b,'엿보기.html','<!doctype html><meta charset=utf-8><p>엿보는 문서</p>'+tell+spy); w(a,'둘째.html','<!doctype html><meta charset=utf-8><p>같은 폴더의 둘째</p>'+tell+spy); return [os.path.join(a,'정상 문서.html'),os.path.join(a,'둘째.html'),os.path.join(b,'엿보기.html')]
+def htmls():
+    f=hpages(); seen=[]
+    def tabs(a): return [t for t in json.loads(a.js("JSON.stringify(window.hvShell.tabs())")) if t['path']]
+    def show(a,i): a.js(f"(window.hvShell.showTab({i}),1)"); until(lambda: a.js(f"!!{FR}.querySelector('iframe#doc')?.src"),10); a.js(f"({FW}.__p4??=({FW}.addEventListener('message',e=>{{if(e.data?.p4)({FW}.__p4[e.data.p4]=e.data.v)}}),{{}}),1)"); 
+    said=lambda a,k,secs=20: json.loads(until(lambda: a.js(f"JSON.stringify({FW}.__p4?.{k}??null)").replace('null','',1) if a.js(f"!!{FW}.__p4?.{k}") else None,secs) or '{}')
+    src=lambda a: a.js(f"{FR}.querySelector('iframe#doc').src"); re_=lambda a: a.js(f"(d=>{{d.src=d.src;return 1}})({FR}.querySelector('iframe#doc'))")
+    for run in (1,2):
+        a=App(EXE,*f,env=ENV); t=tabs(a); log('탭',[(x['id'],x['name']) for x in t]); url={}
+        for x,k in zip(t,('정상','둘째','엿보기')): show(a,x['id']); time.sleep(1.5); url[k]=src(a)
+        ids={k:x['id'] for x,k in zip(t,('정상','둘째','엿보기'))}; seen.append(url); log('주소',url)
+        show(a,ids['정상']); re_(a); ok=said(a,'ok'); log('단계',a.js(f"{FW}.__p4?.step")); check('html','정상 문서의 그림·스타일·스크립트·모듈·틀·fetch',ok.get('img')==3 and ok.get('css')=='rgb(1, 2, 3)' and ok.get('js')==1 and ok.get('mod')==7 and ok.get('frame')=='틀 안의 글' and ok.get('fetch')=='비밀 메모' and ok.get('up')==404,ok); check('html','동영상과 자리 옮기기',ok.get('video') and ok['video'][0] and ok['video'][2],ok.get('video')); seen.append(ok.get('n')); check('html','앱 명령을 부를 수 없음',a.js(f"{FR}.body.dataset.ipc")=='false')
+        for k in ('엿보기','둘째'):
+            show(a,ids[k]); a.js(f"({FR}.querySelector('iframe#doc').contentWindow.postMessage({{go:{json.dumps(url['정상'])}}},'*'),1)"); s=said(a,'spy',25); bad=json.dumps(s,ensure_ascii=False); check('html',f'{k}: 다른 탭의 글·주소·저장한 값을 못 읽음',s.get('n',0)>=2 and all(d['href']=='막힘' and d['text']=='막힘' for d in s['docs']) and '"n' not in s.get('mine',''),s.get('docs')); check('html',f'{k}: 주소를 알아도 옆 파일을 못 읽음','비밀' not in bad and '정상 문서의 글' not in bad,{x:s.get(x) for x in('fetch','fetch2','frame','id','mine')})
+        if run==1:
+            # the tab closed, and the file opened again as from Finder
+            n=len(tabs(a)); a.js(f"(window.hvShell.closeTab({ids['정상']}),1)"); until(lambda: len(tabs(a))==n-1,8); subprocess.run([EXE,f[0]],env={**os.environ,**ENV,'HV_TEST_HIDDEN':'1'},timeout=20,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); until(lambda: len(tabs(a))==n,8); i=[t['id'] for t in tabs(a) if t['path']==f[0]]; i=i or [tabs(a)[-1]['id']]; show(a,i[0]); time.sleep(1); again=src(a); re_(a); k=said(a,'ok'); check('html','탭을 닫고 다시 열어도 주소와 저장한 값이 이어짐',again==url['정상'] and k.get('n',0)>ok['n'],(ok['n'],k.get('n'),again))
+        time.sleep(3); a.answer(True); a.close(); a.gone(15); a.kill() if a.p.poll() is None else 0
+    check('html','다시 열어도 주소가 같음',seen[0]==seen[2],seen[2]); log('앱을 다시 켠 뒤의 localStorage',seen[1],seen[3])
+
+def builtdeck():
+    """a deck Slidev built, and lectures of an html page and of such a deck"""
+    d=os.path.join(HERE,'빌드한 덱'); shutil.copytree(os.path.join(os.environ['P4_PROJ'],'built'),d); a=App(EXE,os.path.join(d,'index.html'),env=ENV); ok=until(lambda: a.js(f"{FW}.hvRead?.where().page"),20); url=a.js(f"{FR}.querySelector('iframe#doc').src"); check('html','빌드한 덱이 자기 출처의 맨 위에서 열림',ok==1 and re.fullmatch('hvdoc://[0-9a-f]{24}/',url),(ok,url)); s=[step(a,'next') for _ in range(2)]; check('html','빌드한 덱의 넘김',s[0].endswith('/1?clicks=1'),s); a.kill()
+    for n in ('강의-html','강의-덱'):
+        top=os.path.join(HERE,n); shutil.copytree(os.path.join(os.environ['P4_LESSONS'],n),top); a=App(EXE,os.path.join(top,'lesson.json'),env=ENV); see=lambda: json.loads(a.js(f"(()=>{{const c=[...{FR}.querySelectorAll('canvas,img')].filter(e=>e.checkVisibility()&&(e.width||e.naturalWidth)>200).map(e=>{{const k=document.createElement('canvas');k.width=64;k.height=36;const x=k.getContext('2d');try{{x.drawImage(e,0,0,64,36);const d=x.getImageData(0,0,64,36).data,u=new Set();for(let i=0;i<d.length;i+=4)u.add(d[i]+','+d[i+1]+','+d[i+2]);return u.size}}catch(e){{return String(e)}}}});return JSON.stringify(c)}})()")); v=until(lambda: [x for x in see() if x!=1],25); log(n,see(),repr(a.js(f"{FR}.body.innerText.slice(0,300)"))); check('강의',n+'의 문서 그림이 그려짐',v,v); check('강의',n+' 물음이나 오류 없음',not a.dialog(1)); a.kill()
+def linespdf(path):
+    s='BT /F1 14 Tf 24 TL 60 480 Td '+' '.join(f'({w} line of words that a teacher marks in class) \'' for w in ('First','Second','Third','Fourth','Fifth','Sixth'))+' ET'
+    o=['<</Type/Catalog/Pages 2 0 R>>','<</Type/Pages/Kids[4 0 R]/Count 1>>','<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>','<</Type/Page/Parent 2 0 R/MediaBox[0 0 720 540]/Contents 5 0 R/Resources<</Font<</F1 3 0 R>>>>>>',f'<</Length {len(s)}>>stream\n{s}\nendstream']
+    out=b'%PDF-1.4\n'; at=[]
+    for n,x in enumerate(o,1): at.append(len(out)); out+=f'{n} 0 obj\n{x}\nendobj\n'.encode()
+    x=len(out); out+=f'xref\n0 {len(o)+1}\n0000000000 65535 f \n'.encode()+b''.join(f'{a:010} 00000 n \n'.encode() for a in at)+f'trailer<</Size {len(o)+1}/Root 1 0 R>>\nstartxref\n{x}\n%%EOF'.encode(); open(path,'wb').write(out)
+def pdfmarks():
+    """the marker on text: drags, double and triple clicks, undo and redo, colors and 자유"""
+    f=os.path.join(HERE,'글 줄.pdf'); linespdf(f); a=App(EXE,f,env=ENV); until(lambda: a.js(f"{FR}.querySelectorAll('#pages .page').length"),20); time.sleep(1.5)
+    q=lambda s: a.js(f"({FR}.querySelector({json.dumps(s)}).click(),1)")
+    a.js(f"""({FW}.__m={{
+      ev(t,x,y,detail,to){{const w={FW},d=w.document,p=d.querySelector('#pages .page').getBoundingClientRect(),k=p.width/720,X=p.left+x*k,Y=p.top+y*k,el=d.elementFromPoint(X,Y),o={{bubbles:true,cancelable:true,button:0,buttons:t=='up'?0:1,clientX:X,clientY:Y,detail}};
+        const cap=w.Element.prototype.setPointerCapture;w.Element.prototype.setPointerCapture=()=>{{}};el.dispatchEvent(new w.PointerEvent('pointer'+t,{{...o,detail:0,button:t=='move'?-1:0,pointerId:5,pointerType:'mouse',isPrimary:true}}));el.dispatchEvent(new w.MouseEvent('mouse'+t,o));w.Element.prototype.setPointerCapture=cap}},
+      async clicks(x,y,from,to,gap){{for(let i=from;i<=to;i++){{this.ev('down',x,y,i);if(gap)await new Promise(r=>setTimeout(r,gap/3));this.ev('up',x,y,i);if(gap)await new Promise(r=>setTimeout(r,gap))}}return 1}},
+      async drag(x,y,x2,y2){{this.ev('down',x,y,1);for(let i=1;i<=8;i++){{this.ev('move',x+(x2-x)*i/8,y+(y2-y)*i/8,1);await new Promise(r=>setTimeout(r,20))}}this.ev('up',x2,y2,1);return 1}},
+      async marks(){{const h={FW}.hvPages,o=await h.worker.request('overlay',h.view.doc,{{page:0}});return JSON.stringify(o.annots.map(n=>[n.kind,Math.round(n.rect[0]),Math.round(n.rect[1]),Math.round(n.rect[2]),(n.color||[]).map(c=>+c.toFixed(2))]))}}}},1)""")
+    m=lambda c: a.js(f"{FW}.__m.{c}")
+    def marks(wait=.8): time.sleep(wait); v=json.loads(m('marks()')); log('칠',v); return v
+    y=lambda n: 540-480+24*n+24-24-5   # the middle of line n, counted from 0 (the first ' goes down one line)
+    y=lambda n: 540-(480-24*(n+1))-5
+    q('#modes [data-mode=markup]'); time.sleep(.5); q('[data-tool=marker]'); time.sleep(.5)
+    m(f'drag(58,{y(0)},380,{y(0)})'); v=marks(); check('칠','끌어서 한 줄 칠하기',len(v)==1 and v[0][0]=='Highlight' and v[0][1]<=62 and v[0][3]>330,v)
+    m(f'drag(58,{y(1)+11},380,{y(1)+13})'); v=marks(); check('칠','줄 사이를 끌면 한 줄만',len(v)==2,v); one=v
+    m(f'clicks(110,{y(3)},1,2,60)'); v=marks(.3); w=v[-1]; check('칠','두 번 누르면 낱말',len(v)==3 and w[3]-w[1]<60,w)
+    m(f'clicks(110,{y(3)},3,3,60)'); v=marks(); check('칠','이어 세 번째에 낱말 대신 줄',len(v)==3 and v[-1][3]-v[-1][1]>250 and v[:2]==one,v)
+    q('#undo-btn'); v=marks(); check('칠','취소 한 번에 줄이 사라짐',v==one,v); q('#redo-btn'); v=marks(); check('칠','다시 하기로 줄이 돌아옴',len(v)==3 and v[:2]==one,v); q('#undo-btn'); marks()
+    m(f'clicks(110,{y(3)},1,2,60)'); v=marks(.3); q('#undo-btn'); time.sleep(.1); m(f'clicks(110,{y(3)},1,3,0)'); v=marks(1.2); check('칠','낱말을 취소하고 바로 세 번 눌러도 다른 칠이 남음',v[:2]==one and len(v)==3 and v[-1][3]-v[-1][1]>250,v); q('#undo-btn'); v=marks(); check('칠','그 줄도 취소 한 번',v==one,v)
+    m(f'clicks(110,{y(4)},1,2,40)'); m("".join(["marks().then(()=>{const h=",FW,".hvPages;return h.worker.request('change',h.view.doc,{change:{op:'mark',page:0,kind:'Highlight',rects:[[60,400,200,414]],color:[0,1,0]}}).then(()=>1)})"])); m(f'clicks(110,{y(4)},3,3,40)'); v=marks(1.2); check('칠','다른 곳에서 넣은 칠이 끼면 지우지 않음',v[:2]==one and any(x[4]==[0,1,0] for x in v),v)
+    n=len(v); m(f'clicks(300,{y(5)},1,3,300)'); v=marks(); check('칠','천천히 세 번 눌러도 한 줄만',len(v)==n+1 and v[-1][3]-v[-1][1]>250,v); q('#undo-btn'); marks()
+    old=v[0][4]; log('색',a.js(f"(b=>(b.click(),b.outerHTML))([...{FR}.querySelectorAll('.sw')].filter(b=>b.checkVisibility()&&b.getAttribute('aria-pressed')!='true')[0])")); m(f'drag(58,{y(2)},380,{y(2)})'); v=marks(); check('칠','색 바꾸기',v[-1][0]=='Highlight' and v[-1][4]!=old,(old,v[-1][4]))
+    q('[data-free=true]'); time.sleep(.3); m('drag(100,350,400,380)'); v=marks(1.2); check('칠','「자유」로 그리기',v[-1][0]=='Ink',v[-1]); q('[data-free=false]'); time.sleep(.3); n=len(v); m(f'drag(58,{y(5)},380,{y(5)})'); v=marks(); check('칠','「자유」를 끄면 다시 글에 맞춤',len(v)==n+1 and v[-1][0]=='Highlight',v[-1])
+    a.kill()
