@@ -24,19 +24,26 @@ function open({ height, box, held = false }: { height: number; box?: El; held?: 
   const inner = box && el({ parentElement: body, clientWidth: 800, style: { overflowY: 'auto' }, ...box });
   const parent = { postMessage: (message: El) => said.push(message) };
   const went: string[] = [];
+  const clock = { now: 0, waits: [] as (() => void)[] };
   const page: El = {
     parent, top: parent, innerWidth: 1000, innerHeight: 800,
     location: { pathname: '/a/b.html', hash: '', protocol: 'hvdoc:', host: 'localhost', assign: (url: string) => went.push(url) },
     history: { pushState() {}, replaceState() {} }, navigator: { userAgent: '' }, clearInterval() {},
+    performance: { now: () => clock.now }, setTimeout: (run: (id: number) => void, _: number, id: number) => clock.waits.push(() => run(id)),
+    NodeFilter: {}, getSelection: () => '',
     addEventListener: (name: string, listener: (event: El) => void) => (heard[name] ??= []).push(listener),
     ResizeObserver: class { observe() {} },
     getComputedStyle: (one: El) => one.style,
-    document: { scrollingElement: root, documentElement: root, body, querySelector: () => null, getElementById: () => null, elementFromPoint: () => ({ parentElement: inner ?? body, style: {} }) },
+    document: { images: [], createTreeWalker: () => ({ nextNode: () => null }), scrollingElement: root, documentElement: root, body, querySelector: () => null, getElementById: () => null, elementFromPoint: () => ({ parentElement: inner ?? body, style: {} }) },
   };
   page.window = page;
   vm.runInNewContext(source, page);
   return {
     root, inner, went,
+    write: (text: string) => (body.innerText = text),
+    ask: (id: number) => heard.message.forEach((listener) => listener({ source: parent, data: { hv: 'read', id } })),
+    pass: (ms: number) => ((clock.now += ms), clock.waits.splice(0).forEach((run) => run())),
+    texts: () => said.filter(({ kind }) => kind === 'read').map(({ all }) => all as string),
     wheel: (y: number) => heard.message.forEach((listener) => listener({ source: parent, data: { hv: 'wheel', x: 0, y } })),
     /** How far the pen's lines are to go up. */
     y() {
@@ -113,4 +120,25 @@ test('a deck loaded anew while a class is kept is asked for its clicks again', a
   await view.end();
   view.again();
   assert.deepEqual(asked, [true, true, false]);
+});
+
+test('a page whose script writes its text is read once it has', () => {
+  const { ask, pass, write, texts } = open({ height: 800 });
+  ask(1);
+  pass(100);
+  assert.deepEqual(texts(), []);
+  write('제목');
+  pass(100);
+  assert.deepEqual(texts(), ['제목']);
+});
+
+test('a page with no text is waited for 2 seconds, and only once', () => {
+  const { ask, pass, texts } = open({ height: 800 });
+  ask(1);
+  pass(1900);
+  assert.deepEqual(texts(), []);
+  pass(100);
+  assert.deepEqual(texts(), ['']);
+  ask(2);
+  assert.deepEqual(texts(), ['', '']);
 });

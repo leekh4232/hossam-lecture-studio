@@ -169,10 +169,15 @@ type Said =
   | { kind: 'went'; how: string; href: string }
   | { kind: 'key'; code: string; key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean };
 
+/** Done once the page hears what it is asked, which is lost on it before. */
+let greet = () => {};
+const greeted = new Promise<void>((resolve) => (greet = resolve));
+
 addEventListener('message', (event: MessageEvent) => {
   const said = event.data as Said & { hv?: unknown };
   if (event.source !== frame.contentWindow || said?.hv !== true) return;
   if (said.kind === 'hello') {
+    greet();
     // a page that has the app's commands is a fault of the isolation (DESIGN 「html」)
     if (said.ipc) console.error('the HTML page has Tauri');
     document.body.dataset.ipc = String(said.ipc);
@@ -242,7 +247,7 @@ function askPage<K extends 'read' | 'sought'>(message: { hv: string; [key: strin
   const id = ++askId;
   return new Promise((resolve, reject) => {
     asked.set(id, (said) => resolve(said as Extract<Said, { kind: K }>));
-    post({ ...message, id });
+    void greeted.then(() => post({ ...message, id }));
     setTimeout(() => asked.delete(id) && reject(new Error(NO_ANSWER)), PAGE_WAIT);
   });
 }
