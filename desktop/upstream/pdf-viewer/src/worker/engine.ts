@@ -571,14 +571,20 @@ const JOINED = /[\p{M}\u1160-\u11ff]/u;
 /**
  * The page's text as lines of characters with their places. Hangul a PDF
  * keeps apart in its letters, as those made on a Mac may, is put together to
- * syllables (NFC), as everyone types them.
+ * syllables (NFC), as everyone types them. With `level`, a line that is not
+ * level has none of its characters.
  */
-function lines(page: mupdf.StructuredText): Glyph[][] {
+function lines(page: mupdf.StructuredText, level = false): Glyph[][] {
   const all: Glyph[][] = [];
+  let skipped = false;
   page.walk({
-    beginLine: () => void all.push([]),
+    beginLine: (_bbox, _wmode, [, down]) => {
+      skipped = level && Math.abs(down) > 0.01;
+      all.push([]);
+    },
     onChar: (c, _origin, font, _size, at) => {
       font.destroy(); // walk() makes a font object for every character
+      if (skipped) return;
       const line = all.at(-1);
       const last = line?.at(-1);
       const joined = last && JOINED.test(c) ? (last.c + c).normalize('NFC') : '';
@@ -719,8 +725,42 @@ export function select(index: number, from: Point, to: Point, mode: SelectMode):
     const q = page.snap(a, b, mode);
     a = [(q[0] + q[4]) / 2, (q[1] + q[5]) / 2];
     b = [(q[2] + q[6]) / 2, (q[3] + q[7]) / 2];
+  } else {
+    [a, b] = onRows(page, a, b);
   }
   return { rects: page.highlight(a, b, 500).map((q) => relative(index, bounds([q]))), text: page.copy(a, b) };
+}
+
+/** The boxes of the level lines of each page's text, read when text is first selected there. */
+const rows = new WeakMap<mupdf.StructuredText, mupdf.Rect[]>();
+
+/**
+ * PC판: `a` and `b`, the ends of a drag, each at the middle of the line it is
+ * on, or is just above or below: mupdf selects nothing, or text the drag did
+ * not go over, from an end in the space between two lines. Only the lines the
+ * drag reaches sideways count, so those of the next column do not.
+ */
+function onRows(page: mupdf.StructuredText, a: mupdf.Point, b: mupdf.Point): [mupdf.Point, mupdf.Point] {
+  let all = rows.get(page);
+  if (!all) {
+    all = lines(page, true).filter((line) => line.length).map((line) => bounds(line.map(({ quad }) => quad)));
+    rows.set(page, all);
+  }
+  const [left, right] = a[0] < b[0] ? [a[0], b[0]] : [b[0], a[0]];
+  const reached = all.filter(([x0, , x1]) => x0 <= right && x1 >= left);
+  const onRow = ([x, y]: mupdf.Point): mupdf.Point => {
+    let best = Infinity;
+    let at = y;
+    for (const [, y0, , y1] of reached) {
+      const middle = (y0 + y1) / 2;
+      const away = Math.abs(y - middle);
+      if (away >= best || away > y1 - y0) continue;
+      best = away;
+      at = middle;
+    }
+    return [x, at];
+  };
+  return [onRow(a), onRow(b)];
 }
 
 /** The smallest upright rectangle around some quads. */

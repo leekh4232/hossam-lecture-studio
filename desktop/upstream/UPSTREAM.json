@@ -235,6 +235,10 @@
       {
         "file": "static/viewer.html, static/options.html, src/viewer/access.ts, src/viewer/save.ts, src/viewer/main.ts, src/viewer/fonts.ts",
         "why": "「이 브라우저」를 「이 컴퓨터」로, 「확장」과 「크롬」을 앱에 맞는 말로 바꿈"
+      },
+      {
+        "file": "src/worker/engine.ts, static/app.css",
+        "why": "글을 고르거나 형광펜을 칠하는 끌기의 끝이 두 줄 사이의 빈틈에 걸리면 아무것도 고르지 않거나 엉뚱한 글을 고르던 결함(onRows), 펜을 양식 칸 위에서 시작하면 그려지지 않던 결함"
       }
     ],
     "swapped": "src/shared/db.ts: 빌드가 src/platform/db.ts로 바꿔 끼움(scripts/build.mjs, 앱 데이터 폴더 저장소)",

@@ -43,6 +43,19 @@ test('Hangul kept apart in its letters is found as syllables', () => {
   assert.equal(engine.textPlaces(0, '한글').length, 1);
 });
 
+test('a drag in the space between two lines selects the line it is by', () => {
+  assert.ok(engine.open(bookletPdf(1)).ok);
+  const text = (y: number, to = y) => engine.select(0, [80, y], [320, to], 'chars');
+  const [first, second] = [text(146).text, text(162).text];
+  assert.match(first, /^ single planter box/);
+  // the lines' middles are at 146 and 162
+  for (let y = 138; y < 154; y++) assert.deepEqual([text(y).text, text(y).rects.length], [first, 1], String(y));
+  for (let y = 155; y < 170; y++) assert.equal(text(y).text, second, String(y));
+  // an end that slips over the space goes with its own line, not to the end of the one before
+  assert.equal(text(146, 153).text, first);
+  assert.equal(engine.select(0, [80, 146], [200, 178], 'chars').rects.length, 3);
+});
+
 test('a field on several pages shows one value on all, in one step', () => {
   const file = remade(bookletPdf(3), (doc) => {
     const name = doc.addObject({ FT: 'Tx', T: '(name)', DA: '(/Helv 12 Tf 0 g)' });
