@@ -12,11 +12,14 @@ import java.security.MessageDigest
 /** 새 판을 묻고 받음. GET만 보내고, 앱 이름과 판([agent]) 말고는 싣지 않음. IO 스레드에서 부름 */
 internal class GitHub(
     private val agent: String,
+    /** 시험에서 바꿔 끼움 */
+    private val connect: (URI) -> HttpURLConnection = { it.toURL().openConnection() as HttpURLConnection },
 ) {
-    /** Android판의 가장 새 릴리스. 하나도 없으면 null */
+    /** Android판의 가장 새 릴리스. 아직 올린 것이 없으면 null */
     fun latest(): Release? {
-        val connection = open(RELEASES, "application/vnd.github+json")
+        val connection = open(LATEST, "application/json")
         try {
+            if (connection.responseCode == HttpURLConnection.HTTP_NOT_FOUND) return null
             connection.checkOk()
             val json = ByteArrayOutputStream()
             if (!connection.inputStream.copyUpTo(MAX_JSON, json)) throw UpdateException(UpdateProblem.RELEASE)
@@ -48,7 +51,11 @@ internal class GitHub(
     }
 
     private fun HttpURLConnection.checkOk() {
-        if (responseCode != HttpURLConnection.HTTP_OK) throw UpdateException(UpdateProblem.SERVER)
+        when (responseCode) {
+            HttpURLConnection.HTTP_OK -> Unit
+            HttpURLConnection.HTTP_NOT_FOUND -> throw UpdateException(UpdateProblem.RELEASE)
+            else -> throw UpdateException(UpdateProblem.SERVER)
+        }
     }
 
     /** 넘겨진 주소도 허락한 곳인지 보려고 직접 따라감 */
@@ -59,7 +66,7 @@ internal class GitHub(
         var uri = start
         repeat(MAX_HOPS) {
             if (!isAllowed(uri)) throw UpdateException(UpdateProblem.RELEASE)
-            val connection = uri.toURL().openConnection() as HttpURLConnection
+            val connection = connect(uri)
             connection.instanceFollowRedirects = false
             connection.connectTimeout = TIMEOUT_MS
             connection.readTimeout = TIMEOUT_MS
@@ -75,12 +82,13 @@ internal class GitHub(
     }
 
     private companion object {
-        // PC판과 저장소를 함께 써서 `releases/latest`는 PC판의 것일 수 있음. 100은 한 번에 받을 수 있는 가장 많은 수
-        val RELEASES = URI("https://api.github.com/repos/leekh4232/hossam-lecture-studio/releases?per_page=100")
+        // 로그인 없는 GitHub API는 인터넷 주소마다 시간당 60번뿐이라, 여러 기기가 한 주소를 쓰는 교실에서 막힘.
+        // PC판과 저장소를 함께 써서 `releases/latest`는 PC판의 것일 수 있음
+        val LATEST = URI("$DOWNLOADS/android-updater/latest.json")
         val REDIRECTS = setOf(301, 302, 303, 307, 308)
         const val MAX_HOPS = 5
         const val TIMEOUT_MS = 20_000
-        const val MAX_JSON = 8L * 1024 * 1024
+        const val MAX_JSON = 1024L * 1024
     }
 }
 
