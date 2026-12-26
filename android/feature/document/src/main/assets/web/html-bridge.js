@@ -50,8 +50,8 @@
     el.clientWidth > innerWidth / 2 &&
     /auto|scroll/.test(getComputedStyle(el).overflowY);
 
-  // 판서가 따라갈 상자(화면 좌표). 덱은 슬라이드, 그 밖에는 움직이는 글 전체
-  function box(deck, page) {
+  // 판서가 따라갈 상자(화면 좌표). 덱은 슬라이드(그리기 전에는 문서 전체), 그 밖에는 움직이는 글 전체
+  function box(deck, page = whole()) {
     const slide = deck && document.getElementById('slide-content');
     if (slide) {
       const { left, top, width, height } = slide.getBoundingClientRect();
@@ -92,7 +92,7 @@
     const covered = !deck && isCovered();
     // 팝업이 문서를 창에 붙박아 두어 자리를 알 수 없음. 닫으면 돌아옴
     if (covered && !isLong()) return;
-    const page = deck ? null : covered ? whole() : scroller();
+    const page = deck ? undefined : covered ? whole() : scroller();
     const now = {
       path: location.pathname,
       deck,
