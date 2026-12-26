@@ -169,6 +169,18 @@
         "why": "PC판 수업을 강의로 저장하기: 요청 lecture. 파일에 아직 저장하지 않은 획과 글 표시를 뺀 문서의 바이트와, 뺀 것의 번호를 쪽마다 돌려줌. 열린 문서는 바꾸지 않음"
       },
       {
+        "file": "src/worker/pens.ts, src/worker/engine.ts, src/shared/ink.ts",
+        "why": "Android판의 연필·만년필·크레용 글씨(/HPVPen)를 고치면 보통 선이 되던 결함: 그 그리기를 옮긴 pens.ts를 두고, 엔진이 획을 고칠 때 /Strokes(필압, 기울기)를 /InkList와 함께 고쳐 앱의 외형으로 다시 그림. densify가 점의 나머지 값(필압, 기울기)도 섞고 simplify가 그 값이 달라지는 점을 남김. 지우개는 펜의 그 점 너비만큼 닿음. 그림에 쪽의 행렬(/HPVPage)을 적어, 쪽을 돌리거나 자른 뒤에는 다시 그림(DESIGN 「Android의 펜」)"
+      },
+      {
+        "file": "src/shared/composing.ts, src/viewer/find.ts, src/viewer/bookmarks.ts, src/viewer/markup.ts",
+        "why": "한글 조합을 끝내는 Esc·Enter가 찾기를 닫거나 이름을 먼저 정하던 결함: WebKit은 그 글쇠를 keyCode 229로만 알려, 조합 중으로 봄"
+      },
+      {
+        "file": "static/app.css",
+        "why": "입력 칸의 안내 글 대비가 2.4~3.7:1이라 읽기 어렵던 결함: --label3를 --label2로"
+      },
+      {
         "file": "src/worker/engine.ts",
         "why": "저장이 판서를 잃는 결함(원본 a8d3b5d, daa746e, 7fde0dd와 같은 방법): 열 때와 사본을 만들 때 모든 객체를 읽어 수리를 먼저 끝내고(repairNow), 저장한 바이트를 다시 열어 쪽과 주석의 수를 견줌(mustHold). PC판만의 것: 덧붙임 저장(appended)도 견주고 다르면 파일 전체 저장으로 넘어감, 360MB(COPIED)가 넘는 파일은 사본을 만들지 않음"
       },
@@ -264,6 +276,10 @@
       {
         "file": "extension/viewer.js",
         "why": "수식(docs/MATH.md): 그리기를 src/md/math.ts를 거쳐 부르고, 제목의 이름과 id를 수식의 적은 글로 만듦"
+      },
+      {
+        "file": "extension/viewer.js",
+        "why": "제목 찾기 칸에서 한글 조합을 끝내는 Esc·Enter가 찾는 말을 지우거나 제목으로 가던 결함"
       },
       {
         "file": "extension/media/page-themes/indigo.css, extension/viewer.css",

@@ -62,6 +62,18 @@ pub enum To {
     Path { path: PathBuf },
 }
 
+/// Whether a PDF is being made.
+pub fn busy() -> bool {
+    BUSY.load(Ordering::SeqCst)
+}
+
+/// Gives up the PDF being made, with the app's window that asked for it.
+pub fn close(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        let _ = window.destroy();
+    }
+}
+
 /// Lays `page` out in a hidden window `width` × `height` (CSS pixels) with
 /// `job`, prints it as a PDF and writes it `to`; the name of the file written.
 /// `page` is the app's (an md) or a Slidev server's address.

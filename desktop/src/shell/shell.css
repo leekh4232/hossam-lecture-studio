@@ -39,6 +39,8 @@ html{overflow:hidden}
 /* the video of a lecture file being made (lesson.ts), over the tabs and out of the way of the page */
 .hv-making{position:fixed;right:16px;bottom:72px;z-index:20;display:flex;flex-direction:column;gap:6px;width:320px;padding:12px 14px;border:1px solid var(--sep);background:var(--bg);box-shadow:0 4px 18px rgb(0 0 0/.22)}
 .hv-making[hidden],.hv-making [hidden]{display:none}
+/* the panel of a new version, at the top, out of the way of the video's */
+.hv-update{top:64px;bottom:auto}
 .hv-making span{color:var(--label2);overflow-wrap:anywhere}
 .hv-making progress{width:100%}
 .hv-making .acts{display:flex;justify-content:flex-end;gap:8px}

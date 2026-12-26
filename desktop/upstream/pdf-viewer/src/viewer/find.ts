@@ -2,6 +2,7 @@
 // the toolbar, the matches fill the sidebar with the words around them, and
 // each gets a mark on its page. Pages are searched one at a time from the
 // page being read, so the nearest match shows first.
+import { isComposing } from '../shared/composing.ts';
 import type { FindHit, Rect } from '../shared/protocol.ts';
 import type { PageView } from './pages.ts';
 import type { PdfWorker } from './worker-client.ts';
@@ -87,6 +88,7 @@ export class Find {
   }
 
   private key(event: KeyboardEvent): void {
+    if (isComposing(event)) return;
     if (event.key === 'Escape') {
       event.preventDefault(); // a search box would empty itself
       this.close();

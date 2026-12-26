@@ -1,9 +1,13 @@
 package kr.hossam.lecturestudio.android
 
+import kotlinx.coroutines.flow.emptyFlow
 import kr.hossam.lecturestudio.android.core.data.settings.Settings
+import kr.hossam.lecturestudio.android.feature.document.TabDocument
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OpenTabsTest {
@@ -53,6 +57,35 @@ class OpenTabsTest {
         tabs.close(tabs.list[1])
         assertEquals("a", tabs.shown?.uri)
         assertEquals(listOf("a"), held)
+    }
+
+    @Test
+    fun unsavedDocumentIsAskedBeforeItCloses() {
+        val left = mutableListOf<String?>()
+
+        class Fake(
+            override val asksOnLeave: Boolean,
+        ) : TabDocument {
+            override val names = emptyFlow<String>()
+            override val failed = false
+            override val fingerprint = null
+            override val losesMarks = false
+
+            override fun leave(to: String?) {
+                left += to
+            }
+
+            override suspend fun awaitIdle() = Unit
+        }
+        tabs.open("a")
+        val tab = tabs.list.single()
+        assertTrue(tabs.mayClose(tab))
+        tab.document = Fake(asksOnLeave = false)
+        assertTrue(tabs.mayClose(tab))
+        assertEquals(emptyList<String?>(), left)
+        tab.document = Fake(asksOnLeave = true)
+        assertFalse(tabs.mayClose(tab))
+        assertEquals(listOf<String?>(null), left)
     }
 
     @Test

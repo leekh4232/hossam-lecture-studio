@@ -244,6 +244,8 @@ desktop/                      저장소 hossam-lecture-studio의 PC판 폴더
 - 「유튜브에 올리기」(`src-tauri/src/youtube/`): 위와 같은 방법으로 플러그인 `youtube`의 명령을 `youtube` 창에만 줌. `main` 창에서 부르면 거절됨(확인, 2026-12-26). `main` 창은 창을 여는 `youtube_show`만 부를 수 있고, AI 연결에는 도구가 없음. 클라이언트 비밀과 토큰은 Rust 밖으로 나가지 않으며, 파일도 Rust가 고르고 읽음. 규칙은 저장소 루트의 [`docs/YOUTUBE.md`](../docs/YOUTUBE.md)
   - 올리기(`upload.rs`): 화면은 보인 내용의 SHA-256, 채널, 고른 공개 상태만 넘김. Rust가 승인을 다시 확인하고, 영상을 8MiB 조각으로 나눠 보내기 직전마다 승인한 조각의 SHA-256과 견줌. 올린 기록은 앱 자료의 `uploads/`에, 이어 올릴 주소는 그것만으로 올릴 수 있으므로 보관소에 둠
 - 운영체제의 보관소(`src-tauri/src/credential.rs`)는 위 두 창이 함께 씀. 시험용 빌드는 보관소 대신 `HV_TEST_KEPT` 폴더를, 구글 대신 `HV_TEST_GOOGLE` 주소를 씀. 둘이 없으면 저장하지도 구글에 닿지도 않음
+  - `load`는 「없음」과 「읽지 못함」을 나눔. 유튜브는 읽지 못하면 단계 `unread`로 다시 시도를 보임
+  - macOS의 `save`는 앞의 항목을 지우고 새로 만듦(지금 판의 앱을 믿게 하려고). 지우기 전에 시험 항목(`<이름>.trial`)을 넣어 보고, 들어가지 않으면 앞의 값을 두고 실패로 돌려줌
 - 설정 단계: 권한 변화 없음. 설정 페이지도 창 화면의 iframe이라 창 화면의 Tauri로 부름. 열지 못한 문서 알림과 「다른 탭에 열려 있는 파일입니다」는 이미 있는 `dialog:allow-message`로 띄움
 - 메뉴바 단계: 권한 변화 없음. 페이지가 `menu` 이벤트를 듣는 것은 `core:default`에 든 `core:event:default`로 됨. 도움말 주소는 Rust가 `open`(macOS)·`explorer`(Windows)로 열어 셸·열기 플러그인을 더하지 않음
 - 탭 단계: 창 label이 `main` 하나라 `capabilities/default.json`의 창을 `doc-*`에서 `main`으로 바꿈. 권한은 같음. 탭의 iframe은 창 화면의 Tauri로 부르므로 같은 권한을 씀(「탭」)
@@ -449,8 +451,8 @@ object-src 'none';
 - 개인 키를 잃으면 이미 설치한 사용자에게 다시는 업데이트를 보낼 수 없음(확인, 같은 문서). 주인이 안전한 곳에 사본을 둠
 - 개인 키와 암호는 저장소에 커밋하지 않음. 원본은 키를 만든 맥의 `~/.tauri/hossam-lecture-studio-desktop.key`·`.key.password`(공개 키는 `.key.pub`), 빌드용은 GitHub 저장소 비밀값에 둠. 키를 만들고 비밀값을 넣는 일은 주인 승인이 필요함(바깥 서비스에 비밀을 올림)
 - 확인 주소: `https://github.com/leekh4232/hossam-lecture-studio/releases/download/desktop-updater/latest.json`. 「최신 릴리스」는 Android판일 수 있어 쓰지 않음
-- 릴리스 워크플로(`desktop.yml`의 release 작업): 버전 릴리스에 설치 파일 셋만 올리고, `latest.json`과 업데이트 파일 둘은 사전 릴리스 `desktop-updater`에 `--clobber`로 올린 뒤 지난 판의 파일을 뺌. `latest.json`의 macOS·포터블 주소는 `desktop-updater`, Windows 설치판 주소는 버전 릴리스의 `setup.exe`를 가리킴
-- 앱 동작: 켤 때마다 확인하고, 새 판이면 묻고, 허락하면 받아 설치하고 다시 시작함(「자동 업데이트」)
+- 릴리스 워크플로(`desktop.yml`의 release 작업): 버전 릴리스에 설치 파일 셋만 올리고, `latest.json`과 업데이트 파일 둘은 사전 릴리스 `desktop-updater`에 업데이트 파일, `latest.json`, 지난 판의 파일 빼기 순서로 바꿈. macOS 업데이트 파일도 이름에 판을 넣어 지난 판의 파일을 덮어쓰지 않음. 올리는 동안 앱이 확인해도 `latest.json`이 가리키는 파일이 있게 하기 위함임. `latest.json`의 macOS·포터블 주소는 `desktop-updater`, Windows 설치판 주소는 버전 릴리스의 `setup.exe`를 가리킴
+- 앱 동작: 켤 때마다 확인하고, 새 판이면 묻고, 허락하면 받아 두었다가 앱을 끝낼 때 설치하고 다시 시작함(「자동 업데이트」)
 - 이 서명은 Apple 공증·Windows 코드 서명과 별개임. 공증 없이도 업데이트는 되지만 처음 설치 때 경고는 남음
 
 ### 지원 운영체제
@@ -628,10 +630,11 @@ object-src 'none';
 - 화면이 다시 읽히거나 화면 프로세스가 죽으면 창 화면이 열려 있던 탭을 다시 엶. 경로와 보이는 탭을 `sessionStorage`에 둠(`src/shell/main.ts` `keepTabs`·`openAgain`). 저장하지 않은 변경은 임시 보관에서 되살릴지 물음
 - 다시 연 뒤 60초 안에 또 죽으면 열지 않고 알림. 문서 때문에 되풀이해 죽는 것을 막기 위함
 - 녹화 중이었으면 툴바가 녹화 상태를 이어받고(파일을 닫는 중이었으면 `rec_closed`로 끝을 기다려 알림), 수업 중이었으면 앱이 그때까지를 저장하는 길로 넘김(`class_left`)
-- Windows `guard_win.rs`: 새로고침·찾기 같은 브라우저 단축키를 끔, 화면 프로세스가 죽으면 다시 읽음, 60초 안에 네 번 죽거나 브라우저 프로세스가 죽으면 알리고 끝냄, 로그아웃과 종료 때 저장하지 않은 변경이 있으면 멈추고 물음(`WM_QUERYENDSESSION`)
+- Windows `guard_win.rs`: 새로고침·찾기 같은 브라우저 단축키를 끔, 화면 프로세스가 죽으면 다시 읽음, 60초 안에 네 번 죽거나 브라우저 프로세스가 죽으면 알리고 끝냄, 로그아웃과 종료 때 물을 것이 있으면 멈추고 물음(`WM_QUERYENDSESSION`). 물을 것의 목록은 macOS와 함께 쓰는 `ending.rs`의 `asks`
 - 오류 기록 `died.rs`: 패닉과 Windows의 화면 프로세스 죽음을 앱 자료 폴더의 `errors.log`에 남김. 256KB를 넘으면 앞의 것은 `errors.before.log`로 옮김. 밖으로 보내지 않음
 - 메모, 글 상자, 양식에 쓰는 중이면 아직 변경이 아니어도 저장할 것이 있는 문서로 알림(`platform/window.ts` `typed`). 로그아웃과 맥의 종료에서도 물음
 - 설정 파일을 읽지 못하면 알리고 기본값으로 문서를 엶. 읽지 못한 동안 기본값을 파일에 쓰지 않음
+- 최근 문서 목록을 읽지 못하면 연 문서를 따로 기억해 그대로 엶(`store.rs`의 `unread`). 읽게 되면 있던 목록에 합치고, 그 전에는 파일에 쓰지 않음
 - 포터블판 새 판 바꾸기의 이름 바꾸기 두 번 사이에 끊기면 exe가 없는 틈은 남음. Windows에 한 번에 바꾸는 방법이 없음(`ReplaceFileW`도 두 단계). 이때 `.old`와 `.new`가 온전히 옆에 있어 이름만 되돌리면 됨
 
 ## 설정
@@ -651,13 +654,20 @@ object-src 'none';
 - 탭 차례: 열기 요청은 줄(`queued`) 하나로 차례대로 처리함. 저장 물음에 답하기 전에 다음 문서가 끼어들지 않음
 - 바꿔 열기(탭 꺼짐): 보이는 탭의 `viewerClose()`(원본 `closeDocument`가 닫았는지 돌려줌)가 참이면 그 탭에 새 뷰어를 불러옴. 닫는 동안 뷰어가 「문서 없음」을 알려도 탭을 지우지 않게 `next` 표시를 둠
 - 창 닫기: `onCloseRequested`가 탭 차례대로 뷰어의 `viewerLeave(asking)`를 부름(원본 `Saver.leave` 물음 창). 문서를 남기면 null이라 창 닫기를 막음. 아니면 임시 보관을 버리는 함수를 주고, 창 화면은 모든 문서가 답을 마친 뒤에만 부름. 물음 중에 다시 닫으면 떠 있는 물음을 보여 줌
+  - 하고 있는 일의 물음도 같은 순서에 이어 붙임(`src/shell/closing.ts`의 `closes`). 끝내는 함수는 모든 물음에 답한 뒤에만 부름. 올리기와 내보내기는 화면이 모르므로 `closing_work`(lib.rs)로 물음
+- 마지막 창이 닫힘(`ExitRequested`, 코드 없음): 끝내기를 막고 정리(`end_work`)를 따로 만든 스레드에서 함. 주 스레드가 살아 있어 그동안 두 번째 실행이나 Finder가 넘긴 문서가 새 창을 만들 수 있음. 정리를 마쳤을 때 창이 없으면 `exit(0)`, 있으면 그대로 이어 감. Dock 종료처럼 바로 끝나는 길은 `RunEvent::Exit`에서 같은 정리를 함
+  - 창이 없으면 그때부터 여는 문서는 창을 만들지 않고 모아 두었다가(`docs::hold`) 앱 자료 폴더의 `open-next.json`에 남기고, 다시 시작한 앱이 읽어 엶(`docs::leave`, `docs::left`). 업데이트를 넣는 몇 초 사이에 연 문서를 잃지 않게 함
+  - 확인(macOS, 2026-12-26): 넣기를 5초로 늘린 빌드에서 그 사이 두 번째 실행이 넘긴 md가 다시 시작한 앱에 열림
+  - 확인(macOS, 2026-12-26): 정리를 5초로 늘린 빌드에서 그 사이 두 번째 실행이 넘긴 md가 새 창에 열리고, 다시 끝내면 앱이 끝남. Finder로 여는 길과 Windows는 확인하지 않음
 - 사본의 내려받기 저장: `window.saveDownload`가 끝날 때까지 기다려, 쓰지 못하면 닫지 않음
 - 뷰어가 창 화면에 알리는 것(`report`): 문서 이름, 「열 수 없음」 여부, 저장하지 않은 변경 여부. 마지막 값은 Rust로 가서 Dock 종료 때 쓰임
 
 ### Dock 종료와 로그아웃(macOS)
 
 - 확인(코드): tao 0.38의 앱 대리자(`TaoAppDelegateParent`)에는 `applicationShouldTerminate:`가 없음. 그래서 Dock 「종료」와 로그아웃은 `applicationWillTerminate`로 바로 가고 Tauri의 `ExitRequested`가 오지 않음
-- `src-tauri/src/quit.rs`: objc 런타임으로 그 클래스에 `applicationShouldTerminate:`를 더함(`class_addMethod`). 저장하지 않은 변경이 없으면 창 자리를 남기고 바로 끝냄(`NSTerminateNow`). 있으면 끝내기를 미루고(`NSTerminateCancel`) 창을 닫아 창 닫기와 같은 물음을 거침
+- `src-tauri/src/quit.rs`: objc 런타임으로 그 클래스에 `applicationShouldTerminate:`를 더함(`class_addMethod`). 저장하지 않은 변경, 방송, 수업 저장, 강의 영상 만들기, 유튜브 올리기, PDF 내보내기(`ending.rs`의 `asks`)가 모두 없으면 창 자리를 남기고 바로 끝냄(`NSTerminateNow`). 하나라도 있으면 끝내기를 미루고(`NSTerminateCancel`) 창을 닫아 창 닫기와 같은 물음을 거침
+- Dock 「종료」는 녹화 중이거나 넣을 새 판이 있을 때도 창을 닫는 길로 감. 바로 끝내면 주 스레드가 마무리에 묶여 그동안 Finder에서 연 문서를 받지 못하기 때문임
+- 로그아웃·재시동·시스템 종료는 종료 Apple event의 까닭(`kAEQuitReason`)으로 가려냄. 까닭이 없거나 `kAEQuitAll`이면 앱만 끝내는 것으로 봄
 - 더한 의존성: `objc2` 0.6.5(macOS만). tao가 이미 쓰는 판이라 새 크레이트가 늘지 않음
 - 확인하지 못한 것: 로그아웃 때 운영체제가 「취소」를 앱이 끝내기를 막은 것으로 보는지, 물음에 답하는 동안 로그아웃이 기다리는지
 
@@ -712,8 +722,14 @@ object-src 'none';
 ### 자동 업데이트
 
 - `src-tauri/src/update.rs`, 의존성 `tauri-plugin-updater` 2.14.1. 공개 키와 받을 주소(사전 릴리스 `desktop-updater`의 `latest.json`)는 `tauri.conf.json`의 `plugins.updater`
-- 시작할 때(개발 빌드·시험 드라이버 빌드 제외)와 메뉴 「도움말 > 업데이트 확인…」에서 `check`. 새 판이면 물음 창, 「설치하고 다시 시작」이면 받아서 서명을 확인한 뒤(`Update::download`) 메모리에 두고 창을 닫음(끝내기와 같은 저장 물음)
-- 넣기는 `RunEvent::Exit`의 `put_in`: 설치판은 `Update::install`(Windows는 NSIS 설치 파일이 앱을 끝내고 다시 띄움, macOS는 번들을 바꾼 뒤 `process::restart`). 포터블판은 대상 `windows-x86_64-portable`의 exe를 받아, 실행 중인 exe를 `.old`로 비키고 새 exe를 쓴 뒤 다시 띄움. `.old`는 다음 시작에서 지움(`tidy`)
+- 시작할 때(개발 빌드·시험 드라이버 빌드 제외)와 메뉴 「도움말 > 업데이트 확인…」에서 `check`. 새 판이면 물음 창, 「받기」면 받아서 서명을 확인한 뒤(`Update::download`) 메모리에 두고 앱이 끝나기를 기다림
+- 단계(`Stage`): idle, looking, offering, getting, ready. 바뀔 때마다 `update-state` 이벤트로 창 화면에 알리고, 판(`src/shell/update.ts`)은 getting과 ready만 보임. 확인은 idle에서만 시작하고, 사용자가 고른 확인이 getting·ready에 오면 판을 다시 보임
+- 설치 실패: 까닭을 앱 자료 폴더의 `update-failed.json`에 남기고 전에 쓰던 판을 다시 켬. 다음 시작이 읽고 지우며, 그 시작에서는 새 판을 확인하지 않음(같은 실패가 되풀이되지 않게 함)
+  - Windows 설치판: 설치 파일이 뜨면 앱이 끝나야 exe를 바꿀 수 있어, 그 뒤의 실패는 앱이 알 수 없고 다시 켜지도 못함. 그래서 띄우기 전에 까닭을 남기고, 다음 시작의 판이 새 판이면 버림
+- 넣는 때: 마지막 창이 닫히고 정리를 마친 뒤 따로 만든 스레드에서 `put_in`. 다시 시작은 `RunEvent::Exit`의 `start_again`이 하며, 넣는 중이면 끝날 때까지 기다림. macOS는 넣는 동안의 Dock 종료와 로그아웃을 미룸(관리자 권한을 묻는 설치가 주 스레드를 쓰므로 서로 기다리지 않게 함)
+- 로그아웃·시스템 종료 중에는 넣지도 다시 시작하지도 않음(`ending::session`). 도중에 잘릴 수 있기 때문임. 받아 둔 판은 버리고 다음 시작에서 다시 물음
+- 넣기(`put_in`): 설치판은 `Update::install`(Windows는 NSIS 설치 파일이 앱을 끝내고 다시 띄움, macOS는 번들을 바꾼 뒤 `process::restart`). 포터블판은 대상 `windows-x86_64-portable`의 exe를 받아, 실행 중인 exe를 `.old`로 비키고 새 exe를 쓴 뒤 다시 띄움. AI에 연결된 다리(`--mcp-stdio`)는 앱이 꺼져도 같은 exe로 돌아 그 `.old`를 지울 수 없으므로, 그때는 `.old1`부터 빈 이름으로 비킴(`aside`). 비켜 둔 것은 모두 다음 시작에서 지움(`tidy`)
+- 사전 릴리스의 업데이트 파일은 바로 앞 판의 것까지 남김. 옛 `latest.json`을 읽은 앱이 릴리스 직후에도 받을 수 있게 함(`desktop.yml` 「Attach to the releases」)
 - 서명: 비밀값이 있으면 작업 흐름이 `--config '{"bundle":{"createUpdaterArtifacts":true}}'`로 업데이트 파일과 `.sig`를 만들고, 포터블 exe는 `tauri signer sign`으로 서명함. 비밀 키는 저장소 비밀값으로만 넘김. 로컬 빌드는 업데이트 파일을 만들지 않으므로 키가 필요 없음
 - 비밀값이 없는 곳(갈래 저장소의 Actions 등)에서는 업데이트 파일 없이 빌드함(「워크플로」)
 - 릴리스 작업이 `latest.json`을 씀: `darwin-aarch64`(`.app.tar.gz`), `windows-x86_64`(`-setup.exe`), `windows-x86_64-portable`(`-portable.exe`), 각 `.sig` 본문. 파일 이름의 빈칸은 GitHub처럼 점으로 바꿔 올림
@@ -801,7 +817,7 @@ object-src 'none';
 
 ### Windows
 
-- `win.rs`: Windows.Graphics.Capture로 화면, WASAPI로 마이크와 loopback, Media Foundation Sink Writer(하드웨어 MFT 우선)로 H.264 High·AAC, `MF_MPEG4SINK_MOOV_BEFORE_MDAT`
+- `win.rs`: Windows.Graphics.Capture로 화면, WASAPI로 마이크와 loopback, Media Foundation Sink Writer(하드웨어 MFT 우선)로 H.264 High·AAC. 색인은 `mp4.rs`가 앞으로 옮김
 - `clock.rs`: 프레임을 매기는 시계. 5초 넘게 묻지 않았으면 컴퓨터가 잔 것으로 보고 그 시간을 뺌. 늦어도 한 번에 1초까지만 채움
 - 압축기에 밀린 자료가 256MB를 넘으면 그림을 건너뜀(`Writer::is_behind`)
 
@@ -913,7 +929,9 @@ object-src 'none';
   - md·ipynb: `md/entry.ts`가 화면 블록 글을 줌. 원문은 Rust가 그 탭의 파일을 읽음
   - html·Slidev: `html/entry.ts`가 격리 틀에 `{hv:'read'}`를 보내고 다리 스크립트(`html-bridge.js`)가 화면 줄·선택·본문 글을 postMessage로 돌려줌. 격리는 그대로임
 - 화면 그림 `src-tauri/src/snapshot.rs`: macOS는 `WKWebView takeSnapshotWithConfiguration`(보이는 탭 틀의 영역, CSS 픽셀 폭), Windows는 `ICoreWebView2::CapturePreview`(PNG, 웹뷰 전체)
-- stdio 다리 `mcp::bridge`: `lib.rs run()` 맨 앞에서 `--mcp-stdio`를 보고 갈라짐(한 번만 실행 플러그인보다 먼저). 표준 입력 줄마다 `tools/call`만 앱 서버에 넘기고 나머지는 스스로 답함. 서버가 없으면 도구 결과에 「켜져 있지 않습니다」 오류
+- stdio 다리 `mcp::bridge`: `lib.rs run()` 맨 앞에서 `--mcp-stdio`를 보고 갈라짐(한 번만 실행 플러그인보다 먼저). 표준 입력 줄마다 `tools/call`만 앱 서버에 넘기고 나머지는 스스로 답함. 서버가 없으면 도구 결과에 「켜져 있지 않습니다」 오류. 서버가 거절한 답(401 등)은 요청 번호가 없어 AI가 끝없이 기다리므로, 원래 번호로 까닭을 답함(`carried`)
+- 시작하지 못한 까닭은 `Mcp`의 `error`에 두고 `mcp_state`로 설정 화면에 보임
+- AI에게 주는 경로에서는 Windows의 `\\?\`를 뗌(`src/md/paths.ts` `plainPath`)
 - 설정: `store/app.json`의 `mcp`(켜짐), `mcpKey`(접속 키, `getrandom`), `mcpPort`(없으면 47615). 저장소에는 키가 없음
 - 더한 크레이트(모두 이미 의존 트리에 있던 판을 직접 씀)
   - `getrandom 0.3.4`: 접속 키

@@ -87,6 +87,11 @@ internal sealed interface EditAsk {
     data class NoPlace(
         override val then: () -> Unit,
     ) : EditAsk
+
+    /** 저장 공간이 모자라는 것처럼 쓰지 못했음. 원래 파일은 그대로임 */
+    data class Failed(
+        override val then: () -> Unit,
+    ) : EditAsk
 }
 
 /** 강의 파일 하나(docs/LESSON.md). 장면 편집([editor])에서 저장할 때만 파일을 고치며, 읽던 자리로 장면의 차례를 씀 */
@@ -385,28 +390,38 @@ class LessonViewModel(
                 }
                 LessonSaved.Changed -> asking = EditAsk.Changed(then)
                 LessonSaved.NoPlace -> asking = EditAsk.NoPlace(then)
-                LessonSaved.Failed -> say(R.string.save_failed)
+                LessonSaved.Failed -> asking = EditAsk.Failed(then)
             }
         }
     }
 
     /** 고친 강의 전체를 막 만든 파일 [target]에 묶고 그것을 이어서 엶 */
     internal fun saveAs(target: Uri) {
-        val editor = editor ?: return
+        val editor = editor ?: return dropPicked(target)
         asking = null
         editor.work {
             val refusal = files.refusal(target, uri, openUris())
             if (refusal != null) return@work say(refusal)
             val work = File(app.cacheDir, "lesson-${UUID.randomUUID()}")
             val draft = editor.draft
-            val done =
+            val made =
                 withContext(Dispatchers.IO) {
-                    files.keepAccess(target, FOLDER_FLAGS or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                    saving.saveAs(uri, folder, draft.text, target, work)
+                    // 저장 창에서 확장자를 지우면 다른 프로그램이 강의로 알아보지 못함
+                    val named = files.withExtension(target, "lecture")
+                    files.keepAccess(named, FOLDER_FLAGS or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    named.takeIf { saving.saveAs(uri, folder, draft.text, it, work) }
                 }
-            if (!done) return@work say(R.string.save_failed)
+            if (made == null) return@work say(R.string.save_failed)
             this@LessonViewModel.editor = null
-            mutableEvents.trySend(DocumentEvent.Leave(target.toString()))
+            mutableEvents.trySend(DocumentEvent.Leave(made.toString()))
+        }
+    }
+
+    /** 자리를 고르는 동안 앱이 다시 켜져 고치던 것을 잊었음. 저장 창이 만든 빈 파일 [target]을 지우고 알림 */
+    private fun dropPicked(target: Uri) {
+        scope.launch {
+            withContext(Dispatchers.IO) { if (files.isEmpty(target)) files.delete(target) }
+            say(R.string.edit_picked_late)
         }
     }
 

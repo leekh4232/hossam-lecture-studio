@@ -420,6 +420,7 @@ $('outside').querySelector('button')!.addEventListener('click', async () => {
 takeDrops();
 const step = (by: 1 | -1) => void (voicing ?? review?.goTo(review.scene + by));
 board.serve(() => (voicing ? null : review), { prev: () => step(-1), next: () => step(1), page: (n) => void (voicing ?? review?.goTo(Number(n) - 1)) });
+window.hvTakes = () => !!voicing;
 document.addEventListener('keydown', (event) => {
   if (voicing) return voicing.key(event);
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || (event.target as Element).closest('input, textarea, dialog')) return;

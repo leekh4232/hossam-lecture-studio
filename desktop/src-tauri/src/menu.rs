@@ -25,7 +25,7 @@ use crate::record::{self, Phase};
 use crate::store::Store;
 use crate::{feedback, youtube};
 
-const SITE: &str = "https://hossam.kr/apps/hossam-lecture-studio/";
+pub const SITE: &str = "https://hossam.kr/apps/hossam-lecture-studio/";
 const MANUAL: &str = "https://hossam.kr/apps/hossam-lecture-studio/manual.html";
 pub const GITHUB: &str = "https://github.com/leekh4232/hossam-lecture-studio";
 /// What the window of 정보 says of the app as a whole (DESIGN 「메뉴」).
@@ -486,12 +486,18 @@ pub fn menu_keys(app: AppHandle, keys: HashMap<String, String>) {
 }
 
 /// The items of macOS's one menu bar that belong to a window of its own in
-/// front, of 「불편한 점 보내기」 or 「유튜브에 올리기」: there ⌘Z is of the
-/// text written and ⌘W of that window, not of the document behind it. False
-/// for the other items, and when neither is in front.
+/// front (「불편한 점 보내기」, 「유튜브에 올리기」, the broadcast's and a
+/// recording's): there ⌘Z is of the text written and ⌘W of that window, not
+/// of the document behind it. False for the other items, and when none is in
+/// front.
 fn took(app: &AppHandle, id: &str) -> bool {
     let in_front = |window: &WebviewWindow| window.is_focused().unwrap_or(false);
-    let own = [feedback::LABEL, youtube::LABEL];
+    let own = [
+        feedback::LABEL,
+        youtube::LABEL,
+        broadcast::PANEL,
+        record::info::LABEL,
+    ];
     let mut windows = own.iter().filter_map(|label| app.get_webview_window(label));
     let Some(window) = windows.find(in_front) else {
         return false;
@@ -575,14 +581,15 @@ fn pick_alone(app: &AppHandle) {
     });
 }
 
-/// Closes the windows, each asking first about the documents with changes
-/// not saved, as when it is closed; the app ends with the last. None while
-/// an issue is being registered, whose answer is waited for.
+/// Closes the app's window, which asks first about what would be lost, as
+/// when it is closed; the others close once it is gone (lib.rs), so that they
+/// and what they do stay when the user keeps it, and the app ends with the
+/// last. None while an issue is being registered, whose answer is waited for.
 pub fn close_all(app: &AppHandle) {
     if feedback::holds(app) {
         return;
     }
-    for window in app.webview_windows().into_values() {
+    if let Some(window) = app.get_webview_window(MAIN) {
         let _ = window.close();
     }
 }

@@ -86,6 +86,16 @@ pub fn replace(
     path: &Path,
     fill: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
 ) -> io::Result<()> {
+    replace_while(path, fill, || Ok(()))
+}
+
+/// As `replace`; `ready` is asked at the very last, before each try to take
+/// the name, and its error leaves the file there is.
+pub fn replace_while(
+    path: &Path,
+    fill: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
+    ready: impl FnMut() -> io::Result<()>,
+) -> io::Result<()> {
     // a read-only file stays as it is: the rename would replace it on macOS, not on Windows
     if std::fs::metadata(path).is_ok_and(|meta| meta.permissions().readonly()) {
         return Err(io::Error::new(
@@ -109,7 +119,7 @@ pub fn replace(
         if let Ok(meta) = std::fs::metadata(path) {
             std::fs::set_permissions(&temp, meta.permissions())?;
         }
-        rename(&temp, path)
+        rename_while(&temp, path, ready)
     })();
     if written.is_err() {
         let _ = std::fs::remove_file(&temp);
@@ -121,10 +131,20 @@ pub fn replace(
 /// scanner, the search indexer, a cloud folder's sync) still has a file just
 /// closed open: there, a few more tries a moment apart.
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    rename_while(from, to, || Ok(()))
+}
+
+/// As `rename`, asking `ready` before each try.
+fn rename_while(
+    from: &Path,
+    to: &Path,
+    mut ready: impl FnMut() -> io::Result<()>,
+) -> io::Result<()> {
     // ERROR_SHARING_VIOLATION
     const IN_USE: i32 = 32;
     let mut tries = 0;
     loop {
+        ready()?;
         match std::fs::rename(from, to) {
             Err(e)
                 if cfg!(windows)

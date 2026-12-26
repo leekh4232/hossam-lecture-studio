@@ -13,6 +13,7 @@ import { dbfs, meterWidth, type Levels, type RecInfo, type Unheard } from './rec
 import { shell } from './shell.ts';
 import { showVoiceModels } from './voice-models.ts';
 import { showOwnVoice } from './voice-own.ts';
+import { isComposing } from '../../upstream/pdf-viewer/src/shared/composing.ts';
 import { plainPath } from '../md/paths.ts';
 
 declare const HV_VERSION: string;
@@ -196,7 +197,12 @@ function copyRow(label: string, text: string): HTMLElement {
   row.querySelector('.l')!.prepend(label);
   row.querySelector('small')!.textContent = text;
   const button = row.querySelector('button')!;
-  button.addEventListener('click', () => void navigator.clipboard.writeText(text).then(() => (button.textContent = '복사함')));
+  const say = (said: string) => {
+    button.textContent = said;
+    button.setAttribute('aria-label', `${label} ${said}`);
+  };
+  say('복사');
+  button.addEventListener('click', () => void navigator.clipboard.writeText(text).then(() => say('복사함'), () => say('복사하지 못함')));
   return row;
 }
 function showMcp(mcp: McpState): void {
@@ -207,7 +213,7 @@ function showMcp(mcp: McpState): void {
   });
   mcpInfo.replaceChildren(
     said,
-    copyRow('Claude Code에 붙이기(권장, 앱이 꺼져 있으면 알려 줌)', `claude mcp add hossam-lecture-studio -e LECTURE_STUDIO_MCP_KEY=${mcp.key} -- "${mcp.program}" --mcp-stdio ${port}`),
+    copyRow('Claude Code에 붙이기(권장, 앱이 꺼져 있으면 알려 줌)', `claude mcp add -s user hossam-lecture-studio -e LECTURE_STUDIO_MCP_KEY=${mcp.key} -- "${mcp.program}" --mcp-stdio ${port}`),
     copyRow('주소(Streamable HTTP)', mcp.url),
     copyRow('요청 머리글', `Authorization: Bearer ${mcp.key}`),
   );
@@ -337,7 +343,7 @@ const [volumeRow] = rangeRow('마이크 볼륨', '권장 100%: 마이크 소리 
 
 // the meter: -60 to 0 dBFS, the recommended loudness of speech (-18 to -6 dBFS) in green
 const meterRow = Object.assign(document.createElement('div'), { className: 'lrow' });
-meterRow.innerHTML = `<span class="l">소리 크기<small>권장 구간(초록): 말소리 최대값 -18 ~ -6 dBFS. 넘어서 빨갛게 되면 볼륨을 낮춥니다</small></span>
+meterRow.innerHTML = `<span class="l">소리 크기<small>권장 구간(초록): 말소리 최대값 -18 ~ -6 dBFS. 넘어서 빨갛게 되면 볼륨을 낮춥니다</small><small class="unheard" role="alert" style="color:var(--red)"></small></span>
   <span style="display:flex;align-items:center;gap:8px">
     <span style="position:relative;width:140px;height:8px;border-radius:4px;background:var(--fill);overflow:hidden">
       <span style="position:absolute;left:70%;width:20%;top:0;bottom:0;background:rgb(52 199 89/.35)"></span>
@@ -347,13 +353,15 @@ meterRow.innerHTML = `<span class="l">소리 크기<small>권장 구간(초록):
   </span>`;
 const bar = meterRow.querySelector<HTMLElement>('.bar')!;
 const meterButton = meterRow.querySelector('button')!;
+const unheard = meterRow.querySelector('.unheard')!;
 let metering = 0;
 async function startMeter(): Promise<void> {
   await stopMeter();
+  unheard.textContent = '';
   try {
     await invoke('rec_meter', { source: 'mic', id: rec.micId, volume: rec.micVolume });
   } catch (error) {
-    meterButton.title = (error as Unheard).why;
+    unheard.textContent = (error as Unheard).why;
     return;
   }
   meterButton.textContent = '멈춤';
@@ -461,5 +469,5 @@ byId('sec-about').addEventListener('click', (event) => {
 
 // Esc closes the panel, unless the page used it (a key button waiting for a key)
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !event.defaultPrevented) shell.closeSettings();
+  if (event.key === 'Escape' && !event.defaultPrevented && !isComposing(event)) shell.closeSettings();
 });

@@ -54,7 +54,7 @@ pub const PORT: u16 = 47800;
 /// (src/broadcast/index.html's canvas has it too).
 pub const PREVIEW: (usize, usize) = (320, 180);
 /// The broadcast window: the start's choices, then the address, the code and the viewers.
-const PANEL: &str = "broadcast";
+pub const PANEL: &str = "broadcast";
 /// The small window in a corner while the document window is in full screen.
 const BADGE: &str = "broadcast-badge";
 const STATE_EVENT: &str = "broadcast-state";

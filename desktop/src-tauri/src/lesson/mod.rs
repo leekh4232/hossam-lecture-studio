@@ -570,6 +570,12 @@ fn cancel(maker: &Maker) {
     }
 }
 
+/// Whether a video is being made, as quitting asks.
+pub fn making(app: &AppHandle) -> bool {
+    app.try_state::<Maker>()
+        .is_some_and(|maker| maker.0.lock().unwrap().is_some())
+}
+
 /// Gives up the video being made as the app ends.
 pub fn cancel_on_exit(app: &AppHandle) {
     if let Some(maker) = app.try_state::<Maker>() {

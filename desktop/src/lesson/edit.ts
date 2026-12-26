@@ -22,6 +22,12 @@ export function put<T extends object>(fields: T, change: Fields): T {
 const withScenes = (value: unknown, scenes: Fields[]): unknown => ({ ...(value as Fields), scenes });
 export const putScene = (value: unknown, at: number, change: Fields): unknown => withScenes(value, scenesOf(value).with(at, put(scenesOf(value)[at], change)));
 
+/** A question without its choice `n`, from 0; without an answer too when that was the one, for the user to pick anew. */
+export function dropChoice(quiz: Fields, n: number): Fields {
+  const answer = Number(quiz.answer) - 1;
+  return put(quiz, { choices: (quiz.choices as string[]).toSpliced(n, 1), answer: answer === n ? undefined : answer > n ? answer : quiz.answer });
+}
+
 /** What each of `scenes` is scrolled to, by its own `show` or the last one before; a question takes none. */
 function showsOf(scenes: Fields[]): Map<Fields, unknown> {
   let show: unknown;

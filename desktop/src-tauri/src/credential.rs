@@ -13,7 +13,10 @@ pub struct Place {
     pub account: &'static str,
 }
 
-/// The store cannot be used, or refused.
+/// The store cannot be used, or refused. A text it does not give is not one it
+/// does not have: `load` tells them apart, so that the user is not taken for
+/// one who never kept any.
+#[derive(Debug, PartialEq)]
 pub struct Unusable;
 
 /// `count` random bytes as hex.
@@ -45,17 +48,31 @@ mod system {
             .is_ok()
     }
 
-    pub fn load(place: &Place) -> Option<String> {
+    pub fn load(place: &Place) -> Result<Option<String>, Unusable> {
         let options = PasswordOptions::new_generic_password(&place.service, place.account);
-        String::from_utf8(generic_password(options).ok()?).ok()
+        match generic_password(options) {
+            Ok(bytes) => Ok(String::from_utf8(bytes).ok()),
+            Err(error) if error.code() == NOT_FOUND => Ok(None),
+            Err(_) => Err(Unusable),
+        }
     }
 
     pub fn save(place: &Place, value: &str) -> Result<(), Unusable> {
+        let add = |place: &Place, value: &str| {
+            let mut options = PasswordOptions::new_generic_password(&place.service, place.account);
+            options.set_label(crate::docs::APP);
+            set_generic_password_options(value.as_bytes(), options).map_err(|_| Unusable)
+        };
+        // a trial first: a Keychain that takes nothing refuses here, the old text still there
+        let trial = Place {
+            service: format!("{}.trial", place.service).into(),
+            account: place.account,
+        };
+        add(&trial, "trial")?;
+        let _ = delete(&trial);
         // made anew, not changed: the item then trusts the version of the app running now
         let _ = delete(place);
-        let mut options = PasswordOptions::new_generic_password(&place.service, place.account);
-        options.set_label(crate::docs::APP);
-        set_generic_password_options(value.as_bytes(), options).map_err(|_| Unusable)
+        add(place, value)
     }
 
     pub fn delete(place: &Place) -> Result<(), Unusable> {
@@ -79,20 +96,24 @@ mod system {
     use super::{Place, Unusable};
 
     pub fn exists(place: &Place) -> bool {
-        load(place).is_some()
+        matches!(load(place), Ok(Some(_)))
     }
 
-    pub fn load(place: &Place) -> Option<String> {
+    pub fn load(place: &Place) -> Result<Option<String>, Unusable> {
         let mut found: *mut CREDENTIALW = std::ptr::null_mut();
         // SAFETY: Windows gives a credential of its own, read before it is freed
         unsafe {
-            CredReadW(
+            let read = CredReadW(
                 &HSTRING::from(&*place.service),
                 CRED_TYPE_GENERIC,
                 None,
                 &mut found,
-            )
-            .ok()?;
+            );
+            match read {
+                Err(error) if error.code() == ERROR_NOT_FOUND.to_hresult() => return Ok(None),
+                Err(_) => return Err(Unusable),
+                Ok(()) => {}
+            }
             let (blob, size) = ((*found).CredentialBlob, (*found).CredentialBlobSize);
             let bytes = if blob.is_null() {
                 Vec::new()
@@ -100,7 +121,7 @@ mod system {
                 std::slice::from_raw_parts(blob, size as usize).to_vec()
             };
             CredFree(found.cast());
-            String::from_utf8(bytes).ok()
+            Ok(String::from_utf8(bytes).ok())
         }
     }
 
@@ -141,14 +162,19 @@ pub mod memory {
     thread_local! {
         static KEPT: RefCell<HashMap<String, String>> = RefCell::default();
         pub static REFUSES: Cell<bool> = const { Cell::new(false) };
+        /// It does not give what it has, as when the user denies it.
+        pub static UNREAD: Cell<bool> = const { Cell::new(false) };
     }
 
     pub fn exists(place: &Place) -> bool {
-        load(place).is_some()
+        matches!(load(place), Ok(Some(_)))
     }
 
-    pub fn load(place: &Place) -> Option<String> {
-        KEPT.with_borrow(|kept| kept.get(&*place.service).cloned())
+    pub fn load(place: &Place) -> Result<Option<String>, Unusable> {
+        if UNREAD.get() {
+            return Err(Unusable);
+        }
+        Ok(KEPT.with_borrow(|kept| kept.get(&*place.service).cloned()))
     }
 
     pub fn save(place: &Place, value: &str) -> Result<(), Unusable> {
@@ -180,11 +206,11 @@ mod folder {
     }
 
     pub fn exists(place: &Place) -> bool {
-        load(place).is_some()
+        matches!(load(place), Ok(Some(_)))
     }
 
-    pub fn load(place: &Place) -> Option<String> {
-        std::fs::read_to_string(file(place)?).ok()
+    pub fn load(place: &Place) -> Result<Option<String>, Unusable> {
+        Ok(file(place).and_then(|file| std::fs::read_to_string(file).ok()))
     }
 
     pub fn save(place: &Place, value: &str) -> Result<(), Unusable> {
@@ -201,3 +227,26 @@ mod folder {
 pub use folder::{delete, exists, load, save};
 #[cfg(not(any(test, feature = "test-driver")))]
 pub use system::{delete, exists, load, save};
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::{system, Place};
+
+    #[test]
+    #[ignore = "writes a made-up text to this Mac's own Keychain, and removes it"]
+    fn a_text_kept_in_the_keychain() {
+        let place = |name: &str| Place {
+            service: format!("kr.hossam.lecturestudio.test-{}{name}", std::process::id()).into(),
+            account: "test",
+        };
+        let kept = place("");
+        assert_eq!(system::load(&kept), Ok(None));
+        for text in ["one", "two"] {
+            assert_eq!(system::save(&kept, text), Ok(()));
+            assert_eq!(system::load(&kept), Ok(Some(text.into())));
+        }
+        assert!(!system::exists(&place(".trial")));
+        assert_eq!(system::delete(&kept), Ok(()));
+        assert_eq!(system::load(&kept), Ok(None));
+    }
+}

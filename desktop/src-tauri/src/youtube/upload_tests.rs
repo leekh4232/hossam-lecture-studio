@@ -6,7 +6,9 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
 use super::super::google::tests::{connected, goes_to, request_of};
+use super::super::{Note, Phase, Youtube};
 use super::*;
+use crate::credential::memory;
 use crate::lesson::finish::tests::{approve_again, approved_lecture};
 
 /// What the stand-in does with a request in place of what it would.
@@ -283,7 +285,7 @@ fn goes_whole_as_private_and_becomes_what_was_picked_last() {
         whole(desk.go(&desk.wish(privacy)));
         assert_eq!(desk.privacy(0), is);
         assert!(desk.record().done());
-        assert!(credential::load(&place(&desk.record())).is_none());
+        assert!(credential::load(&place(&desk.record())) == Ok(None));
         let youtube = desk.youtube.lock().unwrap();
         assert_eq!(
             youtube.videos[0].0,
@@ -365,6 +367,7 @@ fn goes_on_after_it_stopped_with_what_is_picked_then() {
     let record = std::fs::read_to_string(kept(&desk.root, FOLDER, &desk.record().key())).unwrap();
     assert!(!record.contains("secret"));
     assert!(credential::load(&place(&desk.record()))
+        .unwrap()
         .unwrap()
         .contains("secret"));
     whole(desk.go(&desk.wish(Privacy::Private)));
@@ -663,4 +666,113 @@ fn the_texts_as_the_page_reads_them() {
     }
     let codes = ["안녕 hello", "こんにちは 世界", "你好", "hello"].map(|srt| language_of(srt).0);
     assert_eq!(codes, ["ko", "ja", "zh", "en"]);
+}
+
+#[test]
+fn not_begun_anew_when_where_to_go_on_is_not_read() {
+    let desk = desk("unread");
+    stopped_halfway(&desk);
+    let wish = desk.wish(Privacy::Private);
+    let sent = desk.record().sent;
+    memory::UNREAD.set(true);
+    let upload = |desk: &Desk| {
+        let job = Job::default();
+        Upload {
+            google: &desk.google,
+            root: &desk.root,
+            path: &desk.path,
+            job: &job,
+            tell: &|_| {},
+        }
+        .go(&wish)
+    };
+    // the token is held yet: only the address is not read
+    assert_eq!(upload(&desk).err(), Some(UNREAD));
+    assert_eq!(desk.record().sent, sent);
+    memory::UNREAD.set(false);
+    whole(upload(&desk));
+    assert_eq!(desk.videos(), 1);
+}
+
+/// The window's own part (mod.rs), over the same lecture and stand-in.
+fn window(desk: &Desk) -> Youtube {
+    let youtube = Youtube::default();
+    youtube.turn_to(&desk.path).unwrap();
+    youtube
+}
+
+#[test]
+fn the_lecture_is_shown_also_when_its_video_is_not_looked_at() {
+    let desk = desk("not-looked");
+    whole(desk.go(&desk.wish(Privacy::Private)));
+    desk.fails(vec![(
+        "GET /youtube/v3/videos",
+        Fault::Says(403, "quotaExceeded"),
+    )]);
+    let youtube = window(&desk);
+    youtube.find(&desk.root);
+    let now = &youtube.inner.lock().unwrap().now;
+    assert!(now.note.text.contains("한도"));
+    assert!(now.channel.is_some());
+    assert!(now.lecture.as_ref().unwrap().upload.is_some());
+}
+
+#[test]
+fn another_lecture_takes_the_place_of_the_one_asked_about() {
+    let desk = desk("another");
+    let youtube = Youtube::default();
+    let before = Path::new("/before/lesson.json");
+    youtube.turn_to(before).unwrap();
+    let again = youtube.run(Phase::Asking, |job| {
+        // the same one leaves the asking as it is
+        assert_eq!(youtube.turn_to(before), Ok(()));
+        assert!(!youtube.run(Phase::Asking, |_| panic!("two at once")));
+        assert_eq!(job.check(), Ok(()));
+        assert_eq!(youtube.turn_to(&desk.path), Ok(()));
+        assert!(!youtube.run(Phase::Asking, |_| panic!("two at once")));
+        job.check().map(|_| Note::default())
+    });
+    assert!(again);
+    youtube.find(&desk.root);
+    let title = |youtube: &Youtube| {
+        let inner = youtube.inner.lock().unwrap();
+        inner.now.lecture.as_ref().unwrap().title.clone()
+    };
+    let shown = title(&youtube);
+    assert!(!shown.is_empty());
+
+    // one that goes up stays, and the user is told which
+    youtube.run(Phase::Uploading, |job| {
+        assert_eq!(youtube.turn_to(before), Err(shown.clone()));
+        assert_eq!(youtube.turn_to(&desk.path), Ok(()));
+        job.check().map(|_| Note::default())
+    });
+    assert_eq!(title(&youtube), shown);
+}
+
+#[test]
+fn another_lecture_does_not_keep_google_from_hearing_of_the_end() {
+    let desk = desk("apart");
+    let youtube = Arc::new(window(&desk));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    goes_to(&listener);
+    let of_window = youtube.clone();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        request_of(&mut socket);
+        of_window.turn_to(Path::new("/other/lesson.json")).unwrap();
+        // longer than a stopped request goes on
+        std::thread::sleep(Duration::from_millis(500));
+        let _ = write!(
+            socket,
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+        );
+    });
+    youtube.disconnect(&desk.root);
+    let now = &youtube.inner.lock().unwrap().now;
+    assert!(
+        now.note.text.starts_with("연결을 끊고"),
+        "{}",
+        now.note.text
+    );
 }

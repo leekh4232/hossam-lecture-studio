@@ -447,7 +447,12 @@ impl Upload<'_> {
         let place = place(record);
         // twice, as an address that ended has the video begin anew
         for _ in 0..2 {
-            let kept = credential::load(&place).filter(|_| record.sent > 0 || record.maybe);
+            // begun anew instead of an address not read, the video would go up twice
+            let kept = if record.sent > 0 || record.maybe {
+                credential::load(&place).map_err(|_| UNREAD)?
+            } else {
+                None
+            };
             let (address, goes_on) = match kept {
                 Some(address) => (address, true),
                 None if record.maybe => return Err(maybe(record)),
@@ -818,6 +823,8 @@ impl Upload<'_> {
     }
 }
 
+const UNREAD: Fail = Fail::Say("이어서 올릴 주소를 이 컴퓨터의 자격 증명 저장소에서 읽지 못해 올리지 않았습니다. 다시 하고, macOS가 키체인을 쓰게 할지 물으면 「허용」을 누르세요.");
+
 const GONE: Fail =
     Fail::Say("유튜브에서 올린 영상을 찾지 못했습니다. 유튜브 스튜디오에서 확인하세요.");
 
@@ -882,6 +889,10 @@ struct Begun {
 }
 
 impl Lecture {
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
     pub fn of(root: &Path, path: &Path, channel: Option<&Channel>) -> Self {
         let upload = record(root, path, channel).map(|record| Begun {
             part: record.sent as f64 / record.size.max(1) as f64,

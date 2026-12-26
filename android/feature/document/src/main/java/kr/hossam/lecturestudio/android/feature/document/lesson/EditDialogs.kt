@@ -363,6 +363,7 @@ internal fun EditAsks(viewModel: LessonViewModel) {
             is EditAsk.Unsaved -> R.string.save_unsaved_title to R.string.edit_unsaved_body
             is EditAsk.Changed -> R.string.edit_changed_title to R.string.edit_changed_body
             is EditAsk.NoPlace -> R.string.edit_no_write_title to R.string.edit_no_write_body
+            is EditAsk.Failed -> R.string.edit_save_failed_title to R.string.edit_save_failed_body
         }
     AlertDialog(
         onDismissRequest = viewModel::closeAsk,
@@ -380,7 +381,7 @@ internal fun EditAsks(viewModel: LessonViewModel) {
             when (ask) {
                 is EditAsk.Unsaved -> DangerButton(R.string.edit_discard) { viewModel.discard(ask.then) }
                 is EditAsk.Changed -> DangerButton(R.string.edit_overwrite) { viewModel.save(force = true, ask.then) }
-                is EditAsk.NoPlace -> Unit
+                is EditAsk.NoPlace, is EditAsk.Failed -> Unit
             }
         },
     )

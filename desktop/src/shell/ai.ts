@@ -4,7 +4,9 @@
 // settings and open it, its desktop app before its CLI.
 import { invoke } from '@tauri-apps/api/core';
 import { ask, message } from '@tauri-apps/plugin-dialog';
+import { plainPath } from '../md/paths.ts';
 import { setMcp, type McpState } from '../platform/mcp-switch.ts';
+import { single } from '../platform/single.ts';
 
 const APP = 'Hossam Lecture Studio';
 const BY_HAND = '직접 연결하는 방법은 환경 설정 「창과 탭」의 「AI 연결(MCP)」에 있습니다.';
@@ -47,14 +49,31 @@ function pick(found: Found[]): Promise<Found | null> {
   });
 }
 
+/** What `work` gives, `text` shown over the window while it takes longer than a moment. */
+async function waiting<Result>(text: string, work: Promise<Result>): Promise<Result> {
+  const dialog = Object.assign(document.createElement('dialog'), { className: 'sheet center hv-pick', tabIndex: -1, autofocus: true });
+  dialog.append(Object.assign(document.createElement('p'), { textContent: text }));
+  dialog.addEventListener('cancel', (event) => event.preventDefault());
+  const show = setTimeout(() => {
+    document.body.append(dialog);
+    dialog.showModal();
+  }, 200);
+  try {
+    return await work;
+  } finally {
+    clearTimeout(show);
+    dialog.remove();
+  }
+}
+
 /** The button 「AI와 대화」, the document shown being the file at `doc` (its folder is where a CLI starts). */
-export async function talkToAi(doc: string | null, openSettings: () => void): Promise<void> {
+export const talkToAi = single(async (doc: string | null, openSettings: () => void): Promise<void> => {
   const mcp = await invoke<McpState>('mcp_state');
   if (!mcp.on) {
     const { error } = await setMcp(true);
     if (error) return void message(`AI 연결(MCP)을 켜지 못했습니다.\n\n${error}`, { title: APP, kind: 'error' });
   }
-  const found = await invoke<Found[]>('ai_find');
+  const found = await waiting('이 컴퓨터에서 AI를 찾는 중입니다…', invoke<Found[]>('ai_find'));
   if (!found.length) {
     const said =
       '이 컴퓨터에서 Hossam Lecture Studio와 연결할 AI를 찾지 못했습니다.\n\n' +
@@ -66,9 +85,9 @@ export async function talkToAi(doc: string | null, openSettings: () => void): Pr
   const ai = found.length === 1 ? found[0] : await pick(found);
   if (!ai) return;
   try {
-    const said = await invoke<string | null>('ai_open', { id: ai.id, doc });
+    const said = await waiting(`${ai.name}에 연결하는 중입니다…`, invoke<string | null>('ai_open', { id: ai.id, doc: doc && plainPath(doc) }));
     if (said) await message(said, { title: APP, kind: 'info' });
   } catch (error) {
     await message(`${ai.name}에 연결하지 못했습니다.\n\n${error}\n\n${BY_HAND}`, { title: APP, kind: 'error' });
   }
-}
+});

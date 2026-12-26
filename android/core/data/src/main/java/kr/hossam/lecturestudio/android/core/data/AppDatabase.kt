@@ -13,7 +13,6 @@ import kr.hossam.lecturestudio.android.core.data.recent.RecentDocument
 import kr.hossam.lecturestudio.android.core.data.save.PendingSave
 import kr.hossam.lecturestudio.android.core.data.save.PendingSaveDao
 import kr.hossam.lecturestudio.android.core.data.signature.SignatureDao
-import kr.hossam.lecturestudio.android.core.data.signature.SignaturesOut
 
 @Database(
     entities = [RecentDocument::class, PendingSave::class, Draft::class, Bookmark::class],
@@ -37,7 +36,7 @@ abstract class AppDatabase : RoomDatabase() {
         ): AppDatabase =
             Room
                 .databaseBuilder(context, AppDatabase::class.java, "lecture-studio.db")
-                .addMigrations(SignaturesOut(signatures))
+                .addMigrations(SecondVersion(signatures))
                 .build()
     }
 }

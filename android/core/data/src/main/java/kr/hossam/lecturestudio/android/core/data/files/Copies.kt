@@ -45,11 +45,8 @@ internal fun ContentResolver.createCopy(
         uri?.also { openOutputStream(it, "w")?.close() }
     } catch (_: IOException) {
         null
-    } catch (_: IllegalArgumentException) {
-        null
-    } catch (_: IllegalStateException) {
-        null
-    } catch (_: SecurityException) {
+    } catch (_: RuntimeException) {
+        // 제공자마다 던지는 예외가 다름
         null
     }
 }
@@ -64,7 +61,26 @@ internal fun numbered(
     return if (extension.isEmpty()) "$name ($count)" else "${name.dropLast(extension.length + 1)} ($count).$extension"
 }
 
-/** 다른 앱이 준 이름에서 경로로 읽히거나 저장소가 받지 않는 글자를 바꿈. 숨김 파일이 되지 않게 앞의 점도 바꿈 */
-internal fun fileName(name: String): String = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]|^\\."), "_").ifBlank { "_" }
+/** 다른 앱이 준 이름에서 경로로 읽히거나 저장소가 받지 않는 글자를 바꾸고 길이를 줄임. 숨김 파일이 되지 않게 앞의 점도 바꿈 */
+internal fun fileName(name: String): String = shortened(name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]|^\\."), "_").ifBlank { "_" })
+
+/** 저장소가 받는 바이트 수에 맞춰 이름의 끝을 자름. 확장자와 [numbered]가 붙일 번호의 자리는 남김 */
+private fun shortened(name: String): String {
+    val extension =
+        name
+            .substringAfterLast('.', "")
+            .takeIf { it.length in 1..LONGEST_EXTENSION }
+            ?.let { ".$it" }
+            .orEmpty()
+    var end = name.length - extension.length
+    while (name.substring(0, end).encodeToByteArray().size + extension.encodeToByteArray().size > LONGEST_NAME) {
+        end -= if (end > 1 && name[end - 1].isLowSurrogate()) 2 else 1
+    }
+    return name.substring(0, end) + extension
+}
 
 private const val MAX_COPIES = 9999
+private const val LONGEST_EXTENSION = 10
+
+// 리눅스의 한도 255바이트에서 「 (9999)」 7바이트를 뺌
+private const val LONGEST_NAME = 248

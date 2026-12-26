@@ -134,6 +134,7 @@ fn folder() -> PathBuf {
 fn written() -> Arc<Feedback> {
     let feedback = Arc::new(Feedback::new(folder(), "1.2.3", |_| {}));
     feedback.written(" 제목 ".into(), "내용\n".into());
+    feedback.settle();
     feedback
 }
 
@@ -232,6 +233,7 @@ fn signs_in_and_registers() {
     assert_eq!(feedback.account.state(), "in");
     assert!(credential::load(&SIGN_IN)
         .unwrap()
+        .unwrap()
         .contains("secretnewrefresh"));
     assert!(kept(&feedback).is_none());
     let seen = seen.lock().unwrap();
@@ -258,7 +260,7 @@ fn renews_the_tokens() {
     let feedback = written();
     send(&feedback);
     assert!(told(&feedback).contains("보냈습니다."));
-    let stored = credential::load(&SIGN_IN).unwrap();
+    let stored = credential::load(&SIGN_IN).unwrap().unwrap();
     assert!(stored.contains("secretnewrefresh") && !stored.contains("secretold"));
     let seen = seen.lock().unwrap();
     assert!(
@@ -291,6 +293,7 @@ fn renewing_out_of_reach_keeps_the_tokens() {
         send(&feedback);
         assert!(told(&feedback).contains("쓴 글은 그대로 있습니다."));
         assert!(credential::load(&SIGN_IN)
+            .unwrap()
             .unwrap()
             .contains("secretoldrefresh"));
         assert_eq!(seen.lock().unwrap().len(), 1);
@@ -411,7 +414,7 @@ fn cancelled_while_signing_in() {
     feedback.work(&job);
     told(&feedback);
     assert_eq!(seen.lock().unwrap().len(), 2);
-    assert!(credential::load(&SIGN_IN).is_none() && feedback.account.state() == "out");
+    assert!(credential::load(&SIGN_IN) == Ok(None) && feedback.account.state() == "out");
     assert!(kept(&feedback).is_some_and(|draft| !draft.uncertain));
 }
 
@@ -471,4 +474,23 @@ fn one_process_renews_at_a_time() {
     let other = File::options().write(true).open(path).unwrap();
     assert!(other.try_lock().is_err());
     drop(held);
+}
+
+#[test]
+fn the_last_letters_are_kept_as_the_window_closes() {
+    let feedback = written();
+    // one keeping follows for all that is written until then
+    assert!(feedback.written("제목".into(), "내용을 ".into()));
+    assert!(!feedback.written("제목".into(), "내용을 더".into()));
+    assert_eq!(kept(&feedback).unwrap().body, "내용\n");
+    feedback.settle();
+    assert_eq!(kept(&feedback).unwrap().body, "내용을 더");
+    // emptied, nothing is left; what is being sent stays as it is
+    assert!(feedback.written(String::new(), String::new()));
+    feedback.settle();
+    assert!(kept(&feedback).is_none());
+    feedback.written("제목".into(), String::new());
+    feedback.begin(false).unwrap();
+    assert!(!feedback.written("다른 제목".into(), String::new()));
+    assert_eq!(feedback.inner.lock().unwrap().draft.title, "제목");
 }

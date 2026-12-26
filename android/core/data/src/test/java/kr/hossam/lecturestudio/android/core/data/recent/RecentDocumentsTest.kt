@@ -12,6 +12,7 @@ import kr.hossam.lecturestudio.android.core.data.AppDatabase
 import kr.hossam.lecturestudio.android.core.data.bookmark.Bookmark
 import kr.hossam.lecturestudio.android.core.data.bookmark.Bookmarks
 import kr.hossam.lecturestudio.android.core.data.files.DocumentFiles
+import kr.hossam.lecturestudio.android.core.data.files.FakeDocumentsProvider
 import kr.hossam.lecturestudio.android.core.data.files.OpenedFile
 import kr.hossam.lecturestudio.android.core.data.files.SharedStorage
 import kr.hossam.lecturestudio.android.core.model.PagePosition
@@ -25,6 +26,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
@@ -41,7 +43,7 @@ class RecentDocumentsTest {
     fun setUp() {
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         dao = db.recentDao()
-        recent = RecentDocuments(dao, DocumentFiles(context.contentResolver, SharedStorage(context)))
+        recent = RecentDocuments(dao, DocumentFiles(context.contentResolver, SharedStorage(context, { false }, { emptyList() })))
     }
 
     @After
@@ -117,6 +119,40 @@ class RecentDocumentsTest {
             assertEquals(listOf(uri("new.pdf").toString()), list.map { it.uri })
             assertEquals(5, list.single().page)
             assertFalse(list.single().persisted)
+        }
+
+    @Test
+    fun copyOfTheSameContentKeepsBothRowsAndBookmarks() =
+        runBlocking {
+            val provider = Robolectric.buildContentProvider(FakeDocumentsProvider::class.java).create(uri("").authority).get()
+            for (name in listOf("c1.pdf", "c2.pdf")) {
+                val file = folder.newFile(name).apply { writeText("same") }
+                provider.docs[name] = FakeDocumentsProvider.Doc(file, flags = null, allowsReadWrite = true)
+            }
+            val bookmarks = Bookmarks(db.bookmarkDao())
+            open("c1.pdf", fingerprint = "same", at = 1)
+            recent.savePosition(uri("c1.pdf"), page = 5, offsetInPage = 0f, zoom = 1f)
+            bookmarks.put(Bookmark("same", 3, "", createdAt = 1))
+
+            assertNull(open("c2.pdf", fingerprint = "same", at = 2))
+            assertEquals(5, dao.find(uri("c1.pdf").toString())!!.page)
+            // 한 사본을 고쳐 저장해도 다른 사본의 북마크는 남음
+            open("c1.pdf", fingerprint = "changed", at = 3)
+            assertEquals(listOf(3), bookmarks.of("same").first().map { it.page })
+            assertEquals(listOf(3), bookmarks.of("changed").first().map { it.page })
+        }
+
+    @Test
+    fun brokenDatabaseStillOpensDocuments() =
+        runBlocking {
+            open("a.pdf", at = 1)
+            db.openHelper.writableDatabase.execSQL("DROP TABLE recent")
+            assertNull(open("a.pdf", at = 2))
+            assertNull(recent.position(uri("a.pdf")))
+            recent.savePosition(uri("a.pdf"), page = 1, offsetInPage = 0f, zoom = 1f)
+            recent.remove(uri("a.pdf"))
+            recent.letGo(uri("a.pdf").toString())
+            assertEquals(emptyList<RecentDocument>(), recent.take(listOf(uri("a.pdf").toString())))
         }
 
     @Test

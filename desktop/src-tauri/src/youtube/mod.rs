@@ -157,6 +157,8 @@ struct Inner {
     path: Option<PathBuf>,
     page: Option<Page<Now>>,
     job: Option<Arc<Job>>,
+    /// Asked for while one that was stopped had yet to end.
+    again: bool,
 }
 
 #[derive(Default)]
@@ -178,11 +180,14 @@ impl Youtube {
     }
 
     /// Does `work`, one at a time, to its end; what it says is the note then.
-    fn run(&self, phase: Phase, work: impl FnOnce(&Job) -> Result<Note, Fail>) {
+    /// True when it was stopped and asked for again since: `find` is to follow.
+    fn run(&self, phase: Phase, work: impl FnOnce(&Job) -> Result<Note, Fail>) -> bool {
         let job = Arc::new(Job::default());
         let begun = self.change(|inner| {
             let free = inner.job.is_none();
-            if free {
+            if let Some(going) = &inner.job {
+                inner.again |= going.check().is_err();
+            } else {
                 inner.job = Some(job.clone());
                 inner.now.phase = phase;
                 inner.now.note = Note::default();
@@ -191,7 +196,7 @@ impl Youtube {
             free
         });
         if !begun {
-            return;
+            return false;
         }
         let result = work(&job);
         let asks = match &result {
@@ -210,7 +215,42 @@ impl Youtube {
                 inner.now.channel = None;
             }
             inner.now.note = note;
-        });
+            std::mem::take(&mut inner.again)
+        })
+    }
+
+    /// Finds the channel of the sign-in there is and how the lecture stands to it, to show them.
+    fn find(&self, root: &Path) {
+        while self.run(Phase::Asking, |job| self.find_channel(root, job)) && self.connected() {}
+    }
+
+    fn connected(&self) -> bool {
+        self.inner.lock().unwrap().now.stage == Stage::Connected
+    }
+
+    /// Makes the lecture at `path` the window's, in place of another it asks
+    /// Google about; the title of the other when that goes up.
+    fn turn_to(&self, path: &Path) -> Result<(), String> {
+        self.change(|inner| {
+            if inner.path.as_deref() == Some(path) && inner.job.is_some() {
+                return Ok(());
+            }
+            if inner.now.phase == Phase::Uploading {
+                let title = inner.now.lecture.as_ref().map(Lecture::title);
+                return Err(title.unwrap_or_default().into());
+            }
+            // the sign-in goes on, and asks about the one there is after it
+            if let Some(job) = inner
+                .job
+                .as_ref()
+                .filter(|_| inner.now.phase == Phase::Asking)
+            {
+                job.stop();
+            }
+            inner.path = Some(path.into());
+            inner.now.lecture = None;
+            Ok(())
+        })
     }
 
     /// Finds the channel of the sign-in, and how the lecture stands to it.
@@ -220,18 +260,19 @@ impl Youtube {
         let Some(channel) = channel else {
             return Ok(Note::with(NO_CHANNEL, "channel", "채널 만들기"));
         };
-        let mut note = Note::default();
-        if let Some(path) = self.path() {
-            let upload = self.upload(root, &path, job, &|_| {});
-            if let Some(record) = upload::record(root, &path, Some(&channel)) {
-                let refused = upload.look(&record, &channel)?;
-                note = refused.map_or(note, |why| {
-                    Note::with(&why, "studio", "유튜브 스튜디오 열기")
-                });
-            }
-            self.look(root);
-        }
-        Ok(note)
+        let Some(path) = self.path() else {
+            return Ok(Note::default());
+        };
+        let upload = self.upload(root, &path, job, &|_| {});
+        let refused = match upload::record(root, &path, Some(&channel)) {
+            Some(record) => upload.look(&record, &channel),
+            None => Ok(None),
+        };
+        // also when YouTube did not tell, for the user to go on from
+        self.look(root);
+        Ok(refused?.map_or_else(Note::default, |why| {
+            Note::with(&why, "studio", "유튜브 스튜디오 열기")
+        }))
     }
 
     fn path(&self) -> Option<PathBuf> {
@@ -240,10 +281,19 @@ impl Youtube {
 
     /// Reads the lecture of the window as it is now, which reads all of its video.
     fn look(&self, root: &Path) {
-        let channel = self.inner.lock().unwrap().now.channel.clone();
-        let read = |path: PathBuf| Lecture::of(root, &path, channel.as_ref());
-        let lecture = self.path().map(read);
-        self.change(|inner| inner.now.lecture = lecture);
+        let (path, channel) = {
+            let inner = self.inner.lock().unwrap();
+            (inner.path.clone(), inner.now.channel.clone())
+        };
+        let lecture = path
+            .as_ref()
+            .map(|path| Lecture::of(root, path, channel.as_ref()));
+        self.change(|inner| {
+            // another may have taken its place meanwhile
+            if inner.path == path {
+                inner.now.lecture = lecture;
+            }
+        });
     }
 
     fn upload<'a>(
@@ -278,7 +328,7 @@ impl Youtube {
     }
 
     fn connect(&self, root: &Path, browse: impl Fn(&str), signed_in: impl FnOnce()) {
-        self.run(Phase::Login, |job| {
+        let again = self.run(Phase::Login, |job| {
             self.google.sign_in(job, browse)?;
             signed_in();
             self.change(|inner| {
@@ -287,12 +337,15 @@ impl Youtube {
             });
             self.find_channel(root, job)
         });
+        if again && self.connected() {
+            self.find(root);
+        }
     }
 
     fn disconnect(&self, root: &Path) {
-        self.run(Phase::Asking, |job| {
+        self.run(Phase::Asking, |_| {
             upload::forget_places(root);
-            Ok(if self.google.disconnect(job)? {
+            Ok(if self.google.disconnect()? {
                 Note::new("연결을 끊고 이 컴퓨터의 연결 정보를 지웠습니다. 올린 영상과 구글 프로젝트는 그대로 있습니다.")
             } else {
                 Note::with(
@@ -375,6 +428,11 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Whether a lecture goes up now.
+pub fn uploading(app: &AppHandle) -> bool {
+    app.state::<Youtube>().inner.lock().unwrap().now.phase == Phase::Uploading
+}
+
 /// Closes the window with the app's own, so that the app ends with it.
 pub fn close(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
@@ -383,30 +441,25 @@ pub fn close(app: &AppHandle) {
 }
 
 /// 완성본 확인 opens the window for the lecture at `path`: the one command
-/// for the app's own page. While one goes up, the window stays of that one.
+/// for the app's own page. While another goes up the window stays of that
+/// one, and its title is given to tell the user.
 #[tauri::command(async)]
 pub fn youtube_show(
     app: AppHandle,
     path: PathBuf,
     picked: State<Picked>,
     store: State<Store>,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     picked.check(&store, &path)?;
-    let youtube = app.state::<Youtube>();
-    let another = youtube.change(|inner| {
-        let free = inner.job.is_none();
-        if free {
-            inner.path = Some(path);
-            inner.now.lecture = None;
-        }
-        free
-    });
+    if let Err(other) = app.state::<Youtube>().turn_to(&path) {
+        return Ok(Some(other));
+    }
     // a window made now asks by itself
-    if another && app.get_webview_window(LABEL).is_some() {
+    if app.get_webview_window(LABEL).is_some() {
         refresh(&app);
     }
     show(&app);
-    Ok(())
+    Ok(None)
 }
 
 /// Tells how the lecture and the connection stand now.
@@ -422,9 +475,7 @@ fn refresh(app: &AppHandle) {
         }
     });
     if stage == Stage::Connected {
-        apart(app, |youtube, root| {
-            youtube.run(Phase::Asking, |job| youtube.find_channel(root, job));
-        });
+        apart(app, |youtube, root| youtube.find(root));
     }
 }
 

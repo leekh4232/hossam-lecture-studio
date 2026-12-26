@@ -4,6 +4,7 @@
 // the sending are the app's, and never come here.
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { isComposing } from '../../upstream/pdf-viewer/src/shared/composing.ts';
 
 /** A line for the user with a link in it: the name `open_link` takes and its text. */
 type Note = { text: string; link: [name: string, text: string] | null; after: string };
@@ -55,23 +56,8 @@ function show(told: Now): void {
   showSend();
 }
 
+/** Gives the app the text as it is written, which keeps it: the window may close by a key at any moment. */
 const save = () => call('save', text());
-
-/** Keeps the text as it is written: at once, then no more often than this, as each keeping writes the file whole. */
-const KEEP_APART = 300;
-let changed = false;
-let keeping = false;
-async function keep(): Promise<void> {
-  changed = true;
-  if (keeping) return;
-  keeping = true;
-  while (changed) {
-    changed = false;
-    await save();
-    await new Promise((done) => setTimeout(done, KEEP_APART));
-  }
-  keeping = false;
-}
 
 async function closeWindow(): Promise<void> {
   await save();
@@ -81,7 +67,7 @@ async function closeWindow(): Promise<void> {
 for (const field of [title, body]) {
   field.addEventListener('input', () => {
     showSend();
-    void keep();
+    void save();
   });
 }
 send.addEventListener('click', () => {
@@ -99,12 +85,12 @@ close.addEventListener('click', () => void (now?.phase === 'idle' ? closeWindow(
 signOut.addEventListener('click', () => void call('sign_out'));
 $('browser').addEventListener('click', () => openLink('login'));
 $('copy').addEventListener('click', async () => {
-  await navigator.clipboard.writeText($('code').textContent!);
-  showNote({ text: '코드를 복사했습니다. 브라우저에서 로그인을 마치기를 기다리는 중…', link: null, after: '' });
+  const copied = await navigator.clipboard.writeText($('code').textContent!).then(() => true, () => false);
+  showNote({ text: `${copied ? '코드를 복사했습니다.' : '코드를 복사하지 못했습니다. 위의 코드를 직접 입력하세요.'} 브라우저에서 로그인을 마치기를 기다리는 중…`, link: null, after: '' });
 });
 // Esc closes the window as it does the app's dialogs, unless it ends a Korean letter or closes the question
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !event.isComposing && !again.open) void closeWindow();
+  if (event.key === 'Escape' && !isComposing(event) && !again.open) void closeWindow();
 });
 
 const page = new Channel<Now>(show);

@@ -14,6 +14,8 @@ data class PendingSave(
     val keep: Long,
     /** 그 뒤에 쓸 내용을 다 담은 앱 안 파일 */
     val path: String,
+    /** 쓰기 전 원래 파일의 지문. 모르면 null */
+    val origin: String? = null,
 )
 
 @Dao
