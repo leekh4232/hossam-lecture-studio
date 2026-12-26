@@ -36,8 +36,9 @@ internal class WebInk(
 
     override fun clear() = page.clearInk()
 
-    // 화면에 아직 보내지 않은 지우개 자리. 화면이 그려질 때마다 모아서 보냄
-    private var erasing: LiveStroke? = null
+    private var live: LiveStroke? = null
+
+    // 지우개가 지나간 점 가운데 화면에 보낸 수. 화면이 그려질 때마다 모아서 보냄
     private var sent = 0
 
     // 화면(ink.js)은 선을 굵기가 일정한 SVG로 그려 결과 필압을 낼 수 없음
@@ -49,12 +50,12 @@ internal class WebInk(
         press: PenPress,
         jitter: Float,
     ): LiveStroke {
-        val stroke = LiveStroke(page = 0, tool, mutableListOf(at.toCss()), gap = jitter / density)
+        val stroke = LiveStroke(page = 0, tool, mutableListOf(at.toCss()), jitter / density, tools, styleOf(tool), fades(tool))
+        live = stroke
         if (tool == InkTool.ERASER) {
             sent = 0
-            erasing = stroke
             page.view.postOnAnimation(::sendErased)
-        } else if (fading) {
+        } else if (stroke.fades) {
             page.holdFading()
         }
         stroke.passed(stroke.points.first(), press)
@@ -72,15 +73,15 @@ internal class WebInk(
     }
 
     override fun end(stroke: LiveStroke): Handover? {
-        val style = styleOf(stroke.tool)
+        val style = stroke.style
         if (style == null) {
             cancel()
             return null
         }
+        live = null
         val points = InkMath.smooth(stroke.points, stroke.gap)
         val ink = WebStroke(points, style.color, style.width * CSS_PER_PT, style.opacity, marker = stroke.tool == InkTool.MARKER)
-        val fades = fading && stroke.tool == InkTool.PEN
-        watch?.wrote(stroke.page, stroke.drawn(points, style.copy(width = style.width * CSS_PER_PT)), fades)
+        watch?.wrote(stroke.page, stroke.drawn(points, style.copy(width = style.width * CSS_PER_PT)), stroke.fades)
         // 화면이 그리는 것과 판서 층이 넘기는 것 가운데 늦은 쪽에서 판서 층의 선을 지움
         var drawn = false
         var release: (() -> Unit)? = null
@@ -88,7 +89,7 @@ internal class WebInk(
             drawn = true
             release?.invoke()
         }
-        if (fades) page.addFading(ink, options.fadeSeconds, onDrawn) else page.addInk(ink, onDrawn)
+        if (stroke.fades) page.addFading(ink, options.fadeSeconds, onDrawn) else page.addInk(ink, onDrawn)
         return {
             release = it
             if (drawn) it()
@@ -96,18 +97,22 @@ internal class WebInk(
     }
 
     override fun cancel() {
+        val stroke = live ?: return
         // 긋기 시작할 때 멈춘 지워지는 펜의 시간을 다시 셈
-        if (fading) page.releaseFading(options.fadeSeconds)
-        if (erasing == null) return
-        sendErased()
-        erasing = null
-        page.endErase()
+        if (stroke.fades) page.releaseFading(options.fadeSeconds)
+        if (stroke.tool == InkTool.ERASER) {
+            sendErased()
+            page.endErase()
+        }
+        live = null
     }
 
     private fun sendErased() {
-        val points = erasing?.points ?: return
+        val stroke = live?.takeIf { it.tool == InkTool.ERASER } ?: return
+        val points = stroke.points
         // 앞서 보낸 끝 점부터 이어야 사이가 비지 않음
-        if (points.size > sent) page.erase(points.drop((sent - 1).coerceAtLeast(0)), tools.eraserWidth / 2 * CSS_PER_PT, tools.erasePart)
+        val path = points.drop((sent - 1).coerceAtLeast(0))
+        if (points.size > sent) page.erase(path, stroke.tools.eraserWidth / 2 * CSS_PER_PT, stroke.tools.erasePart)
         sent = points.size
         page.view.postOnAnimation(::sendErased)
     }

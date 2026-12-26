@@ -37,7 +37,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -186,7 +185,6 @@ private fun BookmarkList(
     viewModel: DocumentViewModel,
     onGo: (Int) -> Unit,
 ) {
-    var renaming by remember { mutableStateOf<Bookmark?>(null) }
     LazyColumn(contentPadding = LIST_PADDING) {
         items(bookmarks, key = { it.page }) { bookmark ->
             SideRow(
@@ -195,7 +193,7 @@ private fun BookmarkList(
                 icon = R.drawable.ic_bookmark_filled,
                 selected = bookmark.page == canvas.page,
                 onClick = { onGo(bookmark.page) },
-                onLongClick = { renaming = bookmark },
+                onLongClick = { viewModel.renaming = bookmark },
             ) {
                 IconButton(onClick = { viewModel.removeBookmark(bookmark) }) {
                     Icon(
@@ -217,10 +215,11 @@ private fun BookmarkList(
             }
         }
     }
-    renaming?.let { bookmark ->
-        RenameDialog(bookmark.name, onDismiss = { renaming = null }) {
-            viewModel.renameBookmark(bookmark, it)
-            renaming = null
+    viewModel.renaming?.let { bookmark ->
+        val close = { viewModel.renaming = null }
+        RenameDialog(bookmark.name, onChange = { viewModel.renaming = bookmark.copy(name = it) }, onDismiss = close) {
+            viewModel.renameBookmark(bookmark, bookmark.name.trim())
+            close()
         }
     }
 }
@@ -228,17 +227,15 @@ private fun BookmarkList(
 @Composable
 private fun RenameDialog(
     name: String,
+    onChange: (String) -> Unit,
     onDismiss: () -> Unit,
-    onDone: (String) -> Unit,
+    onDone: () -> Unit,
+) = InputDialog(
+    title = stringResource(R.string.bookmark_rename),
+    onDismiss = onDismiss,
+    confirm = { Button(onClick = onDone) { Text(stringResource(R.string.action_done)) } },
 ) {
-    var text by remember { mutableStateOf(name) }
-    InputDialog(
-        title = stringResource(R.string.bookmark_rename),
-        onDismiss = onDismiss,
-        confirm = { Button(onClick = { onDone(text.trim()) }) { Text(stringResource(R.string.action_done)) } },
-    ) {
-        OutlinedTextField(text, onValueChange = { text = it }, Modifier.fillMaxWidth(), singleLine = true)
-    }
+    OutlinedTextField(name, onChange, Modifier.fillMaxWidth(), singleLine = true)
 }
 
 /** S9 오른쪽. 탭이 보이는 동안 쪽을 차례로 읽고, 문서가 바뀌면 바뀐 쪽만 다시 읽음 */

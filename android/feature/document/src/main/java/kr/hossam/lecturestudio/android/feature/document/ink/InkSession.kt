@@ -54,12 +54,20 @@ import kr.hossam.lecturestudio.android.feature.document.reader.PageCanvasState
 import kr.hossam.lecturestudio.android.feature.document.select.TextSelection
 import kotlin.math.abs
 
-/** 그리고 있는 선. 쪽 경계를 넘어도 시작한 [page]에 넣음. [gap]보다 작은 움직임은 떨림으로 보고 다듬음 */
+/**
+ * 그리고 있는 선. 쪽 경계를 넘어도 시작한 [page]에 넣음. [gap]보다 작은 움직임은 떨림으로 보고 다듬음.
+ * 긋는 도중 자판으로 도구나 색을 바꿔도 시작할 때 쥔 [tools], [style], [fades]로 마침
+ */
 internal class LiveStroke(
     val page: Int,
     val tool: InkTool,
     val points: MutableList<Pt>,
     val gap: Float,
+    val tools: InkTools,
+    /** 선의 모양. 긋지 않는 도구면 null */
+    val style: InkStyle?,
+    /** 지워지는 펜인지 */
+    val fades: Boolean = false,
     /** 연필 같은 펜이면 있음. 이때는 [points] 대신 여기에 점을 넣음 */
     val drawing: PenDrawing? = null,
 ) {
@@ -209,6 +217,9 @@ class InkSession internal constructor(
     internal var signing by mutableStateOf(false)
         private set
 
+    /** 서명 창에 쓰고 있는 선. 화면을 돌려도 남게 여기에 둠 */
+    internal val signature = mutableStateListOf<List<Pt>>()
+
     /** 잘라내거나 복사한 판서, 글 상자, 그림 */
     internal var clip by mutableStateOf<PageAnnot?>(null)
         private set
@@ -232,6 +243,10 @@ class InkSession internal constructor(
     // 쪽이 바뀌어 새 세션이 대신함. 남은 명령은 옛 쪽 번호라 버림
     private var replaced = false
     private var lastDrawing: Drawing? = null
+
+    // 펜을 대면서 놓은 것. 끌지 않고 바로 떼면 [tap]이 이것을 보고, 놓기만 하려던 것인지 가림
+    private var released: Released? = null
+
     private val stalePages = LinkedHashSet<Int>()
     private var redrawing: Job? = null
 
@@ -241,9 +256,16 @@ class InkSession internal constructor(
         val style: InkStyle,
     )
 
+    /** 쓰던 칸이 있었으면 [wrote] */
+    private class Released(
+        val picked: PickedAnnot?,
+        val wrote: Boolean,
+    )
+
     init {
         scope.launch { settings.tools.collect { tools = it } }
         canvas.holdsZoom = { isWritingOnPage }
+        canvas.holdsLayout = { drawing }
     }
 
     /** 설정이 바뀌었음. 고른 색과 굵기는 새 목록에 맞춤 */
@@ -424,8 +446,10 @@ class InkSession internal constructor(
     ): LiveStroke? {
         val g = canvas.geometry ?: return null
         val start = pagePoint(at) ?: return null
+        val before = Released(picked, wrote = isWriting)
         letGo()
         if (presenting != null && !fades(tool) && !allowed()) return null
+        released = before
         drawingFading = fades(tool)
         val from = Pt(start.x, start.y)
         when (tool) {
@@ -436,9 +460,10 @@ class InkSession internal constructor(
         val scale = g.pxPerPt(canvas.view)
         val gap = jitter / scale
         val page = g.pageOnScreen(start.page, canvas.view)
-        val drawing = styleOf(tool)?.let { PenDrawing.of(it, gap * TRACE_GAP, Offset(page.left, page.top), scale) }
+        val style = styleOf(tool)
+        val drawing = style?.let { PenDrawing.of(it, gap * TRACE_GAP, Offset(page.left, page.top), scale) }
         drawing?.add(from.with(press))
-        return LiveStroke(start.page, tool, mutableListOf(from), gap, drawing).apply { passed(from, press) }
+        return LiveStroke(start.page, tool, mutableListOf(from), gap, tools, style, fades(tool), drawing).apply { passed(from, press) }
     }
 
     internal fun extend(
@@ -465,6 +490,7 @@ class InkSession internal constructor(
         eraserAt = null
         shaping = null
         drawingFading = false
+        released = null
         selection.drop()
     }
 
@@ -478,7 +504,8 @@ class InkSession internal constructor(
             addShape(stroke)
             return null
         }
-        val style = styleOf(stroke.tool)
+        val tools = stroke.tools
+        val style = stroke.style
         if (style == null) {
             val erase =
                 AnnotCommand.Erase(
@@ -493,8 +520,10 @@ class InkSession internal constructor(
         }
         val line = stroke.drawing?.finish() ?: InkMath.smooth(stroke.points, stroke.gap)
         val ink = PendingInk(stroke.page, listOf(line), style, stroke.drawing)
-        watch?.wrote(stroke.page, stroke.drawn(line, style), fades(stroke.tool))
-        if (fades(stroke.tool)) {
+        // 긋는 도중 발표를 끝냄. 지워지는 펜은 발표하는 동안에만 보임
+        if (stroke.fades && presenting == null) return ink
+        watch?.wrote(stroke.page, stroke.drawn(line, style), stroke.fades)
+        if (stroke.fades) {
             fadingInk += ink
             return ink
         }
@@ -509,15 +538,17 @@ class InkSession internal constructor(
     }
 
     /** 처음 누른 자리에서 지금 자리까지의 도형 */
-    private fun shapeOf(stroke: LiveStroke) =
-        PendingInk(stroke.page, tools.shape.outline(stroke.points.first(), stroke.points.last()), tools.shapeStyle).apply { shown = true }
+    private fun shapeOf(stroke: LiveStroke): PendingInk {
+        val lines = stroke.tools.shape.outline(stroke.points.first(), stroke.points.last())
+        return PendingInk(stroke.page, lines, stroke.tools.shapeStyle).apply { shown = true }
+    }
 
     private fun addShape(stroke: LiveStroke) {
         val from = stroke.points.first()
         val to = stroke.points.last()
         if (maxOf(abs(to.x - from.x), abs(to.y - from.y)) < SMALLEST_SHAPE) return
         val sketch = shapeOf(stroke)
-        val command = AnnotCommand.Shape(stroke.page, tools.shape, from, to, sketch.style.color)
+        val command = AnnotCommand.Shape(stroke.page, stroke.tools.shape, from, to, sketch.style.color)
         pending += sketch
         submit(sketch) { command }
     }
@@ -619,9 +650,12 @@ class InkSession internal constructor(
         at: Offset,
         tolerance: Float,
     ) {
+        val penned = released
+        released = null
         // 쓰던 칸 밖을 누르면 마치기만 함
         if (editor != null) return finishEditing()
-        val before = picked
+        if (penned?.wrote == true) return
+        val before = picked ?: penned?.picked
         letGo()
         val g = canvas.geometry ?: return
         val point = pagePoint(at) ?: return
@@ -675,7 +709,8 @@ class InkSession internal constructor(
             InkTool.SELECT -> selection.pickWord(page, at)
             InkTool.TEXT -> {
                 val color = tools.presets.penColors[tools.textColor]
-                open(TextEditor(page, FloatRect(at.x, at.y, at.x, at.y), tools.textSize, color))
+                val right = canvas.geometry?.pageSize(page)?.width ?: return
+                open(TextEditor(page, FloatRect(at.x, at.y, right, at.y), tools.textSize, color))
             }
             InkTool.NOTE -> open(NoteEditor(page, Pt(at.x - NOTE_SIZE / 2, at.y - NOTE_SIZE / 2)))
             else -> Unit
@@ -788,10 +823,12 @@ class InkSession internal constructor(
 
     internal fun closeSigning() {
         signing = false
+        signature.clear()
     }
 
-    internal fun saveSignature(lines: List<List<Pt>>) {
-        signing = false
+    internal fun saveSignature() {
+        val lines = signature.toList()
+        closeSigning()
         scope.launch { putSignature(signatures.save(lines)) }
     }
 
@@ -800,7 +837,7 @@ class InkSession internal constructor(
     }
 
     internal fun putSignature(signature: Signature) {
-        signing = false
+        closeSigning()
         val scale = minOf(1f, SIGNATURE_BOX.width / signature.width, SIGNATURE_BOX.height / signature.height)
         val style = SIGNATURE_STYLE.copy(width = SIGNATURE_STYLE.width * scale)
         put(FloatRect(0f, 0f, signature.width * scale, signature.height * scale)) { page, dx, dy ->

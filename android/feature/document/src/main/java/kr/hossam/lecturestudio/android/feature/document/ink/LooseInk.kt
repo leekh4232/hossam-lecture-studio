@@ -142,8 +142,10 @@ internal abstract class LooseInk(
     /** 지워지는 펜은 펜으로 침. PDF에서 고른 글 상자 같은 도구는 여기에 없으므로 펜으로 봄 */
     override val held: InkTool get() = if (fading || PRESENT_TOOLS.none { it.tool == tools.tool }) InkTool.PEN else tools.tool
 
-    override fun styleOf(tool: InkTool): InkStyle? =
-        if (fading && tool == InkTool.PEN) fadingPen.fadingStyle(tools.presets) else tools.style(tool)
+    /** [tool]로 그을 선의 모양. 긋지 않는 도구면 null */
+    fun styleOf(tool: InkTool): InkStyle? = if (fades(tool)) fadingPen.fadingStyle(tools.presets) else tools.style(tool)
+
+    protected fun fades(tool: InkTool) = tool == InkTool.PEN && fading
 
     // 길게 누르는 판과 누를 주석이 없고, 펜은 볼펜만 있음
     override val hasPanel get() = false
