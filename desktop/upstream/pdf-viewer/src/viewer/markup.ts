@@ -700,11 +700,12 @@ export class Markup {
     // under a pen, CSS lets presses through the annotations to the page
     const ref = Number(target.closest<HTMLElement>('.hit')?.dataset.ref);
     const annot = this.annots.get(page)?.find((a) => a.ref === ref);
-    const { word, place: [x, y] } = this;
+    const [x, y] = this.place;
     this.place = [event.clientX, event.clientY];
     // by the place, not the word's box: a double click between two words marks one it is not on
-    const third = this.markingText && word?.page === page && performance.now() - word.at < THIRD_PRESS && Math.hypot(event.clientX - x, event.clientY - y) <= SAME_PLACE;
-    if (!third) this.word = null;
+    if (this.word?.page !== page || Math.hypot(event.clientX - x, event.clientY - y) > SAME_PLACE) this.word = null;
+    // the third press comes on the mark of the word, which only a later one picks
+    const third = this.markingText && this.word !== null && performance.now() - this.word.at < THIRD_PRESS;
     if (annot && !third) {
       this.selection.clear();
       const again = this.picked?.annot.ref === ref;
