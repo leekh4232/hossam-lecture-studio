@@ -358,9 +358,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<(Menu<Wry>, Lists)> {
 
 /// Fills `submenu` with `entries`, turned off when there are none.
 fn fill(app: &AppHandle, submenu: &Submenu<Wry>, entries: &Entries) -> tauri::Result<()> {
-    for old in submenu.items()? {
-        submenu.remove(&old)?;
-    }
+    // by place: `remove` takes out every item of an id, and fails for the next of them
+    while submenu.remove_at(0)?.is_some() {}
     submenu.set_enabled(!entries.is_empty())?;
     for (id, text) in entries {
         submenu.append(&item(app, id, text, None)?)?;
