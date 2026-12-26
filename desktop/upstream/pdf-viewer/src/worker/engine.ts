@@ -95,6 +95,8 @@ let lock = UNLOCKED;
 export const PERMISSIONS: Permission[] = ['print', 'print-hq', 'copy', 'annotate', 'form', 'assemble'];
 /** Each page's box in mupdf's page space. */
 let boxes: mupdf.Rect[] = [];
+/** The numbers of the images put into the document, by hashOf() their files. */
+const images = new Map<string, number>();
 /** The text of the pages used last, kept for selection and find; the oldest is first. */
 const texts = new Map<number, mupdf.StructuredText>();
 const KEEP_TEXTS = 4;
@@ -253,7 +255,9 @@ function unlocked(password: string, level: number): OpenResult {
   owner = (level & 4) !== 0;
   try {
     repairNow(opened());
+    recount(opened());
     drawLists(opened());
+    partAnnots(opened());
     // every change from now on is a step of the undo history; a change made
     // outside an operation then throws, so each one runs in change()
     opened().enableJournal();
@@ -279,6 +283,66 @@ function repairNow(pdf: mupdf.PDFDocument): void {
     const obj = pdf.newIndirect(n);
     obj.isDictionary(); // reads the object
     obj.destroy();
+  }
+}
+
+/**
+ * Tells anew how many pages each part of the page tree of `pdf` has (Count),
+ * without what is no page, when mupdf cannot find every page it tells of.
+ */
+function recount(pdf: mupdf.PDFDocument): void {
+  try {
+    for (let i = 0, count = pdf.countPages(); i < count; i++) pdf.findPage(i).destroy();
+    return;
+  } catch {
+    // a page that is not there
+  }
+  const root = pdf.getTrailer().get('Root', 'Pages');
+  const seen = new Set([root.asIndirect()]); // a damaged file may loop
+  const count = (part: mupdf.PDFObject): number => {
+    let pages = 0;
+    const kids: mupdf.PDFObject[] = [];
+    part.get('Kids').forEach((kid) => {
+      const leaf = kid.isDictionary() && isPage(kid);
+      if (!kid.isDictionary() || (!leaf && seen.has(kid.asIndirect()))) return;
+      if (!leaf && kid.isIndirect()) seen.add(kid.asIndirect());
+      kids.push(kid);
+      pages += leaf ? 1 : count(kid);
+    });
+    part.put('Kids', kids);
+    part.put('Count', pages);
+    return pages;
+  };
+  count(root);
+  dropPageMap(pdf);
+}
+
+/** Whether mupdf takes `node` of a page tree for a page, not for a part of the tree (pdf-page.c). */
+function isPage(node: mupdf.PDFObject): boolean {
+  const type = node.get('Type').asName();
+  return type ? type !== 'Pages' : node.get('Kids').isNull() || !node.get('MediaBox').isNull();
+}
+
+/** Has mupdf read the page tree of `pdf` again, of which it keeps a map. */
+function dropPageMap(pdf: mupdf.PDFDocument): void {
+  pdf.setPageTreeCache(false);
+  pdf.setPageTreeCache(true);
+}
+
+/**
+ * Makes the annotations written straight into the pages of `pdf` objects of
+ * their own when mupdf draws them: it has such a one point to its drawing by
+ * a number that the next object made in the document takes.
+ */
+function partAnnots(pdf: mupdf.PDFDocument): void {
+  const anew = pdf.getTrailer().get('Root', 'AcroForm', 'NeedAppearances').asBoolean();
+  for (let i = 0; i < pdf.countPages(); i++) {
+    const annots = pdf.findPage(i).get('Annots');
+    annots.forEach((annot, at) => {
+      if (annot.isIndirect() || !annot.isDictionary()) return;
+      const kind = annot.get('Subtype').asName();
+      if (kind !== 'Link' && (annot.get('AP').isNull() || (anew && kind === 'Widget'))) annots.put(at, pdf.addObject(annot));
+    });
   }
 }
 
@@ -364,6 +428,7 @@ export function close(): void {
   doc?.destroy();
   doc = null;
   boxes = [];
+  images.clear();
   opening = '';
   original = null;
   owner = false;
@@ -437,6 +502,8 @@ function reopen(bytes: Uint8Array<ArrayBuffer>, held: string[]): void {
     doc = pdf;
     boxes = readBoxes();
     cuts = leaving ? [OPENED] : [];
+    // the number of one an undo took out may go to another object now
+    for (const [key, n] of images) if (!isImage(pdf.newIndirect(n))) images.delete(key);
   } catch (error) {
     doc = before;
     pdf.destroy();
@@ -1028,6 +1095,7 @@ export function insert(at: number, data: ArrayBuffer | Uint8Array, password: str
     repairNow(from);
     let count = 0;
     try {
+      recount(from);
       count = from.countPages();
     } catch {
       // a page tree that mupdf cannot read counts as broken
@@ -1098,9 +1166,7 @@ function journaled<T>(name: string, run: (pdf: mupdf.PDFDocument) => T): T {
 /** Reads every page's box again after the pages changed, and forgets their text. */
 function repaged(): Edited {
   const pdf = opened();
-  // mupdf keeps a map of the page tree, which an undo is not known to drop, so it is made anew
-  pdf.setPageTreeCache(false);
-  pdf.setPageTreeCache(true);
+  dropPageMap(pdf); // which an undo is not known to do
   for (const text of texts.values()) text.destroy();
   texts.clear();
   plain = [];
@@ -1241,6 +1307,9 @@ function dropGone(pdf: mupdf.PDFDocument): boolean {
       gone.add(n);
     }
   }
+  // a field may not list a box that has its value
+  const holders = holdersOf([...listed].map((n) => pdf.newIndirect(n)));
+  for (const n of holders) gone.delete(n);
   if (!gone.size) return false;
 
   const isGone = (obj: mupdf.PDFObject) => obj.isIndirect() && gone.has(obj.asIndirect());
@@ -1252,7 +1321,7 @@ function dropGone(pdf: mupdf.PDFDocument): boolean {
   }
   const root = pdf.getTrailer().get('Root');
   if (isGone(root.get('OpenAction', 0)) || isGone(root.get('OpenAction', 'D', 0))) root.delete('OpenAction');
-  dropFields(root.get('AcroForm'), gone);
+  dropFields(root.get('AcroForm'), gone, holders);
   try {
     dropTags(root.get('StructTreeRoot'), gone);
   } catch {
@@ -1262,8 +1331,12 @@ function dropGone(pdf: mupdf.PDFDocument): boolean {
   return true;
 }
 
-/** The values the tree at `root` leads to, which `valuesOf` tells of each of its nodes; a node once, as a damaged file may loop. */
-function walkTree(root: mupdf.PDFObject, valuesOf: (node: mupdf.PDFObject) => mupdf.PDFObject[]): mupdf.PDFObject[] {
+/**
+ * The values the tree at `root` leads to, which `valuesOf` tells of each of
+ * its nodes; a node once, as a damaged file may loop. `leadsTo` tells whether
+ * a kid of a node is of the tree.
+ */
+function walkTree(root: mupdf.PDFObject, valuesOf: (node: mupdf.PDFObject) => mupdf.PDFObject[], leadsTo: (node: mupdf.PDFObject, kid: mupdf.PDFObject) => boolean = () => true): mupdf.PDFObject[] {
   const seen = new Set<number>();
   const found: mupdf.PDFObject[] = [];
   const stack = [root];
@@ -1273,7 +1346,7 @@ function walkTree(root: mupdf.PDFObject, valuesOf: (node: mupdf.PDFObject) => mu
     if (node.isIndirect()) seen.add(node.asIndirect());
     found.push(...valuesOf(node));
     const kids: mupdf.PDFObject[] = [];
-    node.get('Kids').forEach((kid) => kids.push(kid));
+    node.get('Kids').forEach((kid) => leadsTo(node, kid) && kids.push(kid));
     stack.push(...kids.reverse());
   }
   return found;
@@ -1282,9 +1355,12 @@ function walkTree(root: mupdf.PDFObject, valuesOf: (node: mupdf.PDFObject) => mu
 /** Every page `pdf` has, those kept out of sight last. */
 const pagesIn = (pdf: mupdf.PDFDocument) => [...leavesOf(pdf), ...templatesOf(pdf)];
 
-/** The pages the page tree of `pdf` leads to, in order: also those past the number of them it tells (Count), which mupdf does not see, and those written straight into it. */
+/** The pages the page tree of `pdf` leads to, in order: also those past the number of them it tells (Count), which mupdf does not see, those written straight into it and those under a page. */
 function leavesOf(pdf: mupdf.PDFDocument): mupdf.PDFObject[] {
-  return walkTree(pdf.getTrailer().get('Root', 'Pages'), (node) => (node.get('Kids').isArray() ? [] : [node]));
+  const root = pdf.getTrailer().get('Root', 'Pages');
+  const isLeaf = (node: mupdf.PDFObject) => (node === root ? !node.get('Kids').isArray() : isPage(node));
+  // what a page has as Kids may be its annotations
+  return walkTree(root, (node) => (isLeaf(node) ? [node] : []), (node, kid) => !isLeaf(node) || (kid.isDictionary() && ['Page', 'Pages'].includes(kid.get('Type').asName())));
 }
 
 /** The pages kept out of sight in `pdf` for its scripts to put in (Templates). */
@@ -1295,8 +1371,18 @@ function templatesOf(pdf: mupdf.PDFDocument): mupdf.PDFObject[] {
   });
 }
 
-/** Takes the boxes in `gone` out of the fields of `form`, and the fields left without any, which `gone` then has too. */
-function dropFields(form: mupdf.PDFObject, gone: Set<number>): void {
+/** The numbers of the fields the form fields among `annots` are in. */
+function holdersOf(annots: mupdf.PDFObject[]): Set<number> {
+  const holders = new Set<number>();
+  for (const annot of annots) {
+    if (annot.get('Subtype').asName() !== 'Widget') continue;
+    for (let at = annot.get('Parent'); at.isDictionary() && !holders.has(at.asIndirect()); at = at.get('Parent')) holders.add(at.asIndirect());
+  }
+  return holders;
+}
+
+/** Takes the boxes in `gone` out of the fields of `form`, and the fields left without any but those in `holders`, which `gone` then has too. */
+function dropFields(form: mupdf.PDFObject, gone: Set<number>, holders: Set<number>): void {
   const seen = new Set<number>(); // a damaged file may loop
   const prune = (parent: mupdf.PDFObject, key: string): number => {
     const fields: mupdf.PDFObject[] = [];
@@ -1306,7 +1392,7 @@ function dropFields(form: mupdf.PDFObject, gone: Set<number>): void {
       if (gone.has(n)) return false;
       if (!field.isDictionary() || !field.get('Kids').length || seen.has(n)) return true;
       if (n) seen.add(n);
-      if (prune(field, 'Kids')) return true;
+      if (prune(field, 'Kids') || holders.has(n)) return true;
       if (n) gone.add(n);
       return false;
     });
@@ -1409,8 +1495,11 @@ function transplant(root: mupdf.PDFObject, from: mupdf.PDFDocument, to: mupdf.PD
  */
 function holdings(pdf: mupdf.PDFDocument, numbered: boolean): string[] {
   const id = (obj: mupdf.PDFObject) => (numbered ? obj.asIndirect() : 0);
-  const told = pagesIn(pdf).map((page) => {
-    const line: (string | number)[] = [id(page), page.getInheritable('Rotate').asNumber()];
+  const count = pdf.countPages();
+  // those mupdf finds too, should pagesIn() miss one
+  const pages = [...Array.from({ length: count }, (_, index) => pdf.findPage(index)), ...pagesIn(pdf)];
+  const told = pages.map((page) => {
+    const line: (string | number | boolean)[] = [id(page), page.getInheritable('Rotate').asNumber(), page.get('Contents').isNull()];
     page.get('Annots').forEach((annot) => {
       if (!annot.isDictionary()) return; // one that leads nowhere, which a save may leave out
       const value = annot.getInheritable('V');
@@ -1419,7 +1508,7 @@ function holdings(pdf: mupdf.PDFDocument, numbered: boolean): string[] {
     page.destroy();
     return JSON.stringify(line);
   });
-  return [String(pdf.countPages()), ...told];
+  return [String(count), ...told];
 }
 
 /** Throws unless `bytes`, saved with `security` done to the passwords, open again and hold what `held` tells. */
@@ -1907,9 +1996,14 @@ function imageFor({ source, data }: { source?: number; data?: ArrayBuffer }): mu
   if (source) {
     image = pdf.newIndirect(source);
   } else {
+    const key = hashOf(new Uint8Array(data!));
+    image = pdf.newIndirect(images.get(key) ?? 0);
+    // the one put in before, unless an undo has taken it out
+    if (isImage(image)) return image;
     const decoded = new mupdf.Image(data!);
     try {
       image = imageAnew(decoded);
+      images.set(key, image.asIndirect());
     } finally {
       decoded.destroy();
     }
@@ -1917,6 +2011,16 @@ function imageFor({ source, data }: { source?: number; data?: ArrayBuffer }): mu
   // an undo may have taken away the image of a picture cut before
   if (!isImage(image)) throw new Error('no image to put in');
   return image;
+}
+
+/** A number for `bytes` that no two files are likely to share (FNV-1a, two of them), with their length. */
+function hashOf(bytes: Uint8Array): string {
+  let [a, b] = [0x811c9dc5, 0x9e3779b9];
+  for (const byte of bytes) {
+    a = Math.imul(a ^ byte, 0x01000193);
+    b = Math.imul(b ^ byte, 0x85ebca6b) ^ (b >>> 13);
+  }
+  return [bytes.length, a, b].join();
 }
 
 const isImage = (obj: mupdf.PDFObject) => obj.isStream() && obj.get('Subtype').asName() === 'Image';
@@ -2076,6 +2180,12 @@ function fillIn(change: Extract<Change, { op: 'field' | 'toggle' }>, pages: numb
     if (widget.getValue() && widget.getValue() !== value) cutting = true;
     if (widget.isChoice()) widget.setChoiceValue(value);
     else widget.setTextValue(value);
+    // the value in rich text, which mupdf and others would draw in place of it; a damaged file may loop
+    for (let at = widget.getObject(), deep = 0; at.isDictionary() && deep < 32; at = at.get('Parent'), deep++) {
+      if (at.get('RV').isNull()) continue;
+      cutting = true;
+      at.delete('RV');
+    }
   };
   for (const index of pages) {
     withPage(index, (page) => {
@@ -2134,7 +2244,9 @@ function mendFonts(widget: mupdf.PDFWidget): void {
     const box = page.createAnnotation('FreeText');
     const { font, size, color } = widget.getDefaultAppearance();
     box.setDefaultAppearance(font, size || 12, color);
-    box.setContents(widget.getValue());
+    const language = widget.getLanguage();
+    if (language) box.setLanguage(language);
+    box.setContents(widget.getFieldType() === 'listbox' ? widget.getOptions().join('\n') : widget.getValue());
     box.update();
     for (const name of lost) {
       const font = box.getObject().get('AP', 'N', 'Resources', 'Font', name);
