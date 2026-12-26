@@ -27,7 +27,7 @@ export class TextSelection {
   private rects: Rect[] = [];
   private text = '';
   private readonly onChange: () => void;
-  private readonly onCut: (page: number, selected: Promise<Selection>) => void;
+  private readonly onCut: (page: number, selected: Promise<Selection>, mode: SelectMode) => void;
   /** The document the selection is in. */
   private doc = 0;
 
@@ -37,7 +37,7 @@ export class TextSelection {
    * and `onCut` of what a drag, a double or a triple click selected that was
    * taken away before the worker answered about it.
    */
-  constructor(view: PageView, worker: PdfWorker, scroller: HTMLElement, mayCopy: () => boolean, onChange: () => void, onCut: (page: number, selected: Promise<Selection>) => void) {
+  constructor(view: PageView, worker: PdfWorker, scroller: HTMLElement, mayCopy: () => boolean, onChange: () => void, onCut: (page: number, selected: Promise<Selection>, mode: SelectMode) => void) {
     this.view = view;
     this.worker = worker;
     this.onChange = onChange;
@@ -81,9 +81,9 @@ export class TextSelection {
   /** Whether the mouse is up and the text up to there not told yet. */
   private ending = false;
 
-  /** Where the selected text is, and the text, once the mouse is up; null for none. */
-  get current(): { page: number; rects: Rect[]; text: string } | null {
-    return this.dragging || this.ending || !this.rects.length ? null : { page: this.page, rects: this.rects, text: this.text };
+  /** Where the selected text is, the text, and what it was grown to, once the mouse is up; null for none. */
+  get current(): { page: number; rects: Rect[]; text: string; mode: SelectMode } | null {
+    return this.dragging || this.ending || !this.rects.length ? null : { page: this.page, rects: this.rects, text: this.text, mode: this.mode };
   }
 
   /** Takes away what was selected while the worker has not answered about it, which `onCut` then hears of. */
@@ -93,7 +93,7 @@ export class TextSelection {
 
   clear(): void {
     const { page, from, to, mode, doc } = this;
-    if (this.ending && (this.moved || mode !== 'chars') && doc === this.view.doc) this.onCut(page, this.worker.request('select', doc, { page, from, to, mode }));
+    if (this.ending && (this.moved || mode !== 'chars') && doc === this.view.doc) this.onCut(page, this.worker.request('select', doc, { page, from, to, mode }), mode);
     this.serial++;
     this.page = -1;
     this.dragging = this.ending = this.moved = false;

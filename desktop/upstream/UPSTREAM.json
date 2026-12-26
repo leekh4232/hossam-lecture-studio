@@ -238,11 +238,19 @@
       },
       {
         "file": "src/worker/engine.ts, static/app.css",
-        "why": "글을 고르거나 형광펜을 칠하는 끌기의 끝이 두 줄 사이의 빈틈에 걸리면 아무것도 고르지 않거나 엉뚱한 글을 고르던 결함(onRows), 펜을 양식 칸 위에서 시작하면 그려지지 않던 결함"
+        "why": "글을 고르거나 형광펜을 칠하는 끌기의 끝이 두 줄 사이의 빈틈에 걸리면 아무것도 고르지 않거나 엉뚱한 글을 고르던 결함(onRows), 펜이나 도형을 양식 칸 위에서 시작하면 그려지지 않던 결함"
       },
       {
         "file": "src/worker/engine.ts",
-        "why": "지운 쪽의 글과 그림, 지운 메모의 글이 태그(StructTreeRoot), 양식(AcroForm), 처음 여는 자리(OpenAction), 답글(IRT)을 거쳐 저장한 파일에 남던 결함(dropGone). 체크 상자와 라디오의 앞 답도 지울 것으로 셈. 저장하는 사이에 지운 것을 잊던 결함(OPENED). 목록에 빈 항목(null)이 든 PDF에서 쪽 지우기와 저장이 실패하던 결함"
+        "why": "지운 쪽의 글과 그림, 지운 메모의 글이 태그(StructTreeRoot), 양식(AcroForm), 처음 여는 자리(OpenAction), 답글(IRT)을 거쳐 저장한 파일에 남던 결함(dropGone). 체크 상자와 라디오의 앞 답도 지울 것으로 셈. 저장하는 사이에 지운 것을 잊던 결함(OPENED). 목록에 빈 항목(null)이 든 PDF에서 쪽 지우기, 저장, 열기, 컴퓨터 글꼴의 글 상자 넣기가 실패하던 결함"
+      },
+      {
+        "file": "src/worker/engine.ts",
+        "why": "그림이나 양식의 글을 실행 취소한 뒤 다시 넣으면, mupdf가 없어진 색 공간과 글꼴을 가리켜 그림이 보이지 않고 한글이 빠지던 결함(imageFor, mendFonts)"
+      },
+      {
+        "file": "src/viewer/select.ts, src/viewer/markup.ts, src/shared/protocol.ts, src/worker/engine.ts",
+        "why": "형광펜으로 세 번 누르면 줄이 아니라 낱말만 칠해지던 결함: 줄의 칠이 두 번 누름이 칠한 낱말을 대신함(instead)"
       },
       {
         "file": "src/worker/engine.ts, src/shared/protocol.ts, src/viewer/save.ts",

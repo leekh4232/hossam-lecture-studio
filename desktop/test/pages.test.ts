@@ -2,12 +2,13 @@
 // fields shown on several pages, what a deleted page leaves in the file, and
 // notes and text boxes on a turned page or at a page's edge.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 import * as mupdf from 'mupdf';
 import type { Appended, Color } from '../upstream/pdf-viewer/src/shared/protocol.ts';
 import * as engine from '../upstream/pdf-viewer/src/worker/engine.ts';
 import { cannotWrite } from '../upstream/pdf-viewer/src/viewer/save.ts';
-import { bookletPdf, saved, squaresPdf } from './fixtures.ts';
+import { bookletPdf, formPdf, saved, squaresPdf } from './fixtures.ts';
 
 after(() => engine.close());
 
@@ -55,6 +56,47 @@ test('a drag in the space between two lines selects the line it is by', () => {
   assert.equal(text(153, 158).text, first);
   assert.equal(text(155, 152).text, second);
   assert.equal(engine.select(0, [80, 146], [200, 178], 'chars').rects.length, 3);
+});
+
+/** The booklet's page with only `content` on it, and `fonts` beside F1. */
+const drawn = (content: string, fonts: (doc: mupdf.PDFDocument) => object = () => ({})) =>
+  remade(bookletPdf(1), (doc) => {
+    const page = doc.findPage(0);
+    page.put('Resources', { Font: { F1: doc.addSimpleFont(new mupdf.Font('Helvetica')), ...fonts(doc) } });
+    page.put('Contents', doc.addStream(content, {}));
+  });
+/** The text a drag from `from` to `to` selects on the first page, without its spaces. */
+const dragged = (from: [number, number], to: [number, number]) => engine.select(0, from, to, 'chars').text.replace(/\s/g, '');
+
+test('a drag along a line with a tall sign in it selects that line', () => {
+  // a sign four lines tall, of a font of its own as LaTeX makes its bitmap fonts, that hangs below the line
+  const tall = (doc: mupdf.PDFDocument) => ({
+    T3: doc.addObject({
+      Type: 'Font', Subtype: 'Type3', FontBBox: [0, -4, 1, 1], FontMatrix: [1, 0, 0, 1, 0, 0], FirstChar: 83, LastChar: 83, Widths: [1],
+      Encoding: { Type: 'Encoding', Differences: [83, doc.newName('S')] }, Resources: {},
+      CharProcs: { S: doc.addStream('1 0 0 -4 1 1 d1 0 -4 1 5 re f', {}) },
+    }),
+  });
+  assert.ok(engine.open(drawn('BT /F1 10 Tf 72 742 Td (The sum ) Tj /T3 10 Tf (S) Tj /F1 10 Tf ( of the terms) Tj ET BT /F1 10 Tf 72 726 Td (The next line of words) Tj ET', tall)).ok);
+  // the lines are at 742 and 726 from below, their middles some 3 higher
+  for (let y = 93; y <= 104; y++) assert.equal(dragged([70, y], [230, y]), 'ThesumSoftheterms', String(y));
+  for (let y = 109; y <= 120; y++) assert.equal(dragged([70, y], [230, y]), 'Thenextlineofwords', String(y));
+});
+
+test('a drag along a heading turned on its side selects that heading', () => {
+  const heads = ['Recall of all', 'F1 score', 'Time taken'];
+  const turned = heads.map((head, i) => `BT /F1 10 Tf 0 1 -1 0 ${110 + 30 * i} 700 Tm (${head}) Tj ET`);
+  const content = [...turned, ...heads.map((_, i) => `BT /F1 10 Tf ${94 + 30 * i} 688 Td (9${i}.00) Tj ET`)].join(' ');
+  assert.ok(engine.open(drawn(content)).ok);
+  for (const [i, head] of heads.entries())
+    for (const below of [0, 1, 2, 3]) for (const x of [103, 106, 109]) assert.equal(dragged([x + 30 * i, 142 + below], [x + 30 * i, 70]), head.replace(/\s/g, ''), `${head} ${x} ${below}`);
+  // and the numbers under them are selected along their row
+  for (const y of [146, 150, 154, 158]) assert.equal(dragged([90, y], [182, y]), '90.0091.0092.00', String(y));
+});
+
+test('lines set close together are selected as mupdf has them', () => {
+  assert.ok(engine.open(drawn('BT /F1 12 Tf 9 TL 72 742 Td (first line of words) Tj (second line of words) \' (third line of words) \' ET')).ok);
+  for (const [from, to] of [[96, 105], [98, 104], [94, 108]]) assert.equal(dragged([70, from], [200, to]), 'firstlineofwordssecondlineofwords', `${from} ${to}`);
 });
 
 test('a field on several pages shows one value on all, in one step', () => {
@@ -335,6 +377,53 @@ test('empty places in the lists of a PDF do not stop a page from being deleted o
   assert.ok(whole && !said(bytes).includes('Page 1') && said(bytes).includes('Page 2'));
 });
 
+test('a page the PDF tells of wrongly is still in the file saved anew', async (t) => {
+  /** The words of every page the file keeps, and how many notes. */
+  const kept = (bytes: Uint8Array<ArrayBuffer>) => {
+    const doc = new mupdf.PDFDocument(bytes);
+    let [words, notes] = ['', 0];
+    for (let n = 1; n < doc.countObjects(); n++) {
+      const obj = doc.newIndirect(n);
+      if (obj.isStream()) words += obj.readStream().asString();
+      if (obj.get('Subtype').asName() === 'Text') notes++;
+    }
+    doc.destroy();
+    return { words, notes };
+  };
+  const note = { Type: 'Annot', Subtype: 'Text', Rect: [20, 20, 40, 40], Contents: '(kept)' };
+  const page = (doc: mupdf.PDFDocument, words: string, more = {}) => ({ Type: 'Page', MediaBox: [0, 0, 300, 300], Contents: doc.addStream(`% ${words}`, {}), Annots: [doc.addObject(note)], ...more });
+  const files: Record<string, (doc: mupdf.PDFDocument) => void> = {
+    'more pages than Count tells': (doc) => {
+      const pages = doc.getTrailer().get('Root', 'Pages');
+      const count = pages.get('Count').asNumber();
+      pages.get('Kids').push(doc.addObject(page(doc, 'HIDDEN', { Parent: pages })));
+      pages.put('Count', count);
+    },
+    'a page written into the page tree': (doc) => {
+      const pages = doc.getTrailer().get('Root', 'Pages');
+      pages.get('Kids').push(page(doc, 'HIDDEN', { Parent: pages }));
+      pages.put('Count', pages.get('Count').asNumber() + 1);
+    },
+    'a page kept as a template': (doc) => {
+      doc.getTrailer().get('Root').put('Names', { Templates: { Names: [doc.newString('one'), doc.addObject(page(doc, 'HIDDEN'))] } });
+    },
+  };
+  for (const [name, change] of Object.entries(files)) {
+    await t.test(name, () => {
+      const file = remade(squaresPdf(), change);
+      const { notes } = kept(file);
+      assert.ok(engine.open(file).ok);
+      const add = () => engine.change({ op: 'note', page: 0, at: [100, 100], contents: 'new', color: BLACK });
+      add();
+      engine.undo(false);
+      add();
+      const { words, notes: after } = kept(engine.save(null, false) as Uint8Array<ArrayBuffer>);
+      assert.match(words, /HIDDEN/);
+      assert.equal(after, notes + 1);
+    });
+  }
+});
+
 test('a deleted note is not left in the file through a reply to it', () => {
   const file = remade(squaresPdf(), (doc) => {
     const note = (Contents: string, more: object = {}) => doc.addObject({ Type: 'Annot', Subtype: 'Text', Rect: [20, 20, 40, 40], Contents, ...more });
@@ -477,4 +566,73 @@ test('a write that failed says why', () => {
   assert.match(cannotWrite('a.pdf', 'the file is read-only'), /읽기 전용/);
   assert.match(cannotWrite('a.pdf', 'No such file or directory (os error 2)'), /폴더가 없습니다/);
   assert.doesNotMatch(cannotWrite('a.pdf', 'something else'), /권한|자리/);
+});
+
+const hangul = () => readFileSync(new URL('../upstream/pdf-viewer/static/fonts/NanumGothic-Regular.ttf', import.meta.url));
+/** What the page looks like, form fields and annotations too. */
+const look = () => Buffer.from(engine.render(0, 1).pixels).toString('base64');
+
+test('a picture put in after another was taken back shows, in the file too', () => {
+  const picture = (shade: number) => {
+    const pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, [0, 0, 8, 8], false);
+    pixmap.clear(shade);
+    const png = pixmap.asPNG().slice();
+    pixmap.destroy();
+    return png.buffer as ArrayBuffer;
+  };
+  const put = (shade: number) => engine.change({ op: 'image', page: 0, rect: [100, 500, 200, 600], angle: 0, data: picture(shade) });
+  assert.ok(engine.open(squaresPdf()).ok);
+  const empty = look();
+  put(40);
+  const wanted = look();
+  assert.notEqual(wanted, empty);
+  assert.ok(engine.open(squaresPdf()).ok);
+  put(90);
+  engine.undo(false);
+  put(40);
+  assert.equal(look(), wanted);
+  assert.ok(engine.open(engine.save(null, false) as Uint8Array<ArrayBuffer>).ok);
+  assert.equal(look(), wanted);
+});
+
+test('a field filled in again after an undo keeps its Hangul and Hanja, in the file too', () => {
+  engine.useKoreanFont(hangul());
+  for (const value of ['이영희 abc', '漢字 한글 αβγ Ж é']) {
+    assert.ok(engine.open(formPdf()).ok);
+    const { ref } = engine.overlay(0).fields.find(({ kind }) => kind === 'text')!;
+    const fill = () => engine.change({ op: 'field', page: 0, ref, value });
+    fill();
+    const wanted = look();
+    engine.undo(false);
+    fill();
+    assert.equal(look(), wanted, value);
+    engine.undo(false);
+    engine.undo(true);
+    assert.equal(look(), wanted, value);
+    assert.ok(engine.open(engine.save(null, false) as Uint8Array<ArrayBuffer>).ok);
+    assert.equal(look(), wanted, value);
+  }
+});
+
+test('an empty place in the list of annotations stops neither a form from opening nor a text box in a font of the computer', () => {
+  const holed = remade(formPdf(), (doc) => {
+    doc.findPage(0).get('Annots').push(doc.newNull());
+    doc.getTrailer().get('Root', 'AcroForm').put('NeedAppearances', true);
+  });
+  assert.ok(engine.open(holed).ok);
+  const font = { name: 'NanumGothic', label: '나눔고딕' };
+  assert.ok(engine.useFont(font.name, hangul()));
+  assert.ok(engine.change({ op: 'text', page: 0, rect: [300, 600, 500, 640], contents: '글', color: BLACK, size: 12, font }).ref);
+});
+
+test('the line of a triple click takes the place of the word its double click marked', () => {
+  assert.ok(engine.open(bookletPdf(1)).ok);
+  const mark = (rect: [number, number, number, number], instead = false) => engine.change({ op: 'mark', page: 0, kind: 'Highlight', rects: [rect], color: BLACK, instead });
+  const rects = () => engine.overlay(0).annots.filter(({ kind }) => kind === 'Highlight').length;
+  mark([72, 400, 200, 412]);
+  mark([80, 140, 110, 152]);
+  mark([72, 140, 400, 152], true);
+  assert.equal(rects(), 2);
+  engine.undo(false);
+  assert.equal(rects(), 1);
 });
