@@ -308,6 +308,7 @@ export class Finish {
     const { redo, draft } = this.finished!;
     const marked = redo.includes(scene.id);
     const check = make('input', { type: 'checkbox', checked: marked });
+    check.dataset.key = `redo-${scene.id}`;
     check.addEventListener('change', () => {
       const others = redo.filter((id) => id !== scene.id);
       void invoke('finish_redo', { path: this.path, redo: check.checked ? [...others, scene.id] : others })

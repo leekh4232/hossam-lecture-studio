@@ -13,6 +13,7 @@ import { clock, faultLine, sceneAt } from './lesson.ts';
 import { Opened, runsText } from './load.ts';
 import { Picture } from './picture.ts';
 import { Player } from './player.ts';
+import { keepPresses } from './presses.ts';
 import { boxesOf, namesOf } from './quiz.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -27,6 +28,7 @@ let editor: Editor | null = null;
 let finish: Finish | null = null;
 
 const board = new Board($('view'), $('sheet'), canvas);
+keepPresses(document);
 
 // ---------- what shows ----------
 
