@@ -1008,3 +1008,80 @@ test('a field shows what is filled in on every page when each box has a rich tex
   const plain = filled({});
   filled({ RV }).forEach((seen, i) => assert.ok(seen === plain[i], String(i)));
 });
+
+test('an empty drawing stays empty in a file saved with passwords', () => {
+  /** A form with an empty drawing for each of two boxes, as a check box that is off has, and for its page; the second tells of a filter too. */
+  const form = (options = '', empty = '') => {
+    const doc = new mupdf.PDFDocument(squaresPdf([{ width: 300, height: 300 }]));
+    const boxes = [{}, { Filter: 'FlateDecode' }].map((more, i) => {
+      const look = doc.addRawStream(empty, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 40, 40], ...more });
+      doc.findPage(0).get('Resources').put('XObject', { Empty: look });
+      return doc.addObject(widget([20, 20 + i * 60, 60, 60 + i * 60], { FT: 'Btn', T: `(box ${i})`, AS: 'Off', AP: { N: { Off: look, Yes: doc.addStream('0 0 40 40 re f % longer than one block', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 40, 40] }) } } }));
+    });
+    doc.findPage(0).put('Annots', boxes);
+    doc.getTrailer().get('Root').put('AcroForm', { Fields: boxes });
+    const bytes = saved(doc, options);
+    doc.destroy();
+    return bytes;
+  };
+  const LOCK = { user: 'u', owner: 'o', allow: [] };
+  /** The form with passwords. mupdf writes no empty stream right, so each has a blank first, whose padding is then made that of nothing. */
+  const locked = (method: string) => {
+    const bytes = form(`encrypt=${method},user-password=u,owner-password=o,permissions=-4`, ' ');
+    const found = [...Buffer.from(bytes).toString('latin1').matchAll(/BBox\[0 0 40 40\][^>]*\/Length 32[^>]*>>\s*stream\r?\n/g)];
+    assert.equal(found.length, 2);
+    for (const { index, 0: head } of found) for (let i = 0; i < 16; i++) bytes[index + head.length + i] ^= (i ? 15 : 32) ^ 16;
+    return bytes;
+  };
+  /** How many bytes the empty drawings of each page have in `bytes`, those of a blank aside, which takes up to 9 deflated. */
+  const drawn = (bytes: Uint8Array<ArrayBuffer>) => {
+    const doc = new mupdf.PDFDocument(bytes);
+    doc.authenticatePassword('u');
+    const sizes: number[] = [];
+    const read = (drawing: mupdf.PDFObject) => sizes.push(Math.max(0, drawing.readRawStream().getLength() - 9));
+    for (let i = 0; i < doc.countPages(); i++) {
+      read(doc.findPage(i).get('Resources', 'XObject', 'Empty'));
+      doc.findPage(i).get('Annots').forEach((annot) => annot.get('Subtype').asName() === 'Widget' && read(annot.get('AP', 'N', 'Off')));
+    }
+    doc.destroy();
+    return sizes;
+  };
+  const changed = (file: Uint8Array<ArrayBuffer>) => {
+    if (!engine.open(file.slice()).ok) assert.ok(engine.password('o').ok);
+    noted('new');
+  };
+  const inPlace = (file: Uint8Array<ArrayBuffer>) => {
+    const { whole, bytes } = savedOver(file);
+    assert.equal(whole, false);
+    return bytes;
+  };
+
+  changed(form());
+  assert.deepEqual(drawn(engine.save(LOCK, false) as Uint8Array<ArrayBuffer>), [0, 0, 0], 'new passwords');
+  assert.equal(engine.history().dirty, true);
+  engine.secure(LOCK);
+  assert.deepEqual(drawn(engine.compress()), [0, 0, 0], 'new passwords, made smaller');
+
+  for (const method of ['aes-128', 'aes-256']) {
+    const file = locked(method);
+    assert.deepEqual(drawn(file), [0, 0, 0]);
+    const makes: Record<string, () => Uint8Array<ArrayBuffer>> = { whole, 'made smaller': () => engine.compress(), 'pages apart': () => engine.extract([0]), snapshot: () => engine.snapshot(), 'in place': () => inPlace(file) };
+    for (const [name, make] of Object.entries(makes)) {
+      changed(file);
+      const before = JSON.stringify(engine.history());
+      const bytes = make();
+      if (name !== 'in place') assert.equal(JSON.stringify(engine.history()), before);
+      assert.deepEqual(drawn(bytes), [0, 0, 0], `${method} ${name}`);
+    }
+    // the pages of another PDF, put in and written after the file
+    changed(file);
+    assert.ok(engine.insert(1, form(), '').ok);
+    assert.deepEqual(drawn(inPlace(file)), [0, 0, 0, 0], `${method} put in`);
+  }
+
+  // nothing is put in the place of an empty one without passwords
+  changed(form());
+  const doc = new mupdf.PDFDocument(whole());
+  assert.equal(doc.findPage(0).get('Annots', 0, 'AP', 'N', 'Off').readRawStream().getLength(), 0);
+  doc.destroy();
+});

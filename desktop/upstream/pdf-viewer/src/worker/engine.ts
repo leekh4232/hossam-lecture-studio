@@ -1108,6 +1108,7 @@ export function insert(at: number, data: ArrayBuffer | Uint8Array, password: str
       // a page tree that mupdf cannot read counts as broken
     }
     if (!count) return { ok: false, reason: 'broken' };
+    if (access().encrypted) fillEmpty(from);
     const left: LeftOut = { fields: 0, links: 0 };
     const edited = pageStep('insert', (pdf) => {
       // the map copies what the pages share, as fonts, only once
@@ -1250,6 +1251,7 @@ function saveCopy(security: Security, ready: (copy: mupdf.PDFDocument) => void):
     // told before anything is taken out, which must not touch the pages
     held = holdings(copy, true);
     if (dropGone(copy)) sweep(copy);
+    if (lockAfter(security).encrypted) fillEmpty(copy);
     bytes = written(copy, options);
   } finally {
     copy.destroy();
@@ -1265,6 +1267,20 @@ function reopened(bytes: ArrayBuffer | Uint8Array, password: string): mupdf.PDFD
   if (pdf.authenticatePassword(password)) return pdf;
   pdf.destroy();
   throw new Error('the password does not open the file');
+}
+
+/**
+ * Puts a blank in the empty streams of `pdf`, as the drawing of a check box
+ * that is off, before it goes into a file with passwords: mupdf writes what
+ * its memory happens to hold for an empty one it encrypts with AES (PC판).
+ */
+function fillEmpty(pdf: mupdf.PDFDocument): void {
+  for (let n = 1, count = pdf.countObjects(); n < count; n++) {
+    const obj = pdf.newIndirect(n);
+    // an empty one that is encrypted takes up to 32 bytes
+    if (obj.isStream() && obj.get('Length').asNumber() <= 32 && !obj.readRawStream().getLength()) obj.writeStream(' ');
+    obj.destroy();
+  }
 }
 
 /** The bytes mupdf writes for `pdf` with save options `options`. */
@@ -1634,7 +1650,13 @@ const SMALLER = 'garbage=4,compress,compression-effort=100,objstms';
 export function compress(): Uint8Array<ArrayBuffer> {
   const security = pending ?? 'keep';
   // packed from a file saved whole: mupdf loses streams when it packs a document changed since it was read
-  const whole = reopened(snapshot(), opening);
+  const whole = reopened(
+    saveCopy('keep', (copy) => {
+      dropDeadDests(copy);
+      if (lockAfter(security).encrypted) fillEmpty(copy);
+    }),
+    opening,
+  );
   let bytes: Uint8Array<ArrayBuffer>;
   let held: string[];
   try {
