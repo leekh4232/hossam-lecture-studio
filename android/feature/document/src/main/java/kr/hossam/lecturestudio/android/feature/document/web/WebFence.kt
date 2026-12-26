@@ -1,8 +1,10 @@
 package kr.hossam.lecturestudio.android.feature.document.web
 
+import android.content.Context
 import android.webkit.ServiceWorkerClient
 import android.webkit.ServiceWorkerController
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
@@ -28,6 +30,12 @@ internal fun fence(
 
 /** `Connection-Allowlist`를 지키는 웹뷰인지. 문서의 스크립트를 돌리는 html은 이보다 낡은 웹뷰로 열지 않음 */
 internal fun canFence(webView: String?): Boolean = (webView?.substringBefore('.')?.toIntOrNull() ?: 0) >= FENCED_SINCE
+
+/** md, ipynb, 수식의 화면(`page.js`, `quiz.js`)이 도는 웹뷰인지. 없는 함수는 `old.js`가 채움. 판을 알 수 없으면 열어 봄 */
+internal fun canDraw(userAgent: String): Boolean =
+    (CHROME.find(userAgent)?.run { groupValues[1].toIntOrNull() } ?: DRAWN_SINCE) >= DRAWN_SINCE
+
+internal fun canDraw(context: Context): Boolean = canDraw(WebSettings.getDefaultUserAgent(context))
 
 internal fun webViewVersion(): String? = WebView.getCurrentWebViewPackage()?.versionName
 
@@ -71,3 +79,8 @@ private const val NOWHERE = "127.0.0.1:1"
 
 /** 크롬과 웹뷰가 `Connection-Allowlist`를 처음 넣은 판 */
 private const val FENCED_SINCE = 152
+
+/** 판서의 블록을 고르는 `:not(ul, ol, …)`과 `page.css`의 `:is()`를 처음 넣은 판 */
+private const val DRAWN_SINCE = 88
+
+private val CHROME = Regex("Chrome/(\\d+)")

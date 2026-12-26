@@ -1,6 +1,7 @@
 package kr.hossam.lecturestudio.android.core.data.settings
 
 import android.content.Context
+import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -40,5 +41,29 @@ class AppSettingsTest {
                     .style(InkTool.PEN)
                     ?.color,
             )
+        }
+
+    /** 깨진 파일을 새것으로 바꿔 그 뒤의 설정은 남기고, 되돌린 것을 알림 */
+    @Test
+    fun corruptedFileStartsOver() =
+        runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            context.preferencesDataStoreFile("settings").apply { parentFile?.mkdirs() }.writeBytes(ByteArray(64) { -1 })
+            val settings = AppSettings(context)
+            assertEquals(Settings(), settings.all.first())
+            assertEquals(SettingsTrouble.RESET, settings.trouble.first())
+            settings.update { it.copy(maxTabs = 3) }
+            assertEquals(3, settings.all.first().maxTabs)
+        }
+
+    /** 폴더 자리에 파일이 있어 적을 수 없음 */
+    @Test
+    fun tellsWhenSettingsAreNotSaved() =
+        runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            checkNotNull(context.preferencesDataStoreFile("settings").parentFile).writeText("")
+            val settings = AppSettings(context)
+            settings.update { it.copy(maxTabs = 3) }
+            assertEquals(SettingsTrouble.NOT_SAVED, settings.trouble.first())
         }
 }

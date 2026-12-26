@@ -192,7 +192,10 @@ open class OpenedLesson internal constructor(
         times = timesOf(lesson.scenes, lesson.scenes.indices.map { lengthOf(lesson, it) }, guessed)
         mutableWarnings += times.warnings
         mutableWarnings += chapterWarnings(chapters, times.total)
-        source.quizzes.prepare(lesson.video, lesson.scenes.mapNotNull { it.quiz })
+        source.quizzes.prepare(lesson.video, lesson.scenes.mapNotNull { it.quiz })?.let {
+            mutableWarnings +=
+                Fault(null, "멈춤 문제의 수식을 그리지 못해 적은 글 그대로 보입니다: $it")
+        }
         for (scene in lesson.scenes) {
             val quiz = scene.quiz ?: continue
             if (quiz.choices.isNotEmpty() && !quiz(scene).fits) mutableWarnings += Fault(scene.id, "문제가 길어 화면에 다 들어가지 않습니다")

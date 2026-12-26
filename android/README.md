@@ -80,7 +80,7 @@
   - 불편한 점 보내기: 「전송」을 누를 때만 GitHub에 연결함. 쓴 제목과 내용, 앱 판과 안드로이드 판 한 줄이 PC판과 함께 쓰는 이 저장소의 공개 이슈로 등록되고 보낸 GitHub 계정이 보임. 기기 이름과 문서 이름은 싣지 않음. 로그인 정보는 기기 안에 암호화해 두고 로그아웃하면 지움
 - 문서는 인터넷에 연결하지 못함. md와 ipynb 안의 스크립트와 바깥 주소 그림은 막음. html의 스크립트는 앱과 떼어 놓은 틀 안에서만 돌고, 바깥 주소의 글꼴·그림·스크립트는 불러오지 않음
 - 앱은 문서 내용을 밖으로 보내지 않음. 안드로이드의 웹뷰 부품(Android System WebView)이 구글에서 제 실험 설정을 받는 연결(`clientservices.googleapis.com`)은 앱이 아니라 그 부품이 하는 것이라 앱에서 끄지 못함
-- html(Slidev로 빌드한 것 포함)은 안드로이드 시스템 웹뷰 152 이상에서만 엶. 그보다 낡은 웹뷰는 문서의 외부 연결을 다 막지 못해, 열지 않고 웹뷰를 업데이트하라고 알림
+- html(Slidev로 빌드한 것 포함)은 안드로이드 시스템 웹뷰 152 이상에서만 엶. 그보다 낡은 웹뷰는 문서의 외부 연결을 다 막지 못해, 열지 않고 웹뷰를 업데이트하라고 알림. md와 ipynb는 88 이상에서 엶
 
 ## 개발 환경
 
@@ -91,6 +91,7 @@
 - `android/` 폴더에서 Gradle 래퍼(9.9.4)로 빌드함. `ANDROID_HOME`이 잡혀 있어야 함
 - 디버그 APK: `./gradlew assembleDebug`. 결과는 `app/build/outputs/apk/debug/app-debug.apk`
 - 단위 시험(JVM): `./gradlew test`
+- 웹 화면의 스크립트 시험(Node 22 이상): `node --test "feature/document/src/test/js/*.test.mjs"`
 - 디버그 앱의 앱 ID는 `kr.hossam.lecturestudio.android.debug`. 릴리스 앱과 따로 설치되고, 새 판을 받아 설치하지 못함
 - 릴리스 APK: `./gradlew assembleRelease`. `~/.hossam-lecture-studio-android/signing.properties`(`storeFile`, `storePassword`, `keyAlias`, `keyPassword`)가 있으면 정식 서명한 `app/build/outputs/apk/release/app-release.apk`, 없으면 서명 없는 `app-release-unsigned.apk`
 - Windows는 `gradlew.bat assembleDebug`

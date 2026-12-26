@@ -11,6 +11,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.nio.file.Files
+import java.text.Normalizer
 
 class RealFolderTest {
     @get:Rule
@@ -44,6 +45,15 @@ class RealFolderTest {
             val error = assertThrows(LessonException::class.java) { FolderLesson(folder).open(path, path.joinToString("/")) }
             assertTrue(error.message, "링크" in error.message.orEmpty())
         }
+    }
+
+    /** 폴더는 모아 적고 파일은 풀어 적은 것처럼 섞여 있어도 찾음 */
+    @Test
+    fun mixedSpellingsAreFound() {
+        val apart = Normalizer.normalize("그림.png", Normalizer.Form.NFD)
+        File(root, "자료").mkdir()
+        File(root, "자료/$apart").writeText("a")
+        assertEquals("a", folder.open(listOf("자료", "그림.png"))?.use { it.reader().readText() })
     }
 
     @Test

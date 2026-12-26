@@ -1,6 +1,6 @@
 package kr.hossam.lecturestudio.android.core.model.classroom
 
-import java.net.URLDecoder
+import kr.hossam.lecturestudio.android.core.model.unescaped
 
 // 빌드한 Slidev 덱을 강의에 복사할 때 무엇을 함께 복사할지(PC판 desktop/src-tauri/src/class.rs의 calls_files를 옮김)
 
@@ -39,12 +39,7 @@ private fun pathsOf(
     base: String,
 ): List<List<String>> {
     val said = word.substringBefore('?').substringBefore('#')
-    val address =
-        try {
-            URLDecoder.decode(said.replace("+", "%2B"), "UTF-8")
-        } catch (_: IllegalArgumentException) {
-            said
-        }
+    val address = unescaped(said)
     return listOf(address, address.removePrefix(base)).distinct().map { it.removePrefix("./").trimStart('/').split('/') }
 }
 
