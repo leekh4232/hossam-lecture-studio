@@ -304,6 +304,10 @@
       {
         "file": "extension/viewer.js, extension/viewer.css, extension/media/page-themes",
         "why": "확장의 PDF 만들기(debugger 인쇄, @page)에만 쓰는 0.1.12의 바뀐 것은 가져오지 않음. 앱의 내보내기는 src/md/export.ts"
+      },
+      {
+        "file": "extension/viewer.css",
+        "why": "폭 1100px 이하인 창에서 미니맵 · 북마크가 메뉴로 켜도 보이지 않던 결함: 목차처럼 문서 위에 띄움. 원본은 그 단추를 함께 숨김"
       }
     ],
     "taken in part": "v0.1.12 (980d19e): only what fixes a fault in the app was taken from b37cf91..980d19e, the rest of the files stays as in b37cf91. src/, extension/vendor/render.js and extension/settings.js decodePath are as in v0.1.12"
