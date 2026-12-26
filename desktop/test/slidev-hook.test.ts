@@ -22,15 +22,17 @@ function said(path: string, code: string): unknown {
 }
 
 test('Slidev on another drive than the deck is not taken for one in its folder', () => {
-  // the test of @slidev/cli 53.5.1 the hook finds, on paths of Windows
-  const outside = said('@slidev/cli/dist/cli.mjs', `
+  // the test of @slidev/cli 53.5.1 and of 53.5.2 the hook finds, on paths of Windows
+  for (const name of ['canonicalInvocationNodeModules', 'invocationNodeModules']) {
+    const outside = said('@slidev/cli/dist/cli.mjs', `
 import { win32 } from 'node:path'
 const { relative } = win32
 const slash = (path) => path.replaceAll('\\\\', '/')
 const userRoot = 'E:/강의/deck'
-const outside = (canonicalInvocationNodeModules) => slash(relative(userRoot, canonicalInvocationNodeModules)).startsWith("..")
+const outside = (${name}) => slash(relative(userRoot, ${name})).startsWith("..")
 console.log(JSON.stringify(['C:/data/node_modules', 'E:/data/node_modules', 'E:/강의/deck/node_modules'].map(outside)))`);
-  assert.deepEqual(outside, [true, true, false]);
+    assert.deepEqual(outside, [true, true, false]);
+  }
 });
 
 test('the components of another drive are looked for from it', () => {
