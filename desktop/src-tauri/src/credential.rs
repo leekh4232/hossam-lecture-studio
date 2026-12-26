@@ -228,7 +228,7 @@ pub use folder::{delete, exists, load, save};
 #[cfg(not(any(test, feature = "test-driver")))]
 pub use system::{delete, exists, load, save};
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod tests {
     use super::{system, Place};
 
