@@ -13,7 +13,7 @@ import { clock, faultLine, sceneAt } from './lesson.ts';
 import { Opened, runsText } from './load.ts';
 import { Picture } from './picture.ts';
 import { Player } from './player.ts';
-import { boxesOf } from './quiz.ts';
+import { boxesOf, namesOf } from './quiz.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('picture');
@@ -82,9 +82,10 @@ function ask(at: number): void {
     offered = player.asking;
     const { width, height } = canvas;
     const boxes = waits ? boxesOf(canvas.getContext('2d', { alpha: false })!, asked!) : [];
+    const names = waits ? namesOf(asked!) : [];
     choices.replaceChildren(
       ...boxes.map(([left, top, right, bottom], i) => {
-        const choice = Object.assign(document.createElement('button'), { type: 'button', ariaLabel: `${i + 1}. ${asked!.choices[i]}` });
+        const choice = Object.assign(document.createElement('button'), { type: 'button', ariaLabel: `${i + 1}. ${names[i]}` });
         Object.assign(choice.style, { left: `${(left / width) * 100}%`, top: `${(top / height) * 100}%`, width: `${((right - left) / width) * 100}%`, height: `${((bottom - top) / height) * 100}%` });
         choice.addEventListener('click', () => pick(i + 1));
         return choice;

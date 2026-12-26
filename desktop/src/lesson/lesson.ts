@@ -322,7 +322,7 @@ export function chaptersOf(times: Timed[], title: string): { chapters: Chapter[]
   if (!times.some(({ scene }) => scene.chapter !== null)) return { chapters: [], warnings };
   if (chapters.length < CHAPTERS) warnings.push({ scene: null, message: `챕터가 ${chapters.length}개입니다. 유튜브는 ${CHAPTERS}개 이상이어야 챕터로 씁니다` });
   chapters.forEach(({ scene, start_ms, title: named }, i) => {
-    if ((chapters[i + 1]?.start_ms ?? totalOf(times)) - start_ms < CHAPTER_MS) warnings.push({ scene, message: `챕터 「${named}」이 ${CHAPTER_MS / 1000}초보다 짧습니다. 유튜브가 챕터로 쓰지 않습니다` });
+    if ((chapters[i + 1]?.start_ms ?? totalOf(times)) - start_ms < CHAPTER_MS) warnings.push({ scene, message: `「${named}」 챕터가 ${CHAPTER_MS / 1000}초보다 짧습니다. 유튜브가 챕터로 쓰지 않습니다` });
   });
   return { chapters, warnings };
 }

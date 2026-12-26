@@ -20,7 +20,7 @@
   - `src/ink/marks.ts`: 모양과 자라나는 획의 계산. 흔들림은 자료에서 뽑은 씨앗으로 정해 같은 자료가 같은 모양이 됨
   - 자리 찾기(`Board`): PDF는 `src/pdf/board.ts`, md·ipynb는 `src/md/entry.ts`, html·Slidev는 `src/html/entry.ts`와 `html-bridge.js`
   - `src-tauri/src/places.js`: 화면의 글과 그림 찾기. md 화면과 html·Slidev 페이지가 함께 씀
-- 수식: `src/md/math.ts`가 원본의 렌더러를 감싸 원문의 수식을 가린 뒤 화면에서 KaTeX로 그림. 찾기·그리기·줄이기는 저장소 루트의 `docs/math/math.js`와 `math.css`를 옮기지 않고 그대로 묶어 씀. 보기(`docs/math/cases.json`)는 `test/math.test.ts`로 시험함
+- 수식: `src/md/math.ts`가 원본의 렌더러를 감싸 원문의 수식을 가린 뒤 화면에서 KaTeX로 그림. 찾기·그리기·줄이기는 저장소 루트의 `docs/math/math.js`와 `math.css`를 옮기지 않고 그대로 묶어 씀. 멈춤 문제는 캔버스에 그리므로 `src/lesson/formula.ts`가 KaTeX가 놓은 글자와 선의 자리를 읽어 다시 그림. 보기(`docs/math/cases.json`)는 `test/math.test.ts`로 시험함
 - 강의 파일이 지나는 길. 형식은 저장소 루트의 [`docs/LESSON.md`](../../docs/LESSON.md)
   - `src/lesson/lesson.ts`: `lesson.json` 검사, 장면·판서·자막의 시각 계산, SRT. 화면과 떨어진 순수한 계산이라 `test/lesson.test.ts`로 시험함
   - `src/lesson/looks.ts`: 자동 점검(잘린 글, 작은 글, 어긋난 판서, 음성의 길이). 화면과 떨어진 계산이라 `test/looks.test.ts`로 시험함

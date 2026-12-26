@@ -101,7 +101,7 @@
 - `click`: Slidev에서 그 슬라이드의 몇 번째 클릭까지 보일지. 없으면 0입니다.
 - `show`: html, md, ipynb에서 보이게 스크롤할 대상. `target`과 같은 모양입니다.
 - `chapter`: 이 장면에서 시작하는 챕터의 제목. 쓴다면 3개 이상, 하나가 10초 이상이어야 합니다.
-- `quiz`: 멈춤 문제. `question`, `choices`(2~5개), `answer`(1부터 센 정답 번호), `explain`, `think_ms`, `answer_ms`. 이 장면에는 `steps`를 쓰지 않습니다. 문서와 달리 `$…$` 수식을 그리지 않으므로 `σ`, `√9`처럼 글자로 적습니다.
+- `quiz`: 멈춤 문제. `question`, `choices`(2~5개), `answer`(1부터 센 정답 번호), `explain`, `think_ms`, `answer_ms`. 이 장면에는 `steps`를 쓰지 않습니다. `question`, `choices`, `explain`에 적은 `$…$` 수식은 그려서 보이고, 굵게나 목록 같은 다른 마크다운은 글자 그대로 보입니다.
 - `keep_marks`: 같은 쪽인 앞 장면의 판서를 남길지. 없으면 `false`입니다.
 - `lead_ms`, `tail_ms`: 말 앞과 뒤에 쉬는 밀리초. 없으면 300과 600입니다.
 - 쓰지 않는 것: `audio`, `text`, `captions`, `audio_text`, 판서의 `start_ms`와 `end_ms`. 음성을 만든 뒤에 정해지는 것이며, 있으면 오류입니다.
