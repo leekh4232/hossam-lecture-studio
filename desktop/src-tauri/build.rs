@@ -93,6 +93,7 @@ fn voice() {
         libraries.push((ggml.join("ggml-blas"), "ggml-blas"));
     }
     libraries.push((ggml, "ggml-base"));
+    hear(source);
     for (folder, library) in libraries {
         println!("cargo:rustc-link-search=native={}", folder.display());
         // where Visual Studio's generator puts them
@@ -111,6 +112,38 @@ fn voice() {
         // the CPU's name is read from the registry
         println!("cargo:rustc-link-lib=advapi32");
     }
+}
+
+/// Builds whisper.cpp (src/speech/hear.cpp calls it), which hears what the
+/// voice engine made, on the ggml of that engine at `engine`: two of them in
+/// one program would clash. Linked before ggml, which it uses.
+fn hear(engine: &std::path::Path) {
+    let whisper = std::path::Path::new("../upstream/whisper.cpp");
+    let source = whisper.join("src/whisper.cpp");
+    assert!(
+        source.exists(),
+        "upstream/whisper.cpp is empty: git submodule update --init --recursive"
+    );
+    println!("cargo:rerun-if-changed=src/speech/hear.cpp");
+    println!("cargo:rerun-if-changed={}", source.display());
+    cc::Build::new()
+        .cpp(true)
+        .std("c++17")
+        .opt_level(2)
+        .static_crt(true)
+        .warnings(false)
+        .flag_if_supported("/utf-8")
+        .flag_if_supported("/EHsc")
+        .define("_USE_MATH_DEFINES", None)
+        .define("_CRT_SECURE_NO_WARNINGS", None)
+        .define("NOMINMAX", None)
+        .define("NDEBUG", None)
+        .define("WHISPER_VERSION", "\"1.9.6\"")
+        .include(whisper.join("include"))
+        .include(whisper.join("src"))
+        .include(engine.join("ggml/include"))
+        .files(["src/speech/hear.cpp".into(), source])
+        .compile("hear");
 }
 
 /// Builds the files of swift/ into a static library and links it with the Swift runtime of the system

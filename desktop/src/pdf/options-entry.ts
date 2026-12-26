@@ -4,3 +4,6 @@
 import '../platform/files.ts';
 import '../platform/options.ts';
 import '../../upstream/pdf-viewer/src/options.ts';
+
+// the section it was opened for (Shell.openSettings), now that the page shows one at a time
+if (location.hash) document.querySelector<HTMLElement>(`[aria-controls=${location.hash.slice(1)}]`)?.click();

@@ -398,7 +398,10 @@ fn tools() -> Value {
         "초안을 검사합니다. 찾은 문제를 하나에서 멈추지 않고 모두 장면 id와 함께 errors(고쳐야 함)와 warnings(살펴볼 것)로 돌려주고, 어림한 길이(about_ms), 근거가 달린 문장과 확인이 필요한 문장의 수, 장면마다의 문장 수와 길이를 알려 줍니다. 근거의 주소를 열어 보거나 내용이 맞는지 판단하지는 않습니다. 화면은 바뀌지 않습니다. 초안을 쓰거나 고친 뒤마다 부릅니다. Slidev md는 사용자가 앱에서 허락해야 하므로 빌드한 html을 쓰는 편이 낫습니다.",
         json!({ "path": draft })));
     let draft_status = with_path(tool("draft_status", "초안의 단계",
-        "초안이 어느 단계인지(stage), 승인되었는지(approved), 사용자가 남기고 아직 답하지 않은 부탁과 그 장면(notes), 오류와 확인이 필요한 문장의 수를 돌려줍니다. 음성이 있으면 voice에 녹음한 문장의 수(recorded), 다시 녹음하거나 들어 볼 문장과 까닭(to_listen, why는 empty 소리 없음, quiet 작음, clipped 찢어짐), 폴더에 있는 강의 파일(lecture)을 줍니다. 녹음과 강의 만들기는 사용자가 앱의 대본 확인 화면에서 합니다. 승인은 사용자가 앱에서만 하며 도구로는 할 수 없습니다.",
+        "초안이 어느 단계인지(stage), 승인되었는지(approved), 사용자가 남기고 아직 답하지 않은 부탁과 그 장면(notes), 오류와 확인이 필요한 문장의 수를 돌려줍니다. 음성이 있으면 voice에 음성이 있는 문장의 수(ready), 사용자가 들어 볼 문장과 까닭(to_listen, why는 empty 소리 없음, quiet 작음, clipped 찢어짐, differs 받아쓴 글(heard)이 대본과 다름), 폴더에 있는 강의 파일(lecture)을 줍니다. 음성을 만드는 중이면 making에 만든 문장 수(done), 전체(of), 남은 시간(left_ms)이 있고, waits_for_user가 true면 앱이 사용자의 답을 기다리는 것이며, said는 화면에 보인 마지막 알림입니다. 승인은 사용자가 앱에서만 하며 도구로는 할 수 없습니다.",
+        json!({ "path": draft })));
+    let draft_make = with_path(changing("draft_make", "초안의 음성과 강의 만들기",
+        "승인된 초안의 음성을 이 컴퓨터에서 만들기 시작하고 바로 답합니다. 음성이 없는 문장만 만들고, 만든 것마다 받아써서 대본과 견줍니다. 모두 맞으면 강의 파일(lesson.json)까지 만듭니다. 목소리는 사용자가 앱에서 골라 둔 것만 쓰며 도구로는 고를 수 없습니다. 승인되지 않았거나, 고른 목소리가 없거나, 모델이나 참고 음성이 없으면 만들지 않고 사용자가 할 일을 알려 줍니다. 진행은 draft_status로 보고, 들어 볼 문장(to_listen)이 남으면 사용자가 앱에서 듣고 정한 뒤 「강의 만들기」를 누르게 합니다. 몇 분에서 수십 분이 걸릴 수 있습니다.",
         json!({ "path": draft })));
     let draft_open = with_path(changing("draft_open", "대본 확인 화면 열기",
         "초안을 앱의 탭에 열어 사용자가 슬라이드와 대본을 보고, 고치고, 부탁을 남기고, 승인하게 합니다. 이미 열린 초안은 파일을 다시 읽습니다. draft_check로 오류를 없앤 뒤 부릅니다. 승인하지는 않으며, 사용자가 승인할 때까지 기다립니다. 앱이 창을 앞으로 가져오지는 않습니다.",
@@ -433,6 +436,7 @@ fn tools() -> Value {
         draft_check,
         draft_open,
         draft_status,
+        draft_make,
     ])
 }
 
@@ -488,7 +492,7 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Value {
             "lesson_check" | "lesson_play" | "lesson_stop" | "lesson_make" | "lesson_status" => {
                 lesson(app, &name["lesson_".len()..], args)
             }
-            "draft_guide" | "draft_check" | "draft_open" | "draft_status" => {
+            "draft_guide" | "draft_check" | "draft_open" | "draft_status" | "draft_make" => {
                 draft(app, &name["draft_".len()..], args)
             }
             _ => Err(format!("모르는 도구: {name}")),
@@ -778,7 +782,7 @@ mod tests {
         )
         .unwrap();
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 18);
+        assert_eq!(tools.len(), 19);
         let changing = [
             "viewer_go",
             "viewer_draw",
@@ -788,6 +792,7 @@ mod tests {
             "lesson_stop",
             "lesson_make",
             "draft_open",
+            "draft_make",
         ];
         assert!(tools
             .iter()

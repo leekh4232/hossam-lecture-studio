@@ -70,6 +70,8 @@ export interface Shell {
   askMicrophone(ask: MicrophoneAsk): Promise<Microphone | null>;
   /** Lets go of the microphone of the draft at `path` being read, whose tab is gone (src-tauri/src/lesson/voice.rs). */
   closeMicrophone(path: string): void;
+  /** Ends the voice the computer makes for a draft whose tab is gone (src-tauri/src/lesson/speak.rs). */
+  stopSpeaking(): void;
   /** Opens the file at `path`, which the app made, in a tab. */
   openFile(path: string): void;
   /** Reads the file at `path`, which the app made anew, again in its tab when there is one. */
@@ -182,6 +184,13 @@ declare global {
     };
     /** The draft of a lecture in its tab (src/draft/entry.ts), once it is checked and shows. */
     hvDraft?: Promise<OpenedDraft>;
+    /** Its voice made by the computer, as the app's MCP has it made. */
+    hvSpeaking?: {
+      /** Makes what has no voice in the one the user picked, and then the lecture when all are right. */
+      start(): Promise<void>;
+      /** How far it is while it goes on, whether something waits for the user's answer, and what was last told of; null when it is not shown. */
+      now(): { making: { done: number; of: number; left_ms: number } | null; waits_for_user: boolean; said: string } | null;
+    };
     /** PC판: the PDF viewer's pages and worker, which the AI's drawing takes its places from (upstream main.ts, src/pdf/board.ts). */
     hvPages?: { view: PageView; worker: PdfWorker };
   }

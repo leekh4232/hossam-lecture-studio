@@ -5,7 +5,7 @@
 // moment, as the AI writes them itself.
 import { invoke } from '@tauri-apps/api/core';
 import { message } from '@tauri-apps/plugin-dialog';
-import { readApp } from '../platform/app-settings.ts';
+import { keepApp, readApp } from '../platform/app-settings.ts';
 import { takeDrops } from '../platform/drop.ts';
 import { followMcp } from '../platform/mcp-switch.ts';
 import { shell } from '../platform/shell.ts';
@@ -16,8 +16,12 @@ import { runsText } from '../lesson/load.ts';
 import { Picture } from '../lesson/picture.ts';
 import { minutesOf, STAGES } from './draft.ts';
 import { OpenedDraft } from './load.ts';
+import { askWay } from './pick.ts';
 import { Reader } from './reader.ts';
 import { Review } from './review.ts';
+import { Speaker } from './speaker.ts';
+import type { Computer } from './voice.ts';
+import type { Place, Voicing } from './voicing.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('picture');
@@ -30,8 +34,8 @@ const STAY = 600;
 let opened: OpenedDraft | null = null;
 let picture: Picture | null = null;
 let review: Review | null = null;
-/** The draft being read aloud, in place of the review. */
-let reader: Reader | null = null;
+/** The draft being given a voice, in place of the review. */
+let voicing: Voicing | null = null;
 const board = new Board($('view'), $('sheet'), canvas);
 
 // ---------- the slide ----------
@@ -87,15 +91,15 @@ const fill = (list: Element, lines: string[]) => list.replaceChildren(...lines.m
 
 /** Shows what there is to say of the whole draft, and whether it can be approved. */
 function tell(): void {
-  const reads = reader !== null;
-  $('read').hidden = $('back').hidden = $('make').hidden = !reads;
-  $('voice').hidden = reads || !opened!.approved;
-  $('approve').hidden = reads || opened!.approved;
-  if (reader) {
-    const { said, whole } = reader.summary;
+  const voices = voicing !== null;
+  $('read').hidden = $('back').hidden = $('make').hidden = !voices;
+  $('voice').hidden = voices || !opened!.approved;
+  $('approve').hidden = voices || opened!.approved;
+  if (voicing) {
+    const { said, whole } = voicing.summary;
     $('summary').textContent = said;
     $<HTMLButtonElement>('make').disabled = !whole;
-    $<HTMLButtonElement>('back').disabled = !reader.idle;
+    $<HTMLButtonElement>('back').disabled = !voicing.idle;
     $('copy').hidden = $('faults').hidden = $('standing').hidden = true;
     return;
   }
@@ -165,48 +169,100 @@ $('approve').addEventListener('click', async () => {
 
 // ---------- the voice ----------
 
-/** Has the user read the draft aloud, once it is known to be as they approved it. */
+/** The voice of the computer the user picked for this draft. */
+let computer: Computer | null = null;
+const readPick = async () => (computer = (await readApp()).computerVoices[path] ?? null);
+async function keepPick(voice: Computer | null): Promise<void> {
+  const { [path]: _, ...others } = (await readApp()).computerVoices;
+  await keepApp('computerVoices', voice ? { ...others, [path]: voice } : others);
+  computer = voice;
+}
+
+const voicingHost = {
+  get opened() {
+    return opened!;
+  },
+  get computer() {
+    return computer;
+  },
+  shown: (at: number) => void draw(at),
+  changed: tell,
+  close: closeVoicing,
+  unsaved: (lesson: string) => shell.tabs().some((tab) => tab.path === lesson && tab.dirty),
+  made: (lesson: string) => shell.reopen(lesson),
+  open: (lesson: string) => shell.openFile(lesson),
+  read: (place: Place) => void read(place).catch(fail),
+};
+
+/** Shows `next` in place of what shows, at `place` or its first sentence without a voice. */
+async function begin<T extends Voicing>(next: T, place?: Place): Promise<T> {
+  voicing = next;
+  await next.start(place);
+  return next;
+}
+const parts = () => [$('read'), $('scenes'), $('panel')] as const;
+
+/** Has the user read the draft aloud, from `place` on when that is said. */
+async function read(place?: Place): Promise<void> {
+  const microphone = await shell.askMicrophone({
+    title: '대본 녹음',
+    text: '<p>화면에 나오는 문장을 하나씩 읽어 녹음합니다. 모든 문장에 음성이 있으면 강의가 됩니다.</p><p>녹음은 강의 폴더에만 저장하고 앱이 밖으로 보내지 않습니다. 강의 폴더를 iCloud나 OneDrive로 동기화하면 그 서비스에는 올라갑니다.</p>',
+    start: '녹음 화면 열기',
+  });
+  // it may have changed while they were asked
+  if (!microphone || !opened!.approved) return;
+  await invoke('voice_open', { path, microphone });
+  voicing?.end();
+  await begin(new Reader(voicingHost, ...parts()), place);
+}
+
+/** Has the computer say it in the voice picked. */
+const speak = () => begin(new Speaker(voicingHost, ...parts()));
+const fail = (error: unknown) => {
+  if (voicing) closeVoicing();
+  void message(String(error), { title: '음성을 만들지 못했습니다', kind: 'error' });
+};
+
+/** Gives the draft a voice, once it is known to be as the user approved it and whose voice. */
 $('voice').addEventListener('click', async () => {
-  if (!(await saved('녹음은 승인한 초안으로 합니다.'))) return;
+  if (!(await saved('음성은 승인한 초안으로 만듭니다.'))) return;
   if ((await glance()) !== seen) await reread();
-  if (!opened!.approved || reader) return;
+  if (!opened!.approved || voicing) return;
   try {
-    const microphone = await shell.askMicrophone({
-      title: '대본 녹음',
-      text: '<p>화면에 나오는 문장을 하나씩 읽어 녹음합니다. 모두 녹음하면 강의가 됩니다.</p><p>녹음은 강의 폴더에만 저장하고 앱이 밖으로 보내지 않습니다. 강의 폴더를 iCloud나 OneDrive로 동기화하면 그 서비스에는 올라갑니다.</p>',
-      start: '녹음 화면 열기',
-    });
+    const way = await askWay(path, opened!.draft!, await readPick());
     // it may have changed while they were asked
-    if (!microphone || !opened!.approved) return;
-    await invoke('voice_open', { path, microphone });
-    const host = {
-      get opened() {
-        return opened!;
-      },
-      shown: (at: number) => void draw(at),
-      changed: tell,
-      close: closeReader,
-      unsaved: (lesson: string) => shell.tabs().some((tab) => tab.path === lesson && tab.dirty),
-      made: (lesson: string) => shell.reopen(lesson),
-      open: (lesson: string) => shell.openFile(lesson),
-    };
-    reader = new Reader(host, $('read'), $('scenes'), $('panel'));
-    await reader.start();
+    if (!way || !opened!.approved) return;
+    await keepPick(way === 'mic' ? null : way);
+    if (way === 'mic') return await read();
+    const speaker = await speak();
+    await speaker.makeMissing();
   } catch (error) {
-    if (reader) closeReader();
-    void message(String(error), { title: '녹음을 시작하지 못했습니다', kind: 'error' });
+    fail(error);
   }
 });
-function closeReader(): void {
-  const { scene } = reader!;
-  reader!.end();
-  reader = null;
+function closeVoicing(): void {
+  const { scene } = voicing!;
+  voicing!.end();
+  voicing = null;
   review!.goTo(scene);
   // there are voices of it now, or a lecture
   void opened!.stand().then(tell);
 }
-$('back').addEventListener('click', closeReader);
-$('make').addEventListener('click', () => void reader?.make());
+$('back').addEventListener('click', closeVoicing);
+$('make').addEventListener('click', () => void voicing?.make());
+
+window.hvSpeaking = {
+  async start() {
+    if (voicing) throw new Error('사용자가 앱에서 이 초안의 음성을 만들고 있습니다');
+    if (!(await readPick())) throw new Error('고른 목소리가 없습니다');
+    const speaker = await speak();
+    // it goes on after the AI has its answer
+    void speaker.makeMissing().then((right) => {
+      if (right && voicing === speaker) void speaker.make(true);
+    });
+  },
+  now: () => voicing instanceof Speaker ? { making: voicing.progress, waits_for_user: !!document.querySelector('dialog[open]'), said: voicing.said } : null,
+};
 
 // ---------- the AI ----------
 
@@ -249,7 +305,7 @@ const glance = () => invoke<string>('draft_glance', { path });
 let reading = false;
 
 /** Reads the draft and its document, `allowed` when the user just let its code run. */
-async function read(allowed = false): Promise<void> {
+async function readFiles(allowed = false): Promise<void> {
   reading = true;
   try {
     // before they are read, so that one changed meanwhile is seen
@@ -314,12 +370,12 @@ async function allowed(): Promise<void> {
   await new Promise((resolve) => $('asks').querySelector('button')!.addEventListener('click', resolve, { once: true }));
   $('asks').hidden = true;
   $('wait').hidden = false;
-  await read(true);
+  await readFiles(true);
 }
 
 async function reread(): Promise<void> {
   const was = review ? opened?.draft?.scenes[review.scene]?.id : undefined;
-  await read();
+  await readFiles();
   await allowed();
   show(was);
 }
@@ -328,7 +384,7 @@ async function reread(): Promise<void> {
 let last = '';
 /** Reads the files anew once another program changed them and is done, unless something here is not saved. */
 async function look(): Promise<void> {
-  if (reading || (reader && !reader.idle) || !opened || opened.asks || document.querySelector('dialog[open]')) return;
+  if (reading || (voicing && !voicing.idle) || !opened || opened.asks || document.querySelector('dialog[open]')) return;
   const [stamp, files] = await Promise.all([invoke<string>('lesson_stamp', { path }), glance()]);
   const now = `${stamp} ${files}`;
   const same = now === last;
@@ -339,10 +395,10 @@ async function look(): Promise<void> {
   if (review?.dirty || review?.typing) $('outside').hidden = false;
   else {
     // what is read is not what was approved any more
-    const read = reader !== null;
-    if (reader) closeReader();
+    const was = voicing !== null;
+    if (voicing) closeVoicing();
     await reread();
-    if (read) void choose('녹음을 멈췄습니다', '그 사이에 초안이나 문서가 바뀌었습니다. 그때까지의 녹음은 남아 있습니다. 바뀐 내용을 확인해 승인한 뒤 이어서 녹음하세요.', ['확인']);
+    if (was) void choose('음성 화면을 닫았습니다', '그 사이에 초안이나 문서가 바뀌었습니다. 그때까지의 음성은 남아 있습니다. 바뀐 내용을 확인해 승인한 뒤 이어서 하세요.', ['확인']);
   }
 }
 const looking = () =>
@@ -358,10 +414,10 @@ $('outside').querySelector('button')!.addEventListener('click', async () => {
 // ---------- the window's page ----------
 
 takeDrops();
-const step = (by: 1 | -1) => void (reader ?? review?.goTo(review.scene + by));
-board.serve(() => (reader ? null : review), { prev: () => step(-1), next: () => step(1), page: (n) => void (reader ?? review?.goTo(Number(n) - 1)) });
+const step = (by: 1 | -1) => void (voicing ?? review?.goTo(review.scene + by));
+board.serve(() => (voicing ? null : review), { prev: () => step(-1), next: () => step(1), page: (n) => void (voicing ?? review?.goTo(Number(n) - 1)) });
 document.addEventListener('keydown', (event) => {
-  if (reader) return reader.key(event);
+  if (voicing) return voicing.key(event);
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || (event.target as Element).closest('input, textarea, dialog')) return;
   if (event.key === 'ArrowRight' || event.key === 'PageDown') step(1);
   else if (event.key === 'ArrowLeft' || event.key === 'PageUp') step(-1);
@@ -380,12 +436,13 @@ let settled = (_: OpenedDraft) => {};
 window.hvDraft = new Promise((resolve) => (settled = resolve));
 addEventListener('pagehide', () => {
   // by the window's page, which stays
-  if (reader) shell.closeMicrophone(path);
+  if (voicing instanceof Reader) shell.closeMicrophone(path);
+  if (voicing instanceof Speaker && !voicing.idle) shell.stopSpeaking();
   opened?.close();
 });
 shell.ready(window);
 
-await read();
+await readFiles();
 // the AI that opened it is told now, and does not wait for the user
 if (opened!.asks) settled(opened!);
 await allowed();

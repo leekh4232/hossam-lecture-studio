@@ -12,6 +12,7 @@ import { keepApp, LOOKS, readApp, type Look } from './app-settings.ts';
 import { dbfs, meterWidth, type Levels, type RecInfo, type Unheard } from './record-state.ts';
 import { shell } from './shell.ts';
 import { showVoiceModels } from './voice-models.ts';
+import { showOwnVoice } from './voice-own.ts';
 import { plainPath } from '../md/paths.ts';
 
 declare const HV_VERSION: string;
@@ -413,9 +414,12 @@ voiceSection.setAttribute('role', 'tabpanel');
 const voiceTab = navTab('sec-voice', '<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg>음성');
 recSection.after(voiceSection);
 recTab.after(voiceTab);
-const showVoice = showVoiceModels(voiceSection);
-void showVoice();
-voiceTab.addEventListener('click', () => void showVoice());
+const [voiceModels, ownVoice] = [document.createElement('div'), document.createElement('div')];
+voiceSection.append(voiceModels, ownVoice);
+for (const showVoice of [showVoiceModels(voiceModels), showOwnVoice(ownVoice)]) {
+  void showVoice();
+  voiceTab.addEventListener('click', () => void showVoice());
+}
 
 // ---------- 정보 ----------
 
@@ -424,7 +428,7 @@ const about = [...document.querySelectorAll('#sec-about .group-h')].find((head) 
 about.textContent = '이 앱';
 about.nextElementSibling!.innerHTML = `
   <div class="lrow"><span class="l">Hossam Lecture Studio<small>© 2026 이광호 · GNU AGPL 3.0 이상 · Hossam PDF Viewer의 뷰어로 만듦</small></span><a class="btn plain" href="LICENSE.txt">라이선스</a></div>
-  <div class="lrow"><span class="l">음성 도구<small>qwentts.cpp와 ggml · MIT</small></span><a class="btn plain" href="VOICE-LICENSE.txt">라이선스</a></div>
+  <div class="lrow"><span class="l">음성 도구<small>qwentts.cpp, ggml, whisper.cpp · MIT</small></span><a class="btn plain" href="VOICE-LICENSE.txt">라이선스</a></div>
   <div class="lrow"><span class="l">소스 코드<small>github.com/leekh4232/hossam-lecture-studio</small></span><button type="button" class="btn plain" data-page="github">열기</button></div>
   <div class="lrow"><span class="l">소개 페이지</span><button type="button" class="btn plain" data-page="site">열기</button></div>
   <div class="lrow"><span class="l">의견과 문제<small>이 앱의 GitHub 저장소에 공개 이슈로 등록합니다</small></span><button type="button" class="btn plain" data-feedback>불편한 점 보내기</button></div>`;

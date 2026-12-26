@@ -1,26 +1,48 @@
 // What the app's MCP asks of a draft of a lecture (docs/DRAFT.md): its check,
 // how far it is, and its screen opened in a tab. Nothing here writes a file or
-// approves one: that is the user's own press there (src/draft/entry.ts).
+// approves one: that is the user's own press there (src/draft/entry.ts). Its
+// voice is made only once they did, and only in the one they picked there.
 import { invoke } from '@tauri-apps/api/core';
 import type { Draft } from '../draft/draft.ts';
 import { OpenedDraft } from '../draft/load.ts';
 import { spokenOf, type Voiced } from '../draft/voice.ts';
 import { faultLine } from '../lesson/lesson.ts';
 import { plainPath } from '../md/paths.ts';
+import { readApp } from '../platform/app-settings.ts';
+import { lacksOf } from '../platform/voice-models.ts';
 
-export type DraftAsk = { ask: 'draft'; what: 'check' | 'status' | 'open'; path: string };
+export type DraftAsk = { ask: 'draft'; what: 'check' | 'status' | 'open' | 'make'; path: string };
 
-/** How far the voice of the draft at `path` is, and which of its sentences are to be recorded again or listened to. */
+/** How far the voice of the draft at `path` is, and which of its sentences are to be made again or listened to. */
 async function voiceOf(path: string, draft: Draft) {
   const spoken = spokenOf(draft).flatMap((scene, i) => scene.map(({ say, nth }, n) => ({ scene: draft.scenes[i].id, sentence: n + 1, say, nth })));
-  const { parts, lesson } = await invoke<Voiced>('voice_parts', { path, sentences: spoken.map(({ say, nth }) => ({ say, nth })) });
-  const wrong = spoken.flatMap(({ nth: _, ...where }, i) => (parts[i]?.wrong ? [{ ...where, why: parts[i].wrong }] : []));
-  return { recorded: parts.filter((part) => part && part.wrong !== 'empty').length, to_listen: wrong, lecture: lesson ? plainPath(lesson.path) : undefined };
+  const { parts, lesson } = await invoke<Voiced>('voice_parts', { path, sentences: spoken.map(({ say, nth }) => ({ say, nth })), voice: (await readApp()).computerVoices[path] ?? null });
+  const wrong = spoken.flatMap(({ nth: _, ...where }, i) => (parts[i]?.wrong ? [{ ...where, why: parts[i].wrong, heard: parts[i].heard ?? undefined }] : []));
+  return { ready: parts.filter((part) => part && part.wrong !== 'empty').length, to_listen: wrong, lecture: lesson ? plainPath(lesson.path) : undefined };
 }
 
-/** Answers the app's MCP: `show` opens the draft at a path in a tab, anew. */
-export async function answerDraft({ what, path }: DraftAsk, show: (path: string) => Promise<OpenedDraft>): Promise<unknown> {
-  const opened = await (what === 'open' ? show(path) : OpenedDraft.at(path));
+/** Has the voice of the draft at `path` made in its tab, in the one the user picked, and the lecture of it. */
+async function makeVoice(path: string, show: (path: string) => Promise<Window>): Promise<unknown> {
+  const opened = await OpenedDraft.at(path);
+  opened.close();
+  if (!opened.draft || !opened.approved) throw new Error('승인된 초안이 아니라 음성을 만들지 않았습니다. 승인은 사용자가 앱의 대본 확인 화면에서만 합니다');
+  const voice = (await readApp()).computerVoices[path];
+  if (!voice) throw new Error('사용자가 이 초안의 목소리를 고르지 않았습니다. 앱의 대본 확인 화면에서 「음성 만들기…」를 눌러 목소리를 고르거나 직접 녹음해 달라고 하세요');
+  const lacks = await lacksOf(voice);
+  if (lacks) throw new Error(`아직 음성을 만들 수 없습니다. 사용자가 앱에서 할 일이 있습니다. ${lacks}`);
+  const page = await show(path);
+  await page.hvDraft;
+  await page.hvSpeaking!.start();
+  return { path: plainPath(path), started: true, making: page.hvSpeaking!.now()?.making };
+}
+
+/** Answers the app's MCP: `show` opens the draft at a path in a tab, anew, and `shown` is the page of the one that has it. */
+export async function answerDraft({ what, path }: DraftAsk, show: (path: string) => Promise<Window>, shown: (path: string) => Window | undefined): Promise<unknown> {
+  const speaking = shown(path)?.hvSpeaking?.now();
+  // opened anew, what is being made would end
+  if (speaking?.making && (what === 'open' || what === 'make')) throw new Error('이 초안의 음성을 만드는 중입니다. draft_status로 진행을 보세요');
+  if (what === 'make') return makeVoice(path, show);
+  const opened = await (what === 'open' ? (await show(path)).hvDraft! : OpenedDraft.at(path));
   // that of a tab is still shown there
   if (what !== 'open') opened.close();
   const { draft, errors, warnings, lesson } = opened;
@@ -39,7 +61,7 @@ export async function answerDraft({ what, path }: DraftAsk, show: (path: string)
       notes: draft.scenes.flatMap(({ id, note }) => (note ? [{ scene: id, note }] : [])),
       errors: errors.length,
       ...counts,
-      voice: opened.standing.voiced ? await voiceOf(path, draft) : undefined,
+      voice: opened.standing.voiced || speaking ? { ...(await voiceOf(path, draft)), ...speaking } : undefined,
     };
   }
   return {

@@ -6,8 +6,21 @@ import { readDraft, type Draft, type Voice } from './draft.ts';
 
 /** A sentence by what is read, and which of those that read alike in the lecture it is. */
 export type Spoken = { say: string; nth: number };
-/** A sentence's voice: its file, the milliseconds of it that are kept, and what is wrong with it (src-tauri/src/lesson/voice.rs). */
-export type Part = { file: string; from: number; to: number; wrong: 'empty' | 'quiet' | 'clipped' | null };
+/** A voice the computer speaks in (src-tauri/src/speech/tool.rs): the user's, or the one that comes with the model. */
+export type Computer = 'own' | 'preset';
+/** A sentence's voice: its file, the milliseconds of it that are kept, what is wrong with it, what is heard in it where that differs, and whether the user read it (src-tauri/src/lesson/voice.rs). */
+export type Part = { file: string; from: number; to: number; wrong: 'empty' | 'quiet' | 'clipped' | 'differs' | null; heard: string | null; mic: boolean };
+
+/** What `wrong` is with a voice, for the user to do something about; `heard` is what is heard in it. */
+export function wrongSaid(wrong: Part['wrong'], heard: string | null = null): string {
+  if (!wrong) return '';
+  return {
+    empty: '목소리가 들리지 않아 남기지 않았습니다. 마이크를 확인하고 다시 녹음하세요',
+    quiet: '소리가 작습니다. 마이크에 더 가까이 대고 다시 녹음하는 것이 좋습니다',
+    clipped: '소리가 찢어졌습니다. 마이크에서 조금 떨어져 다시 녹음하는 것이 좋습니다',
+    differs: `받아쓴 글이 대본과 다릅니다. 들어 보고 그대로 쓰거나 다시 만드세요: 「${heard}」`,
+  }[wrong];
+}
 
 /** What there is of a draft's voice (src-tauri/src/lesson/voice.rs): that of each sentence, the files of the scenes' voices, the lecture there, and what the app last made one of. */
 export type Voiced = { parts: (Part | null)[]; files: string[]; lesson: { path: string; text: string; stamp: string } | null; made: string | null };
