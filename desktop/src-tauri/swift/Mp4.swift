@@ -6,6 +6,13 @@ import AVFoundation
 import CoreMedia
 import VideoToolbox
 
+/// The writer of the MP4 at `path`. Its index comes after the samples and
+/// mp4.rs moves it: asked to put it first (`shouldOptimizeForNetworkUse`),
+/// macOS 27 writes to a hidden copy beside the file and leaves it there.
+func mp4Writer(_ path: String) throws -> AVAssetWriter {
+    try AVAssetWriter(outputURL: URL(fileURLWithPath: path), fileType: .mp4)
+}
+
 /// H.264 High with a key frame every two seconds: a lecture's screen changes
 /// little, and a key frame of it costs as much as many frames that follow it.
 func videoSettings(_ writer: AVAssetWriter, _ width: Int, _ height: Int, _ fps: Int32, _ bitrate: Int) -> [String: Any] {
