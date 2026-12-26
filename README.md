@@ -3,6 +3,9 @@
 교안을 강의 영상으로 만드는 앱. AI가 교안을 읽고 대본, 음성, 판서 순서를 만들면, 앱이 그것을 재생하고 MP4 영상으로 만듦
 
 - 소개 페이지: https://hossam.kr/apps/hossam-lecture-studio/
+- 사용법: https://hossam.kr/apps/hossam-lecture-studio/manual.html (그림으로 따라 하는 매뉴얼과 예제 파일)
+  - PC판에서 열기: 메뉴 「도움말 › 사용법」
+  - Android판에서 열기: 첫 화면 오른쪽 위 물음표 단추, 문서 화면의 「더 보기 › 도움말」
 - PC판(Windows·macOS)과 Android판을 이 저장소 하나에서 관리함
 - 첫 배포(0.1.0) 준비 중이라 받을 수 있는 설치 파일은 아직 없음
 
@@ -32,7 +35,7 @@
 - [`desktop/`](desktop/): PC판(Tauri 2). Windows 11 이상, macOS 13 이상(Apple 실리콘)
 - [`android/`](android/): Android판(Kotlin). Android 10 이상 태블릿
 - [`docs/`](docs/): 두 판이 함께 쓰는 문서
-- `gh-pages` 가지: 소개 페이지의 원본
+- 소개 페이지와 사용법의 원본은 공개 저장소 [`leekh4232/hossam-main`](https://github.com/leekh4232/hossam-main)의 `apps/hossam-lecture-studio/`에 있음
 
 ## 라이선스
 
