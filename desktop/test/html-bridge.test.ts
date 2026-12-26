@@ -1,0 +1,116 @@
+// What the bridge of an html document tells of its scrolling, its links and a
+// deck loaded anew: the page's own box scrolled, a popup over it, the browser.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import vm from 'node:vm';
+import { DeckClass } from '../src/html/class.ts';
+import type { Ink } from '../src/ink/ink.ts';
+
+const source = readFileSync(new URL('../src-tauri/src/html-bridge.js', import.meta.url), 'utf8');
+
+type El = Record<string, any>;
+/** A page `height` high in a window of 1000 by 800, with a `box` at its middle that may scroll; `held` keeps the page still. */
+function open({ height, box, held = false }: { height: number; box?: El; held?: boolean }) {
+  const said: El[] = [];
+  const heard: Record<string, ((event: El) => void)[]> = {};
+  const el = (own: El): El => {
+    const made: El = { scrollTop: 0, scrollLeft: 0, isConnected: true, clientWidth: 1000, scrollWidth: 1000, style: { overflowY: 'visible' }, ...own };
+    made.scrollBy = ({ top }: { top: number }) => (made.scrollTop = Math.min(made.scrollHeight - made.clientHeight, Math.max(0, made.scrollTop + top)));
+    return made;
+  };
+  const root = el({ scrollHeight: height, clientHeight: 800, style: { overflowY: held ? 'hidden' : 'visible' } });
+  const body = el({ scrollHeight: height, clientHeight: height, parentElement: root });
+  const inner = box && el({ parentElement: body, clientWidth: 800, style: { overflowY: 'auto' }, ...box });
+  const parent = { postMessage: (message: El) => said.push(message) };
+  const went: string[] = [];
+  const page: El = {
+    parent, top: parent, innerWidth: 1000, innerHeight: 800,
+    location: { pathname: '/a/b.html', hash: '', protocol: 'hvdoc:', host: 'localhost', assign: (url: string) => went.push(url) },
+    history: { pushState() {}, replaceState() {} }, navigator: { userAgent: '' }, clearInterval() {},
+    addEventListener: (name: string, listener: (event: El) => void) => (heard[name] ??= []).push(listener),
+    ResizeObserver: class { observe() {} },
+    getComputedStyle: (one: El) => one.style,
+    document: { scrollingElement: root, documentElement: root, body, querySelector: () => null, getElementById: () => null, elementFromPoint: () => ({ parentElement: inner ?? body, style: {} }) },
+  };
+  page.window = page;
+  vm.runInNewContext(source, page);
+  return {
+    root, inner, went,
+    wheel: (y: number) => heard.message.forEach((listener) => listener({ source: parent, data: { hv: 'wheel', x: 0, y } })),
+    /** How far the pen's lines are to go up. */
+    y() {
+      heard.scroll.forEach((listener) => listener({}));
+      return said.filter(({ kind }) => kind === 'scroll').at(-1)!.y as number;
+    },
+    press(link: El) {
+      let stopped = false;
+      const a = { target: '', ...link };
+      heard.click.forEach((listener) => listener({ target: { closest: () => a }, preventDefault: () => (stopped = true) }));
+      return { stopped, link: said.filter(({ kind }) => kind === 'link').at(-1)?.href };
+    },
+  };
+}
+
+test('the lines go with the box that scrolls in a page that stands still', () => {
+  const { root, inner, wheel, y } = open({ height: 800, box: { scrollHeight: 3000, clientHeight: 700 } });
+  assert.equal(y(), 0);
+  wheel(500);
+  assert.deepEqual([inner!.scrollTop, root.scrollTop, y()], [500, 0, 500]);
+});
+
+test('the lines go with the page where it scrolls itself, or has no box as large', () => {
+  const long = open({ height: 4000, box: { scrollHeight: 3000, clientHeight: 700 } });
+  long.wheel(500);
+  assert.deepEqual([long.root.scrollTop, long.inner!.scrollTop, long.y()], [500, 0, 500]);
+  const small = open({ height: 800, box: { scrollHeight: 3000, clientHeight: 300 } });
+  small.wheel(500);
+  assert.equal(small.inner!.scrollTop, 0);
+});
+
+test('a popup that holds the page leaves its lines where they are', () => {
+  const { root, inner, wheel, y } = open({ height: 4000, box: { scrollHeight: 2000, clientHeight: 700 } });
+  wheel(500);
+  assert.equal(y(), 500);
+  root.style.overflowY = 'hidden';
+  wheel(100);
+  assert.deepEqual([inner!.scrollTop, y()], [100, 500]);
+  // one that fixes the page to the window, which then has not scrolled
+  Object.assign(root, { scrollHeight: 800, scrollTop: 0 });
+  assert.equal(y(), 500);
+});
+
+test('a link to the web goes to the tab, one beside the page stays', () => {
+  const { press, went } = open({ height: 800 });
+  const web = { protocol: 'https:', host: 'hossam.kr', href: 'https://hossam.kr/' };
+  assert.deepEqual(press(web), { stopped: true, link: web.href });
+  const own = { protocol: 'hvdoc:', host: 'localhost', href: 'hvdoc://localhost/a/c.html' };
+  assert.equal(press(own).stopped, false);
+  // it may open no window
+  assert.equal(press({ ...own, target: '_blank' }).stopped, true);
+  assert.deepEqual(went, [own.href]);
+  assert.equal(press({ protocol: 'javascript:', host: '', href: 'javascript:void 0' }).stopped, false);
+});
+
+test('a deck loaded anew while a class is kept is asked for its clicks again', async () => {
+  const asked: boolean[] = [];
+  const box = (width: number) => ({ box: [0, 0, width, width / 2] as [number, number, number, number], size: [980, 490] as [number, number] });
+  const view: DeckClass = new DeckClass({ strokes: [], watch: null } as unknown as Ink, (on) => {
+    asked.push(on);
+    if (on && asked.length === 1) setTimeout(() => view.said({ page: 2, click: 1, box: box(980) }));
+  });
+  view.again();
+  assert.deepEqual(asked, [], 'no class is kept yet');
+  const told: number[][] = [];
+  await view.begin({ place: (page, click) => told.push([page, click]), line: () => true, gone() {} });
+  view.again();
+  assert.deepEqual(asked, [true, true]);
+  // the page before it has its slide, then where it is
+  view.said({ page: null, click: 0, box: null });
+  view.said({ page: 2, click: 1, box: box(490) });
+  view.said({ page: 2, click: 2, box: box(490) });
+  assert.deepEqual(told, [[2, 1], [2, 2]]);
+  await view.end();
+  view.again();
+  assert.deepEqual(asked, [true, true, false]);
+});

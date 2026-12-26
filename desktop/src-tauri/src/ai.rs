@@ -248,7 +248,7 @@ pub async fn ai_open(
                 .as_deref()
                 .and_then(Path::parent)
                 .filter(|dir| dir.is_dir())
-                .map_or(home, Path::to_path_buf);
+                .map_or(home, crate::files::plain);
             open_cli(&cli, &dir)?;
             Ok(None)
         }

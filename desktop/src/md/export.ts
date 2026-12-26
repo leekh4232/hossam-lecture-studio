@@ -55,7 +55,7 @@ async function drawn(): Promise<void> {
   const watch = new MutationObserver(() => (changed = Date.now()));
   watch.observe(doc, { childList: true, subtree: true, attributes: true });
   await until(() => Date.now() - changed > 400, 15_000, '문서가 계속 바뀝니다').finally(() => watch.disconnect());
-  const loaded = () => [...doc.querySelectorAll('img')].every((img) => img.complete && (img.getAttribute('src') || !img.dataset.src));
+  const loaded = () => [...doc.querySelectorAll('img')].every((img) => img.complete && (img.getAttribute('src') || !img.dataset.src || 'lost' in img.dataset));
   await until(loaded, 15_000, '그림을 읽지 못했습니다').catch(() => {});
   await document.fonts.ready;
 }

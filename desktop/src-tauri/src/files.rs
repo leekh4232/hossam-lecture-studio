@@ -71,6 +71,37 @@ pub fn real(path: &Path) -> PathBuf {
         .unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// `path` without the \\\\?\\ of Windows that `canonicalize` puts in front, as
+/// other programs take it: Node finds no file by a path that has it.
+pub fn plain(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}").into(),
+        None => text
+            .strip_prefix(r"\\?\")
+            .map_or_else(|| path.to_path_buf(), PathBuf::from),
+    }
+}
+
+/// The file at `path` whichever way its Korean names are written on the disk:
+/// those of macOS may be in parts (NFD) where a document names them whole,
+/// which are different names to Windows.
+pub fn spelled(path: &Path) -> Option<PathBuf> {
+    use icu_normalizer::{ComposingNormalizerBorrowed, DecomposingNormalizerBorrowed};
+    if path.exists() {
+        return Some(path.to_path_buf());
+    }
+    let folder = spelled(path.parent()?)?;
+    let name = path.file_name()?.to_str()?;
+    [
+        ComposingNormalizerBorrowed::new_nfc().normalize(name),
+        DecomposingNormalizerBorrowed::new_nfd().normalize(name),
+    ]
+    .iter()
+    .map(|name| folder.join(&**name))
+    .find(|file| file.exists())
+}
+
 /// The raw body of a request, which a page sends file bytes in instead of JSON.
 pub fn body<'a>(request: &'a Request<'_>) -> Result<&'a [u8], String> {
     match request.body() {
@@ -175,7 +206,10 @@ pub fn read_near(
         .ok_or("no folder")?
         .canonicalize()
         .map_err(|e| e.to_string())?;
-    let file = path.canonicalize().map_err(|e| e.to_string())?;
+    let file = spelled(&path)
+        .unwrap_or(path.clone())
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
     let picture = file
         .extension()
         .and_then(|ext| ext.to_str())
@@ -466,6 +500,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         folder
+    }
+
+    #[test]
+    fn gives_other_programs_plain_paths() {
+        for (kept, given) in [
+            (r"\\?\C:\강의\deck.md", r"C:\강의\deck.md"),
+            (r"\\?\UNC\server\share\a.md", r"\\server\share\a.md"),
+            (r"\\server\share\a.md", r"\\server\share\a.md"),
+            ("/Users/a/deck.md", "/Users/a/deck.md"),
+        ] {
+            assert_eq!(plain(Path::new(kept)), Path::new(given));
+        }
+    }
+
+    #[test]
+    fn finds_a_file_named_in_parts_or_whole() {
+        let folder = empty("spelled");
+        // 그림/표.png, the folder in parts (NFD) and the file whole
+        let parts = "\u{1100}\u{1173}\u{1105}\u{1175}\u{11b7}";
+        std::fs::create_dir(folder.join(parts)).unwrap();
+        std::fs::write(folder.join(parts).join("표.png"), "x").unwrap();
+        for name in ["그림/표.png", "그림/\u{1111}\u{116d}.png"] {
+            let found = spelled(&folder.join(name)).unwrap();
+            assert_eq!(std::fs::read(found).unwrap(), b"x");
+        }
+        assert_eq!(spelled(&folder.join("그림/없음.png")), None);
+        assert_eq!(spelled(&folder.join("없음/표.png")), None);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

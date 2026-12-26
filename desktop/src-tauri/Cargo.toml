@@ -31,6 +31,8 @@ tauri-plugin-updater = "2.14.1"
 getrandom = "0.3.4"
 # Codex's config.toml written by 「AI와 대화」 with its comments and layout kept (src/ai.rs); the version the app's crates already use
 toml_edit = "0.25.22"
+# a document's files named in Hangul whole or in parts (src/files.rs spelled); the version the URLs' crates already use
+icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 # the microphone's noise taken out in a recording (src/record/mixer.rs), RNNoise in Rust, BSD-3-Clause
 nnnoiseless = { version = "0.5.2", default-features = false }
 # a lecture file packed as a .lecture (src/lesson/mod.rs); the version the updater already brings

@@ -23,7 +23,22 @@ export function fileUrl(path: string): string {
 /** The path of a file URL, with the separators of the system: \\server\… for one with a server's name. */
 export function pathOf(url: string): string {
   const { host, pathname } = new URL(url);
-  const path = decodeURIComponent(pathname);
+  // a % that stands for itself (100%.png) stays
+  const path = pathname.replace(/(?:%[0-9a-f]{2})+/gi, (codes) => {
+    try {
+      return decodeURIComponent(codes);
+    } catch {
+      return codes;
+    }
+  });
   if (mac) return path;
   return host ? `\\\\${host}${path.replace(/\//g, '\\')}` : path.slice(1).replace(/\//g, '\\');
+}
+
+/** Where a link of a document the md viewer shows goes, as the viewer writes it (viewer.js fixLinks): a web address, or the path of a file; neither for what is no address of these. */
+export function linkOf(href: string): { web?: string; path?: string } {
+  const own = /^viewer\.html\?/.test(href) && new URLSearchParams(href.slice(href.indexOf('?'))).get('file');
+  if (own) return linkOf(own);
+  if (/^(https?|mailto):/i.test(href)) return { web: href };
+  return /^file:/i.test(href) && URL.canParse(href) ? { path: pathOf(href) } : {};
 }
