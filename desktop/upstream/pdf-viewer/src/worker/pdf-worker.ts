@@ -45,6 +45,7 @@ const handlers: { [K in CallName]: Handler<K> } = {
   list: () => engine.list(),
   save: ({ security, flatten, inPlace }) => engine.save(security, flatten, inPlace),
   compress: () => engine.compress(),
+  breaksSignature: ({ whole }) => engine.breaksSignature(whole),
   commit: ({ data }) => engine.commit(data),
   secure: ({ security }) => engine.secure(security),
   locks: () => engine.locks(),

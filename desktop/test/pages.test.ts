@@ -84,36 +84,150 @@ test('a list keeps in the file what the option chosen stands for', () => {
   assert.equal(engine.overlay(0).fields[0].value, 'America');
 });
 
-test('what a deleted page or note had is not left in the file saved over', () => {
-  const streams = (bytes: Uint8Array<ArrayBuffer>) => {
+test('a form that leaves its fields to be drawn shows the option chosen, not what it stands for', () => {
+  const file = remade(squaresPdf(), (doc) => {
+    const list = doc.addObject(widget([20, 20, 200, 50], { FT: 'Ch', Ff: mupdf.PDFWidget.CH_FIELD_IS_COMBO, T: '(land)', V: '(KR)', Opt: [['(KR)', '(Korea)'], ['(US)', '(America)']] }));
+    const text = doc.addObject(widget([20, 80, 200, 110], { FT: 'Tx', T: '(name)', V: '(Hong)' }));
+    doc.findPage(0).put('Annots', [list, text]);
+    doc.getTrailer().get('Root').put('AcroForm', { Fields: [list, text], NeedAppearances: true, DA: '(/Helv 12 Tf 0 g)' });
+  });
+  /** What a program that reads `bytes` draws of its fields, and the value of the list. */
+  const drawn = (bytes: Uint8Array<ArrayBuffer>) => {
     const doc = new mupdf.PDFDocument(bytes.slice());
-    const all = Array.from({ length: doc.countObjects() }, (_, i) => doc.newIndirect(i)).map((obj) => (obj.isStream() ? obj.readStream().asString() : obj.isDictionary() ? obj.toString() : ''));
+    const list = doc.loadPage(0).toDisplayList(true);
+    const text = list.toStructuredText('').asText();
+    const value = doc.getTrailer().get('Root', 'AcroForm', 'Fields', 0, 'V').asString();
     doc.destroy();
-    return all.join('\n');
+    return [['Korea', 'America', 'KR', 'US', 'Hong'].filter((word) => text.includes(word)), value];
   };
-  const file = remade(squaresPdf([{ width: 300, height: 300 }, { width: 300, height: 300 }]), () => {});
-  assert.ok(streams(file).includes('Page 2'));
-  assert.ok(engine.open(file.slice()).ok);
-  engine.assemble({ op: 'delete', pages: [1] });
-  const cut = engine.save(null, false, true);
-  assert.ok(cut instanceof Uint8Array, 'the whole file anew');
-  assert.ok(!streams(cut).includes('Page 2'));
-
-  // taken back, it is only what changed again
-  assert.ok(engine.open(file.slice()).ok);
-  engine.assemble({ op: 'delete', pages: [1] });
+  assert.ok(engine.open(file).ok);
+  assert.equal(engine.history().dirty, false);
+  assert.deepEqual(drawn(engine.snapshot()), [['Korea', 'Hong'], 'KR']);
+  engine.change({ op: 'field', page: 0, ref: engine.overlay(0).fields[0].ref, value: 'America' });
+  assert.deepEqual(drawn(engine.snapshot()), [['America', 'Hong'], 'US']);
   engine.undo(false);
-  // a note the file never had leaves nothing either
-  const { ref } = engine.change({ op: 'note', page: 0, at: [50, 50], color: BLACK, contents: 'secret' });
-  engine.change({ op: 'delete', page: 0, ref: ref! });
-  engine.change({ op: 'note', page: 0, at: [50, 50], color: BLACK, contents: 'kept' });
-  const { keep, tail } = engine.save(null, false, true) as Appended;
-  assert.equal(keep, file.byteLength);
-  // one that is in the file does
-  engine.commit(tail.buffer);
-  engine.change({ op: 'delete', page: 0, ref: engine.overlay(0).annots[0].ref });
-  const without = engine.save(null, false, true);
-  assert.ok(without instanceof Uint8Array && !streams(without).includes('kept'));
+  assert.deepEqual(drawn(engine.snapshot()), [['Korea', 'Hong'], 'KR']);
+});
+
+/** Everything the objects of `bytes` say, those nothing leads to too. */
+function said(bytes: Uint8Array<ArrayBuffer>): string {
+  const doc = new mupdf.PDFDocument(bytes.slice());
+  const all = Array.from({ length: doc.countObjects() }, (_, i) => doc.newIndirect(i)).map((obj) => obj.resolve().toString() + (obj.isStream() ? obj.readStream().asString() : ''));
+  doc.destroy();
+  return all.join('\n');
+}
+
+/** What a save over the file writes: the whole of it anew, or the file with what changed after it. */
+function savedOver(file: Uint8Array): { whole: boolean; bytes: Uint8Array<ArrayBuffer>; left: boolean } {
+  const made = engine.save(null, false, true);
+  const whole = made instanceof Uint8Array;
+  const bytes = whole ? made.slice() : new Uint8Array([...file.subarray(0, made.keep), ...made.tail]);
+  const { left } = engine.commit((whole ? made : made.tail).buffer);
+  return { whole, bytes, left };
+}
+
+test('what was taken out is not left in the file saved over', () => {
+  const plain = remade(squaresPdf([{ width: 300, height: 300 }, { width: 300, height: 300 }]), () => {});
+  const note = (contents: string) => engine.change({ op: 'note', page: 0, at: [50, 50], color: BLACK, contents }).ref!;
+  const box = (contents: string) => engine.change({ op: 'text', page: 0, rect: [20, 20, 200, 40], color: BLACK, size: 12, contents }).ref!;
+
+  assert.ok(said(plain).includes('Page 2'));
+  assert.ok(engine.open(plain.slice()).ok);
+  engine.assemble({ op: 'delete', pages: [1] });
+  const cut = savedOver(plain);
+  assert.ok(cut.whole && !cut.left && !said(cut.bytes).includes('Page 2'));
+
+  // with nothing taken out, only what changed
+  assert.ok(engine.open(plain.slice()).ok);
+  note('kept');
+  assert.ok(!savedOver(plain).whole);
+
+  // what an undo took back goes too, whether or not something else took its place
+  for (const then of [() => note('kept'), () => {}]) {
+    assert.ok(engine.open(plain.slice()).ok);
+    note('first');
+    note('secret');
+    engine.undo(false);
+    then();
+    const { bytes } = savedOver(plain);
+    assert.ok(said(bytes).includes('first') && !said(bytes).includes('secret'), String(then));
+  }
+
+  // written and deleted, or written over, before the file ever had it
+  for (const change of [() => engine.change({ op: 'delete', page: 0, ref: note('secret') }), () => engine.change({ op: 'contents', page: 0, ref: note('secret'), contents: 'other' }), () => engine.change({ op: 'contents', page: 0, ref: box('secret'), contents: 'other', rect: [20, 20, 200, 40] })]) {
+    assert.ok(engine.open(plain.slice()).ok);
+    change();
+    const { bytes, left } = savedOver(plain);
+    assert.ok(!left && !said(bytes).includes('secret'), String(change));
+  }
+
+  // in the file already, and changed there
+  for (const make of [note, box]) {
+    assert.ok(engine.open(plain.slice()).ok);
+    make('secret');
+    const with_ = savedOver(plain).bytes;
+    for (const change of [
+      (ref: number) => engine.change({ op: 'delete', page: 0, ref }),
+      (ref: number) => engine.change({ op: 'contents', page: 0, ref, contents: 'other', rect: make === box ? [20, 20, 200, 40] : undefined }),
+    ]) {
+      assert.ok(engine.open(with_.slice()).ok);
+      change(engine.overlay(0).annots[0].ref);
+      const { bytes, left } = savedOver(with_);
+      assert.ok(!left && !said(bytes).includes('secret'), `${make} ${change}`);
+    }
+  }
+});
+
+test('the value a field had is not left in the file saved over', () => {
+  const file = remade(squaresPdf(), (doc) => {
+    const text = doc.addObject(widget([20, 20, 200, 50], { FT: 'Tx', T: '(name)', V: '(secret)' }));
+    doc.findPage(0).put('Annots', [text]);
+    doc.getTrailer().get('Root').put('AcroForm', { Fields: [text], DA: '(/Helv 12 Tf 0 g)' });
+  });
+  for (const value of ['', 'other']) {
+    assert.ok(engine.open(file.slice()).ok);
+    engine.change({ op: 'field', page: 0, ref: engine.overlay(0).fields[0].ref, value });
+    assert.ok(!said(savedOver(file).bytes).includes('secret'), value);
+  }
+});
+
+test('a save that would break the signature of a signed file is told of before', () => {
+  const file = remade(squaresPdf(), (doc) => {
+    const field = doc.addObject(widget([20, 20, 200, 50], { FT: 'Sig', T: '(sign)', V: { Type: 'Sig', Filter: 'Adobe.PPKLite', ByteRange: [0, 1, 2, 3] } }));
+    doc.findPage(0).put('Annots', [field]);
+    doc.getTrailer().get('Root').put('AcroForm', { Fields: [field], SigFlags: 3 });
+  });
+  const note = () => engine.change({ op: 'note', page: 0, at: [50, 50], color: BLACK, contents: 'x' }).ref!;
+  assert.ok(engine.open(file.slice()).ok);
+  const ref = note();
+  // written after the file, what is signed stays as it was; over another's change the whole is written
+  assert.deepEqual([engine.breaksSignature(false), engine.breaksSignature(true)], [false, true]);
+  engine.change({ op: 'delete', page: 0, ref });
+  assert.equal(engine.breaksSignature(false), true);
+  // broken by a save once, it is not asked about again
+  assert.ok(savedOver(file).whole);
+  engine.change({ op: 'delete', page: 0, ref: note() });
+  assert.equal(engine.breaksSignature(false), false);
+
+  assert.ok(engine.open(squaresPdf()).ok);
+  engine.change({ op: 'delete', page: 0, ref: note() });
+  assert.equal(engine.breaksSignature(false), false);
+});
+
+test('when the file cannot be written anew it is still saved, and what is left in it is told', (t) => {
+  const file = remade(squaresPdf([{ width: 300, height: 300 }, { width: 300, height: 300 }]), () => {});
+  assert.ok(engine.open(file.slice()).ok);
+  engine.assemble({ op: 'delete', pages: [1] });
+  // as for want of memory: only the save of what changed goes through
+  const save = mupdf.PDFDocument.prototype.saveToBuffer;
+  t.mock.method(mupdf.PDFDocument.prototype, 'saveToBuffer', function (this: mupdf.PDFDocument, options: string) {
+    if (options !== 'incremental') throw new Error('no memory');
+    return save.call(this, options);
+  });
+  const { whole, bytes, left } = savedOver(file);
+  assert.ok(!whole && left);
+  assert.ok(engine.open(bytes).ok);
+  assert.equal(engine.pageTurns().length, 1);
 });
 
 test('a note on a turned page lies where it was put', () => {
@@ -148,6 +262,39 @@ test('a text box breaks a line too long for the page at its edge', () => {
   const [x0, y0, x1, y1] = engine.overlay(0).annots[0].rect;
   near([x0, y0], [250, 100], 1);
   assert.ok(x1 <= 401 && y1 - y0 > 28, `${[x0, y0, x1, y1]}`);
+});
+
+test('a word longer than the page is wide breaks at its edge', () => {
+  const address = 'https://example.org/' + 'abcdefghij'.repeat(12);
+  for (const contents of [address, `see ${address}`, `주소 ${address}`, '가'.repeat(60)]) {
+    assert.ok(engine.open(squaresPdf([{ width: 400, height: 600 }])).ok);
+    const { ref } = engine.change({ op: 'text', page: 0, rect: [250, 100, 900, 116], color: BLACK, size: 12, contents });
+    const inside = () => {
+      const [annot] = engine.overlay(0).annots;
+      const [x0, y0, x1, y1] = annot.rect;
+      assert.ok(x0 >= 249 && x1 <= 401 && y1 - y0 > 28, `${annot.rect}`);
+      // the text is as it was typed, and all of it is drawn within the box
+      const doc = new mupdf.PDFDocument(engine.snapshot());
+      const found = doc.loadPage(0).getAnnotations()[0];
+      assert.equal(found.getContents(), contents);
+      let letters = 0;
+      let right = 0;
+      let bottom = 0;
+      found.toDisplayList().toStructuredText('').walk({
+        onChar(c, _at, _font, _size, quad) {
+          if (c.trim()) letters++;
+          right = Math.max(right, quad[2]);
+          bottom = Math.max(bottom, quad[1], quad[5]);
+        },
+      });
+      doc.destroy();
+      assert.equal(letters, contents.replaceAll(' ', '').length);
+      assert.ok(right <= x1 + 1 && bottom <= y1 + 4, `${right} ${bottom} in ${annot.rect}`);
+    };
+    inside();
+    engine.change({ op: 'color', page: 0, ref: ref!, color: [1, 0, 0] });
+    inside();
+  }
 });
 
 test('a write that failed says why', () => {
