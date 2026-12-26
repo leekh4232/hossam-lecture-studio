@@ -230,7 +230,7 @@
       const boxes = new Map();
       /** What the text of `el` shows within; null where all is hidden on purpose, as what only a screen reader reads is. */
       const boxOf = (el) => {
-        if (!el || el === document.body) return view;
+        if (!el || el.localName === 'body') return view;
         if (boxes.has(el)) return boxes.get(el);
         const { position, overflowX, overflowY } = getComputedStyle(el);
         const outer = position === 'fixed' ? view : boxOf(position === 'absolute' && el.offsetParent ? el.offsetParent : el.parentElement);
