@@ -388,6 +388,8 @@
   const LOAD_WAIT = 1500;
   const EMPTY_WAIT = 2000;
   let emptyUntil = 0;
+  /** Whether what was read has the text looked for: of a deck its slide's, as its buttons are there first. */
+  const hasText = ({ all }) => !!(slides() ? slideEl()?.innerText.trim() : all);
   const answerRead = (id, asked = performance.now()) => {
     const again = () => setTimeout(answerRead, 100, id, asked);
     const now = performance.now();
@@ -395,7 +397,7 @@
     if (loading && now < asked + LOAD_WAIT) return again();
     const said = read();
     if (!loading) emptyUntil ||= now + EMPTY_WAIT;
-    if (!loading && !said.all && now < Math.min(emptyUntil, asked + EMPTY_WAIT)) return again();
+    if (!loading && !hasText(said) && now < Math.min(emptyUntil, asked + EMPTY_WAIT)) return again();
     up({ kind: 'read', id, ...said, loading });
   };
 
