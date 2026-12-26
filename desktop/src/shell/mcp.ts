@@ -30,8 +30,8 @@ const TURN_WAIT = 2000;
 const READ_WAIT = 10_000;
 
 const readOf = (tab: McpTab): Read | undefined => (tab.asleep ? undefined : (tab.frame.contentWindow as Window | null)?.hvRead);
-/** Why a PDF has no pages to read: its viewer tells its name before they are there, and may ask the user something first. Null where there are. */
-const noPages = (tab: McpTab) => (tab.view === 'pdf' && readOf(tab)?.where().pages === null ? whyNoPages(tab.frame.contentDocument?.getElementById('doc-sub')?.textContent) : null);
+/** Why a document that has pages, or a lecture its scenes, has none to read yet: a PDF's viewer tells its name before they are there, and may ask the user something first. Null where there are. */
+const noPages = (tab: McpTab) => (['pdf', 'lesson', 'draft'].includes(tab.view) && readOf(tab)?.where().pages === null ? whyNoPages(tab.frame.contentDocument?.getElementById('doc-sub')?.textContent) : null);
 const drawOf = (tab: McpTab): Draw | undefined => (tab.frame.contentWindow as Window | null)?.hvDraw;
 
 /** What a tab's document is, in words. */
@@ -77,7 +77,9 @@ async function answerTo(ask: Ask | LessonAsk | DraftAsk, tabs: McpTab[], shown: 
   const index = tabs.indexOf(tab);
   if (ask.ask === 'go') return turn(tab, read, ask, index);
   const info = infoOf(tab, index, tab === shown);
+  const why = noPages(tab);
   if (ask.ask === 'now') {
+    if (why === OPENING) throw new Error(why);
     // the pictures only for 지금 화면, which reads their text
     const [text, selected, pictures] = await Promise.all([read.shown(), read.selected(), (ask.pictures && read.pictures?.().catch(() => [])) || []]);
     const box = tab.frame.getBoundingClientRect();
@@ -87,7 +89,6 @@ async function answerTo(ask: Ask | LessonAsk | DraftAsk, tabs: McpTab[], shown: 
   }
   // read: a Markdown from its file (mcp.rs), the others as their viewers tell
   if (!read.all) return { ...info, raw: true };
-  const why = noPages(tab);
   if (why) throw new Error(why);
   return { ...info, text: await read.all(...pagesOf(ask.pages, read.where().pages)) };
 }

@@ -10,11 +10,16 @@
   const places = window.__hvPlaces;
   delete window.__hvPlaces;
   if (parent === window) return;
+  const script = document.currentScript?.text;
   const up = (message) => parent.postMessage({ hv: true, ...message }, '*');
   const keyOf = (e) => ({ code: e.code, key: e.key, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey });
   const mac = navigator.userAgent.includes('Macintosh');
+  /** A page written in its frame (srcdoc), which has this script from the page that has it (below): no deck, also in one. */
+  const isWritten = location.protocol === 'about:';
+  /** A link, also a part of a picture (area) and one in a drawing (svg), whose `href` property is no text. */
+  const LINK = 'a[*|href], area[href]';
   /** A Slidev deck: a page its server sends (slidev-hook.cjs), or one Slidev built (its meta tag). */
-  const slides = () => window.__hvSlides === true || !!document.querySelector('meta[property="slidev:version"]');
+  const slides = () => !isWritten && (window.__hvSlides === true || !!document.querySelector('meta[property="slidev:version"]'));
   // What scrolls the page's text: the page itself, or where it stands still,
   // the box in it that all but fills the window (a report with a side of its
   // own). As the Android app has it (feature/document html-bridge.js).
@@ -186,7 +191,7 @@
   // link, a field or text picked, which keep the web view's menu. A deck's
   // own menu gives way to it; another page's own (one that took the event) stays.
   const menu = (e) => {
-    if (e.target.closest?.('a[href], input, textarea, select, [contenteditable]') || String(getSelection()).trim()) return;
+    if (e.target.closest?.(`${LINK}, input, textarea, select, [contenteditable]`) || String(getSelection()).trim()) return;
     if (!slides() && e.defaultPrevented) return;
     e.preventDefault();
     if (slides()) e.stopImmediatePropagation();
@@ -207,7 +212,9 @@
       return false;
     }
   };
-  const isOwn = (url) => url.protocol === location.protocol && url.host === location.host;
+  /** Where the page is of: one written in its frame (srcdoc) is of the page that has it. */
+  const home = isWritten ? new URL(document.baseURI) : location;
+  const isOwn = (url) => url?.protocol === home.protocol && url.host === home.host;
   const outermost = () => {
     let page = window;
     while (page.parent !== page && isOurs(page.parent)) page = page.parent;
@@ -223,21 +230,48 @@
     }
     return null;
   };
+  const urlOf = (href) => {
+    try {
+      return new URL(href, document.baseURI);
+    } catch {
+      return null;
+    }
+  };
   addEventListener('click', (e) => {
-    const a = e.target.closest?.('a[href]');
+    const a = e.target.closest?.(LINK);
     if (!a || e.defaultPrevented) return;
-    const own = isOwn(a);
-    if (own ? !a.target || a.target === '_self' || frameIn(window, a.target) : !/^(https?|mailto):$/.test(a.protocol)) return;
+    const url = urlOf(a.getAttribute('href') ?? a.getAttribute('xlink:href'));
+    if (!url) return;
+    const { href } = url;
+    const named = a.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target') ?? '';
+    const name = named.startsWith('_') ? named.toLowerCase() : named;
+    const own = isOwn(url);
+    if (own ? !name || name === '_self' || frameIn(window, name) : !/^(https?|mailto):$/.test(url.protocol)) return;
     e.preventDefault();
-    if (!own) return up({ kind: 'link', href: a.href });
+    if (!own) return up({ kind: 'link', href });
     const page = outermost();
-    if (page === window) return location.assign(a.href);
+    if (page === window) return location.assign(href);
     // the sandbox lets a frame move those in it alone: the page that has both frames does it
-    const open = { hv: 'open', name: a.target, href: a.href };
-    if (a.target === '_top' || frameIn(page, a.target)) page.postMessage(open, '*');
-    else if (a.target === '_parent') parent.postMessage(open, '*');
-    else location.assign(a.href);
+    const open = { hv: 'open', name, href };
+    if (name === '_top' || frameIn(page, name)) page.postMessage(open, '*');
+    else if (name === '_parent') parent.postMessage(open, '*');
+    else location.assign(href);
   });
+
+  // The app serves no page written in its frame (srcdoc), so the page that has
+  // it gives it this script.
+  const given = new WeakSet();
+  const give = (frame) => {
+    const page = frame.contentWindow;
+    if (!script || !page || !isOurs(page) || page.location.protocol !== 'about:' || given.has(page.document)) return;
+    given.add(page.document);
+    const el = Object.assign(page.document.createElement('script'), { text: script });
+    page.document.documentElement?.append(el);
+    el.remove();
+  };
+  document.addEventListener('load', (e) => e.target.localName === 'iframe' && give(e.target), true);
+  // those there before a page written in its frame got the script itself
+  document.querySelectorAll('iframe').forEach(give);
 
   // A file dragged from the system over the page (Windows, where the web view
   // has the drop): the page neither goes to it nor takes it, and the tab's page
@@ -252,40 +286,88 @@
     }, true);
   }
 
-  // What the app's MCP reads (src/shell/mcp.ts): the text on screen, line by
-  // line as the page lays it out, the text selected, all of it, and where the
-  // pictures on screen are, cut to it, of which the app reads the text.
-  const read = () => {
-    const lines = [];
-    const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
-    let last = null;
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const text = node.textContent.replace(/\s+/g, ' ').trim();
-      const box = node.parentElement?.getBoundingClientRect();
-      if (!text || !box || box.bottom <= 0 || box.top >= innerHeight || box.width === 0) continue;
-      if (node.parentElement === last) lines[lines.length - 1] += ' ' + text;
-      else lines.push(text);
-      last = node.parentElement;
+  /** Where the frame `el` has its page, and how much larger it shows it, as on a slide. */
+  const insideOf = (el) => {
+    const r = el.getBoundingClientRect();
+    const size = r.width / el.offsetWidth || 1;
+    return { x: r.left + el.clientLeft * size, y: r.top + el.clientTop * size, size, w: r.width, h: r.height };
+  };
+  /** The page, then those of the document in its frames and theirs, but in a frame that takes no room: where each is in this one, and the box it shows in. */
+  function* pagesOf(page = window, at = { x: 0, y: 0, size: 1 }, box = [0, 0, innerWidth, innerHeight]) {
+    yield { page, at, box };
+    for (let i = 0; i < page.length; i++) {
+      if (!isOurs(page[i])) continue;
+      const { x, y, size, w, h } = insideOf(page[i].frameElement);
+      if (!w || !h) continue;
+      const inner = { x: at.x + x * at.size, y: at.y + y * at.size, size: at.size * size };
+      yield* pagesOf(page[i], inner, cut([inner.x, inner.y, inner.x + w * at.size, inner.y + h * at.size], box));
     }
-    const pictures = [...document.images].flatMap((img) => {
-      const r = img.getBoundingClientRect();
-      const [left, top] = [Math.max(r.left, 0), Math.max(r.top, 0)];
-      const [right, bottom] = [Math.min(r.right, innerWidth), Math.min(r.bottom, innerHeight)];
-      return right > left && bottom > top ? [[left, top, right - left, bottom - top]] : [];
-    });
-    return { shown: lines.join('\n'), selected: String(getSelection()), all: document.body?.innerText ?? '', title: document.title, box: slideBox(), pictures };
+  }
+  const cut = ([x0, y0, x1, y1], [left, top, right, bottom]) => [Math.max(x0, left), Math.max(y0, top), Math.min(x1, right), Math.min(y1, bottom)];
+  /** Whether a page is still coming in, or its frame has yet to get it: an empty one is there before it. One put off until it is scrolled to is not waited for. */
+  const isComing = (page) => {
+    if (page.document.readyState === 'loading') return true;
+    const el = page !== window && page.frameElement;
+    return el && page.location.href === 'about:blank' && el.loading !== 'lazy' && !!(el.srcdoc || (el.src && el.src !== 'about:blank'));
+  };
+  const isLoading = () => {
+    for (const { page } of pagesOf()) if (isComing(page)) return true;
+    return false;
   };
 
-  // A page whose script writes its text (a built deck) has none as it comes in:
-  // looked at again for up to EMPTY_WAIT from the first question, so a page
-  // of pictures alone is waited for only once.
+  // What the app's MCP reads (src/shell/mcp.ts): the text on screen, line by
+  // line as the page lays it out, the text selected, all of it, and where the
+  // pictures on screen are, cut to it, of which the app reads the text. The
+  // pages in frames come after the page that has them; the AI draws on this
+  // page alone (below).
+  const read = () => {
+    const lines = [];
+    const all = [];
+    const pictures = [];
+    let selected = '';
+    for (const { page, at, box } of pagesOf()) {
+      const doc = page.document;
+      const placed = (r) => [at.x + r.left * at.size, at.y + r.top * at.size, at.x + r.right * at.size, at.y + r.bottom * at.size];
+      const root = doc.body || doc.documentElement;
+      const walker = root && doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let last = null;
+      for (let node = walker?.nextNode(); node; node = walker.nextNode()) {
+        const text = node.textContent.replace(/\s+/g, ' ').trim();
+        const rect = text && node.parentElement?.getBoundingClientRect();
+        if (!rect || rect.width === 0) continue;
+        const [, y0, , y1] = placed(rect);
+        if (y1 <= box[1] || y0 >= box[3]) continue;
+        if (node.parentElement === last) lines[lines.length - 1] += ' ' + text;
+        else lines.push(text);
+        last = node.parentElement;
+      }
+      for (const img of doc.images) {
+        const [x0, y0, x1, y1] = cut(placed(img.getBoundingClientRect()), box);
+        if (x1 > x0 && y1 > y0) pictures.push([x0, y0, x1 - x0, y1 - y0]);
+      }
+      selected ||= String(page.getSelection() ?? '');
+      all.push(doc.body?.innerText ?? '');
+    }
+    return { shown: lines.join('\n'), selected, all: all.filter((text) => text.trim()).join('\n\n'), title: document.title, box: slideBox(), pictures };
+  };
+
+  // Asked as the page still comes in, it answers once all of it is there, or
+  // after LOAD_WAIT with what there is: one slow script holds up no text. A
+  // page whose script writes its text (a built deck) has none as it comes in:
+  // looked at again for up to EMPTY_WAIT, and no longer than that from its
+  // first question, so a page of pictures alone is waited for only once.
+  const LOAD_WAIT = 1500;
   const EMPTY_WAIT = 2000;
   let emptyUntil = 0;
-  const answerRead = (id) => {
+  const answerRead = (id, asked = performance.now()) => {
+    const again = () => setTimeout(answerRead, 100, id, asked);
+    const now = performance.now();
+    const loading = isLoading();
+    if (loading && now < asked + LOAD_WAIT) return again();
     const said = read();
-    emptyUntil ||= performance.now() + EMPTY_WAIT;
-    if (!said.all.trim() && performance.now() < emptyUntil) setTimeout(answerRead, 100, id);
-    else up({ kind: 'read', id, ...said });
+    if (!loading) emptyUntil ||= now + EMPTY_WAIT;
+    if (!loading && !said.all && now < Math.min(emptyUntil, asked + EMPTY_WAIT)) return again();
+    up({ kind: 'read', id, ...said, loading });
   };
 
   // What the AI draws on (src/ink/drawing.ts): the places of a text or the
@@ -333,9 +415,13 @@
     if (e.source !== parent && e.data?.hv === 'go') up({ kind: 'went', how: 'refused', href: e.source === top ? 'from the window' : 'from another page' });
     if (e.source !== parent) {
       if (!isOurs(e.source)) return;
-      // what a frame in this page asks of the page, or of the tab's page, which hears this one only; its places are not this page's
-      if (e.data?.hv === 'open' && isOwn(new URL(e.data.href))) (frameIn(window, e.data.name) ?? window).location.assign(e.data.href);
+      // what a frame in this page asks of the page, or of the tab's page, which hears this one only
+      if (e.data?.hv === 'open' && isOwn(urlOf(e.data.href))) (frameIn(window, e.data.name) ?? window).location.assign(e.data.href);
       else if (e.data?.hv === true && ['link', 'key', 'drag'].includes(e.data.kind)) up(e.data);
+      else if (e.data?.hv === true && e.data.kind === 'menu') {
+        const { x, y, size } = insideOf(e.source.frameElement);
+        up({ ...e.data, x: x + e.data.x * size, y: y + e.data.y * size });
+      }
       return;
     }
     if (e.data?.hv === 'wheel') scroller().scrollBy({ left: e.data.x, top: e.data.y, behavior: 'instant' });
@@ -347,12 +433,7 @@
         up({ kind: 'went', how: 'error', href: `${error?.name}: ${error?.message}` });
       }
     }
-    else if (e.data?.hv === 'read') {
-      const answer = () => answerRead(e.data.id);
-      // asked as the page still comes in: once all of it is there
-      if (document.readyState === 'loading') addEventListener('DOMContentLoaded', answer, { once: true });
-      else answer();
-    }
+    else if (e.data?.hv === 'read') answerRead(e.data.id);
     else if (e.data?.hv === 'seek') up({ kind: 'sought', id: e.data.id, places: places.list(drawnOn(), e.data.sought, scale(), [0, 0, innerWidth, innerHeight]) });
     else if (e.data?.hv === 'watch') watch(e.data.on);
     else if (e.data?.hv === 'hold') hold(e.data);

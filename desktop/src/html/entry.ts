@@ -25,6 +25,7 @@ import { windowsKey } from '../platform/os.ts';
 import { shell } from '../platform/shell.ts';
 import { DeckClass, type SlidePlace } from './class.ts';
 import { plainPath } from '../md/paths.ts';
+import { OPENING } from '../shell/pages.ts';
 import { runsWith } from '../slidev/leave.ts';
 import { slideUrl } from '../slidev/url.ts';
 
@@ -161,7 +162,7 @@ type Said =
   | { kind: 'scroll'; x: number; y: number; w: number; h: number }
   | { kind: 'slide'; n: number | null; hash: boolean; total: number | null; box: SlideBox | null }
   | ({ kind: 'place' } & SlidePlace)
-  | { kind: 'read'; id: number; shown: string; selected: string; all: string; box: SlideBox | null; pictures: [number, number, number, number][] }
+  | { kind: 'read'; id: number; shown: string; selected: string; all: string; box: SlideBox | null; pictures: [number, number, number, number][]; loading: boolean }
   | { kind: 'sought'; id: number; places: { around: string; shown: boolean }[] }
   | { kind: 'places'; scale: number; moved: { id: number; rects: Rect[] | null }[] }
   | { kind: 'menu'; x: number; y: number }
@@ -253,6 +254,12 @@ let reading: Promise<Extract<Said, { kind: 'read' }>> | null = null;
 function readPage(): Promise<Extract<Said, { kind: 'read' }>> {
   return (reading ??= askPage<'read'>({ hv: 'read' }).finally(() => (reading = null)));
 }
+/** As readPage, for its text: one still coming in with none yet is not one without text. */
+async function readText(): Promise<Extract<Said, { kind: 'read' }>> {
+  const said = await readPage();
+  if (said.loading && !said.all) throw new Error(OPENING);
+  return said;
+}
 /** Asks the page and gives what it says with the same id. */
 function askPage<K extends 'read' | 'sought'>(message: { hv: string; [key: string]: unknown }): Promise<Extract<Said, { kind: K }>> {
   if (!$('asks').hidden) return Promise.reject(new Error('사용자가 앱에서 이 덱의 코드 실행을 허락해야 슬라이드가 열립니다. AI 연결로는 허락할 수 없습니다'));
@@ -265,10 +272,10 @@ function askPage<K extends 'read' | 'sought'>(message: { hv: string; [key: strin
 }
 window.hvRead = {
   where: () => ({ page: slide ?? null, pages: slide === undefined ? null : slides, kind: kind() }),
-  shown: async () => (await readPage()).shown,
+  shown: async () => (await readText()).shown,
   selected: async () => (await readPage()).selected,
   // of a deck's Markdown the page has the slide shown alone: the app reads the file
-  ...(deck ? {} : { all: async () => (await readPage()).all }),
+  ...(deck ? {} : { all: async () => (await readText()).all }),
   // the page's pictures, in its pixels, as this page shows them zoomed
   pictures: async () => {
     const { left, top } = frame.getBoundingClientRect();
