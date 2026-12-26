@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { plainPaths } from '../src/md/paths.ts';
 import { single } from '../src/platform/single.ts';
-import { pagesOf } from '../src/shell/pages.ts';
+import { OPENING, pagesOf, whyNoPages } from '../src/shell/pages.ts';
+import { waitWhile } from '../src/shell/wait.ts';
 
 test('the pages an AI asks for', () => {
   assert.deepEqual(pagesOf(undefined, 9), []);
@@ -39,4 +41,23 @@ test('work begun again before it ends does nothing', async () => {
   await assert.rejects(second);
   void work();
   assert.equal(ran, 3);
+});
+
+test('an AI is told why a PDF has no pages to read', () => {
+  assert.match(whyNoPages('암호가 걸린 문서'), /암호를 넣어야/);
+  assert.match(whyNoPages('임시 보관된 변경 있음'), /되살릴지/);
+  assert.match(whyNoPages('열 수 없음'), /열지 못했습니다/);
+  assert.equal(whyNoPages('불러오는 중'), OPENING);
+  // the words are the viewer's own
+  const viewer = readFileSync(new URL('../upstream/pdf-viewer/src/viewer/main.ts', import.meta.url), 'utf8');
+  for (const sub of ['암호가 걸린 문서', '임시 보관된 변경 있음', '열 수 없음', '불러오는 중']) assert.ok(viewer.includes(`showEmpty(name, '${sub}'`), sub);
+});
+
+test('a wait ends by the clock, also where timers run late', async (t) => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  // as in a window behind others: each timer takes half a second
+  t.mock.method(globalThis, 'setTimeout', (run: () => void) => ((now += 500), queueMicrotask(run)));
+  await waitWhile(() => true, 10_000);
+  assert.equal(now, 10_000);
 });

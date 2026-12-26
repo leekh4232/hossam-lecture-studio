@@ -79,7 +79,7 @@ const focusShown = () => shown && viewOf(shown)?.focus();
 let look: Look = APP_DEFAULTS.look;
 let folded = APP_DEFAULTS.toolsFolded;
 /** Whether documents open in tabs (설정 「창과 탭」, kept by the app as `app`). */
-let tabsOn = false;
+let tabsOn = APP_DEFAULTS.tabs;
 /** The Markdown documents seen as Slidev slides (「Slidev로 보기」), by path. */
 let slidevDocs: string[] = [];
 
@@ -317,7 +317,8 @@ async function openIn(handle: FileSystemFileHandle, batch: Batch): Promise<void>
   if (same) return bring(same, batch);
   const read = (tab: Tab) => {
     tab.asleep = null;
-    if (!tab.ready) load(tab);
+    // also in place of an md or HTML, whose viewer opens no handle
+    if (!tab.ready || !viewOf(tab)?.viewerOpen) load(tab);
     void tab.started.then(() => viewOf(tab)?.viewerOpen?.(handle));
   };
   await place((tab) => sleep(tab, handle.name, null, () => read(tab)), batch);
@@ -331,13 +332,13 @@ async function tellUnopened(names: string[]): Promise<void> {
 /**
  * Documents opened together: the tab to show once all have theirs, and
  * whether the user kept the document shown (취소), after which the rest of
- * them does not open.
+ * them does not open. `inTabs`: each in a tab of its own.
  */
-type Batch = { shows: Tab | null; kept: boolean };
+type Batch = { shows: Tab | null; kept: boolean; inTabs: boolean };
 
 /** Shows the tab once the batch is through; at once with tabs off, where the next document takes its place. */
 function bring(tab: Tab, batch: Batch): void {
-  if (tabsOn) batch.shows = tab;
+  if (batch.inTabs) batch.shows = tab;
   else show(tab);
 }
 
@@ -348,7 +349,7 @@ function bring(tab: Tab, batch: Batch): void {
  */
 async function place(put: (tab: Tab) => void, batch: Batch): Promise<void> {
   if (batch.kept) return;
-  if (shown && !showsNone(shown) && !tabsOn) {
+  if (shown && !showsNone(shown) && !batch.inTabs) {
     const tab = shown;
     batch.kept = !(await replace(tab, () => put(tab)));
     return;
@@ -362,10 +363,10 @@ async function place(put: (tab: Tab) => void, batch: Batch): Promise<void> {
 let taking = Promise.resolve();
 const queued = (task: () => Promise<void>) => (taking = taking.then(task).catch((error) => console.error('cannot open', error)));
 
-/** Opens documents one batch after another. */
-const inBatch = (open: (batch: Batch) => Promise<void>) =>
+/** Opens documents one batch after another; `again` those that were open together, in tabs also with tabs off. */
+const inBatch = (open: (batch: Batch) => Promise<void>, again = false) =>
   queued(async () => {
-    const batch: Batch = { shows: null, kept: false };
+    const batch: Batch = { shows: null, kept: false, inTabs: again || tabsOn };
     try {
       await open(batch);
     } finally {
@@ -375,7 +376,7 @@ const inBatch = (open: (batch: Batch) => Promise<void>) =>
   });
 
 /** Opens the documents the app handed over, and shows the last of them, or the one at `path`. */
-const takeAll = (openings: Opening[], path?: string | null) =>
+const takeAll = (openings: Opening[], path?: string | null, again = false) =>
   inBatch(async (batch) => {
     for (const opening of openings) {
       const showing = tabs.find((tab) => tab.path === opening.path);
@@ -386,7 +387,7 @@ const takeAll = (openings: Opening[], path?: string | null) =>
     }
     const last = path && tabs.find((tab) => tab.path === path);
     if (last) bring(last, batch);
-  });
+  }, again);
 /** Opens the lecture or the draft at `path`, which the app made. */
 const openPicked = (path: string) => void takeAll([{ path }]);
 /** The page of the lecture or the draft at `path`, shown in its tab; none where it could not be opened. */
@@ -755,8 +756,9 @@ const [, handed] = await Promise.all([
   }),
   invoke<Opening[]>('take_openings'),
 ]);
-const first = [...openAgain(), ...handed];
-if (first.length) void takeAll(first, handed.length ? null : before?.shown);
+const again = openAgain();
+const first = [...again, ...handed];
+if (first.length) void takeAll(first, handed.length ? null : before?.shown, again.length > 0);
 else {
   const tab = add();
   load(tab);

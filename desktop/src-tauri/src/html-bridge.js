@@ -244,6 +244,18 @@
     return { shown: lines.join('\n'), selected: String(getSelection()), all: document.body?.innerText ?? '', title: document.title, box: slideBox(), pictures };
   };
 
+  // A page whose script writes its text (a built deck) has none as it comes in:
+  // looked at again for up to EMPTY_WAIT from the first question, so a page
+  // of pictures alone is waited for only once.
+  const EMPTY_WAIT = 2000;
+  let emptyUntil = 0;
+  const answerRead = (id) => {
+    const said = read();
+    emptyUntil ||= performance.now() + EMPTY_WAIT;
+    if (!said.all.trim() && performance.now() < emptyUntil) setTimeout(answerRead, 100, id);
+    else up({ kind: 'read', id, ...said });
+  };
+
   // What the AI draws on (src/ink/drawing.ts): the places of a text or the
   // pictures, in a deck those of its slide; and those it drew on, by the ids
   // the tab's page gave them, told again whenever one moved.
@@ -296,7 +308,7 @@
       }
     }
     else if (e.data?.hv === 'read') {
-      const answer = () => up({ kind: 'read', id: e.data.id, ...read() });
+      const answer = () => answerRead(e.data.id);
       // asked as the page still comes in: once all of it is there
       if (document.readyState === 'loading') addEventListener('DOMContentLoaded', answer, { once: true });
       else answer();

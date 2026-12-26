@@ -13,10 +13,11 @@ import { plainPath } from '../md/paths.ts';
 import type { Draw, Picture, Read } from './api.ts';
 import { answerDraft, type DraftAsk } from './draft.ts';
 import { answerLesson, type LessonAsk } from './lesson.ts';
-import { pagesOf } from './pages.ts';
+import { OPENING, pagesOf, whyNoPages } from './pages.ts';
+import { waitWhile } from './wait.ts';
 
 /** A tab as this needs it: its viewer, its frame, and the file it shows, not read yet while `loading`; `asleep` reads one its tab was not shown with yet (main.ts). */
-export type McpTab = { view: string; frame: HTMLIFrameElement; name: string | null; path: string | null; loading: boolean; failed: boolean; asleep: (() => void) | null };
+export type McpTab = { view: string; frame: HTMLIFrameElement; name: string | null; path: string | null; loading: boolean; asleep: (() => void) | null };
 type Ask = { id: number; ask: 'now' | 'read' | 'selection' | 'tabs' | 'go' | 'draw' | 'erase' | 'stop'; tab?: number | null; pages?: string | null; to?: string | null; page?: number | null; pictures?: boolean; script?: Script; ids?: string[] | null };
 
 /** The pictures read at most, and the smallest that can hold a line of text, in pixels. */
@@ -28,10 +29,9 @@ const TURN_WAIT = 2000;
 /** How long a document read only now may take, in milliseconds. */
 const READ_WAIT = 10_000;
 
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const readOf = (tab: McpTab): Read | undefined => (tab.asleep ? undefined : (tab.frame.contentWindow as Window | null)?.hvRead);
-/** Whether its document is still being read; a PDF's viewer tells its name before its pages are there. */
-const opens = (tab: McpTab) => tab.loading || (tab.view === 'pdf' && !tab.failed && readOf(tab)?.where().pages === null);
+/** Why a PDF has no pages to read: its viewer tells its name before they are there, and may ask the user something first. Null where there are. */
+const noPages = (tab: McpTab) => (tab.view === 'pdf' && readOf(tab)?.where().pages === null ? whyNoPages(tab.frame.contentDocument?.getElementById('doc-sub')?.textContent) : null);
 const drawOf = (tab: McpTab): Draw | undefined => (tab.frame.contentWindow as Window | null)?.hvDraw;
 
 /** What a tab's document is, in words. */
@@ -64,10 +64,10 @@ async function answerTo(ask: Ask | LessonAsk | DraftAsk, tabs: McpTab[], shown: 
   if (!tab?.path) throw new Error(ask.tab ? `${ask.tab}번 탭이 없습니다` : '보이는 문서가 없습니다');
   if (tab.asleep) {
     tab.asleep();
-    for (let waited = 0; opens(tab) && waited < READ_WAIT; waited += 50) await pause(50);
+    await waitWhile(() => tab.loading || noPages(tab) === OPENING, READ_WAIT);
   }
   const read = readOf(tab);
-  if (!read) throw new Error('문서가 아직 열리는 중입니다');
+  if (!read) throw new Error(OPENING);
   if (ask.ask === 'draw' || ask.ask === 'erase') {
     const draw = drawOf(tab);
     if (!draw) throw new Error('판서할 화면이 아직 준비되지 않았습니다');
@@ -87,6 +87,8 @@ async function answerTo(ask: Ask | LessonAsk | DraftAsk, tabs: McpTab[], shown: 
   }
   // read: a Markdown from its file (mcp.rs), the others as their viewers tell
   if (!read.all) return { ...info, raw: true };
+  const why = noPages(tab);
+  if (why) throw new Error(why);
   return { ...info, text: await read.all(...pagesOf(ask.pages, read.where().pages)) };
 }
 
@@ -122,12 +124,8 @@ async function turn(tab: McpTab, read: Read, ask: Ask, index: number): Promise<u
   } else {
     throw new Error(ask.to === 'last' ? '전체 쪽 수를 몰라 끝으로 가지 않습니다' : 'to(next, prev, first, last)나 page를 주세요');
   }
-  let now: number | null = page;
-  for (let waited = 0; now === page && waited < TURN_WAIT; waited += 50) {
-    await pause(50);
-    now = read.where().page;
-  }
-  const moved = now !== page;
+  await waitWhile(() => read.where().page === page, TURN_WAIT);
+  const moved = read.where().page !== page;
   const note = `${page}쪽에서 넘어가지 않았습니다. 더 갈 쪽이 없거나, 이미 그 쪽이거나, 지금 화면에서는 쪽을 넘길 수 없습니다`;
   return { ...infoOf(tab, index, true), from: page, moved, ...(moved ? {} : { note }) };
 }
