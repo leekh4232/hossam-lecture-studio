@@ -749,3 +749,30 @@ fn another_lecture_takes_the_place_of_the_one_asked_about() {
     });
     assert_eq!(title(&youtube), shown);
 }
+
+#[test]
+fn another_lecture_does_not_keep_google_from_hearing_of_the_end() {
+    let desk = desk("apart");
+    let youtube = Arc::new(window(&desk));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    goes_to(&listener);
+    let of_window = youtube.clone();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        request_of(&mut socket);
+        of_window.turn_to(Path::new("/other/lesson.json")).unwrap();
+        // longer than a stopped request goes on
+        std::thread::sleep(Duration::from_millis(500));
+        let _ = write!(
+            socket,
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+        );
+    });
+    youtube.disconnect(&desk.root);
+    let now = &youtube.inner.lock().unwrap().now;
+    assert!(
+        now.note.text.starts_with("연결을 끊고"),
+        "{}",
+        now.note.text
+    );
+}

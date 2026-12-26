@@ -300,7 +300,7 @@ fn disconnects_here_also_when_google_does_not_answer() {
     ] {
         let seen = google(vec![answer]);
         let google = connected();
-        assert_eq!(google.disconnect(&Job::default()), Ok(told));
+        assert_eq!(google.disconnect(), Ok(told));
         assert_eq!(google.stage(), Stage::None);
         assert_eq!(credential::load(&KEPT), Ok(None));
         let seen = seen.lock().unwrap();
@@ -333,7 +333,7 @@ fn a_store_that_does_not_give_is_not_an_empty_one() {
 
     // the user may still have it forgotten, told that Google was not asked
     memory::UNREAD.set(true);
-    assert_eq!(google.disconnect(&Job::default()), Ok(false));
+    assert_eq!(google.disconnect(), Ok(false));
     memory::UNREAD.set(false);
     assert_eq!(google.stage(), Stage::None);
 }

@@ -192,8 +192,8 @@ pub async fn ai_find(app: AppHandle) -> Vec<Found> {
         .collect()
 }
 
-/// The folder the user's shell has in the variable `var`, which an app opened
-/// from Finder does not get: set in the files of a login shell, or of one the
+/// The folder the user's shell gives its programs in the variable `var`, which
+/// an app opened from Finder does not get: set in the files of a login shell, or of one the
 /// user types in (`.zshrc`).
 #[cfg(not(windows))]
 fn shell_var(var: &str) -> Option<PathBuf> {
@@ -207,7 +207,8 @@ fn shell_var(_var: &str) -> Option<PathBuf> {
     None
 }
 
-/// What `shell` has in `var`, by a file: its own files may print, and leave
+/// What a program of `shell` gets in `var`, none for one it does not export
+/// (the CLI does not get it either), by a file: its own files may print, and leave
 /// programs running that hold its output open.
 #[cfg(not(windows))]
 fn ask_shell(shell: &Path, var: &str) -> Option<PathBuf> {
@@ -218,7 +219,7 @@ fn ask_shell(shell: &Path, var: &str) -> Option<PathBuf> {
     let ended = crate::slidev::ends_well(
         Command::new(shell)
             .args(["-l", "-i", "-c"])
-            .arg(format!("printf %s \"${var}\" > \"$HV_TOLD\""))
+            .arg(format!("printenv {var} > \"$HV_TOLD\""))
             .env("HV_TOLD", &told)
             .stdout(std::process::Stdio::null()),
     );
@@ -226,7 +227,9 @@ fn ask_shell(shell: &Path, var: &str) -> Option<PathBuf> {
     let _ = std::fs::remove_file(&told);
     value
         .ok()
-        .filter(|value| ended.is_some() && !value.is_empty())
+        .filter(|_| ended.is_some())
+        .map(|value| value.trim_end_matches('\n').to_string())
+        .filter(|value| !value.is_empty())
         .map(PathBuf::from)
 }
 
@@ -368,14 +371,17 @@ fn change_settings(
             return Ok(false);
         };
         let mut stale = false;
-        let written = crate::files::replace(path, |out| {
-            out.write_all(new.as_bytes())?;
-            stale = read_settings(path).as_ref() != Ok(&text);
-            if stale {
-                return Err(std::io::ErrorKind::Interrupted.into());
-            }
-            Ok(())
-        });
+        let written = crate::files::replace_while(
+            path,
+            |out| out.write_all(new.as_bytes()),
+            || {
+                stale = read_settings(path).as_ref() != Ok(&text);
+                if stale {
+                    return Err(std::io::ErrorKind::Interrupted.into());
+                }
+                Ok(())
+            },
+        );
         if !stale {
             return written.map(|_| true).map_err(failed);
         }
@@ -713,11 +719,13 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = folder("shell");
         let shell = dir.join("shell");
-        let text = "#!/bin/sh\necho hello\nHV_AI_HOME='/a b'\nsleep 5 &\n[ \"$1$2$3\" = -l-i-c ] && eval \"$4\"\n";
+        let text = "#!/bin/sh\necho hello\nexport HV_AI_HOME='/a b'\nHV_AI_OWN=/own\nsleep 5 &\n[ \"$1$2$3\" = -l-i-c ] && eval \"$4\"\n";
         std::fs::write(&shell, text).unwrap();
         std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o700)).unwrap();
         let began = std::time::Instant::now();
         assert_eq!(ask_shell(&shell, "HV_AI_HOME"), Some("/a b".into()));
+        // the CLI does not get one that is the shell's alone
+        assert_eq!(ask_shell(&shell, "HV_AI_OWN"), None);
         assert_eq!(ask_shell(&shell, "HV_AI_NONE"), None);
         assert!(began.elapsed().as_secs() < 4);
         std::fs::remove_dir_all(dir).unwrap();

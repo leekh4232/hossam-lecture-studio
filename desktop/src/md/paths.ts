@@ -8,6 +8,9 @@ const VERBATIM = /^\\\\\?\\(UNC\\)?/i;
 /** A path without the \\?\ of Windows, as the user knows it. */
 export const plainPath = (path: string) => (mac ? path : path.replace(VERBATIM, (_, unc) => (unc ? '\\\\' : '')));
 
+/** The paths of `files` so, each by what it is; null for one that is not there. */
+export const plainPaths = (files: Record<string, string | null>) => Object.fromEntries(Object.entries(files).map(([what, path]) => [what, path && plainPath(path)]));
+
 /**
  * The file URL of a path, as the viewer takes a document's place: file:///C:/…
  * on Windows, file://server/share/… for a shared folder. The \\?\ of the

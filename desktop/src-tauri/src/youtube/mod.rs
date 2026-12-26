@@ -343,9 +343,9 @@ impl Youtube {
     }
 
     fn disconnect(&self, root: &Path) {
-        self.run(Phase::Asking, |job| {
+        self.run(Phase::Asking, |_| {
             upload::forget_places(root);
-            Ok(if self.google.disconnect(job)? {
+            Ok(if self.google.disconnect()? {
                 Note::new("연결을 끊고 이 컴퓨터의 연결 정보를 지웠습니다. 올린 영상과 구글 프로젝트는 그대로 있습니다.")
             } else {
                 Note::with(
