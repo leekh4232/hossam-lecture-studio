@@ -298,8 +298,12 @@ test('a word longer than the page is wide breaks at its edge', () => {
 });
 
 test('a write that failed says why', () => {
-  assert.match(cannotWrite('a.pdf', 'No space left on device (os error 28)'), /남은 자리/);
-  assert.match(cannotWrite('a.pdf', 'Access is denied. (os error 5)'), /권한/);
+  const [mac, windows] = [true, false];
+  assert.match(cannotWrite('a.pdf', 'No space left on device (os error 28)', mac), /남은 자리/);
+  assert.match(cannotWrite('a.pdf', 'The disk is full. (os error 39)', windows), /남은 자리/);
+  assert.match(cannotWrite('a.pdf', 'Access is denied. (os error 5)', windows), /권한/);
+  assert.match(cannotWrite('a.pdf', 'used by another process (os error 32)', windows), /다른 프로그램/);
+  assert.doesNotMatch(cannotWrite('a.pdf', 'Input/output error (os error 5)', mac), /권한/);
   assert.match(cannotWrite('a.pdf', 'the file is read-only'), /읽기 전용/);
   assert.match(cannotWrite('a.pdf', 'No such file or directory (os error 2)'), /폴더가 없습니다/);
   assert.doesNotMatch(cannotWrite('a.pdf', 'something else'), /권한|자리/);

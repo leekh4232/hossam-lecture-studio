@@ -164,6 +164,8 @@ declare global {
      */
     viewerLeave?(asking: () => void): Promise<(() => Promise<void>) | null>;
     /** PC판: writes a file into the downloads folder and gives it, named otherwise when there was one of that name; fails when it could not (platform/window.ts). */
+    /** Hears when the viewer starts writing files, and when all are written: the app does not end meanwhile without asking. */
+    hvWriting?(writing: boolean): void;
     saveDownload?(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<FileSystemFileHandle>;
     /** PC판: whether no file is at `path` now (platform/window.ts). */
     fileGone?(path: string): Promise<boolean>;

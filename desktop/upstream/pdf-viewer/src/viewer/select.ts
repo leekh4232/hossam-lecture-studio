@@ -27,15 +27,21 @@ export class TextSelection {
   private rects: Rect[] = [];
   private text = '';
   private readonly onChange: () => void;
+  private readonly onCut: (page: number, selected: Promise<Selection>) => void;
+  /** The document the selection is in. */
+  private doc = 0;
 
   /**
    * `mayCopy` answers whether the document lets its text be copied, and says
-   * why not when it does not; `onChange` hears of every change of the selection.
+   * why not when it does not; `onChange` hears of every change of the selection,
+   * and `onCut` of what a drag selected that the next press took away before the
+   * worker answered about its end.
    */
-  constructor(view: PageView, worker: PdfWorker, scroller: HTMLElement, mayCopy: () => boolean, onChange: () => void) {
+  constructor(view: PageView, worker: PdfWorker, scroller: HTMLElement, mayCopy: () => boolean, onChange: () => void, onCut: (page: number, selected: Promise<Selection>) => void) {
     this.view = view;
     this.worker = worker;
     this.onChange = onChange;
+    this.onCut = onCut;
     // Mouse events, not pointer events: only mousedown counts the clicks of a double or triple click.
     scroller.addEventListener('mousedown', (event) => this.start(event));
     const move = (event: MouseEvent) => {
@@ -61,6 +67,7 @@ export class TextSelection {
       if (event.key !== 'Escape') return;
       // taking a selection away takes the press, so it does not also leave the mode (단축키)
       if (this.rects.length) event.preventDefault();
+      this.ending = false;
       this.clear();
     });
     document.addEventListener('copy', (event) => {
@@ -80,6 +87,8 @@ export class TextSelection {
   }
 
   clear(): void {
+    const { page, from, to, mode, doc } = this;
+    if (this.ending && this.moved && doc === this.view.doc) this.onCut(page, this.worker.request('select', doc, { page, from, to, mode }));
     this.serial++;
     this.page = -1;
     this.dragging = this.ending = this.moved = false;
@@ -98,6 +107,7 @@ export class TextSelection {
     const page = this.view.pageOf(target);
     if (page < 0) return;
     this.page = page;
+    this.doc = this.view.doc;
     this.from = this.to = this.view.pointOn(page, event.clientX, event.clientY);
     this.mode = event.detail >= 3 ? 'lines' : event.detail === 2 ? 'words' : 'chars';
     this.dragging = true;

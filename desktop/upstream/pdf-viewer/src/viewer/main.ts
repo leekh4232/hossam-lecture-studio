@@ -117,6 +117,7 @@ const selection = new TextSelection(
   main,
   () => permissions.permit('copy'),
   () => markup.textChanged(),
+  (page, selected) => void markup.markCut(page, selected),
 );
 // made before the 메모·펜 mode, so that its Escape comes first (「Esc의 차례」)
 const capture = new Capture(view, worker, main);
@@ -405,6 +406,7 @@ function allowsMode(mode: Mode): boolean {
 }
 
 organizer.ownPath = () => pathOf(current?.handle);
+organizer.alone = (write) => saver.alone(write);
 organizer.mayEdit = () => allowsMode('pages');
 
 // a double click on a page of the 「쪽」 mode shows it in 보기
@@ -644,7 +646,7 @@ function engineFailed(): void {
   showSheet({
     icon: 'warn',
     title: 'PDF를 여는 부품을 불러오지 못했습니다',
-    text: '확장을 다시 불러온 뒤 다시 열어 보세요.',
+    text: '앱을 다시 켠 뒤 열어 보세요.',
     actions: [{ label: '닫기' }],
   });
 }
@@ -1149,7 +1151,7 @@ window.viewerLeave = async (asking) => {
     if (letGo) await keeper.drop();
   };
 };
-window.viewerMenu = {
+const menuItems: Record<string, (arg?: string) => unknown> = {
   open: () => void pickFile(),
   save: () => saveOrPrint('s', false, document.activeElement),
   'save-as': () => saveOrPrint('s', true, document.activeElement),
@@ -1179,6 +1181,10 @@ window.viewerMenu = {
     strip.querySelector<HTMLElement>(`[data-tool="${tool}"]`)?.click();
   },
 };
+// a sheet that asks something keeps the document behind it as it is, as for the keys; it gives way to
+// another document or to the end of this one, and 실행 취소 is also of the typing in it
+const OVER_SHEET = new Set(['open', 'close', 'undo', 'redo']);
+window.viewerMenu = Object.fromEntries(Object.entries(menuItems).map(([name, act]) => [name, (arg) => (OVER_SHEET.has(name) || !sheetOpen() ? act(arg) : undefined)]));
 
 // PC판: what the app's MCP reads of the document shown (src/shell/mcp.ts):
 // the pages in view, a page's text, the text selected, the pictures in view

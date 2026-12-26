@@ -206,11 +206,11 @@
       },
       {
         "file": "src/worker/engine.ts, src/worker/pdf-worker.ts, src/shared/protocol.ts",
-        "why": "자모로 풀린 한글(NFD)을 합쳐 찾음(JOINED). 파일에 있던 쪽이나 주석을 지웠으면 덧붙이지 않고 파일 전체를 써서 지운 내용이 남지 않게 함(cuts)"
+        "why": "자모로 풀린 한글(NFD)을 합쳐 찾음(JOINED). 쪽·주석을 지우거나 글과 양식 값을 바꾸거나 실행 취소했으면 덧붙이지 않고 파일 전체를 써서 앞 내용이 남지 않게 함(cuts, leaves). 전체를 쓰지 못하면 덧붙이고 남았다고 답함(left). 그 저장이 전자 서명을 깨는지 답함(breaksSignature)"
       },
       {
         "file": "src/worker/engine.ts",
-        "why": "양식: 여러 쪽에 있는 같은 칸을 함께 채우고(pagesOfField), 고르기 칸은 내보내기 값을 저장함. 돌린 쪽의 메모 자리와 글 상자가 자라는 쪽을 바로잡고, 쪽 끝을 넘는 글 상자는 줄을 바꿈"
+        "why": "양식: 여러 쪽에 있는 같은 칸을 함께 채우고(pagesOfField), 고르기 칸은 내보내기 값을 저장함. 돌린 쪽의 메모 자리와 글 상자가 자라는 쪽을 바로잡고, 쪽 끝을 넘는 글 상자는 줄을 바꾸고 쪽보다 긴 낱말은 끊어 그림(broke). 보이는 글과 값이 다른 고르기 칸은 NeedAppearances 문서에서도 보이는 글로 그림(drawLists)"
       },
       {
         "file": "src/worker/engine.ts, src/worker/pdf-worker.ts, src/shared/protocol.ts",
@@ -218,23 +218,23 @@
       },
       {
         "file": "src/viewer/save.ts, src/viewer/main.ts, src/viewer/organizer.ts",
-        "why": "내려받기 폴더에 저장한 실제 이름과 자리를 문서가 이어받음. 쓰지 못한 까닭(폴더 없음·자리 없음·권한)을 나눠 알림. 줄인 사본·굳힌 사본·추출한 쪽은 연 문서의 파일에 쓰지 않음. 끼워 넣을 파일을 읽지 못하면 알림"
+        "why": "내려받기 폴더에 저장한 실제 이름과 자리를 문서가 이어받음. 쓰지 못한 까닭(폴더 없음·자리 없음·권한·사용 중)을 운영체제의 오류 번호로 나눠 알림. 전체를 새로 써서 전자 서명이 깨지면 먼저 물음(askSigned). 쓰는 동안임을 앱에 알림(hvWriting). 줄인 사본·굳힌 사본·추출한 쪽은 연 문서의 파일에 쓰지 않음. 끼워 넣을 파일을 읽지 못하면 알림"
       },
       {
         "file": "src/viewer/dom.ts, src/viewer/main.ts, src/viewer/edits.ts, src/viewer/markup.ts",
-        "why": "물음 창 위에 새 물음 창이 뜨면 앞의 것은 취소로 답함. 물음 창이 떠 있으면 문서의 단축키를 받지 않음"
+        "why": "물음 창 위에 새 물음 창이 뜨면 앞의 것은 취소로 답함(하던 일이 끝나지 않은 창은 끝난 뒤, 다른 창으로 돌아가는 창은 gaveWay로). 물음 창이 떠 있으면 문서의 단축키와 앱 메뉴를 받지 않음"
       },
       {
         "file": "src/viewer/select.ts, src/viewer/dom.ts, src/viewer/markup.ts, static/app.css",
-        "why": "빠르게 끈 글자 강조의 끝을 기다림. 긋는 동안 다른 손가락과 손바닥은 받지 않음. 도형과 주석 옮기기에서 화면이 스크롤되지 않게 함. 저장이 이어 쓴 획을 모두 기다림"
+        "why": "빠르게 끈 글자 강조의 끝을 기다리고, 바로 이어 끌어도 앞의 것을 칠함(markCut). 긋는 동안 다른 손가락과 손바닥은 받지 않고, 먼저 닿은 손바닥은 펜에 자리를 내줌(letGo). 도형과 주석 옮기기에서 화면이 스크롤되지 않게 함. 저장이 이어 쓴 획을 모두 기다림"
       },
       {
         "file": "src/viewer/pages.ts, src/viewer/main.ts",
         "why": "한 쪽씩 볼 때 쪽마다 창에 맞춤. 발표 중 찾기는 발표를 끝내고 엶. Caps Lock이 켜져 있어도 찾기 단축키를 받음. 도구를 처음 값으로 되돌리면 열린 문서도 따름"
       },
       {
-        "file": "static/viewer.html, static/options.html, src/viewer/access.ts, src/viewer/save.ts",
-        "why": "「이 브라우저」를 「이 컴퓨터」로 바꿈"
+        "file": "static/viewer.html, static/options.html, src/viewer/access.ts, src/viewer/save.ts, src/viewer/main.ts, src/viewer/fonts.ts",
+        "why": "「이 브라우저」를 「이 컴퓨터」로, 「확장」과 「크롬」을 앱에 맞는 말로 바꿈"
       }
     ],
     "swapped": "src/shared/db.ts: 빌드가 src/platform/db.ts로 바꿔 끼움(scripts/build.mjs, 앱 데이터 폴더 저장소)",

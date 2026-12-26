@@ -13,7 +13,7 @@
 import type { Calls, Inserted, PageEdit, PageSize } from '../shared/protocol.ts';
 import { askPassword, PDF_TYPES, showSheet, showToast } from './dom.ts';
 import type { Edits } from './edits.ts';
-import { pathOf } from './save.ts';
+import { pathOf, type Saver } from './save.ts';
 import { Thumbs } from './thumbs.ts';
 import type { PdfWorker } from './worker-client.ts';
 
@@ -75,6 +75,8 @@ export class Organizer {
   mayEdit: () => boolean = () => true;
   /** Where the document's file is, which an extract does not write over (PC판). */
   ownPath: () => string | undefined = () => undefined;
+  /** Runs what writes a file, after the saves before it (Saver.alone). */
+  alone: Saver['alone'] = (write) => write();
 
   constructor(worker: PdfWorker, edits: Edits, parts: Parts, name: () => string) {
     this.worker = worker;
@@ -276,16 +278,19 @@ export class Organizer {
     const handle = await window.showSaveFilePicker({ suggestedName: `${stem}-추출.pdf`, types: PDF_TYPES }).catch(() => null);
     if (!handle) return;
     if (pathOf(handle) && pathOf(handle) === this.ownPath()) return showToast('지금 연 문서의 파일입니다. 새 PDF는 다른 이름으로 저장해 주세요');
-    const bytes = await this.worker.request('extract', this.doc, { pages }).catch(() => null);
-    if (!bytes) return showToast('새 PDF를 만들지 못했습니다');
-    try {
-      const file = await handle.createWritable();
-      await file.write(bytes);
-      await file.close();
-    } catch {
-      return showToast(`「${handle.name}」에 쓰지 못했습니다`);
-    }
-    showToast(`${pages.length}쪽을 「${handle.name}」에 저장했습니다`);
+    const { doc } = this;
+    await this.alone(async () => {
+      const bytes = await this.worker.request('extract', doc, { pages }).catch(() => null);
+      if (!bytes) return showToast('새 PDF를 만들지 못했습니다');
+      try {
+        const file = await handle.createWritable();
+        await file.write(bytes);
+        await file.close();
+      } catch {
+        return showToast(`「${handle.name}」에 쓰지 못했습니다`);
+      }
+      showToast(`${pages.length}쪽을 「${handle.name}」에 저장했습니다`);
+    });
   }
 
   // ---------- another PDF ----------

@@ -196,12 +196,20 @@ export class Ink {
 
   /** The pointer of the press being followed, none while there is no press. */
   private pressed: number | null = null;
+  /** What that pointer is, as an event names it, and what drops the press. */
+  private pressedBy = '';
+  private letGo = () => {};
 
   private down(event: PointerEvent): void {
     if (this.tool === 'view' || event.button !== 0) return;
     event.preventDefault();
-    if (this.pressed !== null) return; // a palm that touches the page while the pen draws
+    if (this.pressed !== null) {
+      // a palm that touches the page while the pen draws does nothing, and one there before the pen gives way to it
+      if (event.pointerType !== 'pen' || this.pressedBy !== 'touch') return;
+      this.letGo();
+    }
     this.pressed = event.pointerId;
+    this.pressedBy = event.pointerType;
     this.layer.setPointerCapture(event.pointerId);
     const points: Point[] = [this.point(event)];
     const times = [event.timeStamp];
@@ -225,13 +233,15 @@ export class Ink {
     };
     const up = (e: PointerEvent) => {
       if (e.pointerId !== this.pressed) return;
-      this.pressed = null;
+      this.letGo();
+      if (look) this.add(look, points, times);
+    };
+    this.letGo = () => {
+      this.pressed = this.rubbing = null;
       this.layer.removeEventListener('pointermove', move);
       this.layer.removeEventListener('pointerup', up);
       this.layer.removeEventListener('pointercancel', up);
       live?.remove();
-      if (look) this.add(look, points, times);
-      else this.rubbing = null;
     };
     this.layer.addEventListener('pointermove', move);
     this.layer.addEventListener('pointerup', up);

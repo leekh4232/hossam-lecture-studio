@@ -68,11 +68,17 @@ document.addEventListener('input', ({ target }) => {
   }, 500);
   watch();
 });
+// a file being written, a copy too, is not to be cut off as the app ends
+let writing = false;
+window.hvWriting = (on) => {
+  writing = on;
+  watch();
+};
 const watch = () => {
   const none = !emptyScreen.hidden && sub.textContent === '열린 문서 없음';
   if (none && nameEl.textContent !== APP) nameEl.textContent = document.title = APP;
   const name = none ? null : nameEl.textContent;
-  const state = { name, failed: !emptyScreen.hidden && sub.textContent === '열 수 없음', dirty: !dirty.hidden || typed !== null };
+  const state = { name, failed: !emptyScreen.hidden && sub.textContent === '열 수 없음', dirty: !dirty.hidden || typed !== null || writing };
   const key = JSON.stringify(state);
   if (key === reported) return;
   reported = key;

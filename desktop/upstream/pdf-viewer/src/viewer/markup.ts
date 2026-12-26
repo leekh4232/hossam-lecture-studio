@@ -11,7 +11,7 @@
 // has the pages it changed read again here.
 import { isComposing } from '../shared/composing.ts';
 import { smooth } from '../shared/ink.ts';
-import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type Font, type MarkKind, type Picture, type Point, type Rect, type ShapeKind } from '../shared/protocol.ts';
+import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type Font, type MarkKind, type Picture, type Point, type Rect, type Selection, type ShapeKind } from '../shared/protocol.ts';
 import { whenLabel } from '../shared/recent.ts';
 import { DEFAULTS, MARKER_SWATCHES, MARKER_TOOLS, SWATCHES, type Tools } from '../shared/settings.ts';
 import { eraserCursor, textCursor, TOOL_CURSORS } from './cursors.ts';
@@ -178,6 +178,11 @@ export class Markup {
   private readonly annots = new Map<number, Annot[]>();
   /** The page box a press is followed on until it ends; one the pages were made anew without never hears of the end. */
   private pressed: HTMLElement | null = null;
+  /** What presses there, as an event names it, and what drops the press as if it never was. */
+  private pressedBy = '';
+  private letGo = () => {};
+  /** The line or shape the press draws. */
+  private sketching: Element | null = null;
   private picked: { page: number; annot: Annot; frame: HTMLElement; bar: HTMLElement } | null = null;
   /** Closes the note or text box being typed in, keeping what it holds; null when none is open. */
   private editor: (() => void) | null = null;
@@ -371,6 +376,15 @@ export class Markup {
     copy.addEventListener('click', () => document.execCommand('copy'));
     bar.append(separator(), note, copy);
     this.textBar = bar;
+  }
+
+  /** Marks what a drag of the marker selected on `page` though the next press came before the worker told what it was. */
+  async markCut(page: number, selected: Promise<Selection>): Promise<void> {
+    if (!this.on || !this.markingText) return;
+    const { doc } = this;
+    const color = this.colorOf('marker');
+    const rects = await selected.then((selection) => selection.rects).catch(() => []);
+    if (rects.length && doc === this.doc) void this.change({ op: 'mark', page, kind: 'Highlight', rects, color });
   }
 
   // ---------- tools ----------
@@ -649,9 +663,13 @@ export class Markup {
   // ---------- pressing on a page ----------
 
   private down(event: PointerEvent): void {
-    if (event.button !== 0 || !this.doc || this.pressed?.isConnected) return; // a palm that touches the page while the pen draws
+    if (event.button !== 0 || !this.doc) return;
+    // a palm that touches the page while the pen draws does nothing, and one there before the pen gives way to it
+    const palm = event.pointerType === 'pen' && this.pressedBy === 'touch';
+    if (this.pressed?.isConnected && !palm) return;
     const target = event.target as Element;
     if (target.closest('.ui')) return; // the viewer's own boxes take their own clicks
+    if (this.pressed) this.letGo();
     this.closeEditor();
     const page = this.view.pageOf(target);
     // under a pen, CSS lets presses through the annotations to the page
@@ -707,16 +725,22 @@ export class Markup {
   private track(event: PointerEvent, page: number, move: (at: Point, event: PointerEvent) => void, up: (at: Point, moved: boolean) => void): void {
     const doc = this.doc;
     const box = (this.pressed = (event.target as Element).closest<HTMLElement>('.page')!);
+    this.pressedBy = event.pointerType;
     const at = (e: PointerEvent) => this.view.pointOn(page, e.clientX, e.clientY);
-    follow(
+    const stop = follow(
       event,
       box,
       (e) => move(at(e), e),
       (e, moved) => {
-        this.pressed = null;
+        this.pressed = this.sketching = null;
         if (doc === this.doc) up(at(e), moved);
       },
     );
+    this.letGo = () => {
+      stop();
+      this.sketching?.remove();
+      this.pressed = this.sketching = null;
+    };
   }
 
   /** An SVG over page `page` for a line or a shape being drawn, in points so it follows the zoom, and its path. */
@@ -729,6 +753,7 @@ export class Markup {
     svg.setAttribute('preserveAspectRatio', 'none');
     const path = svg.appendChild(document.createElementNS(SVG, 'path'));
     this.view.layer(page, 'boxes').append(svg);
+    this.sketching = svg;
     return [svg, path];
   }
 

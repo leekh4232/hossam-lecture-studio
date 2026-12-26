@@ -35,6 +35,8 @@ export type Sheet = {
   content?: Node[];
   /** In the order shown: a centered sheet stacks them, a hanging one lines them up on the right. */
   actions: SheetAction[];
+  /** Runs in place of 취소 when another sheet takes the place of this one (PC판), as a 취소 that shows a sheet itself would cover it. */
+  gaveWay?: () => void;
 };
 
 let openSheet: HTMLDialogElement | null = null;
@@ -47,9 +49,10 @@ export const sheetOpen = (): boolean => openSheet !== null;
 /**
  * Shows a sheet as a modal <dialog>, so the page behind it is inert. Text goes
  * in with textContent only: a file name from an address is not trusted. What
- * waits for the answer of a sheet still open gets its 취소.
+ * waits for the answer of a sheet still open gets its 취소. Gives the dialog,
+ * which is out of the page once closed.
  */
-export function showSheet(o: Sheet): void {
+export function showSheet(o: Sheet): HTMLDialogElement {
   giveWay();
   closeSheet();
   const dialog = document.createElement('dialog');
@@ -80,17 +83,23 @@ export function showSheet(o: Sheet): void {
   (form.querySelector('input') ?? buttons.find((b) => b.type === 'submit') ?? buttons[0])?.setAttribute('autofocus', '');
 
   let busy = false;
+  // whether another sheet came while an action was under way: one that then keeps this sheet open leaves it unanswered
+  let gone = false;
+  const giveUp = () => void (o.gaveWay ?? cancel?.run)?.();
   const press = async (action: SheetAction) => {
     if (busy) return;
     busy = true;
     for (const button of buttons) button.disabled = true;
+    let done = false;
     try {
       // run() starts at once, still inside the click, which file pickers and permission requests need
-      if ((await action.run?.()) === false) return;
+      done = (await action.run?.()) !== false;
     } finally {
       busy = false;
       for (const button of buttons) button.disabled = false;
+      if (!done && gone) giveUp();
     }
+    if (!done) return;
     // the action may have put another sheet in this one's place
     if (openSheet === dialog) closeSheet();
   };
@@ -109,10 +118,12 @@ export function showSheet(o: Sheet): void {
   document.body.append(dialog);
   openSheet = dialog;
   giveWay = () => {
-    // an action under way shows the next sheet itself
-    if (!busy) void cancel?.run?.();
+    // an action under way may show the next sheet itself
+    if (busy) gone = true;
+    else giveUp();
   };
   dialog.showModal();
+  return dialog;
 }
 
 export function closeSheet(): void {
@@ -298,8 +309,9 @@ const SLOP = 3;
 /**
  * Follows a press on `box` until it ends: `move` hears of every move once the
  * press has gone farther than SLOP, and `up` of the end and whether it did.
+ * Gives what stops following it, with neither told.
  */
-export function follow(event: PointerEvent, box: HTMLElement, move: (e: PointerEvent) => void, up: (e: PointerEvent, moved: boolean) => void): void {
+export function follow(event: PointerEvent, box: HTMLElement, move: (e: PointerEvent) => void, up: (e: PointerEvent, moved: boolean) => void): () => void {
   const [x, y] = [event.clientX, event.clientY];
   let moved = false;
   // another finger, or a palm beside the pen, is no part of this press
@@ -311,15 +323,19 @@ export function follow(event: PointerEvent, box: HTMLElement, move: (e: PointerE
   };
   const onUp = (e: PointerEvent) => {
     if (!own(e)) return;
+    stop();
+    up(e, moved);
+  };
+  const stop = () => {
     box.removeEventListener('pointermove', onMove);
     box.removeEventListener('pointerup', onUp);
     box.removeEventListener('pointercancel', onUp);
-    up(e, moved);
   };
   box.setPointerCapture(event.pointerId);
   box.addEventListener('pointermove', onMove);
   box.addEventListener('pointerup', onUp);
   box.addEventListener('pointercancel', onUp);
+  return stop;
 }
 
 /** A line icon from the page's SVG sprite. */

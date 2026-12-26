@@ -464,18 +464,31 @@ pub fn download(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<PathBuf, St
         Some((stem, ext)) if !stem.is_empty() => (stem.to_string(), format!(".{ext}")),
         _ => (name.to_string(), String::new()),
     };
-    let path = (0..1000)
-        .map(|n| {
-            folder.join(if n == 0 {
-                name.to_string()
-            } else {
-                format!("{stem} ({n}){ext}")
-            })
+    let names = (0..1000).map(|n| {
+        folder.join(if n == 0 {
+            name.to_string()
+        } else {
+            format!("{stem} ({n}){ext}")
         })
-        .find(|path| !path.exists())
-        .ok_or("no free name")?;
-    replace(&path, |out| out.write_all(bytes)).map_err(|e| e.to_string())?;
+    });
+    let path = take_name(names).map_err(|e| e.to_string())?;
+    if let Err(e) = replace(&path, |out| out.write_all(bytes)) {
+        let _ = std::fs::remove_file(&path);
+        return Err(e.to_string());
+    }
     Ok(real(&path))
+}
+
+/// Makes an empty file at the first of `paths` where there is none, which no
+/// other write at the same time then takes.
+fn take_name(paths: impl Iterator<Item = PathBuf>) -> io::Result<PathBuf> {
+    for path in paths {
+        match File::create_new(&path) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            made => return made.map(|_| path),
+        }
+    }
+    Err(io::Error::other("no free name"))
 }
 
 #[cfg(test)]
@@ -520,6 +533,23 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         write_over(&path, &third.id, b"whole").unwrap();
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn names_taken_at_once_are_not_the_same() {
+        let folder = empty("names");
+        std::fs::write(folder.join("0"), "there").unwrap();
+        let taken: std::collections::HashSet<PathBuf> = std::thread::scope(|scope| {
+            let takers: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| take_name((0..100).map(|n| folder.join(n.to_string()))).unwrap())
+                })
+                .collect();
+            takers.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        assert_eq!(taken.len(), 8);
+        assert_eq!(std::fs::read(folder.join("0")).unwrap(), b"there");
         std::fs::remove_dir_all(folder).unwrap();
     }
 
