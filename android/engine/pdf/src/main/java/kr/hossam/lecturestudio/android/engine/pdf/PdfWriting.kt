@@ -52,8 +52,11 @@ internal fun PDFDocument.saveTail(
     file.channel.force(true)
 }
 
-/** 바뀐 것만 덧붙여 저장할 수 있는지. 쪽을 바꿨으면 지운 쪽이 파일에 남지 않게 전체를 새로 씀 */
-internal fun PDFDocument.canAppend() = canBeSavedIncrementally() && !hasPageSteps()
+/**
+ * 바뀐 것만 덧붙여 저장할 수 있는지. 쪽을 바꿨거나 글이나 판서를 지웠으면 그 내용이 파일에 남지 않게 전체를 새로 씀.
+ * 저장한 적이 없는 것을 지웠어도 그럼. MuPDF는 쪽에서 뺀 주석의 객체도 덧붙임
+ */
+internal fun PDFDocument.canAppend() = canBeSavedIncrementally() && !hasPageSteps() && !hasCutSteps()
 
 /** 증분 저장할 수 있고 암호를 바꾸거나 줄이지([smaller]) 않으면 [base] 사본 뒤에 바뀐 것을 덧붙이고, 아니면 전체를 새로 씀. [beforeWrite]는 쓸 때마다 지금까지 쓴 바이트 수로 부르고, 던지면 멈춤 */
 internal fun PDFDocument.saveCopy(

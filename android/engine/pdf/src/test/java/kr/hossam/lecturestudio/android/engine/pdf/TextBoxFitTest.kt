@@ -33,4 +33,15 @@ class TextBoxFitTest {
         val wrapped = fitText("abcd efgh", 10f, rect, pad = 0f, wrap = true) { 0.5f }
         assertEquals(FloatRect(10f, 10f, 40f, 34f), wrapped)
     }
+
+    @Test
+    fun turnedBoxGrowsFromWhereItsTextStarts() {
+        val rect = FloatRect(100f, 100f, 120f, 200f)
+        // 글줄은 10, 줄이 쌓이는 쪽은 30 넓어지게 함
+        val fit = { upright: FloatRect -> upright.copy(right = upright.right + 10, bottom = upright.bottom + 30) }
+        assertEquals(FloatRect(100f, 100f, 130f, 230f), fitTurned(rect, 0, fit))
+        assertEquals(FloatRect(70f, 100f, 120f, 210f), fitTurned(rect, 1, fit))
+        assertEquals(FloatRect(90f, 70f, 120f, 200f), fitTurned(rect, 2, fit))
+        assertEquals(FloatRect(100f, 90f, 150f, 200f), fitTurned(rect, 3, fit))
+    }
 }

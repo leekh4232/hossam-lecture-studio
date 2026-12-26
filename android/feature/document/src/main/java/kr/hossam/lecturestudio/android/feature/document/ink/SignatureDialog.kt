@@ -27,7 +27,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,7 +52,7 @@ import kr.hossam.lecturestudio.android.core.ui.R
 internal fun SignatureDialog(session: InkSession) {
     if (!session.signing) return
     val saved by session.signatures.all.collectAsStateWithLifecycle(emptyList())
-    val lines = remember { mutableStateListOf<List<Pt>>() }
+    val lines = session.signature
     AlertDialog(
         onDismissRequest = session::closeSigning,
         // 칸 밖으로 나간 선이 창을 닫지 않게 함
@@ -71,7 +70,7 @@ internal fun SignatureDialog(session: InkSession) {
             }
         },
         confirmButton = {
-            Button(onClick = { session.saveSignature(lines.toList()) }, enabled = lines.isNotEmpty()) {
+            Button(onClick = session::saveSignature, enabled = lines.isNotEmpty()) {
                 Text(stringResource(R.string.sign_save))
             }
         },

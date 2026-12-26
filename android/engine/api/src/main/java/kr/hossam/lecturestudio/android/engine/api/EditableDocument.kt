@@ -14,7 +14,7 @@ interface EditableDocument : OpenDocument {
 
     suspend fun execute(command: DocumentCommand): AppError?
 
-    /** 원래 바이트 뒤에 바뀐 것만 덧붙여 저장할 수 있는지. 고쳐서 연 문서와 쪽을 바꾼 문서는 거짓 */
+    /** 원래 바이트 뒤에 바뀐 것만 덧붙여 저장할 수 있는지. 고쳐서 연 문서, 쪽을 바꾼 문서, 있던 글이나 판서를 지우거나 바꾼 문서는 거짓 */
     suspend fun canAppend(): Boolean
 
     /** 전자 서명이 들어 있는지. 파일 전체를 새로 쓰면 서명이 깨짐 */

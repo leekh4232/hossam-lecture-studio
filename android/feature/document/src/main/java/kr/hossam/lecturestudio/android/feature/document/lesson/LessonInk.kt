@@ -90,7 +90,7 @@ internal class LessonInk(
         jitter: Float,
     ): LiveStroke? {
         val screen = picture?.screen ?: return null
-        val stroke = LiveStroke(screen, tool, mutableListOf(at.inVideo()), gap = jitter / placed.scale)
+        val stroke = LiveStroke(screen, tool, mutableListOf(at.inVideo()), jitter / placed.scale, tools, styleOf(tool))
         if (tool == InkTool.ERASER) {
             erasedFrom = lines
             erase(stroke)
@@ -109,19 +109,19 @@ internal class LessonInk(
 
     /** 마지막으로 움직인 만큼 지움 */
     private fun erase(stroke: LiveStroke) {
-        val reach = tools.eraserWidth / 2 * pxPerPt / placed.scale
+        val reach = stroke.tools.eraserWidth / 2 * pxPerPt / placed.scale
         val path = stroke.points.takeLast(2)
         val left =
             linesOn(stroke.page).flatMap { line ->
                 val half = line.style.width / 2
-                val rest = InkMath.erase(listOf(line.points), path, reach, tools.erasePart) { half } ?: return@flatMap listOf(line)
+                val rest = InkMath.erase(listOf(line.points), path, reach, stroke.tools.erasePart) { half } ?: return@flatMap listOf(line)
                 rest.map { LessonLine(it, line.style) }
             }
         lines += stroke.page to left
     }
 
     override fun end(stroke: LiveStroke): Handover? {
-        val style = styleOf(stroke.tool)
+        val style = stroke.style
         if (style == null) {
             cancel()
             return null

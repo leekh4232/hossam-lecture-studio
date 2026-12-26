@@ -168,7 +168,7 @@ internal class InkLayer(
             if (stroke.drawing != null && shapes != null) {
                 ShapeLine(shapes, event, stroke.drawing)
             } else {
-                target.styleOf(tool)?.let { BrushLine(event, it) }
+                stroke.style?.let { BrushLine(event, it) }
             }
         return true
     }
