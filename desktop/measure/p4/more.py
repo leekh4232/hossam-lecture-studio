@@ -55,6 +55,11 @@ def deckwhy(a):
     html=urllib.request.urlopen(base+'/',timeout=40).read().decode('utf8','replace'); log('쪽 끝',html[-900:])
     for x in re.findall(r'src="(/[^"]+)"',html): log(x,get(x))
     t=next((t for t in targets(9333) if base.split('//')[1] in t['url'] and t['type']=='iframe'),None) or next(t for t in targets(9333) if t['type']=='page' and 'broadcast' not in t['url']); log('붙음',t['type'],t['url'][:100]); c=CDP(t['webSocketDebuggerUrl']); c.do('Runtime.enable'); c.do('Log.enable'); c.do('Network.enable')
+    main=re.search(r'src="(/@fs/[^"]+/@slidev/client/)main.ts"',html)[1]
+    log('길',c.js("(()=>{const r=document.querySelector('#app').__vue_app__.config.globalProperties.$router;return JSON.stringify([r.currentRoute.value.fullPath,r.currentRoute.value.matched.length,r.getRoutes().map(x=>x.path)])})()"))
+    log('쪽 불러오기',c.js(f"import('{main}pages/play.vue').then(()=>'됨',e=>String(e?.stack||e).slice(0,900))")); log('가 보기',c.js("Promise.race([document.querySelector('#app').__vue_app__.config.globalProperties.$router.push('/1').then(x=>'됨 '+String(x),e=>String(e?.stack||e).slice(0,900)),new Promise(r=>setTimeout(()=>r('멈춤'),8000))])"))
+    bad=c.js("(async()=>{const out=[];for(const e of performance.getEntriesByType('resource')){if(e.responseStatus>=400||!e.responseStatus)out.push(e.name+' '+e.responseStatus)}return JSON.stringify(out.slice(0,20))})()"); log('실패한 자료',bad)
+    for u2 in json.loads(bad or '[]')[:4]: log('받아 보기',u2,get(u2.split(' ')[0].replace(base,'')))
     if t['type']=='iframe': log('본문',c.js("document.documentElement.outerHTML.slice(0,200)+' ... '+document.body.innerHTML.slice(0,800)")); c.do('Page.reload')
     else: a.js(f"({FR}.querySelector('iframe').src+='',1)")
     end=time.time()+25; seen=[]; asked={}
