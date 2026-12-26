@@ -62,8 +62,14 @@ for (const [page, script, from] of [['viewer', 'md', 'viewer'], ['options', 'md-
   const html = await readFile(`${md}/${from}.html`, 'utf8');
   const moved = html.replace(`src="${from}.js"`, `src="../${script}.js"`);
   if (moved === html) throw new Error(`${md}/${from}.html has no script ${from}.js to replace`);
-  await writeFile(`${out}/md/${page}.html`, named(moved));
+  await writeFile(`${out}/md/${page}.html`, named(moved).replace('</head>', '  <link rel="stylesheet" href="katex/katex.min.css">\n  <link rel="stylesheet" href="math.css">\n</head>'));
 }
+// the formulas (docs/MATH.md): KaTeX's look and the fonts the web views take of it
+const katex = 'node_modules/katex';
+await cp('../docs/math/math.css', `${out}/md/math.css`);
+await cp(`${katex}/dist/katex.min.css`, `${out}/md/katex/katex.min.css`);
+await cp(`${katex}/dist/fonts`, `${out}/md/katex/fonts`, { recursive: true, filter: (file) => !/\.(ttf|woff)$/.test(file) });
+await cp(`${katex}/LICENSE`, `${out}/md/katex/LICENSE.txt`);
 await cp(`${md}/../LICENSE`, `${out}/md/LICENSE.txt`);
 await cp(`${md}/THIRD_PARTY_NOTICES.md`, `${out}/md/THIRD_PARTY_NOTICES.md`);
 

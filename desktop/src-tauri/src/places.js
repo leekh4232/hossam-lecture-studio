@@ -9,6 +9,8 @@
   const SKIPPED = 'script, style, noscript, template, textarea, select, title, [hidden]';
   /** What a word runs on through; the text of any other element stands apart from what is beside it. */
   const INLINE = /^(inline|contents|ruby.*)$/;
+  /** A formula of an md (docs/MATH.md): its text is the one written, not the letters it is drawn with. */
+  const FORMULA = '.hv-math';
   /** The smallest drawing (svg) taken as a picture, not an icon, in the page's own pixels. */
   const PICTURE = [60, 20];
   /** Letters given before and after a text, to tell its places apart. */
@@ -40,21 +42,22 @@
     };
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
       if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
-      if (node.matches(SKIPPED)) return NodeFilter.FILTER_REJECT;
-      return node.localName === 'br' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      if (node.matches(SKIPPED) || node.parentElement?.matches(FORMULA)) return NodeFilter.FILTER_REJECT;
+      return node.localName === 'br' || node.matches(FORMULA) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
     });
     let block = null;
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (node.nodeType !== Node.TEXT_NODE || !node.data.trim()) {
+      const data = node.data ?? node.dataset.written ?? '';
+      if (!data.trim()) {
         space();
         continue;
       }
       if (!seen(node.parentElement)) continue;
-      const own = blockOf(node.parentElement);
+      const own = blockOf(node.nodeType === Node.TEXT_NODE ? node.parentElement : node);
       if (own !== block) space();
       block = own;
-      for (let i = 0; i < node.data.length; i++) {
-        const c = node.data[i];
+      for (let i = 0; i < data.length; i++) {
+        const c = data[i];
         if (/\s/.test(c)) space();
         else if (!/[\u200b\u00ad]/.test(c)) {
           letters.push(c);
@@ -82,6 +85,15 @@
       if (!place) continue;
       const [node, offset] = place;
       let range = ranges.at(-1);
+      if (node.nodeType !== Node.TEXT_NODE) {
+        // a formula is one whole, whichever of its letters is sought
+        if (range?.formula === node) continue;
+        range = document.createRange();
+        range.selectNode(node);
+        range.formula = node;
+        ranges.push(range);
+        continue;
+      }
       if (range?.startContainer !== node) {
         range = document.createRange();
         range.setStart(node, offset);
@@ -120,10 +132,20 @@
       return [{ around: `${el.getAttribute('alt') || (el.shadowRoot ? 'mermaid' : el.localName)} ${size.map(Math.round).join('×')}`, el }];
     });
 
+  const elementOf = (range) => range.formula ?? range.startContainer.parentElement;
+  /** The boxes of what `range` holds: of a formula, those of its parts as drawn, within what it shows when it is scrolled in itself. */
+  const boxesOf = (range) => {
+    if (!range.formula) return [...range.getClientRects()];
+    const all = [...range.formula.querySelectorAll('.katex-html > .katex-base')].map((part) => part.getBoundingClientRect());
+    if (!range.formula.matches('.hv-wide')) return all;
+    const { left, right } = range.formula.getBoundingClientRect();
+    return all.map((box) => new DOMRect(Math.max(box.left, left), box.top, Math.max(0, Math.min(box.right, right) - Math.max(box.left, left)), box.height));
+  };
+
   /** The boxes of `ranges`, those side by side on a line as one. */
   const lines = (ranges) => {
     const found = [];
-    for (const { left, top, right, bottom, width, height } of ranges.flatMap((range) => [...range.getClientRects()])) {
+    for (const { left, top, right, bottom, width, height } of ranges.flatMap(boxesOf)) {
       if (!width || !height) continue;
       const last = found.at(-1);
       const level = last && Math.min(last[3], bottom) - Math.max(last[1], top) > Math.min(last[3] - last[1], height) / 2;
@@ -135,9 +157,25 @@
   };
 
   const rectsOf = ({ ranges, el }) => {
-    if (ranges) return seen(ranges[0].startContainer.parentElement) ? lines(ranges) : [];
+    if (ranges) return seen(elementOf(ranges[0])) ? lines(ranges) : [];
     const { left, top, right, bottom, width } = el.getBoundingClientRect();
     return width ? [[left, top, right, bottom]] : [];
+  };
+
+  /** The words of `root`, each with where its letters are: a formula is one word, spaces and all. */
+  const wordsOf = (root) => {
+    const { text, at } = flatten(root);
+    const found = [];
+    for (const { 0: word, index } of text.matchAll(/\S+/g)) {
+      const places = at.slice(index, index + word.length);
+      const last = found.at(-1);
+      const [node] = places[0];
+      if (node.nodeType !== Node.TEXT_NODE && last?.places.at(-1)[0] === node) {
+        last.word += ` ${word}`;
+        last.places.push(...places);
+      } else found.push({ word, places });
+    }
+    return found;
   };
 
   /** The places of the text `sought.text` in `root`; with none, `root` itself when it is sought whole, else its pictures. */
@@ -157,17 +195,15 @@
     /** The places sought in `root` as they are now, with their boxes and an element each is in. */
     boxes: (root, sought, scale) => {
       flat = null;
-      return find(root, sought, scale).map((place) => ({ around: place.around, rects: rectsOf(place), element: place.el ?? place.ranges[0].startContainer.parentElement }));
+      return find(root, sought, scale).map((place) => ({ around: place.around, rects: rectsOf(place), element: place.el ?? elementOf(place.ranges[0]) }));
     },
 
     /** The words `root` shows of its text within `view`, in the order they are read, with their boxes. */
-    words: (root, view) => {
-      const { text, at } = flatten(root);
-      return [...text.matchAll(/\S+/g)].flatMap(({ 0: word, index }) => {
-        const rects = lines(rangesOf(at.slice(index, index + word.length)));
+    words: (root, view) =>
+      wordsOf(root).flatMap(({ word, places }) => {
+        const rects = lines(rangesOf(places));
         return rects.some(([left, top, right, bottom]) => right > view[0] && bottom > view[1] && left < view[2] && top < view[3]) ? [[word, rects]] : [];
-      });
-    },
+      }),
 
     /** Follows the `sought.nth` of those places, found again when the page made its text anew. */
     hold: (root, sought, scale) => {
@@ -187,7 +223,7 @@
           return rects.length ? rects : null;
         },
         /** The element it is in. */
-        element: () => place?.el ?? place?.ranges[0].startContainer.parentElement ?? null,
+        element: () => place?.el ?? (place && elementOf(place.ranges[0])) ?? null,
       };
     },
   };
