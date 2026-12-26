@@ -61,6 +61,8 @@ export const pathOf = (handle?: FileSystemFileHandle | null) => (handle as { pat
 const GONE = 'gone';
 /** What a write in the app fails with when the file is not what it was (PC판, files.rs). */
 const CHANGED = 'changed';
+/** What the worker gives in place of a save that would break the digital signature of the file it goes over (PC판). */
+const SIGNED = 'signed';
 /** What a file is after a write in the app: its fingerprint and size. */
 type Written = { id: string; size: number };
 /** The writer of the app's handles, which tells it once closed (PC판, src/platform/files.ts). */
@@ -166,38 +168,40 @@ export class Saver {
   /**
    * Writes the document over `handle`, asking first to write it when the
    * browser has not let it yet, whether to break its digital signature when
-   * the save would, and what to do when the file is not what the document was
-   * opened from, unless `anyway`.
+   * the save would, unless `broken`, and what to do when the file is not what
+   * the document was opened from, unless `anyway`.
    */
-  private async overwrite(handle: FileSystemFileHandle, url: string | null, anyway = false): Promise<boolean> {
+  private async overwrite(handle: FileSystemFileHandle, url: string | null, anyway = false, broken = false): Promise<boolean> {
     const { doc } = this;
     if ((await handle.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') {
       showToast(`「${handle.name}」에 쓸 수 없어 저장하지 못했습니다`);
       return false;
     }
-    if (await this.worker.request('breaksSignature', doc, { whole: anyway }).catch(() => false)) {
-      const answer = await this.askSigned();
-      if (answer !== 'over') return answer;
-    }
     const saved = await this.alone(async () => {
       const target = this.target();
       if (!target || doc !== this.doc) return false;
       // only what changed cannot go after a file another program changed
-      let made = await this.make(doc, null, false, !anyway);
+      let made = await this.make(doc, null, false, { inPlace: !anyway, asks: !broken });
+      if (made === SIGNED) return SIGNED;
       let written = made && (await this.write(handle, made.bytes, anyway ? undefined : target.id));
-      // taken away meanwhile, it is written anew, whole
-      if (written === GONE) written = (made = await this.make(doc, null, false)) && (await this.write(handle, made.bytes));
+      if (written === GONE) {
+        // taken away meanwhile, it is written anew, whole
+        made = await this.make(doc, null, false, { asks: !broken });
+        if (made === SIGNED) return SIGNED;
+        written = made && (await this.write(handle, made.bytes));
+      }
       if (!made || !written || typeof written === 'string') {
         await this.rehear(doc);
         return written === CHANGED && CHANGED;
       }
       return this.commit(doc, made, { name: handle.name, handle, url, inPlace: true }, written);
     });
+    if (saved === SIGNED) return this.askSigned(() => this.overwrite(handle, url, anyway, true));
     return saved === CHANGED ? this.askChanged(handle, url) : saved;
   }
 
-  /** The save writes the whole file anew, which breaks the digital signature it has: whether to go on, or how it was saved in place of that. */
-  private askSigned(): Promise<'over' | boolean> {
+  /** The save writes the whole file anew, which breaks the digital signature it has: goes on with `over`, saves as another file, or does not save. */
+  private askSigned(over: () => Promise<boolean>): Promise<boolean> {
     return new Promise((resolve) =>
       showSheet({
         icon: 'warn',
@@ -205,7 +209,7 @@ export class Saver {
         text: '이 문서에는 전자 서명이 있습니다. 같은 파일에 저장하면 파일 전체를 새로 써서 서명이 더는 맞지 않습니다. 서명한 파일을 남기려면 다른 이름으로 저장하세요.',
         actions: [
           { label: '다른 이름으로 저장', main: true, run: () => void this.saveAs().then(resolve) },
-          { label: '그대로 저장', look: 'danger', run: () => resolve('over') },
+          { label: '그대로 저장', look: 'danger', run: async () => resolve(await over()) },
           { label: '취소', run: () => resolve(false) },
         ],
       }),
@@ -321,19 +325,23 @@ export class Saver {
               }
               if (!/\.pdf$/i.test(file)) file += '.pdf';
               let handle: FileSystemFileHandle | null = null;
+              /** Whether the file picked is the document's own. */
+              let own = false;
               if (where === 'pick') {
                 handle = await window.showSaveFilePicker({ suggestedName: file, types: PDF_TYPES }).catch(() => null);
                 if (!handle) return false;
                 file = handle.name;
+                own = !!pathOf(handle) && pathOf(handle) === pathOf(target.handle);
                 // the document would go on by a file that is not its own any more (PC판)
-                if ((smaller || flatten) && pathOf(handle) && pathOf(handle) === pathOf(target.handle)) {
+                if ((smaller || flatten) && own) {
                   sayError(error, '지금 연 문서의 파일입니다. 사본은 다른 이름으로 저장해 주세요.');
                   return false;
                 }
               }
               const wanted = security.value === 'next' ? null : (security.value as Security);
-              const saved = this.alone(async () => {
-                const made = smaller ? { bytes: smaller.bytes, refs: [] } : await this.make(doc, wanted, flatten);
+              const write = (asks: boolean): Promise<boolean> => this.alone(async () => {
+                const made = smaller ? { bytes: smaller.bytes, refs: [] } : await this.make(doc, wanted, flatten, { asks });
+                if (made === SIGNED) return SIGNED;
                 const to = made && (handle ? (await this.write(handle, made.bytes)) && { name: file, handle } : await this.download(made.bytes, file));
                 if (!to) {
                   await this.rehear(doc);
@@ -342,8 +350,8 @@ export class Saver {
                 if (!smaller && !flatten) return this.commit(doc, made, { ...to, url: null, inPlace: false });
                 showToast(smaller ? `크기를 줄여 「${to.name}」에 저장했습니다` : `메모·판서를 쪽에 굳혀 「${to.name}」에 저장했습니다`);
                 return true;
-              });
-              resolve(await saved);
+              }).then((saved) => (saved === SIGNED ? this.askSigned(() => write(false)) : saved));
+              resolve(await write(own));
             },
           },
         ],
@@ -479,13 +487,18 @@ export class Saver {
     return unsaved;
   }
 
-  /** Document `doc` saved by the worker; null, said, when it could not be. */
-  private make(doc: number, security: Security | null, flatten: boolean): Promise<Made | null>;
-  /** `inPlace`, for a save over the document's own file: only what changed, when it can be (PC판). */
-  private make(doc: number, security: null, flatten: false, inPlace: boolean): Promise<Made<Uint8Array<ArrayBuffer> | Appended> | null>;
-  private async make(doc: number, security: Security | null, flatten: boolean, inPlace = false): Promise<Made<Uint8Array<ArrayBuffer> | Appended> | null> {
+  /**
+   * Document `doc` saved by the worker; null, said, when it could not be.
+   * `asks` is for a save over the document's own file: SIGNED when it would
+   * break its signature (PC판).
+   */
+  private make(doc: number, security: Security | null, flatten: boolean, over: { asks: boolean }): Promise<Made | typeof SIGNED | null>;
+  /** `inPlace`, for one over that file as it is: only what changed, when it can be (PC판). */
+  private make(doc: number, security: null, flatten: false, over: { asks: boolean; inPlace: boolean }): Promise<Made<Uint8Array<ArrayBuffer> | Appended> | typeof SIGNED | null>;
+  private async make(doc: number, security: Security | null, flatten: boolean, over: { asks: boolean; inPlace?: boolean }): Promise<Made<Uint8Array<ArrayBuffer> | Appended> | typeof SIGNED | null> {
     // asked for together, so that no change comes between them
-    const [bytes, refs] = await Promise.all([this.worker.request('save', doc, { security, flatten, inPlace }), this.worker.request('pageRefs', doc, {})]).catch(() => []);
+    const [bytes, refs] = await Promise.all([this.worker.request('save', doc, { security, flatten, ...over }), this.worker.request('pageRefs', doc, {})]).catch(() => []);
+    if (bytes === SIGNED) return SIGNED;
     if (bytes && refs) return { bytes, refs };
     showToast('저장하지 못했습니다');
     return null;

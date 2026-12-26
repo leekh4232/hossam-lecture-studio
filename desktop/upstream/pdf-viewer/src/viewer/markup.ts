@@ -311,6 +311,7 @@ export class Markup {
   /** Turns the 「메모·펜」 mode on or off. */
   setOn(on: boolean): void {
     this.closeEditor();
+    this.finishMarking();
     this.unpick();
     this.on = on;
     this.parts.strip.hidden = !on;
@@ -378,7 +379,12 @@ export class Markup {
     this.textBar = bar;
   }
 
-  /** Marks what a drag of the marker selected on `page` though the next press came before the worker told what it was. */
+  /** Has what the marker selected marked though the worker has not told what it is, before what comes next ends the marking. */
+  private finishMarking(): void {
+    if (this.marking) this.selection.cut();
+  }
+
+  /** Marks what the marker selected on `page`, taken away before the worker told what it was. */
   async markCut(page: number, selected: Promise<Selection>): Promise<void> {
     if (!this.on || !this.markingText) return;
     const { doc } = this;
@@ -421,6 +427,7 @@ export class Markup {
   }
 
   private setTool(tool: Tool): void {
+    this.finishMarking();
     this.tool = tool;
     this.drawing = null; // a pen picked again starts a new drawing
     this.marking = false;
@@ -1143,8 +1150,9 @@ export class Markup {
     if (typing.caret) getSelection()?.setBaseAndExtent(typing.caret.startContainer, typing.caret.startOffset, typing.caret.endContainer, typing.caret.endOffset);
   }
 
-  /** Closes the note, text box or form field being typed in, keeping what it holds. */
+  /** Closes the note, text box or form field being typed in, keeping what it holds, and has what the marker just selected marked. */
   finishTyping(): void {
+    this.finishMarking();
     this.closeEditor();
     const typing = document.activeElement;
     if (typing instanceof HTMLElement && typing.matches('.field')) typing.blur();

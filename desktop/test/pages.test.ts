@@ -205,7 +205,7 @@ test('the value a field had is not left in the file saved over', () => {
   }
 });
 
-test('a save that would break the signature of a signed file is told of before', () => {
+test('a save that would break the signature of a signed file is told of before', (t) => {
   const file = remade(squaresPdf(), (doc) => {
     const field = doc.addObject(widget([20, 20, 200, 50], { FT: 'Sig', T: '(sign)', V: { Type: 'Sig', Filter: 'Adobe.PPKLite', ByteRange: [0, 1, 2, 3] } }));
     doc.findPage(0).put('Annots', [field]);
@@ -214,18 +214,174 @@ test('a save that would break the signature of a signed file is told of before',
   const note = () => engine.change({ op: 'note', page: 0, at: [50, 50], color: BLACK, contents: 'x' }).ref!;
   assert.ok(engine.open(file.slice()).ok);
   const ref = note();
-  // written after the file, what is signed stays as it was; over another's change the whole is written
-  assert.deepEqual([engine.breaksSignature(false), engine.breaksSignature(true)], [false, true]);
+  /** What a save over the file gives that asks before it breaks the signature. */
+  const asked = (inPlace = true) => {
+    const made = engine.save(null, false, inPlace, true);
+    return made === 'signed' ? made : made instanceof Uint8Array ? 'whole' : 'appended';
+  };
+  // over another's change the whole is written; after the file, what is signed stays as it was
+  assert.equal(asked(false), 'signed');
+  assert.equal(asked(), 'appended');
   engine.change({ op: 'delete', page: 0, ref });
-  assert.equal(engine.breaksSignature(false), true);
+  assert.equal(asked(), 'signed');
   // broken by a save once, it is not asked about again
   assert.ok(savedOver(file).whole);
   engine.change({ op: 'delete', page: 0, ref: note() });
-  assert.equal(engine.breaksSignature(false), false);
+  assert.equal(asked(), 'whole');
 
   assert.ok(engine.open(squaresPdf()).ok);
   engine.change({ op: 'delete', page: 0, ref: note() });
-  assert.equal(engine.breaksSignature(false), false);
+  assert.equal(asked(), 'whole');
+
+  // what changed that cannot be opened again after the file is not written whole unasked either
+  assert.ok(engine.open(file.slice()).ok);
+  note();
+  const mock = t.mock.method(mupdf.Document, 'openDocument', () => {
+    throw new Error('out of memory');
+  });
+  assert.equal(asked(), 'signed');
+  mock.mock.restore();
+  assert.equal(engine.history().dirty, true);
+});
+
+test('a deleted page of a tagged PDF is not left in the file through its tags, form or first view', () => {
+  const file = remade(squaresPdf([{ width: 300, height: 300 }, { width: 300, height: 300 }, { width: 300, height: 300 }]), (doc) => {
+    const [first, second] = [doc.findPage(0), doc.findPage(1)];
+    const root = doc.getTrailer().get('Root');
+    const box = (T: string, P: mupdf.PDFObject) => doc.addObject(widget([20, 20, 200, 50], { FT: 'Tx', T: `(${T})`, V: `(${T} value)`, P }));
+    const [gone, here] = [box('secret alone', first), box('kept alone', second)];
+    // one field with a box on both pages, and one with its boxes on the deleted one only
+    const both = doc.addObject({ FT: 'Tx', T: '(both)', V: '(both value)' });
+    const boxes = [first, second].map((P) => doc.addObject(widget([20, 80, 200, 110], { P, Parent: both })));
+    both.put('Kids', boxes);
+    const lost = doc.addObject({ FT: 'Tx', T: '(secret parent)', V: '(secret inherited)' });
+    const lone = doc.addObject(widget([20, 120, 200, 150], { P: first, Parent: lost }));
+    lost.put('Kids', [lone]);
+    first.put('Annots', [gone, boxes[0], lone]);
+    second.put('Annots', [here, boxes[1]]);
+    root.put('AcroForm', { Fields: [gone, here, both, lost], CO: [lost, both], DA: '(/Helv 12 Tf 0 g)' });
+    root.put('OpenAction', [first, 'Fit']);
+
+    const tags = doc.addObject({ Type: 'StructTreeRoot' });
+    const tag = (S: string, more: object) => doc.addObject({ Type: 'StructElem', S, ...more });
+    const ofFirst = tag('P', { Pg: first, K: 0, ActualText: '(secret paragraph)' });
+    const ofSecond = tag('P', { Pg: second, K: 0, ActualText: '(kept paragraph)' });
+    const across = tag('P', { Pg: first, K: [1, { Type: 'MCR', Pg: second, MCID: 1 }], ActualText: '(secret across)' });
+    const form = tag('Form', { K: { Type: 'OBJR', Pg: first, Obj: gone }, Alt: '(secret form)' });
+    const section = tag('Sect', { K: [ofFirst, form], T: '(secret section)' });
+    tags.put('K', [section, ofSecond, across]);
+    tags.put('ParentTree', { Nums: [0, [ofFirst, across], 1, [ofSecond, across]] });
+    root.put('StructTreeRoot', tags);
+    root.put('MarkInfo', { Marked: true });
+  });
+  assert.ok(said(file).includes('Page 1') && said(file).includes('secret inherited'));
+
+  /** What the tags left lead to, by their texts and page. */
+  const tagsOf = (bytes: Uint8Array<ArrayBuffer>) => {
+    const doc = new mupdf.PDFDocument(bytes.slice());
+    const second = doc.findPage(0).asIndirect();
+    const kids = doc.getTrailer().get('Root', 'StructTreeRoot', 'K');
+    const found = Array.from({ length: kids.length }, (_, i) => {
+      const kid = kids.get(i);
+      const at = kid.get('Pg').isNull() ? kid.get('K', 0, 'Pg') : kid.get('Pg');
+      return [kid.get('ActualText').asString(), at.asIndirect() === second];
+    });
+    doc.destroy();
+    return found;
+  };
+  const deleted = () => {
+    assert.ok(engine.open(file.slice()).ok);
+    engine.assemble({ op: 'delete', pages: [0] });
+  };
+  const ways: Record<string, () => Uint8Array<ArrayBuffer>> = {
+    'over the file': () => savedOver(file).bytes,
+    'as another': () => engine.save(null, false) as Uint8Array<ArrayBuffer>,
+    smaller: () => engine.compress(),
+    kept: () => engine.snapshot(),
+    lecture: () => engine.lecture().bytes,
+  };
+  for (const [name, save] of Object.entries(ways)) {
+    deleted();
+    const bytes = save();
+    const all = said(bytes);
+    assert.ok(!all.includes('Page 1') && !all.includes('secret') && !all.includes('OpenAction'), name);
+    for (const kept of ['Page 2', 'Page 3', 'kept alone value', 'both value', 'kept paragraph']) assert.ok(all.includes(kept), `${name}: ${kept}`);
+    assert.deepEqual(tagsOf(bytes), [['kept paragraph', true], ['', true]], name);
+    assert.ok(engine.open(bytes.slice()).ok);
+    assert.deepEqual(engine.overlay(0).fields.map((field) => field.kind), ['text', 'text'], name);
+  }
+  // the page taken back has all it had
+  deleted();
+  engine.undo(false);
+  assert.ok(said(engine.snapshot()).includes('secret paragraph'));
+  assert.ok(engine.open(file.slice()).ok);
+  const pages = said(engine.extract([1, 2]));
+  assert.ok(!pages.includes('Page 1') && !pages.includes('secret') && pages.includes('Page 2'), 'pages taken out');
+});
+
+test('empty places in the lists of a PDF do not stop a page from being deleted or the file from being saved', () => {
+  const file = remade(squaresPdf([{ width: 300, height: 300 }, { width: 300, height: 300 }]), (doc) => {
+    const place = [null, doc.addObject({ Type: 'Annot', Subtype: 'Link', Rect: [0, 0, 9, 9], Dest: [doc.findPage(0), 'Fit'] })];
+    doc.findPage(1).put('Annots', place);
+    const root = doc.getTrailer().get('Root');
+    root.put('Dests', { none: {}, empty: null });
+    root.put('Names', { Dests: { Names: ['(a)', {}, '(b)', null, '(c)', { D: [doc.findPage(1), 'Fit'] }] } });
+  });
+  assert.ok(engine.open(file.slice()).ok);
+  engine.overlay(1);
+  engine.list();
+  engine.assemble({ op: 'delete', pages: [0] });
+  const { whole, bytes } = savedOver(file);
+  assert.ok(whole && !said(bytes).includes('Page 1') && said(bytes).includes('Page 2'));
+});
+
+test('a deleted note is not left in the file through a reply to it', () => {
+  const file = remade(squaresPdf(), (doc) => {
+    const note = (Contents: string, more: object = {}) => doc.addObject({ Type: 'Annot', Subtype: 'Text', Rect: [20, 20, 40, 40], Contents, ...more });
+    const first = note('(secret)');
+    doc.findPage(0).put('Annots', [first, note('(the reply)', { IRT: first, RT: 'R' })]);
+  });
+  assert.ok(engine.open(file.slice()).ok);
+  engine.change({ op: 'delete', page: 0, ref: engine.overlay(0).annots.find(({ contents }) => contents === 'secret')!.ref });
+  const { bytes } = savedOver(file);
+  assert.ok(!said(bytes).includes('secret') && said(bytes).includes('the reply'));
+});
+
+test('the answer a check box or radio button had is not left in the file saved over', () => {
+  const file = remade(squaresPdf(), (doc) => {
+    const shape = () => doc.addStream('', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 20, 20] });
+    const button = (y: number, on: string, AS: string, more: object) =>
+      doc.addObject({ ...widget([20, y, 40, y + 20], more), AS, AP: { N: { [on]: shape(), Off: shape() } } });
+    const check = button(20, 'Yes', 'Yes', { FT: 'Btn', T: '(check)', V: 'Yes' });
+    const empty = button(50, 'Yes', 'Off', { FT: 'Btn', T: '(empty)', V: 'Off' });
+    const radio = doc.addObject({ FT: 'Btn', Ff: 1 << 15, T: '(radio)', V: 'One' });
+    const buttons = [button(80, 'One', 'One', { Parent: radio }), button(110, 'Two', 'Off', { Parent: radio })];
+    radio.put('Kids', buttons);
+    doc.findPage(0).put('Annots', [check, empty, ...buttons]);
+    doc.getTrailer().get('Root').put('AcroForm', { Fields: [check, empty, radio] });
+  });
+  // the box or button pressed, and whether the file had an answer to take out
+  for (const [nth, had] of [[0, true], [1, false], [3, true]] as const) {
+    assert.ok(engine.open(file.slice()).ok);
+    engine.change({ op: 'toggle', page: 0, ref: engine.overlay(0).fields[nth].ref });
+    assert.equal(savedOver(file).whole, had, String(nth));
+  }
+});
+
+test('what was taken out while a save was being written is remembered past an undo and another change', () => {
+  const file = remade(squaresPdf(), () => {});
+  const note = (contents: string) => engine.change({ op: 'note', page: 0, at: [50, 50], color: BLACK, contents }).ref!;
+  assert.ok(engine.open(file.slice()).ok);
+  note('secret');
+  const made = engine.save(null, false, true) as Appended;
+  // while it is written
+  engine.change({ op: 'delete', page: 0, ref: engine.overlay(0).annots[0].ref });
+  note('taken back');
+  engine.undo(false);
+  note('kept');
+  engine.commit(made.tail.buffer);
+  const { whole, bytes } = savedOver(new Uint8Array([...file, ...made.tail]));
+  assert.ok(whole && said(bytes).includes('kept') && !said(bytes).includes('secret') && !said(bytes).includes('taken back'));
 });
 
 test('when the file cannot be written anew it is still saved, and what is left in it is told', (t) => {
