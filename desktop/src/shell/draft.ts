@@ -39,8 +39,12 @@ async function makeVoice(path: string, show: (path: string) => Promise<Window>):
 /** Answers the app's MCP: `show` opens the draft at a path in a tab, anew, and `shown` is the page of the one that has it. */
 export async function answerDraft({ what, path }: DraftAsk, show: (path: string) => Promise<Window>, shown: (path: string) => Window | undefined): Promise<unknown> {
   const speaking = shown(path)?.hvSpeaking?.now();
-  // opened anew, what is being made would end
-  if (speaking?.making && (what === 'open' || what === 'make')) throw new Error('이 초안의 음성을 만드는 중입니다. draft_status로 진행을 보세요');
+  // opened anew, what is being made or read would end, and the screen the user is at with it
+  if (speaking && (what === 'open' || what === 'make')) {
+    if (speaking.making) throw new Error('이 초안의 음성을 만드는 중입니다. draft_status로 진행을 보세요');
+    // one where the computer is done goes on with what is left
+    if (what === 'open' || speaking.by === 'user' || !speaking.idle) throw new Error('사용자가 앱에서 이 초안의 음성 화면을 열어 두어 다시 열지 않습니다. 초안이 바뀌면 앱이 스스로 다시 읽습니다. 다시 열어야 하면 사용자에게 「대본 확인으로」를 눌러 달라고 하세요');
+  }
   if (what === 'make') return makeVoice(path, show);
   const opened = await (what === 'open' ? (await show(path)).hvDraft! : OpenedDraft.at(path));
   // that of a tab is still shown there

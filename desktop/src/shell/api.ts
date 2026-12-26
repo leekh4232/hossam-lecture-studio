@@ -196,12 +196,12 @@ declare global {
     hvVoiceAgain?(id: string): Promise<void>;
     /** Whether the page takes a key itself now, ahead of the pens' and the recording's of 「단축키」: its voice being made, a question that waits. */
     hvTakes?(event: KeyboardEvent): boolean;
-    /** Its voice made by the computer, as the app's MCP has it made. */
+    /** The screen its voice is made on, as the app's MCP has it made. */
     hvSpeaking?: {
       /** Makes what has no voice in the one the user picked, and then the lecture when all are right. */
       start(): Promise<void>;
-      /** How far it is while it goes on, whether something waits for the user's answer, and what was last told of; null when it is not shown. */
-      now(): { making: { done: number; of: number; left_ms: number } | null; waits_for_user: boolean; said: string } | null;
+      /** Who gives it its voice, whether nothing goes on that has to end first, how far the computer is while it makes any, whether something waits for the user's answer, and what was last told of; null when it is not shown. */
+      now(): { by: 'computer' | 'user'; idle: boolean; making: { done: number; of: number; left_ms: number } | null; waits_for_user: boolean; said: string } | null;
     };
     /** PC판: the PDF viewer's pages and worker, which the AI's drawing takes its places from (upstream main.ts, src/pdf/board.ts). */
     hvPages?: { view: PageView; worker: PdfWorker };
