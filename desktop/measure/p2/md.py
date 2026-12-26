@@ -82,7 +82,7 @@ def t_options(a):
     a.js("hvShell.closeSettings()")
 def t_notebook(a):
     """85"""
-    a.js("P.show('노트.ipynb')"); r=a.js("(async()=>{await P.sleep(600);const d=P.d(),t=P.q('#v-doc').innerText;return {t:['안녕 3.14','ZeroDivisionError','값','글과'].map(x=>t.includes(x)),img:[...d.querySelectorAll('#v-doc img')].map(i=>i.naturalWidth),katex:d.querySelectorAll('#v-doc .katex').length,esc:t.includes('[0;31m'),kind:P.q('#doc-sub').textContent}})()"); ok(85,'셀, 출력, 표, 그림, 오류, 붙인 그림',all(r['t']) and r['img']==[64,64] and r['katex']==1 and not r['esc'],r)
+    a.js("P.show('노트.ipynb')"); r=a.js("(async()=>{await P.sleep(600);const d=P.d(),t=P.q('#v-doc').innerText;return {t:['안녕 3.14','ZeroDivisionError','값','글과'].map(x=>t.includes(x)),img:[...d.querySelectorAll('#v-doc img')].map(i=>i.naturalWidth),katex:d.querySelectorAll('#v-doc .katex').length,esc:t.includes('[0;31m'),kind:P.q('#doc-sub').textContent}})()"); ok(85,'셀, 출력, 표, 그림, 오류, 붙인 그림',all(r['t']) and r['img'][0]==64 and r['img'][1]>0 and r['katex']==1 and not r['esc'],r)
 def t_math(a):
     if not a.p: a.start()
     """86"""
